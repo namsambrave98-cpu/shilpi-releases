@@ -605,7 +605,7 @@ void LayoutsUi::printList(const std::string& base) {
   run([&] {
     namespace fs = std::filesystem;
     std::random_device rd;
-    const auto folder = (fs::temp_directory_path() / ("shilpi-print-" + std::to_string(rd()))).u8string();
+    const auto folder = (fs::temp_directory_path() / ("design-studio-print-" + std::to_string(rd()))).u8string();
     const link::BimColour bim = o.color == layouts::ColorMode::Grayscale ? link::BimColour::Greys
                                 : o.color == layouts::ColorMode::Black ? link::BimColour::Black : link::BimColour::AsSheet;
     std::vector<pdf::Part> parts;

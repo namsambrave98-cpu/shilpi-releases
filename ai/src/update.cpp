@@ -141,12 +141,12 @@ std::string downloadUpdate(const UpdateInfo& info, const std::filesystem::path& 
   // Only the newest download is kept.
   for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
     const std::string name = it->path().filename().string();
-    if (name.rfind("Shilpi-Setup-", 0) == 0) {
+    if (name.rfind("Design-Studio-Setup-", 0) == 0 || name.rfind("Shilpi-Setup-", 0) == 0) {
       std::error_code gone;
       fs::remove(it->path(), gone);
     }
   }
-  file = folder / ("Shilpi-Setup-" + info.version + ".exe");
+  file = folder / ("Design-Studio-Setup-" + info.version + ".exe");
   std::ofstream f(file, std::ios::binary | std::ios::trunc);
   f.write(r.body.data(), std::streamsize(r.body.size()));
   f.close();

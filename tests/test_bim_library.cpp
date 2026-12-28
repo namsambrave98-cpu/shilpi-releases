@@ -43,10 +43,10 @@ std::string boxGlb() {
 
 // A small library folder: a type pack, a profile pack and one model.
 fs::path madeLibrary(const std::string& walls) {
-  const fs::path root = fs::temp_directory_path() / "shilpi-library-test";
+  const fs::path root = fs::temp_directory_path() / "design-studio-library-test";
   fs::remove_all(root);
-  write(root / "shilpi-walls.lapintypes", walls);
-  write(root / "shilpi-steel.lapinprofiles",
+  write(root / "design-studio-walls.lapintypes", walls);
+  write(root / "design-studio-steel.lapinprofiles",
         R"({"format":"lapin-profiles","version":1,"name":"Indian steel sections","material":"steel","standard":"IS",
             "profiles":[{"name":"ISMB 100","family":"ISMB","kind":"I","h":0.1,"b":0.05,"tw":0.0047,"tf":0.007,"standard":"IS","material":"steel"},
                         {"name":"ISMB 125","family":"ISMB","kind":"I","h":0.125,"b":0.075,"tw":0.005,"tf":0.008,"standard":"IS","material":"steel"}]})");
@@ -54,7 +54,7 @@ fs::path madeLibrary(const std::string& walls) {
   write(root / "models" / "index.json",
         R"({"format":"shilpi-models","version":1,"models":[
             {"name":"Test box","category":"Living room","file":"models/living/box.glb","size":[1.0,1.0,1.0],"predefined":"NOTDEFINED",
-             "slots":{"body":"body"},"author":"Shilpi","licence":"CC0-1.0","source":"made for this test"},
+             "slots":{"body":"body"},"author":"Design Studio","licence":"CC0-1.0","source":"made for this test"},
             {"name":"Outside","category":"Living room","file":"../outside.glb"}]})");
   return root;
 }
@@ -91,7 +91,7 @@ TEST_CASE("the BIM library: its types and sections go into a real engine, once" 
   // A pack written by this engine itself.
   engine->fresh();
   json ids = json::array({wall("Library wall A", 0.23), wall("Library wall B", 0.115)});
-  const json pack = json::parse(engine->call("doc.query", json{{"name", "types.export"}, {"args", {{"ids", ids}, {"name", "Shilpi walls"}}}}.dump()));
+  const json pack = json::parse(engine->call("doc.query", json{{"name", "types.export"}, {"args", {{"ids", ids}, {"name", "Design Studio walls"}}}}.dump()));
   const fs::path root = madeLibrary(pack["text"].get<std::string>());
 
   // A project that has its own type of one of the names keeps it, and gets no second one.
@@ -119,9 +119,9 @@ TEST_CASE("the BIM library: its types and sections go into a real engine, once" 
     CHECK(list["models"][0]["name"] == "Test box");
     const json model = json::parse(engine->call("shilpi.model", json{{"file", "models/living/box.glb"}}.dump()));
     CHECK_THROWS(engine->call("shilpi.model", json{{"file", "../outside.glb"}}.dump()));
-    CHECK_THROWS(engine->call("shilpi.model", json{{"file", "shilpi-walls.lapintypes"}}.dump()));
+    CHECK_THROWS(engine->call("shilpi.model", json{{"file", "design-studio-walls.lapintypes"}}.dump()));
     // What the window then does with it, and what its furniture tool does at a click.
-    json args{{"data", model["data"]}, {"name", model["name"]}, {"licence", model["licence"]}, {"source", "Shilpi"}, {"group", model["category"]}};
+    json args{{"data", model["data"]}, {"name", model["name"]}, {"licence", model["licence"]}, {"source", "Design Studio"}, {"group", model["category"]}};
     for (const char* key : {"predefined", "size", "slots"}) args[key] = model[key];
     const json made = execute("furniture.importModel", args);
     const json type = execute("furniture.createType", {{"kind", "model"}, {"name", "Test box"}, {"spec", {{"model", made["model"]}}}});

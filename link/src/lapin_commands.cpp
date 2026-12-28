@@ -1,4 +1,4 @@
-// SendToLapin: walls, slabs and columns drawn in Shilpi become elements of the BIM model.
+// SendToLapin: walls, slabs and columns drawn in Design Studio become elements of the BIM model.
 #include <akriti/link/lapin.hpp>
 #include <akriti/link/bim_drawings.hpp>
 
@@ -181,7 +181,7 @@ void sendToLapin(CommandContext& c) {
 
   // All of it is one step on Lapin's side; a failure leaves the model as it was.
   std::vector<Sent> sent;
-  lapin->call("doc.begin", json{{"label", "Send from Shilpi"}}.dump());
+  lapin->call("doc.begin", json{{"label", "Send from Design Studio"}}.dump());
   try {
     json items = json::array();
     for (auto id : send) {
@@ -194,7 +194,7 @@ void sendToLapin(CommandContext& c) {
       s.floor = floor.name;
       // Not asReferences: classify and convert reads a wall from the solid Lapin makes of the triangles,
       // and finds no prism in the same triangles kept as a reference.
-      json args{{"data", stepOf(doc, o)}, {"name", "Shilpi.step"}};
+      json args{{"data", stepOf(doc, o)}, {"name", "Design Studio.step"}};
       if (!floor.id.empty()) args["storeyId"] = floor.id;
       const json made = execute(*lapin, "studio.importStep", std::move(args));
       if (made.contains("ids"))

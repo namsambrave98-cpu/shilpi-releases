@@ -238,7 +238,7 @@ bool ShxFile::draw(std::uint16_t number, int steps, Glyph& out) const {
 std::uint16_t ShxFile::shapeOf(char32_t c) const {
   auto first = [&](std::initializer_list<char32_t> l) -> std::uint16_t { for (char32_t q : l) if (q && q < 0x10000 && has(std::uint16_t(q))) return std::uint16_t(q); return 0; };
   const bool unicode = kind_ == Kind::Unicode && encoding_ == 0;
-  if (c == 0xD8 || c == 0x2300) c = 0x2205;                // Shilpi writes %%c as Ø
+  if (c == 0xD8 || c == 0x2300) c = 0x2205;                // Design Studio writes %%c as Ø
   // %%d %%p %%c: shapes 256 to 258, or where other fonts keep them.
   if (c == 0xB0) return unicode ? first({0xB0, 256, 127}) : first({256, 0xB0, 127});
   if (c == 0xB1) return unicode ? first({0xB1, 257, 128}) : first({257, 0xB1, 128});

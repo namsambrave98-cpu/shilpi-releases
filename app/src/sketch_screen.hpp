@@ -1,4 +1,4 @@
-// The Sketch workspace: the sketching page in share/shilpi/sketch, shown inside the window
+// The Sketch workspace: the sketching page in share/design-studio/sketch, shown inside the window
 // under the screen tabs. On Windows it runs in the system's web view (WebView2), which gives
 // the pen its pressure and tilt; elsewhere it opens in the web browser.
 #pragma once

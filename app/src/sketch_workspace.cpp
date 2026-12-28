@@ -256,7 +256,7 @@ void App::sketchPicture(const std::string& what, std::vector<std::uint8_t> rgba,
   openSketch();
   auto& page = sketchPage();
   if (!page.inWindow()) {
-    const std::string path = freePicturePath("Shilpi view to sketch on");
+    const std::string path = freePicturePath("Design Studio view to sketch on");
     if (!render::writePng(path, rgba, w, h)) return print("Sketch: the picture of the view could not be saved");
     return print("Saved the view to " + path + ". Open it in Sketch with Import, Picture.");
   }

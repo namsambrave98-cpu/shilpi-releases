@@ -52,7 +52,7 @@ Developer account. Intel Macs are not built.
 
 ## Testing a Windows build
 
-- `packaging/windows/test_setup.sh out/Shilpi-windows-x64.zip` runs install, upgrade and uninstall
+- `packaging/windows/test_setup.sh out/Design-Studio-windows-x64.zip` runs install, upgrade and uninstall
   checks in Wine (35 passed for 0.2.0).
 - Test programs land in `build/release/tests-<kind>/`; the x64 ones run under Wine.
 - Wine cannot compile the Direct3D shaders: set `AKRITI_GRAPHICS=vulkan`. Run Wine with a clean
@@ -69,10 +69,10 @@ Developer account. Intel Macs are not built.
 4. Try the draft's setups on real PCs. Note the source commit in `docs/handover/BRANCHES.md`.
 5. The owner opens the draft under Releases, keeps "Set as the latest release" ticked and "pre-release" off, and
    presses **Publish release**. It must carry both setups, both update lists, the OpenCASCADE patch (LGPL) and the
-   BIM library zip with its `.sha256` (Shilpi fetches it from its own version's release).
+   BIM library zip with its `.sha256` (Design Studio fetches it from its own version's release).
    **Installed copies trust these files:** anyone with write access here can publish an update.
 6. Installed copies read `releases/latest/download/latest.json` (or `latest-surface.json`) and offer the update
    under Help > Check for updates. Copies older than 0.3.0 need the setup once. Copies up to 0.5.1 cannot fetch a
    setup past 128 MB: their lists leave the size out (`OMIT_SIZE=1`) so that the note saying so is shown.
 
-Setup names: `Shilpi-Setup-X.Y.Z-Intel-AMD.exe`, `Shilpi-Setup-X.Y.Z-Surface.exe`.
+Setup names: `Design-Studio-Setup-X.Y.Z-Intel-AMD.exe`, `Design-Studio-Setup-X.Y.Z-Surface.exe`.

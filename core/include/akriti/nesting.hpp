@@ -1,4 +1,4 @@
-// Shilpi nesting: true-shape nesting of flat parts on sheets.
+// Design Studio nesting: true-shape nesting of flat parts on sheets.
 //
 // Parts are closed polygons with holes, so smaller parts can go inside larger
 // ones' holes. The optimiser places them greedily, then works like sparrow

@@ -387,7 +387,7 @@ std::string fingerprint(const ONX_Model& model) {
   }
   return std::to_string(count) + ":" + std::to_string(sum);
 }
-constexpr const wchar_t* kWriters[] = {L"" AK_APP_NAME, L"Akriti"};  // and the name before the rename
+constexpr const wchar_t* kWriters[] = {L"" AK_APP_NAME, L"Shilpi", L"Akriti"};  // and the names before the renames
 }  // namespace
 
 void save3dm(const Document& doc, const std::string& path, const std::map<std::string, std::string>& extras) {
@@ -418,7 +418,7 @@ std::map<std::string, std::string> read3dmExtras(const std::string& path) {
   ONX_Model model;
   if (!model.Read(path.c_str())) return {};
   const ON_wString& writer = model.m_properties.m_Application.m_application_name;
-  if (writer != kWriters[0] && writer != kWriters[1]) return {};
+  if (std::none_of(std::begin(kWriters), std::end(kWriters), [&](const wchar_t* w) { return writer == w; })) return {};
   ON_wString print;
   if (!model.GetDocumentUserString(L"Akriti.geometry", print) || utf8(print) != fingerprint(model)) return {};
   std::map<std::string, std::string> out;

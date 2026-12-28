@@ -1,4 +1,4 @@
-shilpi-rvt runs BIMCraft's Revit reader and IFC writer (https://github.com/IPedrax/BIMCraft, commit
+design-studio-rvt runs BIMCraft's Revit reader and IFC writer (https://github.com/IPedrax/BIMCraft, commit
 77029ecb9920936185e4aba80e11880d421b6b5c), unchanged. This file and LICENSE-APACHE-2.0 travel with
 every copy of the program that is given to someone. Below is BIMCraft's notice for its reader
 (crates/rvt/NOTICE).

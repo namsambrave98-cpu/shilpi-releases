@@ -1,9 +1,9 @@
-# Grasshopper with Shilpi
+# Grasshopper with Design Studio
 
-Shilpi can use Grasshopper definitions (`.gh`, `.ghx`) that run in the Rhino on the
-same computer. Their sliders and other inputs show in Shilpi, curves and surfaces
+Design Studio can use Grasshopper definitions (`.gh`, `.ghx`) that run in the Rhino on the
+same computer. Their sliders and other inputs show in Design Studio, curves and surfaces
 of the model go in, and the result stays in the model and follows every change.
-Shilpi needs no Rhino for anything else, and its own nodes work beside this.
+Design Studio needs no Rhino for anything else, and its own nodes work beside this.
 
 ## Using it
 
@@ -27,7 +27,7 @@ Shilpi needs no Rhino for anything else, and its own nodes work beside this.
 Commands: `Grasshopper`, `GrasshopperOpen <path>`, `GrasshopperPlayer <path>` (runs a file once and keeps its result as ordinary objects), `GrasshopperUse <name>`,
 `GrasshopperSet <input> <value>`, `GrasshopperInput <input>`, `GrasshopperBake`, `GrasshopperOff`.
 
-Not yet: meshes in the result (Shilpi has no mesh objects), lists of numbers as
+Not yet: meshes in the result (Design Studio has no mesh objects), lists of numbers as
 inputs, Graph Mappers and other special inputs (they stay in Grasshopper), and
 Grasshopper 2 files.
 
@@ -35,7 +35,7 @@ Grasshopper 2 files.
 
 | Route | What decides it |
 |---|---|
-| **Rhino.Inside** | Loads Rhino into Shilpi's own process. Rhino 9 on Windows on ARM is an x64 program run by Windows' emulation (Dale Fugier of McNeel, forum, October 23, 2026), and an ARM64 program such as Shilpi cannot load x64 code. |
+| **Rhino.Inside** | Loads Rhino into Design Studio's own process. Rhino 9 on Windows on ARM is an x64 program run by Windows' emulation (Dale Fugier of McNeel, forum, October 23, 2026), and an ARM64 program such as Design Studio cannot load x64 code. |
 | **Rhino.Compute / Hops** | A second, hidden Rhino. It uses the normal licence on a Windows PC, but McNeel's forum has open reports of a hidden Rhino and an open one taking the licence from each other, and of solutions coming back empty when that happens. It also cannot show the definition while it runs. |
 | **A Grasshopper plug-in of our own** | Runs in the Rhino that is already open, as any plug-in does. Plug-ins need no ARM version. One file serves Rhino 8 and 9. |
 
@@ -48,16 +48,16 @@ Rhino.Compute's own source (MIT) does.
 
 ## How the two talk
 
-`link/` in Shilpi and `tools/grasshopper/Shared` in the plug-in. Shilpi listens on
+`link/` in Design Studio and `tools/grasshopper/Shared` in the plug-in. Design Studio listens on
 127.0.0.1 only, on any free port, and only once the Grasshopper window has been opened.
-It writes `grasshopper-link.json` in the user's own Shilpi folder with the port and two keys
-made fresh each time. The plug-in shows the first key and Shilpi answers with the second, so
-neither talks to a program that cannot read this user's files. The file goes when Shilpi closes.
+It writes `grasshopper-link.json` in the user's own Design Studio folder with the port and two keys
+made fresh each time. The plug-in shows the first key and Design Studio answers with the second, so
+neither talks to a program that cannot read this user's files. The file goes when Design Studio closes.
 
 Each frame is `AKL1`, two 32-bit lengths, JSON, then bytes. Geometry is `.3dm` data written for
 Rhino 8, in millimetres one way and the Rhino file's units turned into millimetres the other way.
 
-| From Shilpi | |
+| From Design Studio | |
 |---|---|
 | `list`, `open {path}`, `watch {id}`, `unwatch {id}` | definitions |
 | `set {id, serial, inputs}` + bytes | changed inputs; objects carry the user text `akriti.input`, `akriti.index` |
@@ -85,7 +85,7 @@ message and geometry code where there is no Rhino:
     AKRITI_GH_STANDIN="dotnet <folder>/akriti-gh-standin.dll" build/linux-x64/bin/akriti_link_tests
 
 `-DAKRITI_GRASSHOPPER_PLUGIN=<path to AkritiLink.gha>` puts the plug-in in the installed folder
-(`share/shilpi/grasshopper/`), where the app looks for it.
+(`share/design-studio/grasshopper/`), where the app looks for it.
 
 What the stand-in cannot show is `AkritiLink/GrasshopperHost.cs`, the part that calls Grasshopper
 itself. `tools/grasshopper/SURFACE_TEST.md` is the check for that.

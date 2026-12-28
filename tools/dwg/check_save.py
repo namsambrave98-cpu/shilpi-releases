@@ -2,7 +2,7 @@
 """Draws nearly every kind of 2D object, saves it as DWG and DXF, opens those again and compares object by object.
 With drawings after it, each is opened, everything in it is moved, and the saved file is compared the same way.
 
-    python3 tools/dwg/check_save.py build/linux-x64/bin/shilpi-cli [drawing.dwg ...]
+    python3 tools/dwg/check_save.py build/linux-x64/bin/design-studio-cli [drawing.dwg ...]
 
 The same library writes and reads, so this shows that nothing is lost on our side, not that another program opens the file.
 """

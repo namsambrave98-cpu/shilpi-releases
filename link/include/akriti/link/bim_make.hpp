@@ -36,7 +36,7 @@ void settleBimLinks(LapinEngine& lapin, Document& doc, const BimLinkReport& repo
 // Whether the document has anything linked or a background: what BIM must be told of when opened.
 bool hasBimLinks(const Document& doc);
 
-// The IFC class Shilpi suggests for an object, from its shape.
+// The IFC class Design Studio suggests for an object, from its shape.
 std::string suggestBimClass(const Document& doc, const Object& o);
 
 // The layers chosen for the background, by full name ("Parent::Child").

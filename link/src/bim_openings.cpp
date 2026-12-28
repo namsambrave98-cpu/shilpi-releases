@@ -1,5 +1,5 @@
 // Task G (door and window families): families that cut their opening. See docs/BIM_FAMILIES.md and the plan
-// "Shilpi and BIM: how the modes should work together".
+// "Design Studio and BIM: how the modes should work together".
 #include <akriti/link/bim_openings.hpp>
 
 #include <akriti/blocks.hpp>
@@ -258,7 +258,7 @@ void refreshOpenings(LapinEngine& lapin) {
     if (!n.is_object()) continue;
     const json params = n.value("props", json::object()).value("params", json::array());
     for (auto& p : params)
-      if (textOf(p, "name") == kFamilyParam) cuts.push_back({textOf(n, "id"), {}});
+      if (textOf(p, "name") == kFamilyParam || textOf(p, "name") == kOldFamilyParam) cuts.push_back({textOf(n, "id"), {}});
   }
   cutWalls(lapin, cuts);
   dropEmptyGroups(lapin);

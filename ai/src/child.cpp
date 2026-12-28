@@ -120,7 +120,7 @@ std::unique_ptr<Child> Child::start(const std::string& program, const std::vecto
   }
   auto i = std::make_unique<Impl>();
   i->process = pi.hProcess, i->in = inWrite, i->out = outRead;
-  // Ending this one ends what it started in turn (shilpi-cli.exe starts shilpi.exe).
+  // Ending this one ends what it started in turn (design-studio-cli.exe starts design-studio.exe).
   i->job = CreateJobObjectW(nullptr, nullptr);
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
   limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;

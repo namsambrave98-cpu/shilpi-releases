@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Renamed: the program is now Design Studio (it was Shilpi). The programs are `design-studio`, `design-studio-cli` and
+  `design-studio-mcp`. Updating or running the new setup takes over an installed Shilpi: settings, shortcuts, file
+  types and AI app connections carry over, and drawings open as before. Scripts that call `shilpi-cli` need the new
+  name, and a taskbar pin needs pinning again. Earlier entries below use the name of their time.
 - Added (Windows): the BIM library's items are in BIM's own lists. Its wall, floor, door, window and other types and
   steel sections show in each tool's type list; its furniture shows in the furniture lists and the Place catalogue, and
   one comes into the project when picked. Library... is for download, update and removal.

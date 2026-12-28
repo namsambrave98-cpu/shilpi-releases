@@ -1,4 +1,4 @@
-// Puts Shilpi's connector (the -mcp program) into the settings of the AI apps on this computer, so
+// Puts Design Studio's connector (the -mcp program) into the settings of the AI apps on this computer, so
 // that nobody has to copy anything. Only ever called because the person pressed a button or typed
 // the command. Each app's file keeps everything else it holds, and a copy of it as it was before.
 //
@@ -22,9 +22,9 @@ struct AiApp {
   enum class State {
     Absent,        // not on this computer, as far as can be seen
     Free,          // there, and not connected
-    Connected,     // it starts this Shilpi's connector
-    Elsewhere,     // it starts the connector of another copy of Shilpi, or of one that has gone
-    Extension,     // Claude Desktop has Shilpi's extension, which it looks after itself
+    Connected,     // it starts this Design Studio's connector
+    Elsewhere,     // it starts the connector of another copy of Design Studio, or of one that has gone
+    Extension,     // Claude Desktop has Design Studio's extension, which it looks after itself
   };
   std::string id;      // claude-desktop, claude-code, chatgpt, cursor, vscode, gemini, lmstudio
   std::string title;   // for people
@@ -34,7 +34,7 @@ struct AiApp {
   std::vector<std::string> files;   // the settings files it reads
 };
 
-// Every app known here, with how it stands. `program` is the full path of this Shilpi's connector.
+// Every app known here, with how it stands. `program` is the full path of this Design Studio's connector.
 std::vector<AiApp> aiApps(const Places& p, const std::string& program);
 
 // Adds the connector, or points an entry that is there at this one (its other options stay).
@@ -43,8 +43,9 @@ std::vector<AiApp> aiApps(const Places& p, const std::string& program);
 bool connectApp(const Places& p, const std::string& id, const std::string& program, const std::vector<std::string>& args, std::string& why);
 bool disconnectApp(const Places& p, const std::string& id, std::string& why);
 
-// Entries that point at a Shilpi that has gone (moved or updated into another folder) are pointed
-// at this one. The person connected those before. Gives the titles of the apps that were put right.
+// Entries that point at a Design Studio that has gone (moved or updated into another folder) are pointed
+// at this one, and so are entries made under an earlier name of the program, which take the new
+// name. The person connected those before. Gives the titles of the apps that were put right.
 std::vector<std::string> mendApps(const Places& p, const std::string& program);
 
 // The folders the person chose for work without a window. They count for every connected AI app, from the

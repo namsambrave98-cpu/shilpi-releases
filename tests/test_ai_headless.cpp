@@ -1,4 +1,4 @@
-// Work without a window: headless slots, shilpi-cli serve and batch.
+// Work without a window: headless slots, design-studio-cli serve and batch.
 #include <doctest.h>
 
 #include <akriti/ai/batch.hpp>
@@ -205,7 +205,7 @@ TEST_CASE("headless: how to add it to AI apps") {
   const std::vector<std::string> args{"--files", "C:\\Jobs"};
   for (const char* app : {"claude-code", "claude-desktop", "codex", "gemini", "vscode", "cursor", "lmstudio"}) {
     CAPTURE(app);
-    CHECK(setupText(app, "C:\\S\\bin\\shilpi-mcp.exe", args).find("shilpi-mcp.exe") != std::string::npos);
+    CHECK(setupText(app, "C:\\S\\bin\\design-studio-mcp.exe", args).find("design-studio-mcp.exe") != std::string::npos);
   }
   CHECK(setupText("codex", "C:\\S\\m.exe", args).find("\"C:\\\\Jobs\"") != std::string::npos);
   CHECK(setupText("notepad", "m", {}).empty());

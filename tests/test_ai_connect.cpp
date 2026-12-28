@@ -39,8 +39,8 @@ struct Home {
     p.home = dir.generic_string();
     p.appData = (dir / "Roaming").generic_string();
     p.localAppData = (dir / "Local").generic_string();
-    write("Shilpi/bin/mcp.exe", "x");
-    program = (dir / "Shilpi/bin/mcp.exe").generic_string();
+    write("Design Studio/bin/mcp.exe", "x");
+    program = (dir / "Design Studio/bin/mcp.exe").generic_string();
   }
   ~Home() {
     std::error_code ec;
@@ -287,7 +287,7 @@ TEST_CASE("connect: ChatGPT's TOML settings") {
   CHECK(has(now, "args = [\"--files\", \"D:\\\\Jobs\"]\r\n"));
   REQUIRE(disconnectApp(h.p, "chatgpt", why));
   CHECK(h.read(".codex/config.toml") == before);
-  // One that points at a Shilpi that has gone: only its program changes, and it is put right by itself.
+  // One that points at a Design Studio that has gone: only its program changes, and it is put right by itself.
   const std::string slug = AK_APP_SLUG;
   h.write(".codex/config.toml", "[mcp_servers." + slug + "]\n  command = 'C:\\old\\mcp.exe'\nargs = [\"--slots\", \"2\"]\n[mcp_servers." + slug + ".env]\nA = \"1\"\n# next\n[z]\nq=1\n");
   CHECK(h.app("chatgpt").state == State::Elsewhere);
@@ -310,6 +310,43 @@ TEST_CASE("connect: ChatGPT's TOML settings") {
     CHECK_FALSE(connectApp(h.p, "chatgpt", h.program, {}, why));
     CHECK(h.read(".codex/config.toml") == text);
   }
+}
+
+TEST_CASE("connect: an entry made under the old name moves to the new one once its program has gone") {
+  Home h;
+  const std::string slug = AK_APP_SLUG;
+  h.write(kClaude + "/claude_desktop_config.json",
+          "{\"mcpServers\":{\"a\":{\"command\":\"npx\"},\"shilpi\":{\"command\":\"C:\\\\Programs\\\\Shilpi\\\\bin\\\\shilpi-mcp.exe\",\"args\":[\"--files\",\"D:\\\\Jobs\"]},\"z\":{\"command\":\"z\"}}}");
+  h.write(".codex/config.toml",
+          "# mine\n[mcp_servers.shilpi]\ncommand = 'C:\\Shilpi\\bin\\shilpi-mcp.exe'\nargs = [\"--slots\", \"2\"]\n[mcp_servers.shilpi.env]\nA = \"1\"\n[z]\nq=1\n");
+  // Not ours, though it has the old name: someone else's program.
+  h.write(".claude.json", "{\"mcpServers\":{\"shilpi\":{\"command\":\"node\"}}}");
+  CHECK(mendApps(h.p, h.program) == std::vector<std::string>{"Claude", "ChatGPT"});
+  const auto j = nlohmann::ordered_json::parse(h.read(kClaude + "/claude_desktop_config.json"));
+  CHECK_FALSE(j["mcpServers"].contains("shilpi"));
+  CHECK(j["mcpServers"][slug]["command"] == h.program);
+  CHECK(j["mcpServers"][slug]["args"][1] == "D:\\Jobs");
+  CHECK(std::next(j["mcpServers"].begin()).key() == slug);   // where it was
+  CHECK(h.app("claude-desktop").state == State::Connected);
+  const std::string toml = h.read(".codex/config.toml");
+  CHECK(has(toml, "[mcp_servers." + slug + "]"));
+  CHECK(has(toml, "[mcp_servers." + slug + ".env]"));
+  CHECK_FALSE(has(toml, "shilpi"));
+  CHECK(has(toml, "args = [\"--slots\", \"2\"]"));
+  CHECK(h.app("chatgpt").state == State::Connected);
+  CHECK(h.read(".claude.json") == "{\"mcpServers\":{\"shilpi\":{\"command\":\"node\"}}}");
+  CHECK(mendApps(h.p, h.program).empty());   // once is enough
+  // One already there under the new name: the old entry only goes.
+  h.write(".codex/config.toml", "[mcp_servers.akriti]\ncommand = 'C:\\A\\akriti-mcp.exe'\n[mcp_servers." + slug + "]\ncommand = " + json(h.program).dump() + "\n");
+  CHECK(mendApps(h.p, h.program) == std::vector<std::string>{"ChatGPT"});
+  CHECK_FALSE(has(h.read(".codex/config.toml"), "mcp_servers.akriti"));   // the test folder itself may say akriti
+  CHECK(h.app("chatgpt").state == State::Connected);
+  // An old program that is still there keeps its entry.
+  h.write("Old/shilpi-mcp.exe", "x");
+  const std::string kept = "[mcp_servers.shilpi]\ncommand = " + json((h.dir / "Old/shilpi-mcp.exe").generic_string()).dump() + "\n";
+  h.write(".codex/config.toml", kept);
+  CHECK(mendApps(h.p, h.program).empty());
+  CHECK(h.read(".codex/config.toml") == kept);
 }
 
 TEST_CASE("windows: two AI chats each keep to a file of their own") {

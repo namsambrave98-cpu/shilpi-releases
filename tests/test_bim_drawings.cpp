@@ -51,7 +51,7 @@ std::vector<ObjectId> onLayer(const Document& doc, const std::string& path) {
 }
 
 struct Home {
-  std::filesystem::path dir = std::filesystem::temp_directory_path() / "shilpi-bim-drawings-test";
+  std::filesystem::path dir = std::filesystem::temp_directory_path() / "design-studio-bim-drawings-test";
   Home() {
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);

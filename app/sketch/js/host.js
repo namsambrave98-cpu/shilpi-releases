@@ -1,5 +1,5 @@
 'use strict';
-/* Inside Shilpi: a frozen view of the model arrives as a new sketch to draw over. */
+/* Inside Design Studio: a frozen view of the model arrives as a new sketch to draw over. */
 async function hostView(m){try{
   const img=new Image();img.src=m.png;await img.decode();
   await saveNow(true);

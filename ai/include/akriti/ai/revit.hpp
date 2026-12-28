@@ -1,4 +1,4 @@
-// Revit files into BIM mode. The reading is done by a program of its own, shilpi-rvt (tools/rvt):
+// Revit files into BIM mode. The reading is done by a program of its own, design-studio-rvt (tools/rvt):
 // BIMCraft's reader writes the file as IFC, and Lapin, the BIM engine, takes that in. Pipes and
 // ducts that arrive as shapes are then made runs of Lapin's MEP.
 #pragma once

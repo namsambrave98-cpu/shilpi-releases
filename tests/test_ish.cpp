@@ -21,7 +21,7 @@ std::string at(const char* name) { return (std::filesystem::temp_directory_path(
 void run(Document& d, const std::string& line) { CommandSession::runLine(d, line, Plane::worldXY(), [](const std::string&) {}); }
 
 // Walls as Lapin's STEP export writes them: each product named by its element's id, name and class,
-// each solid with a colour (here Shilpi's own export, dressed up).
+// each solid with a colour (here Design Studio's own export, dressed up).
 struct Wall {
   std::string id, name, box;
 };
@@ -83,26 +83,26 @@ TEST_CASE("ish: the BIM model is kept, byte for byte, and undo leaves it alone")
   REQUIRE(d.bimModel());
   CHECK(*d.bimModel() == model);
 
-  io::exportFile(d, at("shilpi-test.ish"));
+  io::exportFile(d, at("design-studio-test.ish"));
   Document e;
-  io::importFile(e, at("shilpi-test.ish"));
+  io::importFile(e, at("design-studio-test.ish"));
   REQUIRE(e.bimModel());
   CHECK(*e.bimModel() == model);
 
   d.setBimModel("");
-  io::exportFile(d, at("shilpi-test.akr"));  // the old name still works
-  io::importFile(e, at("shilpi-test.akr"));
+  io::exportFile(d, at("design-studio-test.akr"));  // the old name still works
+  io::importFile(e, at("design-studio-test.akr"));
   CHECK_FALSE(e.bimModel());
 }
 
 TEST_CASE("ish: the BIM model shows as solids and a locked plan per storey, and is replaced") {
   Document solid;
   run(solid, "Box 0,0,0 4000,200,0 3000");
-  io::exportFile(solid, at("shilpi-test-wall.step"));
+  io::exportFile(solid, at("design-studio-test-wall.step"));
 
   Document d;
   run(d, "Line 0,0 100,0");
-  CHECK(bim::showModel(d, at("shilpi-test-wall.step"), {{"Level 1", 0}, {"Level 2", 5000}}) == 1);
+  CHECK(bim::showModel(d, at("design-studio-test-wall.step"), {{"Level 1", 0}, {"Level 2", 5000}}) == 1);
   CHECK(d.objectCount() == 6);  // the line, the wall, four plan lines of Level 1 (Level 2 cuts nothing)
   for (auto& [id, o] : d.state().objects)
     if (o->userText.count(bim::kViewKey)) CHECK(o->locked == (o->kind() == GeomKind::Curve ? 1 : 0));
@@ -113,7 +113,7 @@ TEST_CASE("ish: the BIM model shows as solids and a locked plan per storey, and 
 TEST_CASE("ish: a BIM element keeps its id, name, class, colour and floor, and only what changed is replaced") {
   const std::vector<bim::Storey> floors{{"Ground", 0}, {"First", 3500}};
   const Wall first{"w1", "North wall", "0,0,0 4000,200,0 3000"}, second{"w2", "W\\X2\\00E4\\X0\\nde", "0,2000,0 4000,2200,0 3000"};
-  const std::string two = lapinStep("shilpi-test-walls.step", {first, second});
+  const std::string two = lapinStep("design-studio-test-walls.step", {first, second});
 
   Document d;
   CHECK(bim::showModel(d, two, floors) == 2);
@@ -128,7 +128,7 @@ TEST_CASE("ish: a BIM element keeps its id, name, class, colour and floor, and o
   CHECK(int(before.at("w1")->color->r) == 255);
   CHECK(int(before.at("w1")->color->g) == 0);
   CHECK(d.isSelectable(*before.at("w1")));
-  CHECK(bim::elevationOf(d, "First") == doctest::Approx(3500));  // the model's floors are Shilpi's levels too
+  CHECK(bim::elevationOf(d, "First") == doctest::Approx(3500));  // the model's floors are Design Studio's levels too
 
   // Shown again unchanged: nothing is touched, plan lines included.
   const auto ids = d.objectIds();
@@ -138,7 +138,7 @@ TEST_CASE("ish: a BIM element keeps its id, name, class, colour and floor, and o
   CHECK(d.contentCounter() == counter);
 
   // One wall made taller: only its solid is replaced, and it stays the same object.
-  const std::string changed = lapinStep("shilpi-test-walls2.step", {first, {second.id, second.name, "0,2000,0 4000,2200,0 3400"}});
+  const std::string changed = lapinStep("design-studio-test-walls2.step", {first, {second.id, second.name, "0,2000,0 4000,2200,0 3400"}});
   CHECK(bim::showModel(d, changed, floors) == 2);
   const auto after = shownElements(d);
   CHECK(after.at("w1")->revision == before.at("w1")->revision);
@@ -146,9 +146,9 @@ TEST_CASE("ish: a BIM element keeps its id, name, class, colour and floor, and o
   CHECK(after.at("w2")->revision != before.at("w2")->revision);
 
   // Saved and opened again, the elements are the same ones.
-  io::exportFile(d, at("shilpi-test-walls.ish"));
+  io::exportFile(d, at("design-studio-test-walls.ish"));
   Document e;
-  io::importFile(e, at("shilpi-test-walls.ish"));
+  io::importFile(e, at("design-studio-test-walls.ish"));
   CHECK(bim::showModel(e, changed, floors) == 2);
   CHECK(shownElements(e).at("w1")->id == after.at("w1")->id);
   CHECK(shownElements(e).at("w2")->id == after.at("w2")->id);
@@ -160,7 +160,7 @@ TEST_CASE("ish: a BIM element keeps its id, name, class, colour and floor, and o
 }
 
 TEST_CASE("ish: Lapin's plan offered for a floor is drawn though the solids are the same") {
-  const std::string one = lapinStep("shilpi-test-offer.step", {{"w1", "North wall", "0,0,0 4000,200,0 3000"}});
+  const std::string one = lapinStep("design-studio-test-offer.step", {{"w1", "North wall", "0,0,0 4000,200,0 3000"}});
   Document d;
   CHECK(bim::showModel(d, one, {{"Ground", 0}}) == 1);
   bim::offerPlan("Ground", "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n9000\n21\n0\n0\nENDSEC\n0\nEOF\n");
@@ -174,7 +174,7 @@ TEST_CASE("ish: Lapin's plan offered for a floor is drawn though the solids are 
 }
 
 TEST_CASE("ish: an object sent to BIM and still on show is not shown a second time") {
-  const std::string two = lapinStep("shilpi-test-own.step", {{"w1", "North wall", "0,0,0 4000,200,0 3000"}, {"w2", "South wall", "0,2000,0 4000,2200,0 3000"}});
+  const std::string two = lapinStep("design-studio-test-own.step", {{"w1", "North wall", "0,0,0 4000,200,0 3000"}, {"w2", "South wall", "0,2000,0 4000,2200,0 3000"}});
   Document d;
   run(d, "Box 0,0,0 4000,200,0 3000");
   const ObjectId own = d.objectIds().back();

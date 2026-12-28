@@ -1,4 +1,4 @@
-// The calls Shilpi makes to Lapin's engine, and keeping the BIM model in step with it.
+// The calls Design Studio makes to Lapin's engine, and keeping the BIM model in step with it.
 #include <akriti/link/lapin.hpp>
 
 #include <nlohmann/json.hpp>
@@ -109,7 +109,7 @@ void LapinEngine::save(const std::string& file) { d_->call("project.save", {{"pa
 int LapinEngine::exportStep(const std::string& file) { return d_->call("project.exportStep", {{"path", file}}).value("solids", 0); }
 
 std::string LapinEngine::importIfc(const std::string& bytes, std::vector<std::string>& notes) {
-  const json r = d_->call("project.importIfc", {{"data", base64(bytes.data(), bytes.size())}, {"name", "Shilpi.ifc"}, {"mode", "auto"}, {"group", false}});
+  const json r = d_->call("project.importIfc", {{"data", base64(bytes.data(), bytes.size())}, {"name", "Design Studio.ifc"}, {"mode", "auto"}, {"group", false}});
   if (r.contains("notes") && r["notes"].is_array())
     for (auto& n : r["notes"])
       if (n.is_string() && notes.size() < 3) notes.push_back(n.get<std::string>());

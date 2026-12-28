@@ -617,7 +617,7 @@ bool App::moreCommand(const std::string& line) {
     return optionsAt(h == "gumballsettings" ? "Gumball" : page.empty() ? (document ? "Units" : "") : optionsPageFor(page)), true;
   }
   if (h == "newwindow") {
-    // A second Shilpi beside this one, for another file: each window is a program of its own.
+    // A second Design Studio beside this one, for another file: each window is a program of its own.
     std::string why;
     if (!proc::launch(proc::ownProgram(), why)) return say("Another window could not be opened: " + why);
     return true;
@@ -707,7 +707,7 @@ bool App::moreCommand(const std::string& line) {
     }
     if (h == "new" && !rest.empty()) {
       fs::path t = templateFolder() / (rest + ".ish");
-      if (std::error_code none; !fs::exists(t, none)) t.replace_extension(".akr");  // saved by an earlier Shilpi
+      if (std::error_code none; !fs::exists(t, none)) t.replace_extension(".akr");  // saved by an earlier Design Studio
       if (!fs::exists(t)) return say("No template called " + rest);
       askThen([this, t] { startNew(), startFrom(t); });
       return true;

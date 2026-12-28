@@ -1,13 +1,13 @@
-Shilpi for Windows on ARM64 (test build)
+Design Studio for Windows on ARM64 (test build)
 ========================================
 
 This build runs natively on ARM64 Windows PCs such as the Surface Pro 11
 (Snapdragon X). The folder runs as it is; nothing needs installing.
 
-1. Unzip the whole folder somewhere you can write to, for example Documents\Shilpi.
-2. Open bin\shilpi.exe. Windows may warn that the app is from an unknown
+1. Unzip the whole folder somewhere you can write to, for example Documents\Design Studio.
+2. Open bin\design-studio.exe. Windows may warn that the app is from an unknown
    publisher, because this test build is not signed. Choose "More info", then "Run anyway".
-   Shilpi was called Akriti until now; your files, settings and shortcuts carry over.
+   Design Studio was called Shilpi until now (and Akriti before that); your files, settings and shortcuts carry over.
 3. This is version 0.6.1. The app has four screens, chosen at the top right: Draft 2D,
    Model 3D, BIM and Sketch. Changed since 0.2.0:
    - Scaling in one direction keeps flat faces flat.
@@ -26,22 +26,22 @@ This build runs natively on ARM64 Windows PCs such as the Surface Pro 11
    Middle-click opens the radial menu. The Sheets tab makes drawing sheets and exports a PDF.
 
 Quick checks from a Command Prompt in the bin folder:
-  shilpi-cli.exe run ..\share\shilpi\examples\cabinet.txt -o cabinet.3dm
+  design-studio-cli.exe run ..\share\design-studio\examples\cabinet.txt -o cabinet.3dm
                               builds the example cabinet and saves it for Rhino
 
 This build was cross-compiled with llvm-mingw. Graphics go through WebGPU on
 Direct3D 12 (wgpu-native built for ARM64). Python scripting is not in this
 build yet.
 
-Graphics: Shilpi uses Direct3D 12 and falls back to Vulkan if Direct3D 12 finds no
+Graphics: Design Studio uses Direct3D 12 and falls back to Vulkan if Direct3D 12 finds no
 graphics card. To choose, set AKRITI_GRAPHICS=vulkan (or dx12) before starting it.
 
-Licences: Shilpi is Apache 2.0. OpenCASCADE is LGPL 2.1 with an exception
-(texts in share\shilpi\licenses); its source is at
+Licences: Design Studio is Apache 2.0. OpenCASCADE is LGPL 2.1 with an exception
+(texts in share\design-studio\licenses); its source is at
 https://github.com/Open-Cascade-SAS/OCCT (tag V8_0_0), built with the small patch
-in Shilpi's cmake/patches folder. wgpu-native is MIT or Apache 2.0; the LLVM C++
+in Design Studio's cmake/patches folder. wgpu-native is MIT or Apache 2.0; the LLVM C++
 runtime (libc++, libunwind) is Apache 2.0 with LLVM exceptions. Other parts are
-listed in share\shilpi\THIRD_PARTY_LICENSES.md.
-The DWG part (bin\shilpi-dwg.exe) is built on ACadSharp and the .NET runtime, both MIT, and PdfPig, Apache 2.0
-(texts in share\shilpi\licenses). Keep it in the same folder as shilpi.exe.
-Scripts for AI apps run in QuickJS-ng, MIT (text in share\shilpi\licenses).
+listed in share\design-studio\THIRD_PARTY_LICENSES.md.
+The DWG part (bin\design-studio-dwg.exe) is built on ACadSharp and the .NET runtime, both MIT, and PdfPig, Apache 2.0
+(texts in share\design-studio\licenses). Keep it in the same folder as design-studio.exe.
+Scripts for AI apps run in QuickJS-ng, MIT (text in share\design-studio\licenses).

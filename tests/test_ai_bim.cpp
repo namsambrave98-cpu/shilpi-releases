@@ -71,7 +71,7 @@ TEST_CASE("BIM in a script: walls and a door, one undo, saved in the .ish file" 
   CHECK(*h.doc().bimModel() == one);
   CHECK(run(t, "bim.objects({class:'IfcDoor'}).length")["result"] == 0);
 
-  const fs::path dir = fs::temp_directory_path() / "shilpi-ai-bim";
+  const fs::path dir = fs::temp_directory_path() / "design-studio-ai-bim";
   fs::create_directories(dir);
   h.write((dir / "house.ish").string());
   Headless again;
@@ -87,7 +87,7 @@ TEST_CASE("BIM in a script: walls and a door, one undo, saved in the .ish file" 
   fs::remove_all(dir, ec);
 }
 
-TEST_CASE("BIM from Shilpi's own objects, and only looking" * doctest::skip(noEngine())) {
+TEST_CASE("BIM from Design Studio's own objects, and only looking" * doctest::skip(noEngine())) {
   Slot h;
   ToolBox t(h);
   const json r = run(t, "const b = cad.Box([0,0,0],[4000,200],3000); b.layer = 'Walls'; cad.IfcClass([b], 'IfcWall'); cad.SendToLapin(); return bim.model()");

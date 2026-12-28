@@ -15,7 +15,7 @@ index 054d71d97..89136de4e 100644
                  // whose commands hold the queue); what the script does comes back through its own connection as ordinary calls.
                  // Stage 3: a connection of the Script panel's own Python (lapinbim.Lapin() in a script) shows its kernel's token and joins its
                  // run's step; any other token, or none, is refused and the connection stays its own (refused while a step is open, as ever).
-+                // Shilpi (the program this add-on is built for) has a BIM library on this computer: see ShilpiLibrary.
++                // Design Studio (the program this add-on is built for) has a BIM library on this computer: see ShilpiLibrary.
 +                case "shilpi.library":
 +                    if (caller.Remote) throw new CommandException("Only the host can do that.");
 +                    ShilpiLibrary.Folder = (string?)p["folder"] ?? "";
@@ -46,7 +46,7 @@ index 000000000..469641994
 +namespace Lapin.Host;
 +
 +/// <summary>
-+/// Shilpi (the program this add-on is built for) has a library of furniture models in a folder of this computer:
++/// Design Studio (the program this add-on is built for) has a library of furniture models in a folder of this computer:
 +/// models/index.json there lists them. This computer's windows list them beside the project's own types and take one
 +/// into the project only when it is picked, so that project files stay small.
 +/// </summary>
@@ -155,7 +155,7 @@ index 4c717c4b5..e19a9d2a5 100644
      ...models.map((m): PlaceEntry => ({ key: `furnitureModel:${m.id}`, name: m.thumbnail ? t(m.name) : m.name, group: t(m.group), about: modelSize(m),
        thumb: m.thumbnail ? <img src={thumbnailUrl(m)} alt="" loading="lazy" width={40} height={40} /> : <Shapes size={26} strokeWidth={1.3} />,
        place: () => placeModel(m) })),
-+    // Shilpi's BIM library: brought into the project when picked.
++    // Design Studio's BIM library: brought into the project when picked.
 +    ...library.map((m): PlaceEntry => ({ key: `libraryModel:${m.file}`, name: m.name, group: `Library: ${m.category}`,
 +      about: m.size ? m.size.map((x) => Math.round(x * 1000)).join(' × ') + ' mm' : undefined, thumb: <Shapes size={26} strokeWidth={1.3} />,
 +      place: async () => { if (await takeLibraryModel(m) && useUi.getState().tool !== place.id) activate(place); } })),
@@ -169,8 +169,8 @@ index 000000000..580fce20d
 +++ b/ui/src/modules/furniture/shilpiLibrary.tsx
 @@ -0,0 +1,109 @@
 +/**
-+ * Shilpi's BIM library: its furniture models, listed beside the project's own types (in each kind's type list and in
-+ * the Place catalogue) and brought into the project only when picked. Shilpi tells the engine where the library is
++ * Design Studio's BIM library: its furniture models, listed beside the project's own types (in each kind's type list and in
++ * the Place catalogue) and brought into the project only when picked. Design Studio tells the engine where the library is
 + * (shilpi.library); the engine hands out the list, and one model at a time (shilpi.models, shilpi.model).
 + */
 +import { useEffect, type SelectHTMLAttributes } from 'react';

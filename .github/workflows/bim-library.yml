@@ -1,4 +1,4 @@
-# Shilpi BIM Library (library/): checks every item's licence, then builds the packs with the same Lapin
+# Design Studio BIM Library (library/): checks every item's licence, then builds the packs with the same Lapin
 # engine the add-on uses and reads each back. The packs are the run's artifact. Nothing is published.
 name: BIM library
 
@@ -43,11 +43,11 @@ jobs:
       - name: One zip and its SHA-256, the files the app downloads
         run: |
           mkdir out
-          (cd dist && zip -q -r -9 ../out/Shilpi-BIM-library.zip .)
-          (cd out && sha256sum Shilpi-BIM-library.zip > Shilpi-BIM-library.zip.sha256)
+          (cd dist && zip -q -r -9 ../out/Design-Studio-BIM-library.zip .)
+          (cd out && sha256sum Design-Studio-BIM-library.zip > Design-Studio-BIM-library.zip.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: Shilpi-BIM-library
+          name: Design-Studio-BIM-library
           path: out/*
 
   setup:
@@ -58,27 +58,27 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Shilpi-BIM-library
+          name: Design-Studio-BIM-library
           path: out
       - name: Setup file for PCs without a connection
         shell: pwsh
         run: |
           New-Item -ItemType Directory unpacked | Out-Null
           # Windows' own tar, as the app uses to unpack the zip.
-          & "$env:SystemRoot\System32\tar.exe" -xf out\Shilpi-BIM-library.zip -C unpacked
+          & "$env:SystemRoot\System32\tar.exe" -xf out\Design-Studio-BIM-library.zip -C unpacked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 "/DFILES=$PWD\unpacked" "/DOUT=$PWD\Shilpi-BIM-Library-Setup.exe" packaging\windows\bim-library.nsi
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 "/DFILES=$PWD\unpacked" "/DOUT=$PWD\Design-Studio-BIM-Library-Setup.exe" packaging\windows\bim-library.nsi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install it and take it out again
         shell: pwsh
         run: |
-          $shilpi = "$env:RUNNER_TEMP\Shilpi"
-          New-Item -ItemType Directory "$shilpi\bin" | Out-Null
-          Set-Content "$shilpi\bin\Shilpi.exe" "stand-in"
-          $p = Start-Process .\Shilpi-BIM-Library-Setup.exe -ArgumentList "/S", "/D=$shilpi" -Wait -PassThru
+          $studio = "$env:RUNNER_TEMP\Design Studio"
+          New-Item -ItemType Directory "$studio\bin" | Out-Null
+          Set-Content "$studio\bin\Design Studio.exe" "stand-in"
+          $p = Start-Process .\Design-Studio-BIM-Library-Setup.exe -ArgumentList "/S", "/D=$studio" -Wait -PassThru
           if ($p.ExitCode) { throw "setup ended with $($p.ExitCode)" }
-          $put = "$shilpi\bim-library"
-          foreach ($f in "CREDITS.md", "CREDITS-models.md", "models\index.json", "shilpi-walls.lapintypes", "Uninstall.exe") {
+          $put = "$studio\bim-library"
+          foreach ($f in "CREDITS.md", "CREDITS-models.md", "models\index.json", "design-studio-walls.lapintypes", "Uninstall.exe") {
             if (-not (Test-Path "$put\$f")) { throw "$f was not installed" }
           }
           $n = (Get-ChildItem "$put\models" -Recurse -Filter *.glb).Count
@@ -88,9 +88,9 @@ jobs:
           if ($p.ExitCode) { throw "uninstall ended with $($p.ExitCode)" }
           $left = Get-ChildItem $put -Recurse -ErrorAction SilentlyContinue | Where-Object Name -ne "Uninstall.exe"
           if ($left) { throw "left behind: $($left.Name -join ', ')" }
-          if (-not (Test-Path "$shilpi\bin\Shilpi.exe")) { throw "Shilpi itself was touched" }
+          if (-not (Test-Path "$studio\bin\Design Studio.exe")) { throw "Design Studio itself was touched" }
           "removed cleanly"
       - uses: actions/upload-artifact@v4
         with:
-          name: Shilpi-BIM-library-setup
-          path: Shilpi-BIM-Library-Setup.exe
+          name: Design-Studio-BIM-library-setup
+          path: Design-Studio-BIM-Library-Setup.exe

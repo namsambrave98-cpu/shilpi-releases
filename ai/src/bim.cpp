@@ -173,7 +173,7 @@ std::unique_ptr<BimEngine> BimEngine::start() {
   if (folder.empty()) throw std::runtime_error("the BIM add-on is not installed: in " AK_APP_NAME ", open the BIM screen and install it");
   std::unique_ptr<BimEngine> e(new BimEngine);
   std::random_device rd;
-  e->run_->work = fs::temp_directory_path() / ("shilpi-bim-" + std::to_string(rd()) + std::to_string(rd()));
+  e->run_->work = fs::temp_directory_path() / ("design-studio-bim-" + std::to_string(rd()) + std::to_string(rd()));
   fs::create_directories(e->run_->work / "user");
 #if defined(_WIN32)
   const int pid = _getpid();

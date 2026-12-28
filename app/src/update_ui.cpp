@@ -107,7 +107,7 @@ void Updates::draw(const std::function<void()>& restart) {
   ImGui::SetNextWindowSizeConstraints({380 * s, 0}, {380 * s, FLT_MAX});
   ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
   if (ImGui::Begin("Updates", &show_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::Text("You have Shilpi %s.", AKRITI_APP_VERSION);
+    ImGui::Text("You have Design Studio %s.", AKRITI_APP_VERSION);
     if (url_.empty()) {
       ImGui::TextWrapped("This copy has no update address yet, so it cannot look for newer versions.");
     } else if (!job_) {
@@ -121,7 +121,7 @@ void Updates::draw(const std::function<void()>& restart) {
       ImGui::TextUnformatted("That is the newest version.");
       if (ImGui::Button("Check again")) job_.reset(), look();
     } else {
-      ImGui::Text("Shilpi %s is ready.", job_->info.version.c_str());
+      ImGui::Text("Design Studio %s is ready.", job_->info.version.c_str());
       if (!job_->info.notes.empty()) {
         ImGui::Separator();
         ImGui::TextWrapped("%s", job_->info.notes.c_str());
@@ -132,12 +132,12 @@ void Updates::draw(const std::function<void()>& restart) {
       } else if (job_->what == Job::Look) {
         if (ImGui::Button("Download")) fetch();
       } else {
-        ImGui::TextWrapped("Downloaded. Shilpi will ask about unsaved work, close, update and open again.");
+        ImGui::TextWrapped("Downloaded. Design Studio will ask about unsaved work, close, update and open again.");
         if (ImGui::Button("Update and restart")) restart();
       }
     }
     ImGui::Separator();
-    if (ImGui::Checkbox("Check when Shilpi starts (once a day)", &atStart_)) save();
+    if (ImGui::Checkbox("Check when Design Studio starts (once a day)", &atStart_)) save();
   }
   ImGui::End();
 }

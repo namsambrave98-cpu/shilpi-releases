@@ -157,7 +157,7 @@ sealed class Reader {
     try { if (b.SortEntitiesTable != null) return b.GetSortedEntities().ToList(); } catch (Exception) { }
     return b.Entities;
   }
-  // A table that Shilpi saved as one.
+  // A table that Design Studio saved as one.
   public static TableEntity Cells(Entity e) => e is TableEntity t && t.Block != null && t.Rotation == 0 && t.ExtendedData.TryGet(App, out var x) && x.Records.OfType<ACadSharp.XData.ExtendedDataString>().Any(q => q.Value == "table") ? t : null;
   public List<Rec> Records(BlockRecord b, string space) {
     var list = new List<Rec>();
@@ -667,7 +667,7 @@ sealed class Reader {
     return r;
   }
 
-  // The note at the end of a leader that Shilpi drew: one object there, two in the file.
+  // The note at the end of a leader that Design Studio drew: one object there, two in the file.
   Dictionary<Entity, Leader> notes;
   public static MText Note(Leader l) {
     if (l.Document == null || l.Vertices.Count == 0 || !l.ExtendedData.TryGet(App, out var x) || !x.Records.OfType<ACadSharp.XData.ExtendedDataString>().Any(q => q.Value == "note")) return null;

@@ -1,5 +1,5 @@
 // The tools' drawings in the hand of the Sketch screen, one for each (see icon_art.hpp, and pathDrawing in icon_art.cpp for
-// the letters). They are drawn for Shilpi; the ones marked "Sketch" are that screen's own.
+// the letters). They are drawn for Design Studio; the ones marked "Sketch" are that screen's own.
 #include "icon_art.hpp"
 
 #include <unordered_map>
