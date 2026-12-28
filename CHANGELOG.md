@@ -1,5 +1,12 @@
 # Changes
 
+## Not yet released
+- The cursor on the Model screen is as in Rhino: the arrow, then a small open cross while a point is picked. The lines
+  right across the view are off until you turn them on (`Crosshair`).
+- Previews of curved shapes show their isocurves (a sphere showed as one arc).
+- Pipe: the radius can be shown with the mouse, with the pipe previewed.
+- Add guide has an icon.
+
 ## 0.6.2 (28 Dec 2026)
 - Sculpt: has its own tab and screen: brush families with new icons down the left, the brush and mesh tools along the
   top, and the sculpt panel on the whole right side. F and Shift+F drag the size and strength; Shift+W shows the faces.

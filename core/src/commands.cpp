@@ -1508,7 +1508,7 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
       if (!v || refusesNumber(*in, *v)) return status_;
       refPoint_.reset();
       // A fixed list of prompts goes on measuring from its last point (the centre), not from this click.
-      if (in->measure == InputSpec::Measure::Distance && def_->next) lastPoint_ = p;
+      if (in->measure == InputSpec::Measure::Distance && def_->next && !in->fromAlone) lastPoint_ = p;
       store(*v);
       return advance();
     }
@@ -1592,15 +1592,15 @@ std::optional<std::pair<Vec3, Vec3>> CommandSession::faceLine() const {
 bool CommandSession::takesClick() const {
   auto* in = currentInput();
   if (!in) return false;
-  return in->kind == InputKind::Point || (in->kind == InputKind::Number && !in->typedOnly && (lastPoint_ || faceLine()));
+  return in->kind == InputKind::Point || (in->kind == InputKind::Number && !in->typedOnly && (lastPoint_ || faceLine() || (in->fromAlone && in->from)));
 }
 
 std::optional<double> CommandSession::measured(const Vec3& p) const {
   auto* in = currentInput();
   if (!in || in->kind != InputKind::Number || in->typedOnly) return std::nullopt;
   if (const auto line = faceLine()) return (p - line->first).dot(line->second);
-  if (!lastPoint_) return std::nullopt;
-  if (in->measure == InputSpec::Measure::Distance) return (p - in->from.value_or(*lastPoint_)).length() * in->clickScale;
+  if (!lastPoint_ && !(in->fromAlone && in->from)) return std::nullopt;
+  if (in->measure == InputSpec::Measure::Distance) return (p - (in->from ? *in->from : *lastPoint_)).length() * in->clickScale;
   if (in->measure == InputSpec::Measure::OffAxis) {
     std::vector<Vec3> at;
     for (std::size_t i = 0; i < index_ && i < values_.size(); ++i)
