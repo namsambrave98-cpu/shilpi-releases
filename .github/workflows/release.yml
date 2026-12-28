@@ -11,7 +11,7 @@ permissions:
 
 env:
   REF: release/0.6.2            # what is built; the release's tag goes there
-  MAC_RUN: '52250229961'        # Mac app: the disk image
+  MAC_RUN: '52265630422'        # Mac app: the disk image (left out if that run made none)
   LIBRARY_RUN: '52250227172'    # BIM library: the zip the Library button fetches
   GH_TOKEN: ${{ github.token }}
 
@@ -35,7 +35,7 @@ jobs:
       - name: Gather the other files
         run: |
           get() { gh run download "$1" -R "$GITHUB_REPOSITORY" -n "$2" -D files; }
-          get "$MAC_RUN" Design-Studio-Mac-AppleSilicon
+          get "$MAC_RUN" Design-Studio-Mac-AppleSilicon || echo "::warning::No Mac disk image in this release."
           get "$LIBRARY_RUN" Design-Studio-BIM-library
           cp cmake/patches/occt_v8_0_0_mingw_arm64.patch files/
           ls -l files
@@ -47,7 +47,7 @@ jobs:
             echo "$(jq -r .sha256 $list)  $exe" | sha256sum -c -
           done
           sha256sum -c Design-Studio-BIM-library.zip.sha256
-          sha256sum -c ./*.dmg.sha256
+          if ls ./*.dmg >/dev/null 2>&1; then sha256sum -c ./*.dmg.sha256; fi
       - name: Make the draft
         run: |
           version=$(sed -n '/^project(/,/)/s/^ *VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
