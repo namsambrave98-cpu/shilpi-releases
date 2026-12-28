@@ -778,7 +778,7 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
           const ObjectId face = s.face;
           ppCancel();
           ppPushPull(face, s.lastPush, s.keep);
-        } else if ((down && moved <= 8 * uiPx() && std::abs(s.value) > 1e-6) || dragEnd) {
+        } else if ((down || dragEnd) && std::abs(s.value) > 1e-6) {
           const ObjectId face = s.face;
           const double d = s.value;
           ppCancel();

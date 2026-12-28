@@ -493,7 +493,7 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
       const bool upright = edge == Edge::Left || edge == Edge::Right;
       // The named layout: the ribbon at the top and names on the left; what the user docks elsewhere is as in the classic one.
       const bool ribboned = l.named && edge == Edge::Top, column = l.named && edge == Edge::Left;
-      const float thick = ribboned ? strip + 104 * u : column ? l.side * u : upright ? 2 * std::min(b, 32 * u) + 10 * u : strip + b + 8 * u;
+      const float thick = ribboned ? strip + 104 * u : column ? (pushPulling() ? std::max(l.side, 134.f) : l.side) * u : upright ? 2 * std::min(b, 32 * u) + 10 * u : strip + b + 8 * u;
       ImVec2 pos, size;
       if (edge == Edge::Top) pos = {at.x, at.y}, size = {at.z - at.x, thick}, at.y += thick;
       else if (edge == Edge::Bottom) at.w -= thick, pos = {at.x, at.w}, size = {at.z - at.x, thick};
