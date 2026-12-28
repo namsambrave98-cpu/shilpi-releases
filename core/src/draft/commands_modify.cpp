@@ -322,7 +322,10 @@ Task<> trimExtend(Session& s, bool trim) {
   const std::string verb = trim ? "trim" : "extend";
   s.print(std::string("Current settings: Projection=UCS, Edge=") + (edge ? "Extend" : "None"));
   s.print(trim ? "Select cutting edges ..." : "Select boundary edges ...");
-  auto edges = co_await s.select("Select objects or <select all>");
+  s.takeQuick();   // one left over from a command that was cancelled
+  auto edges = co_await s.select("Select objects or <select all>", true, true);
+  const auto quick = s.takeQuick();
+  if (quick) std::erase(edges, quick->first);
   const bool all = edges.empty();
   struct Step { Ids made; std::vector<Entity> gone; Id changed = 0; std::optional<Entity> before; };
   std::vector<Step> steps;
@@ -407,9 +410,17 @@ Task<> trimExtend(Session& s, bool trim) {
     } else if (auto r = extendTo(*e, c, cs, edge)) out.push_back(*r);
   };
 
+  if (quick && s.db.editable(quick->first)) {
+    Step st;
+    if (act(quick->first, quick->second, trim, st)) steps.push_back(st);
+    else s.print(trim ? "Object does not intersect an edge." : "No edge in that direction.");
+  }
+  s.tookAll = all && steps.empty();
+
   for (;;) {
     Reply r = co_await s.askEntity(trim ? "Select object to trim or shift-select to extend" : "Select object to extend or shift-select to trim",
                                    {"Fence", "Crossing", "Project", "Edge", "eRase", "Undo"}, true, "", hover);
+    s.tookAll = false;
     if (r.kind == Reply::Enter) co_return;
     if (r.key("Undo")) {
       if (steps.empty()) { s.print("Command has been completely undone."); continue; }

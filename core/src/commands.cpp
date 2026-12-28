@@ -683,8 +683,11 @@ CommandSession::Status CommandSession::start(const std::string& line) {
     status_ = Status::Failed;
     return status_;
   }
+  if (status_ == Status::Collecting) joinApplied();
   def_ = def;
   lastName_ = def->name;
+  memory_.clear(), memorySteps_.clear(), refusedWhy_.clear();
+  shift_ = false;
   values_.assign(def->next ? 0 : def->inputs.size(), std::monostate{});
   keys_.clear();
   options_.clear();
@@ -718,6 +721,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
     return (!t.empty() && t[0] == '#') || l == "all" || l == "last" || l == "sel" || l == "selected";
   };
   bool namesObjects = args.size() > 1 && looksLikeObjects(args[1]);
+  if (first && first->orPoint && args.size() > 1 && parsePoint(args[1], cplane, anchor_, doc_.state().units)) namesObjects = true;
   if (!namesObjects && first && first->kind == InputKind::Objects && !first->fresh && !doc_.selection().empty()) {
     // In the order they were picked. A prompt for one object takes the first that fits and leaves the
     // rest to the object prompts after it: the rail, then the profile.
@@ -729,7 +733,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
       const std::size_t one = std::size_t(std::max(1, first->minCount));
       const bool some = !first->repeat && take.size() > one;
       if (some) take.resize(one);
-      if ((int)take.size() < first->minCount || (again && take.empty())) break;
+      if ((int)take.size() < first->minCount || ((again || first->quick) && take.empty())) break;
       if (again && def->next && !first->options.empty()) {
         // Not the last answer: its options (a radius) could not be set any more.
         repeatObjects_ = take;
@@ -911,6 +915,10 @@ bool CommandSession::pressOption(const std::string& name) {
   for (auto& o : in->options) {
     if (lower(o.name) != lower(name)) continue;
     if (o.kind == OptionSpec::Action) {
+      if (lower(o.name) == "undo" && in->apply) {
+        takeBackApplied();
+        return true;
+      }
       if (lower(o.name) == "undo" && !repeatPoints_.empty()) {
         repeatPoints_.pop_back();
         lastPoint_ = repeatPoints_.empty() ? std::optional<Vec3>{} : std::optional<Vec3>{repeatPoints_.back()};
@@ -1238,6 +1246,10 @@ CommandSession::Status CommandSession::feedToken(const std::string& typed) {
     refreshStep();
     return status_;
   }
+  if ((lt == "undo" || lt == "u") && in->apply) {
+    takeBackApplied();
+    return status_;
+  }
   if (wordToken(tok) || optionToken(tok)) return status_;
   in = currentInput();
   if (!in) return status_;
@@ -1334,6 +1346,22 @@ CommandSession::Status CommandSession::feedToken(const std::string& typed) {
       return status_;
     }
     case InputKind::Objects: {
+      if (in->orPoint && repeatObjects_.empty()) {
+        // A typed point, or #5@x,y,z, where the prompt takes one instead of objects.
+        std::string at = tok;
+        ObjectId on = kNoObject;
+        if (const auto a = tok.find('@'); tok[0] == '#' && a != std::string::npos) {
+          on = std::strtoull(tok.c_str() + 1, nullptr, 10);
+          at = tok.substr(a + 1);
+        }
+        if (tok[0] != '#' || on != kNoObject)
+          if (const auto p = parsePoint(at, cplane, lastPoint_, doc_.state().units); p && at.find(',') != std::string::npos) {
+            if (on != kNoObject) pickedAt(on, *p), options_[pointKey(answered(), 0)] = std::to_string(on);
+            lastPoint_ = *p;
+            store(*p);
+            return status_;
+          }
+      }
       bool objectToken = tok[0] == '#' || lt == "all" || lt == "last" || lt == "selected" || lt == "sel";
       if (double v; !in->numberOption.empty() && repeatObjects_.empty() && tok[0] != '#' && parseLengthText(tok, doc_.state().units, v)) {
         if (v <= 0) say(in->numberOption + " must be more than zero");
@@ -1344,7 +1372,8 @@ CommandSession::Status CommandSession::feedToken(const std::string& typed) {
           const std::size_t comma = names.find(',');
           setOption(names.substr(0, comma), plainNumber(v));
           if (comma != std::string::npos) setOption(names.substr(comma + 1), plainNumber(v));
-          say((comma == std::string::npos ? names + " is " : std::string("Both distances are ")) + tok + (edges ? ". Now pick the edges, then Enter." : ". Now pick the curves."));
+          const bool picksNext = in->quick;   // Extend's typed length: no edges to pick, straight to the curves
+          say((comma == std::string::npos ? names + " is " : std::string("Both distances are ")) + tok + (edges && !picksNext ? ". Now pick the edges, then Enter." : ". Now pick the curves."));
         }
         return status_;
       }
@@ -1515,6 +1544,7 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
     return status_;
   }
   lastPoint_ = p;
+  if (in->apply) return applyPoint(p);
   // The object it was clicked on, or none for a point typed in the place of one taken back.
   const std::string on = pointKey(answered(), in->repeat ? repeatPoints_.size() : 0);
   if (pointOn_ != kNoObject) options_[on] = std::to_string(pointOn_);
@@ -1692,6 +1722,17 @@ CommandSession::Status CommandSession::enter() {
     wantOption_.clear();
     return status_;
   }
+  if (in->apply) {
+    joinApplied();
+    // A script whose every pick failed has failed; at the screen each one was said as it happened.
+    status_ = scripted_ && memorySteps_.empty() && !refusedWhy_.empty() ? Status::Failed : Status::Done;
+    if (status_ == Status::Failed) say(def_->name + ": " + refusedWhy_);
+    if (!scripted_ && !replaying_)
+      for (auto& [k, v] : options_)
+        if (k[0] != '\x01') rememberedOptions()[def_->name][k] = v;
+    step_.reset();
+    return status_;
+  }
   if (in->repeat && in->kind == InputKind::Point) {
     if ((int)repeatPoints_.size() < in->minCount) {
       say("Need at least " + std::to_string(in->minCount) + " points");
@@ -1734,7 +1775,10 @@ CommandSession::Status CommandSession::cancel() {
       wantOption_.clear();
       return enter();
     }
-  if (status_ == Status::Collecting) say("Cancelled");
+  if (status_ == Status::Collecting) {
+    joinApplied();   // what was done click by click stays done, as in Rhino
+    say("Cancelled");
+  }
   status_ = Status::Cancelled;
   repeatPoints_.clear();
   repeatObjects_.clear();
@@ -1742,6 +1786,94 @@ CommandSession::Status CommandSession::cancel() {
   wantOption_.clear();
   mod_ = {}, filterNext_ = filterHave_ = 0;
   return status_;
+}
+
+// CreaseSplitting: surfaces with a fold inside come apart there.
+void CommandSession::splitCreases(const std::vector<ObjectId>& made) {
+  auto it = doc_.state().notes.find("crease.splitting");
+  if (it == doc_.state().notes.end() || it->second != "Yes") return;
+  for (auto id : made)
+    if (auto o = doc_.get(id); o && !o->subd && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)) {
+      Object q = *o;
+      if (splitAtFolds(q.shape)) q.names = nameFresh(q.shape, nextTag("fold")), doc_.replace(id, q);
+    }
+}
+
+CommandSession::Status CommandSession::applyPoint(const Vec3& p) {
+  const InputSpec in = *currentInput();
+  std::vector<std::string> keys = keys_;
+  std::vector<InputValue> values = values_;
+  keys.push_back(in.key), values.push_back(p);
+  OptionValues options = options_;
+  options["\x01start"] = planeText(startCPlane_);
+  if (pointOn_ != kNoObject) options[pointKey(values_.size(), 0)] = std::to_string(pointOn_);
+  else options.erase(pointKey(values_.size(), 0));
+  endPointHelps();
+  CommandContext ctx(doc_, workPlane(), values, print_);
+  ctx.setFlow(keys, options, startCPlane_, view);
+  ctx.memory = memory_;
+  ctx.shifted = shift_;
+  ++stamp_;
+  try {
+    doc_.begin(def_->name);
+    work::run(def_->name, [&] {
+      in.apply(ctx);
+      work::check();
+      splitCreases(ctx.created);
+      if (!replaying_) history::afterCommand(doc_, *def_, values, workPlane(), ctx.created, print_);
+      if (work::interactive()) meshNewShapes();
+    }, work::Stop::Allowed);
+    const bool changed = !doc_.changedInTransaction().empty();
+    doc_.commit();
+    if (changed) memorySteps_.push_back(memory_);
+    memory_ = ctx.memory;
+    created_ = ctx.created;
+    if (!created_.empty()) doc_.setLastCreated(created_);
+    if (changed) doc_.clearSelection();
+    if (!ctx.resultMessage.empty()) say(ctx.resultMessage);
+  } catch (const work::Cancelled&) {
+    doc_.rollback();
+    say(def_->name + " cancelled: that pick was not made");
+  } catch (const std::exception& e) {
+    doc_.rollback();
+    refusedWhy_ = e.what();
+    if (!scripted_) say(refusedWhy_);
+  } catch (...) {
+    doc_.rollback();
+    refusedWhy_ = "the geometry kernel reported an error";
+    if (!scripted_) say(refusedWhy_);
+  }
+  return status_;
+}
+
+void CommandSession::takeBackApplied() {
+  ++stamp_;
+  if (memorySteps_.empty()) {
+    say("Nothing to undo");
+    return;
+  }
+  if (doc_.inTransaction()) {
+    say("Undo is not available inside a script's step");
+    return;
+  }
+  if (doc_.undo()) memory_ = std::move(memorySteps_.back()), memorySteps_.pop_back();
+}
+
+void CommandSession::joinApplied() {
+  if (def_ && memorySteps_.size() > 1) doc_.joinUndo(def_->name, memorySteps_.size());
+}
+
+bool CommandSession::quickPick(ObjectId id, const Vec3& p) {
+  const InputSpec* in = currentInput();
+  if (status_ != Status::Collecting || !in || !in->quick) return false;
+  std::erase_if(repeatObjects_, [&](ObjectId o) { return refObject(o) == id; });
+  doc_.select(id, false);
+  enter();
+  in = currentInput();
+  if (status_ != Status::Collecting || !in || !in->apply) return false;
+  if (const auto o = doc_.get(id); !o || (in->onPick && !in->onPick(*o))) return false;
+  feedPick(id, p);
+  return true;
 }
 
 // The views need triangles of every new surface. Made here, they do not stall the window
@@ -1773,14 +1905,7 @@ CommandSession::Status CommandSession::execute() {
     work::run(def_->name, [&] {
     def_->run(ctx);
     work::check();
-    // CreaseSplitting: surfaces with a fold inside come apart there.
-    if (modifies)
-      if (auto it = doc_.state().notes.find("crease.splitting"); it != doc_.state().notes.end() && it->second == "Yes")
-        for (auto id : ctx.created)
-          if (auto o = doc_.get(id); o && !o->subd && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)) {
-            Object q = *o;
-            if (splitAtFolds(q.shape)) q.names = nameFresh(q.shape, nextTag("fold")), doc_.replace(id, q);
-          }
+    if (modifies) splitCreases(ctx.created);
     if (modifies && !replaying_) {
       auto record = values_;
       if (def_->next) {

@@ -269,7 +269,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExportMaterial` |  | All | Save a material with its pictures as a file (.akm) |
 | `ExportPDF` | PDF | All | Write every drawing sheet to a PDF file |
 | `ExportWithOrigin` |  | All | Export objects with a point of your choice as the origin |
-| `Extend` | Ex, ExtendDynamic | All | Make a curve longer: by a length, to a point, or to other objects |
+| `Extend` | Ex, ExtendDynamic | All | Carry curves on to boundary objects, one click for each end; or by a length, or to a point (Dynamic) |
 | `ExtendCrvOnSrf` |  | Model | Make a curve on a surface longer, to the surface's edges |
 | `ExtendSrf` |  | All | Lengthen a surface past the edge nearest a point: Type=Smooth or Line; Merge=No adds the new part on its own |
 | `ExtractAnalysisMesh` |  | All | Copy a finer mesh, as the surface analysis displays use |
@@ -895,7 +895,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ToSubD` |  | Model | Make smooth SubD objects of meshes, surfaces and solids |
 | `TriangulateMesh` |  | All | Divide every quad of meshes into two triangles |
 | `TriangulateNonPlanarQuads` |  | All | Divide mesh quads that are not flat into two triangles |
-| `Trim` | Tr | All | Cut curves or surfaces at cutting objects, or at a line you draw (Line), and remove the picked parts |
+| `Trim` | Tr | All | Cut curves or surfaces at cutting objects, or at a line you draw (Line): click each part to remove |
 | `TruncatedCone` |  | Model | Cone with a flat top on a round base (2Point, 3Point, Diameter); Solid |
 | `TruncatedPyramid` |  | Model | Pyramid with a flat top on a regular polygon base |
 | `Tube` |  | Model | Hollow cylinder by two radii, or one and WallThickness (2Point, 3Point, Diameter, Vertical, AroundCurve); BothSides |

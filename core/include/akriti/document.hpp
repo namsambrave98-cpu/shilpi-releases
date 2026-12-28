@@ -476,6 +476,9 @@ class Document {
   bool canRedo() const { return !redo_.empty(); }
   std::string undoLabel() const { return undo_.empty() ? "" : undo_.back().label; }
   std::string redoLabel() const { return redo_.empty() ? "" : redo_.back().label; }
+  // The last `n` undo steps, if all are labelled `label`, become one (a command that changes the model
+  // click by click is one step to take back).
+  void joinUndo(const std::string& label, std::size_t n);
   bool undo();
   // Put these objects back as they were before their own last change. Returns how many changed.
   std::size_t undoObjects(const std::set<ObjectId>& ids);

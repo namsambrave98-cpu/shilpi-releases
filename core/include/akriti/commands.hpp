@@ -46,6 +46,8 @@ struct OptionSpec {
   OptionSpec as(std::string l) const { OptionSpec o = *this; o.label = std::move(l); return o; }
 };
 
+class CommandContext;
+
 struct InputSpec {
   InputKind kind = InputKind::Point;
   std::string prompt;
@@ -97,6 +99,14 @@ struct InputSpec {
   // The last look at a result before Enter accepts it. A command line that already gave every answer goes on past it.
   bool review = false;
   std::vector<std::string> words;        // review: options that plain values set, in this order ("Loft #1 #2 enter No Straight")
+  // Point: each answer is run at once and the prompt stays until Enter, as at Rhino's Trim. The
+  // command's run() is not called. The answer is read under this input's key, and every step of the
+  // run is one undo step when it ends. Its "Undo" option takes the last answer back.
+  std::function<void(CommandContext&)> apply{};
+  // Objects (cutting or boundary objects): Enter with nothing picked means every object, and a
+  // double-click on a thing to work on picks it straight away (CommandSession::quickPick).
+  bool quick = false;
+  bool orPoint = false;                  // Objects: a typed point is an answer too (Extend without boundaries)
 };
 
 // An edge of an object, used where a command takes curves: "#5.e3" is edge 3
@@ -127,6 +137,9 @@ inline bool operator==(const InputSpec& a, const InputSpec& b) {
 using InputValue = std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>;
 
 class CommandContext;
+
+// What a command with InputSpec::apply keeps from one answer to the next.
+using RunMemory = std::map<std::string, std::vector<ObjectId>>;
 
 // Analyses that only show something (ThicknessAnalysis) hand over a copy of the model to be
 // drawn in its place, and nothing to put it away (null). With nobody taking it, as on the
@@ -274,6 +287,8 @@ class CommandContext {
   std::vector<ObjectId> created;  // ids the command added
   std::vector<ObjectId> parts;    // faces, edges or vertices the command picked out for the next one
   std::string resultMessage;
+  RunMemory memory;                // InputSpec::apply: kept between the answers of one run
+  bool shifted = false;            // InputSpec::apply: Shift was held at the click
   // Commands that change the construction plane (nullopt = follow the view again).
   void setCPlane(std::optional<Plane> p) {
     cplaneChanged = true;
@@ -338,6 +353,7 @@ void registerMeshCommands(CommandRegistry& reg);       // mesh_commands.cpp
 void registerSculptCommands(CommandRegistry& reg);     // sculpt_commands.cpp
 void registerMeshEditCommands(CommandRegistry& reg);   // mesh_edit_commands.cpp
 void registerCurveCommands(CommandRegistry& reg);      // curve_commands.cpp
+void registerTrimExtendCommands(CommandRegistry& reg);  // trim_extend.cpp
 void registerSolidEditCommands(CommandRegistry& reg);  // solid_edit_commands.cpp
 void registerObjectCommands(CommandRegistry& reg);     // object_commands.cpp
 void registerDocumentCommands(CommandRegistry& reg);   // document_commands.cpp
@@ -394,6 +410,13 @@ class CommandSession {
   Status feedObjects(const std::vector<ObjectId>& ids);
   // A click at a prompt with onPick: the object under the cursor and the place on it.
   Status feedPick(ObjectId id, const Vec3& p);
+  // Shift held at the click about to be fed (Trim extends, Extend trims).
+  void setShift(bool on) { shift_ = on; }
+  // A double-click on `id` at a prompt with InputSpec::quick: it is taken off the list of cutting
+  // objects, what is left on the list is used (nothing: every object) and it is picked at `p`.
+  bool quickPick(ObjectId id, const Vec3& p);
+  // At a prompt whose answers run at once: how many have changed the model.
+  std::size_t applied() const { return memorySteps_.size(); }
   // What a click or a box gives an object prompt: groups come whole where several objects may be picked.
   // With `off` (Ctrl) they are taken off the list again. Returns the objects that went on or came off.
   std::vector<ObjectId> pickObjects(const std::vector<ObjectId>& ids, bool off = false);
@@ -549,6 +572,15 @@ class CommandSession {
   bool refused_ = false;                 // the last word typed at a list was not understood
   ObjectId pointOn_ = kNoObject;         // the object under the click that feedPoint is about to take
   std::string wantOption_;               // the option whose value is typed next ("Number" then 5)
+  // InputSpec::apply
+  Status applyPoint(const Vec3& p);
+  void takeBackApplied();
+  void splitCreases(const std::vector<ObjectId>& made);
+  void joinApplied();
+  RunMemory memory_;
+  std::vector<RunMemory> memorySteps_;   // memory_ as it was before each step that changed the model
+  std::string refusedWhy_;               // the last answer that could not be applied
+  bool shift_ = false;
   bool pointModToken(const std::string& tok);
   bool takePointModPoint(const Vec3& p);
   bool takeFilterPoint(Vec3& p);

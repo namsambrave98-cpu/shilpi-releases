@@ -350,7 +350,8 @@ Delete); `MPlane Attach` or `MPlane UseObjectPlane` ties one to an object.
 ## Fillets, corners and edges
 
 - `Fillet` and `Chamfer` take two curves near the corner they make; `Connect` only brings them to the corner. Radius, Join and Trim are options on the command line. Pick the same polyline twice to round one of its corners, or use `FilletCorners` for all of them.
-- `Extend` takes a length, a point to reach, or objects to run into (`ToObjects=Yes`).
+- `Trim`: pick the cutting objects, press Enter (or right-click), then click each part to remove. Each click cuts at once, `Undo` takes one back, Enter ends. Shift+click extends a curve to the cutting objects instead. Press Enter without picking anything, or double-click a part, and every visible object cuts.
+- `Extend`: pick the boundary objects, press Enter, then click each curve near the end to carry on. Shift+click trims instead. Enter without picking, or a double-click, uses every visible object. Type a length first to grow curves by that much; `Dynamic` picks an end and then a point or a length.
 - `FilletEdge` and `ChamferEdge` ask for edges: click them, or click a whole solid for all of its edges. `EndRadius` makes the radius change along the edge.
 - `Shell` leaves the faces you click open.
 - `PushPull`, `Boss` and `Rib` add to a solid or cut it; `WireCut` cuts it with a curve.

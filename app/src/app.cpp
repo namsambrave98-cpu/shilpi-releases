@@ -1270,7 +1270,9 @@ void App::viewport(ViewPanel& v, int index) {
               if (const auto at = pickFor(v, in->onPick, mx, my, pw, ph)) {
                 session_.cplane = v.cam.cplane();
                 tellView(v);
+                session_.setShift(io.KeyShift);   // Trim: carry on; Extend: cut back
                 session_.feedPick(at->first, at->second);
+                session_.setShift(false);
               } else {
                 print("Nothing to pick there. " + session_.prompt());
               }
@@ -1315,7 +1317,17 @@ void App::viewport(ViewPanel& v, int index) {
             }
             // Several under the click: a small list to choose from.
             const bool parts = part != Part::None || (io.KeyCtrl && io.KeyShift) || (wanted && (wanted->acceptEdges || wanted->acceptFaces || wanted->acceptSegments));
-            if (hit && !parts && offerChoice(v, mx, my, pw, ph, m)) {
+            // Trim and Extend: a double-click on a thing works on it at once, with no cutting object picked
+            // first (what was picked before the double-click still is one).
+            const InputSpec* quick = commandWantsObjects() ? session_.currentInput() : nullptr;
+            if (hit && quick && quick->quick && io.MouseClickedLastCount[0] == 2) {
+              const ObjectId on = hit.id;
+              if (const auto at = pickFor(v, [on](const Object& o) { return o.id == on; }, mx, my, pw, ph)) {
+                session_.cplane = v.cam.cplane();
+                tellView(v);
+                session_.quickPick(on, at->second);
+              }
+            } else if (hit && !parts && offerChoice(v, mx, my, pw, ph, m)) {
             } else if (commandWantsObjects()) {
               if (hit) {
                 // Inputs that take edges get the picked edge of a surface or solid, as in Rhino's edge picking.
@@ -1377,7 +1389,10 @@ void App::viewport(ViewPanel& v, int index) {
           if (asking_) answerAsking("");
           else if (pushPulling() && session_.status() != CommandSession::Status::Collecting) ppEnter();
           else if (sculpting()) sculpt_->menu = true, sculpt_->menuAt = m;
-          else if (acceptHeldPoint()) {
+          else if (io.MouseClickedLastCount[1] == 2 && session_.status() == CommandSession::Status::Collecting && session_.currentInput() &&
+                   session_.currentInput()->apply && session_.applied() == 0) {
+            // A double right click that chose "every object" (Trim, Extend) does not also end the command.
+          } else if (acceptHeldPoint()) {
           } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
           else repeatLast();
         } else if (dragButton_ == ImGuiMouseButton_Middle && !pushPulling()) {

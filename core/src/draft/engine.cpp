@@ -859,7 +859,16 @@ Task<Reply> Session::askEntity(std::string prompt, std::vector<std::string> keys
   }
 }
 
-Task<std::vector<Id>> Session::select(std::string prompt, bool usePicked) {
+void Session::quickPick(Id id, P2 at) {
+  if (!waiting_ || !ask_.quick) return;
+  quickAt_ = {id, at};
+  Noted n(*this, "*" + exact(at));
+  Reply r;
+  r.kind = Reply::Enter;
+  resume(r);
+}
+
+Task<std::vector<Id>> Session::select(std::string prompt, bool usePicked, bool quick) {
   std::vector<Id> set;
   auto finishSet = [&] {
     previous = set;
@@ -904,6 +913,7 @@ Task<std::vector<Id>> Session::select(std::string prompt, bool usePicked) {
     q.prompt = removing ? "Remove objects" : prompt;
     q.want = WantPick | WantWindow;
     q.selecting = true;
+    q.quick = quick;
     Reply r = co_await ask(std::move(q));
     if (r.kind == Reply::Enter) break;
     if (r.kind == Reply::Pick) {

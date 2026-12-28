@@ -259,6 +259,20 @@ TEST_CASE("draft TRIM and EXTEND: at once, all edges, fence, undo, shift") {
   AT(x.last().p(1), 5, 0);
 }
 
+TEST_CASE("draft TRIM: a double-click where the edges are asked for trims at once") {
+  Rig r;
+  r("L 0,0 10,0 ;")("L 3,-5 3,5 ;")("L 7,-5 7,5 ;");
+  const auto line = r.db.order()[0];
+  r.s.start("TRIM");
+  r.s.pick(line, {5, 0});        // the first click of the double-click picks it as an edge
+  r.s.quickPick(line, {5, 0});   // the second takes it off and trims it between every other object
+  CHECK(r.count() == 4);
+  AT(r.e(0).p(1), 3, 0);
+  CHECK(r.s.busy());
+  r.s.enter();
+  CHECK(!r.s.busy());
+}
+
 TEST_CASE("draft FILLET and CHAMFER") {
   Rig r;
   r("L 0,0 10,0 ;")("L 10,0 10,10 ;")("F R 2 5,0 10,5");

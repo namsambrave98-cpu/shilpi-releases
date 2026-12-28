@@ -50,8 +50,8 @@ TEST_CASE("trim a closed rectangle between two cutters keeps one open piece") {
   auto c2 = run1(d, "Line 70,-10 70,60");
   auto out =
       CommandSession::runLine(d, "Trim #" + std::to_string(c1) + " #" + std::to_string(c2) + " enter 50,50 enter");
-  // The cutters cross top and bottom: the top middle (40) goes, three pieces stay.
-  REQUIRE(out.size() == 3);
+  // The cutters cross top and bottom: the top middle (40) goes and the rest stays one curve, as in Rhino.
+  REQUIRE(out.size() == 1);
   CHECK(out[0] == r);
   double total = 0;
   for (auto id : out) total += geom::length(d.get(id)->shape);

@@ -68,12 +68,6 @@ using namespace cmdutil;
 
 
 // A mesh cuts as the flat faces it is made of.
-static TopoDS_Shape cutterShape(const Object& o) {
-  const TopoDS_Shape shape = subd::smoothShape(o);   // a flat look is only a look
-  auto m = mesh::of(shape);
-  return m ? mesh::toBrep(*m, true) : shape;
-}
-
 // Closed curves as they are; open ones joined end to end into outlines.
 static std::vector<TopoDS_Shape> closedOutlines(const std::vector<TopoDS_Shape>& curves, double tol) {
   std::vector<TopoDS_Shape> out, open;
@@ -950,103 +944,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
 
   // ---------------------------------------------------------------- drafting
   const Persona draftAll = Persona::All;
-  InputSpec part = ptOf("Click a part to remove", trimmable, 1);
-  part.options = {OptionSpec::toggle("ExtendCuttingLines", false)};
-  CommandDef trimDef{"Trim", {"Tr"}, "Cut curves or surfaces at cutting objects, or at a line you draw (Line), and remove the picked parts", "Drafting", draftAll,
-          {objs("Cutting objects"), part},
-          [](CommandContext& c) {
-            std::map<ObjectId, std::vector<ObjectId>> pieceOf;  // what the objects clicked have been cut into so far
-            std::set<ObjectId> cutHere;                         // every piece made in this run
-            std::vector<TopoDS_Shape> cutters;
-            const Answers a = c.a();
-            if (a.on("Line")) cutters.push_back(geom::polyline({a.point("l1"), a.point("l2")}).shape);
-            else
-              for (auto id : a.objects("0")) cutters.push_back(cutterShape(*c.doc().get(id)));
-            const std::vector<Vec3> picks = a.points("1");
-            if (c.a().opt("ExtendCuttingLines") == "Yes") {
-              // A straight cutting line goes on both ways past everything it could cut.
-              BBox all;
-              for (auto id : c.doc().objectIds())
-                if (auto o = c.doc().get(id); o && !o->shape.IsNull()) all.add(geom::boundingBox(o->shape));
-              const double far = all.diagonal() * 2 + 1;
-              for (auto& t : cutters) {
-                const Chain k(t);
-                if (k.segs.size() != 1 || Handle(Geom_Line)::DownCast(k.segs[0].c).IsNull()) continue;
-                const Vec3 a = k.point(0), b = k.point(k.end()), d = (b - a).normalized();
-                t = geom::line(a - d * far, b + d * far).shape;
-              }
-            }
-            int uncut = 0, done = 0;
-            std::string why;
-            for (std::size_t k = 0; k < picks.size(); ++k) {
-              const Vec3& p = picks[k];
-              ObjectId id = a.pointObject("1", k);
-              const ObjectId whole = id;
-              if (id == kNoObject) {  // a typed point
-                id = nearestCurveOrSurface(c.doc(), p);
-              } else if (auto it = pieceOf.find(id); it != pieceOf.end()) {
-                // Cut already in this run: the piece of it that was clicked.
-                const auto at = geom::point(p).shape;
-                double best = 1e300;
-                for (auto x : it->second)
-                  if (auto o = c.doc().get(x))
-                    if (const double d = geom::distance(o->shape, at); d < best) best = d, id = x;
-              }
-              if (!c.doc().get(id)) throw GeometryError("nothing is left of that object to trim");
-              auto cur = c.doc().get(id);
-              std::vector<TopoDS_Shape> tools;
-              for (std::size_t i = 0; i < cutters.size(); ++i)
-                if (!cutters[i].IsSame(cur->shape)) tools.push_back(cutters[i]);
-              std::vector<TopoDS_Shape> pieces;
-              try {
-                pieces = cur->kind() == GeomKind::Curve ? drafting::trimCurve(cur->shape, tools, p, c.doc().state().absoluteTolerance)
-                                                        : srf::trimSurface(cur->shape, tools, c.cplane().normal(), p);
-              } catch (const GeometryError& e) {
-                if (!cutHere.count(id)) {   // nothing crosses it there: the other picks still count
-                  ++uncut, why = e.what();
-                  continue;
-                }
-                // What an earlier click left between two cuts goes whole: both ends of a line, one after the other.
-                c.doc().remove(id);
-                std::erase(c.created, id);
-                ++done;
-                continue;
-              }
-              // A trimmed cutter keeps cutting with its new shape.
-              for (auto& t : cutters)
-                if (t.IsSame(cur->shape) && !pieces.empty()) t = pieces.front();
-              const std::size_t made = c.created.size();
-              ++done;
-              replaceByPieces(c, id, pieces);
-              cutHere.insert(c.created.begin() + std::ptrdiff_t(made), c.created.end());
-              if (whole != kNoObject) {
-                auto& list = pieceOf[whole];
-                if (list.empty()) list.push_back(whole);
-                list.insert(list.end(), c.created.begin() + std::ptrdiff_t(made), c.created.end());
-              }
-            }
-            if (uncut && !done) throw GeometryError(why);
-            if (uncut) c.print(std::to_string(uncut) + (uncut == 1 ? " pick was" : " picks were") + " not crossed and cut nothing");
-          }};
-  trimDef.next = [part](const Answers& a) -> std::optional<InputSpec> {
-    auto ask = [](InputSpec s, const char* key) {
-      s.key = key;
-      return s;
-    };
-    auto lineOption = [&](InputSpec s) {
-      s.options.push_back(OptionSpec::toggle("Line", a.on("Line"), false));
-      return s;
-    };
-    if (a.on("Line")) {
-      if (!a.has("l1")) return lineOption(ask(pt("Start of the cutting line"), "l1"));
-      if (!a.has("l2")) return ask(pt("End of the cutting line"), "l2");
-    } else if (!a.has("0")) {
-      return lineOption(ask(objs("Cutting objects"), "0"));
-    }
-    if (!a.has("1")) return ask(part, "1");
-    return std::nullopt;
-  };
-  add(r, std::move(trimDef));
   {
     CommandDef d{"Split", {}, "Cut curves, surfaces or solids into pieces where cutting objects cross them, or curves at picked Points",
                  "Drafting", draftAll, {objs("Objects to split", notEmpty), objs("Cutting objects")},
@@ -2603,6 +2500,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerMake2DCommands(r);
   registerBlockCommands(r);
   registerCurveCommands(r);
+  registerTrimExtendCommands(r);
   registerDocumentCommands(r);
   registerObjectCommands(r);
   registerSolidEditCommands(r);

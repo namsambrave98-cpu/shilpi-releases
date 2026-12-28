@@ -643,8 +643,12 @@ void DraftUi::mouse(bool hovered) {
         print("Command: MSPACE");
         return;
       }
+  } else if (const Ask* q = s.ask(); q && q->quick && ImGui::IsMouseDoubleClicked(0) && s.pickAt(raw_, s.pickRadius)) {
+    // TRIM, EXTEND: a double-click works on the object at once, with no edge picked first.
+    s.quickPick(s.pickAt(raw_, s.pickRadius), raw_);
+    requests();
   } else if (ImGui::IsMouseClicked(0)) leftClick(io.KeyShift);
-  if (ImGui::IsMouseClicked(1)) {
+  if (ImGui::IsMouseClicked(1) && !(s.busy() && s.tookAll && ImGui::IsMouseDoubleClicked(1))) {
     if (s.busy() && a && ((a->want & (WantPick | WantWindow)) || prefs_.rightClickEnter) && !io.KeyShift) submit(false);
     else openMenu_ = true, menuAt_ = io.MousePos;
   }

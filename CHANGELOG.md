@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+- Changed: `Trim` and `Extend` work as in Rhino: pick the cutting or boundary objects, press Enter, then each click acts
+  at once until Enter. `Undo` takes back one click and the whole run is one undo step. Shift+click swaps the two.
+- Added: Enter with no object picked, or a double-click on a curve, uses every visible object (also in Draft 2D's
+  `TRIM` and `EXTEND`).
+- Changed: what `Trim` keeps stays one curve where the pieces touch.
+
 ## 0.6.2 (28 Dec 2026)
 - Sculpt: has its own tab and screen: brush families with new icons down the left, the brush and mesh tools along the
   top, and the sculpt panel on the whole right side. F and Shift+F drag the size and strength; Shift+W shows the faces.

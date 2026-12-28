@@ -19,6 +19,7 @@
 #include <GC_MakeArcOfCircle.hxx>
 #include <Geom_Plane.hxx>
 #include <GeomAbs_SurfaceType.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
@@ -145,6 +146,24 @@ std::vector<TopoDS_Shape> splitAt(const TopoDS_Shape& curve, const std::vector<T
   return chains(edges, cutV);
 }
 
+// What a trim keeps is cut nowhere else, as in Rhino: pieces that still touch are one curve again, and
+// a line or arc that a cutter only crossed is one edge again.
+std::vector<TopoDS_Shape> joinKept(const std::vector<TopoDS_Shape>& pieces) {
+  std::vector<TopoDS_Edge> edges;
+  for (const auto& p : pieces)
+    for (TopExp_Explorer ex(p, TopAbs_EDGE); ex.More(); ex.Next()) edges.push_back(TopoDS::Edge(ex.Current()));
+  if (edges.size() < 2) return pieces;
+  auto joined = chains(edges, {});
+  // Edges from one curve merge; a corner that the curve had before (a polyline's) stays.
+  for (auto& w : joined) {
+    if (w.ShapeType() != TopAbs_WIRE) continue;
+    ShapeUpgrade_UnifySameDomain unify(w, true, false, false);
+    unify.Build();
+    if (!unify.Shape().IsNull()) w = unify.Shape();
+  }
+  return joined;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- trim/split
@@ -176,7 +195,7 @@ std::vector<TopoDS_Shape> trimCurve(const TopoDS_Shape& curve, const std::vector
     }
   }
   pieces.erase(pieces.begin() + long(best));
-  return pieces;
+  return joinKept(pieces);
 }
 
 TopoDS_Shape extendCurve(const TopoDS_Shape& curve, const Vec3& pick, double length) {

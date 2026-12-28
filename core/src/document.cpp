@@ -623,6 +623,13 @@ std::size_t Document::undoObjects(const std::set<ObjectId>& ids) {
   return n;
 }
 
+void Document::joinUndo(const std::string& label, std::size_t n) {
+  if (inTransaction()) return;   // inside a script's step they are one already
+  std::size_t same = 0;
+  while (same < n && same < undo_.size() && undo_[undo_.size() - 1 - same].label == label) ++same;
+  if (same > 1) undo_.erase(undo_.end() - std::ptrdiff_t(same - 1), undo_.end());
+}
+
 bool Document::undo() {
   if (undo_.empty() || inTransaction()) return false;
   Step s = std::move(undo_.back());

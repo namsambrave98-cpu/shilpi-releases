@@ -105,6 +105,7 @@ struct Ask {
   Preview preview;
   bool snaps = true;                        // false: a place inside something, not a point on it
   bool selecting = false;                   // "Select objects": pick box instead of crosshair
+  bool quick = false;                       // cutting edges: a double-click trims or extends at once (quickPick)
 };
 
 struct Reply {
@@ -244,7 +245,14 @@ class Session {
   Task<Reply> askText(std::string prompt, std::string def = "", std::vector<std::string> keys = {});
   Task<Reply> askKey(std::string prompt, std::vector<std::string> keys, std::string def);
   Task<Reply> askEntity(std::string prompt, std::vector<std::string> keys = {}, bool windows = false, std::string def = "", Preview pv = {});
-  Task<std::vector<Id>> select(std::string prompt = "Select objects", bool usePicked = true);
+  Task<std::vector<Id>> select(std::string prompt = "Select objects", bool usePicked = true, bool quick = false);
+  // A double-click on `id` while cutting or boundary edges are asked for (TRIM, EXTEND): it is no
+  // edge itself, the rest picked are (none: every object), and it is trimmed or extended at `at`.
+  void quickPick(Id id, P2 at);
+  // Every object was just taken as an edge and nothing is done yet: a second right click is still
+  // part of the same double click, not the Enter that ends the command.
+  bool tookAll = false;
+  std::optional<std::pair<Id, P2>> takeQuick() { return std::exchange(quickAt_, std::nullopt); }
 
   struct Waiter {
     Session& s;
@@ -280,6 +288,7 @@ class Session {
   Command current_;
   std::string last_;
   Ask ask_;
+  std::optional<std::pair<Id, P2>> quickAt_;
   bool waiting_ = false, cancel_ = false, running_ = false;
   std::coroutine_handle<> handle_;
   Reply reply_;
