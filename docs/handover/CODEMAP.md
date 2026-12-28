@@ -39,4 +39,5 @@ Core file names above are under `core/src/`, headers under `core/include/akriti/
 
 Useful environment variables: `AKRITI_GRAPHICS=vulkan|dx12`, `AKRITI_TIMES=1` (frame timing),
 `AKRITI_ECHO_LOG=1`, `AKRITI_UI_SCALE=2`, `AKRITI_STARTUP_COMMANDS`, `AKRITI_SCREENSHOT_FRAMES`.
-The app writes `startup-log.txt` in its settings folder.
+The app writes `startup-log.txt` in its settings folder. A run that did not close properly
+leaves its log there as `crash-log-<date>-<time>.txt`, which later starts do not push out (the last twenty stay).

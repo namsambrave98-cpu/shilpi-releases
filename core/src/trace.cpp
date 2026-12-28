@@ -3,13 +3,16 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <ctime>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace ak::trace {
 
@@ -39,6 +42,34 @@ State& state() {
 }
 }  // namespace
 
+// A log that does not end with the program closing tells of a fault, a hang or a computer switched off. It is
+// kept as crash-log-<date>-<time>.txt, which later starts do not push out: the last twenty of them stay.
+void keepUnfinished(const std::filesystem::path& log) {
+  namespace fs = std::filesystem;
+  try {
+    std::string line, last;
+    {
+      std::ifstream in(log);
+      while (std::getline(in, line)) {
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.size() > 13) last = line.substr(13);            // without the time in front
+      }
+    }
+    if (last.empty() || last == "closed" || last == "closed by force stop") return;
+    const auto ago = std::chrono::duration_cast<std::chrono::seconds>(fs::file_time_type::clock::now() - fs::last_write_time(log));
+    const std::time_t when = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now() - ago);
+    char at[32] = "";
+    if (const std::tm* t = std::localtime(&when)) std::strftime(at, sizeof at, "%Y%m%d-%H%M%S", t);
+    fs::copy_file(log, log.parent_path() / ("crash-log-" + std::string(at) + ".txt"), fs::copy_options::overwrite_existing);
+    std::vector<fs::path> kept;
+    for (const auto& f : fs::directory_iterator(log.parent_path()))
+      if (f.path().filename().string().rfind("crash-log-", 0) == 0) kept.push_back(f.path());
+    std::sort(kept.begin(), kept.end());
+    for (std::size_t i = 0; i + 20 < kept.size(); ++i) fs::remove(kept[i]);
+  } catch (const std::exception&) {              // a log is never a reason not to start
+  }
+}
+
 void open(const std::filesystem::path& p) {
   auto& s = state();
   std::lock_guard g(s.lock);
@@ -53,6 +84,7 @@ void open(const std::filesystem::path& p) {
     std::filesystem::remove(old(8), none);
     for (int n = 7; n > 0; --n) std::filesystem::rename(old(n), old(n + 1), none);
     std::filesystem::rename(p, old(1), none);
+    if (!none) keepUnfinished(old(1));          // else another copy that is open has it
   }
   // Another Akriti that is open now holds its log: this one gets a name of its own.
   std::filesystem::path mine = p;
