@@ -23,7 +23,4 @@ void setBimLayersHost(BimLayersHost host);
 // The window, when it is open. `k`: the screen's scale.
 void bimLayersWindow(const draft::MemDb& db, float k);
 
-// Temporary, for pictures only.
-void bimLayersDemo(const std::string& what);
-
 }  // namespace ak::app

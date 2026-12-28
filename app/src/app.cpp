@@ -14,11 +14,10 @@
 #include <akriti/subd.hpp>
 #include <akriti/trace.hpp>
 #include <akriti/leave.hpp>
-#include <akriti/link/lapin.hpp>
-#include <akriti/ai/bim.hpp>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <akriti/link/lapin.hpp>
 #include <akriti/ai/revit.hpp>
 #include <akriti/work.hpp>
 #include <akriti/mesh.hpp>
@@ -177,20 +176,6 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
                       joinSides(onefile::Side::Model);
                       return said;
                     }});
-  // Temporary, for pictures only: a headless Lapin takes the place of the Windows BIM screen.
-  if (const char* e = std::getenv("SHILPI_DEMO_PORT")) {
-    static std::unique_ptr<link::BimSync> demo;
-    const int port = std::atoi(e);
-    link::setLapinHooks(
-        [this, port] {
-          if (!demo) {
-            demo = std::make_unique<link::BimSync>(link::LapinEngine::connect(port), "/tmp/demo/model.lapin");
-            demo->load(doc_.bimModel().get());
-          }
-          return port;
-        },
-        [this] { ai::bimTake(*demo, doc_); });
-  }
   setAnalysisDisplay([this](std::shared_ptr<Document> shown) { analysisDoc_ = std::move(shown), analysisAt_.reset(); });
   io::setDrawingReader([this](const std::string& path, draft::MemDb& db, std::string& why) { return draft_->readFile(path, db, why); });
   project_ = draft_->current().key;
@@ -765,19 +750,40 @@ void App::zoomExtentsAll() {
 
 bool App::lapinOn() const { return lapin_ && lapin_->installed(); }
 
+// Temporary, for pictures only: the library panel on a machine without the BIM screen.
+void App::demoStep(const char* ctl) {
+  std::string line;
+  if (std::ifstream in(ctl); in) std::getline(in, line);
+  if (!line.empty()) {
+    std::remove(ctl);
+    std::fprintf(stderr, "demo: %s\n", line.c_str());
+    const std::string rest = line.size() > 2 ? line.substr(2) : std::string();
+    if (!libraryPanel_) libraryPanel_ = std::make_unique<BimLibraryPanel>();
+    if (line == "open") libraryPanel_->open(std::getenv("SHILPI_LIBRARY"));
+    else if (line.rfind("s ", 0) == 0) libraryPanel_->demoSearch(rest);
+    else if (line.rfind("c ", 0) == 0) libraryPanel_->demoChoose(rest);
+    else if (line == "place") libraryPanel_->demoPlace();
+  }
+  if (!libraryPanel_ || !libraryPanel_->shown()) return;
+  ImGui::SetNextWindowFocus();
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const auto f = libraryPanel_->draw(vp, [&](const link::LibraryItem& item) {
+    bool placing = false;
+    const std::string said = addLibraryItem(item, placing);
+    std::fprintf(stderr, "demo: said %s\n", said.c_str());
+    return said;
+  });
+  static float shown = 0;
+  if (f.width != shown) {
+    shown = f.width;
+    std::fprintf(stderr, "demo: panel %d %d %d %d\n", int(vp->WorkPos.x + vp->WorkSize.x - f.width - vp->Pos.x), int(vp->WorkPos.y - vp->Pos.y), int(f.width), int(vp->WorkSize.y));
+  }
+}
+
 // ---- frame ------------------------------------------------------------------------------------
 
 void App::frame() {
-  if (const char* ctl = std::getenv("SHILPI_DEMO_CTL")) {
-    std::string line;
-    if (std::ifstream in(ctl); in) std::getline(in, line);
-    if (!line.empty()) {
-      std::remove(ctl);
-      std::fprintf(stderr, "demo: %s\n", line.c_str());
-      if (line == "count" || line == "make" || line == "close") bimLayersDemo(line);
-      else runCommands(line);
-    }
-  }
+  if (const char* ctl = std::getenv("SHILPI_DEMO_CTL")) demoStep(ctl);  // temporary, for pictures only
   iconLook();
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);

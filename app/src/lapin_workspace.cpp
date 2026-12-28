@@ -1,6 +1,7 @@
 // The BIM screen when Lapin is there to be it, and the BIM model going between it and the open file.
 // The file holds the model (Document::bimModel). Lapin works on a copy of its own in the temporary
 // folder; what it holds is taken back on leaving the screen, on saving and on closing.
+#include <cstdlib>
 #include "app.hpp"
 
 #include "bim_addon.hpp"
@@ -53,6 +54,11 @@ LapinScreen& App::lapinPage() {
 
 // Lapin is up and holds this file's BIM model.
 bool App::bimReady() {
+  // Temporary, for pictures only: a headless Lapin takes the place of the Windows BIM screen.
+  if (const char* e = std::getenv("SHILPI_DEMO_PORT")) {
+    if (!bim_) bim_ = std::make_unique<link::BimSync>(link::LapinEngine::connect(std::atoi(e)), "/tmp/demo/model.lapin");
+    return true;
+  }
   if (!lapin_ || !lapin_->running()) {
     bim_.reset();  // a Lapin opened again has another engine
     return false;

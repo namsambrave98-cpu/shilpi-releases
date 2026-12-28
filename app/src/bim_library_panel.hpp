@@ -16,6 +16,10 @@ class BimLibraryPanel {
  public:
   void open(const std::string& folder);  // reads the library afresh
   void close() { shown_ = false; }
+  // Temporary, for pictures only: what a person would type and pick.
+  void demoSearch(const std::string& text);
+  void demoChoose(const std::string& part);
+  void demoPlace() { demoPlace_ = true; }
   bool shown() const { return shown_; }
   const std::string& folder() const { return folder_; }
 
@@ -36,6 +40,7 @@ class BimLibraryPanel {
   std::vector<link::LibraryItem> items_;
   std::vector<std::pair<std::string, std::vector<std::size_t>>> groups_;  // what the search leaves, by category
   std::size_t chosen_ = std::size_t(-1);
+  bool demoPlace_ = false;
 };
 
 }  // namespace ak::app

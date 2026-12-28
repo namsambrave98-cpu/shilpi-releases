@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cstdio>
 
 namespace ak::app {
 
@@ -13,6 +14,24 @@ void BimLibraryPanel::open(const std::string& folder) {
   said_.clear();
   shown_ = true;
   filter();
+}
+
+void BimLibraryPanel::demoSearch(const std::string& text) {
+  std::snprintf(search_, sizeof search_, "%s", text.c_str());
+  chosen_ = std::size_t(-1);
+  said_.clear();
+  filter();
+}
+
+void BimLibraryPanel::demoChoose(const std::string& part) {
+  for (const auto& group : groups_)
+    for (std::size_t i : group.second)
+      if (items_[i].name.find(part) != std::string::npos) {
+        chosen_ = i;
+        std::fprintf(stderr, "demo: chose %s\n", items_[i].name.c_str());
+        return;
+      }
+  std::fprintf(stderr, "demo: nothing named %s\n", part.c_str());
 }
 
 void BimLibraryPanel::filter() {
@@ -33,7 +52,8 @@ BimLibraryPanel::Frame BimLibraryPanel::draw(const ImGuiViewport* vp, const std:
   ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x - frame.width, vp->WorkPos.y});
   ImGui::SetNextWindowSize({frame.width, vp->WorkSize.y});
   bool keep = true;
-  bool place = false;
+  bool place = demoPlace_;
+  demoPlace_ = false;
   if (ImGui::Begin("Library##panel", &keep, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
     frame.clicked = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
     ImGui::SetNextItemWidth(-1);

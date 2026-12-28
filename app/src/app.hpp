@@ -643,6 +643,7 @@ class App {
   bool bimReady();                        // Lapin is up and holds this file's BIM model
   // Puts an item of the BIM library in; `placing`: Lapin's window took the tool to place it.
   std::string addLibraryItem(const link::LibraryItem& item, bool& placing);
+  void demoStep(const char* ctl);  // temporary, for pictures only
   // A Revit file is read in the BIM screen, once Lapin is up there; what came in is said in a box.
   void openRevit(const std::string& path);
   void readRevit();

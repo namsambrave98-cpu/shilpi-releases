@@ -1,4 +1,4 @@
-# Temporary: pictures of the 2D to BIM steps. This branch is deleted afterwards.
+# Temporary: pictures of how the BIM library works. This branch is not to be merged.
 name: Demo pictures
 on:
   push:
@@ -6,7 +6,7 @@ on:
 jobs:
   pictures:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -23,35 +23,45 @@ jobs:
             libocct-modeling-algorithms-dev libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev \
             libtbb-dev python3-dev pybind11-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libwayland-dev libxkbcommon-dev wayland-protocols mesa-vulkan-drivers xvfb libcurl4-openssl-dev libfontconfig-dev imagemagick ccache
-      - name: Start Lapin's engine
-        env:
-          CXXFLAGS: -Wno-error=stringop-overflow   # manifold under this runner's newer g++
+      - name: Fetch Lapin with the add-on's patches
         run: |
           git clone -q --filter=blob:none https://github.com/Ciuntuc-BIM-Studio/lapin "$RUNNER_TEMP/lapin"
           cd "$RUNNER_TEMP/lapin"
           git checkout -q "$(tr -d ' \r\n' < "$GITHUB_WORKSPACE/lapin-addon/PIN")"
-          # with the add-on's patches, so that Shilpi's own call (shilpi.place) is tried too
           for p in "$GITHUB_WORKSPACE"/lapin-addon/patches/*.patch; do git apply --ignore-whitespace "$p"; done
-          echo "SHILPI_LAPIN_PATCHED=1" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Start Lapin's engine and window
+        env:
+          CXXFLAGS: -Wno-error=stringop-overflow
+        run: |
+          cd "$RUNNER_TEMP/lapin"
+          corepack enable   # pnpm at the version Lapin's package.json names
+          export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
           dotnet build engine/Lapin.slnx -c Release -v q -nologo
           node -e "import('./scripts/product.mjs').then(m => console.log(JSON.stringify(m.resolveProduct('.', 'lapin'))))" > product.json
           nohup dotnet engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll --product product.json \
             --modules-dir engine/artifacts/modules --user-dir "$RUNNER_TEMP/lapin-user" --port 47810 > "$RUNNER_TEMP/lapin.log" 2>&1 &
           for i in $(seq 60); do curl -sf http://127.0.0.1:47810/health && break; sleep 1; done
           curl -sf http://127.0.0.1:47810/health || { cat "$RUNNER_TEMP/lapin.log"; exit 1; }
-          # The same engine laid out as in the add-on, for the AI tools to start by themselves.
-          bim="$RUNNER_TEMP/shilpi-bim"
-          mkdir -p "$bim/resources/modules"
-          cp product.json "$bim/resources/product.json"
-          cp -r engine/artifacts/modules/. "$bim/resources/modules/"
-          printf '#!/bin/sh\nexec dotnet %s "$@"\n' "$PWD/engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll" > "$bim/lapin-host"
-          chmod +x "$bim/lapin-host"
-          echo "SHILPI_BIM=$bim" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          export LAPIN_PRODUCT_FILE="$PWD/product.json" LAPIN_UI_OUT="$RUNNER_TEMP/ui"
+          pnpm --filter ui build
+          nohup pnpm --filter ui exec vite preview --outDir "$RUNNER_TEMP/ui" --port 4173 --strictPort --host 127.0.0.1 > "$RUNNER_TEMP/ui.log" 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:4173/ >/dev/null || { cat "$RUNNER_TEMP/ui.log"; exit 1; }
+      - name: Build the library
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/lapin/python" python3 library/build.py --out "$RUNNER_TEMP/library" --port 47810
+          python3 library/build.py --out "$RUNNER_TEMP/library" --models --cache "$RUNNER_TEMP/library-cache"
+          echo "SHILPI_LIBRARY=$RUNNER_TEMP/library" >> "$GITHUB_ENV"
       - name: Configure
         run: cmake --preset linux-x64 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - name: Build
         run: cmake --build --preset linux-x64 --target akriti > build.log 2>&1 || { grep -E -m40 'error|FAILED|undefined' build.log; exit 1; }
-      - name: Build the drawing-file reader
-        run: dotnet publish tools/dwg -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -v q -o "$RUNNER_TEMP/dwg"
       - name: Take the pictures
-        run: demo/shoot.sh
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q playwright pillow
+          "$RUNNER_TEMP/venv/bin/python" -m playwright install --with-deps chromium > pw.log 2>&1 || { tail -30 pw.log; exit 1; }
+          PYTHONPATH="$RUNNER_TEMP/lapin/python" "$RUNNER_TEMP/venv/bin/python" demo/library.py

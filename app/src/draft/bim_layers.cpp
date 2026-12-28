@@ -112,12 +112,6 @@ void setBimLayersHost(BimLayersHost host) {
   if (!draft::Commands::instance().find("LAYERSTOBIM")) draft::Commands::instance().add(std::move(c));
 }
 
-void bimLayersDemo(const std::string& what) {
-  if (what == "count") run("LayersToBimCount");
-  else if (what == "make") run("LayersToBim");
-  else gOpen = false;
-}
-
 void bimLayersWindow(const draft::MemDb& db, float k) {
   if (!gOpen || !gHost.run) return;
   const auto rows = countLayers(db);
