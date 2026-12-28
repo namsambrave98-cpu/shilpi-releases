@@ -212,7 +212,12 @@ struct RemeshOptions {
   int rounds = 6;
   bool quads = true;
   float sharpAngle = 40;     // folds sharper than this (degrees) stay
+  // quadFlow only
+  float followForm = 1;      // how much the faces lean to the way the form bends; 0: not at all
+  std::vector<std::vector<V3>> guides;  // lines drawn on the surface for the faces to run along
 };
+// ZRemesher: only four-sided faces, in rows that follow the form, its sharp edges, creases and guides.
+TriMesh quadFlow(const TriMesh& m, const RemeshOptions& opt, const Progress& progress = {});
 TriMesh remesh(const TriMesh& m, const RemeshOptions& opt, const Progress& progress = {});
 std::size_t pairQuads(TriMesh& m, float maxFold);      // fills `mate`; returns the number of quads
 

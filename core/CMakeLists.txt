@@ -184,6 +184,7 @@ add_library(akriti_core
   src/sculpt/solid.cpp
   src/sculpt/preview.cpp
   src/sculpt/remesh.cpp
+  src/sculpt/quadflow.cpp
   src/sculpt/decimate.cpp
   src/sculpt/alpha.cpp
   src/sculpt/session.cpp

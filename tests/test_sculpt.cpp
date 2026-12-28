@@ -11,6 +11,7 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 using namespace ak;
@@ -298,6 +299,42 @@ TEST_CASE("sculpt: levels keep fine detail while the coarse form is changed, and
   REQUIRE(r.undo());
   CHECK(r.levels() == 1);
   CHECK(r.mesh().v == rough.v);
+}
+
+TEST_CASE("sculpt: quadFlow makes only four-sided faces in long rows, and keeps edges, rims and groups") {
+  // Of the points inside the surface, how many have four sides.
+  auto regular = [](const sc::TriMesh& m) {
+    std::map<std::pair<int, int>, int> side;
+    for (std::size_t i = 0; i < m.t.size(); ++i)
+      for (int k = 0; k < 3; ++k) {
+        const int a = m.t[i][k], b = m.t[i][(k + 1) % 3];
+        const auto& o = m.t[std::size_t(m.mate[i])];
+        const auto in = [&](int p) { return o[0] == p || o[1] == p || o[2] == p; };
+        if (!in(a) || !in(b)) ++side[{std::min(a, b), std::max(a, b)}];
+      }
+    std::vector<int> n(m.v.size(), 0);
+    for (auto& [e, faces] : side)
+      for (int p : {e.first, e.second}) n[std::size_t(p)] += faces == 1 ? 1000 : 1;
+    double four = 0, inside = 0;
+    for (int x : n) inside += x > 0 && x < 1000, four += x == 4;
+    return four / inside;
+  };
+  sc::RemeshOptions o;
+  o.target = 4000;
+  for (const auto& [name, m, least] : {std::tuple<const char*, sc::TriMesh, double>{"ball", ball(5, 100), 0.93}, {"bracket", shapes::bracket(20), 0.93}, {"leaf", shapes::leaf(100), 0.85}}) {
+    CAPTURE(name);
+    const auto out = sc::quadFlow(m, o);
+    const auto r = sc::report(out);
+    CHECK(r.quads * 2 == r.triangles);
+    CHECK(double(r.quads) == doctest::Approx(2000).epsilon(0.15));
+    CHECK(r.parts == 1);
+    CHECK(r.badEdges == 0);
+    CHECK(r.holes == sc::report(m).holes);
+    CHECK(regular(out) > least);
+    CHECK(shapes::off(m.v, out).mean < 0.2);
+  }
+  const sc::TriMesh part = shapes::bracket(20);
+  CHECK(shapes::off(shapes::onSharpEdges(part, 30), sc::quadFlow(part, o)).most < 0.001);
 }
 
 TEST_CASE("sculpt: decimation, remeshing, holes and welding") {

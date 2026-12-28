@@ -216,6 +216,21 @@ Freeze borders, keep or freeze groups, keep creases, adaptive size by curvature,
 strokes for the flow, Half / Same / Double. A flow field over the surface (smoothed directions from curvature, creases
 and guides) and quads that follow it. Write from the published papers, not from other programs' code.
 
+Begun: `quadflow.cpp` (`quadFlow`), written from "Instant Field-Aligned Meshes" (Jakob and others, 2015). Not on the
+panel or in the `ZRemesher` command yet; that still runs `remesh`. Closed forms stay closed; sharp edges, creases,
+rims and group borders are lines the faces run along; guides work (`RemeshOptions::guides`).
+
+| About as many faces asked of both | Four-sided, `remesh` | `quadFlow` | Points with four sides, `remesh` | `quadFlow` |
+|---|---|---|---|---|
+| Ball, 3 000 | 81 % | 100 % | 71 % | 97 % |
+| Bracket, 2 000 | 88 % | 100 % | 86 % | 97 % |
+| Open leaf, 2 000 | 75 % | 100 % | 66 % | 93 % |
+| Rough ball of 1.3 M, 10 000 | 79 % | 100 % | 70 % | 97 % |
+
+Left: a wall one third of a face thick left 1 bad edge and 4 flat faces; a very thin disc loses up to 1.3 faces at its
+rim; 10 to 14 s from 1.3 M triangles, as slow as `remesh`, which it starts from; adaptive size; painted density; a
+cleaner join of nearby odd points; mask, creases and levels carried over; the panel, guide strokes and Half / Same / Double.
+
 ## Later
 
 Booleans and knife inside sculpt mode, insert meshes, curve tubes, several parts at once, cloth, painting, retopo brush.
