@@ -1292,7 +1292,7 @@ TEST_CASE("sculpt: every brush is in one family, and its icon carries the colour
       }
       if (top < 30) continue;
       // same hue: the chroma points the same way
-      const sc::V3 have = sc::V3{r - g, g - bl, bl - r}.normalized(), ask = sc::V3{want[0] - want[1], want[1] - want[2], want[2] - want[0]}.normalized();
+      const sc::V3 have = sc::V3{r - g, g - bl, bl - r}.normalized(), ask = sc::V3{float(want[0] - want[1]), float(want[1] - want[2]), float(want[2] - want[0])}.normalized();
       tinted += have.dot(ask) > 0.9f;
     }
     CHECK(tinted > 40);
