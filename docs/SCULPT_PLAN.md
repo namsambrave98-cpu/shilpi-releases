@@ -178,8 +178,9 @@ Passes when: every tool is reachable on a 1366 x 768 screen, and in the light, d
 Done, behind the typed command `SculptNewScreen` (today's screen stays the usual one until the owner agrees):
 brush icons drawn by `brushIcon` (blue adds, orange levels, yellow moves, purple masks); a tool column of eleven
 families where the left toolbar was, one or two wide, with the others of a family on a second click or right-click;
-the numbers, falloff, add or subtract and symmetry along the top; the side panel in ZBrush's order, with most of the
-height; F and Shift+F drag size and strength; Shift+W shows the faces. Seen at 1366 x 768 in light, dark and glass.
+a Sculpt tab in the ribbon (after Mesh) with the brush numbers, stroke, alpha, material, symmetry, geometry, mask
+and view tools (on another tab the numbers go back over the view); the sculpt panel, in ZBrush's order, takes the whole
+right side while sculpting, in place of Layers and Properties (asked for by the owner); F and Shift+F drag size and strength; Shift+W shows the faces. Seen at 1366 x 768 in light, dark and glass.
 
 Not done, or different:
 - F was Frame: on the new screen Frame is the top button and the keypad's dot.

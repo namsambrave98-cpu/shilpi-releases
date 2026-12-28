@@ -144,6 +144,7 @@ bool App::sculptStart() {
   showPanel("Sculpt");
   // The brush wall goes in the other side panel, and that one shows it while sculpting.
   s.wallStack = -1;
+  if (s.set.newScreen) sculptTab_ = true;
   s.adjust = 0;  // nothing of the last sculpt's gizmo or F drag carries over
   s.gizmo = false, s.gizmoHandle = -1, s.gizmoSeen = std::size_t(-1);
   if (stacks_.size() > 1 && !s.set.newScreen) {
@@ -164,6 +165,7 @@ bool App::sculptStart() {
 
 void App::sculptFinish(bool keep) {
   if (!sculpting()) return;
+  sculptTab_ = false;
   SculptState& s = *sculpt_;
   s.session->endStroke();
   s.stroke = {};
@@ -1157,21 +1159,23 @@ void App::sculptPanel() {
   }
   FaintGrab faint;
   ImGui::Text("%s triangles, %s points", thousands(s.session->triangles()).c_str(), thousands(s.session->points()).c_str());
-  if (ImGui::Button("Done, keep it", {half, 0})) return sculptFinish(true);
-  ImGui::SameLine();
-  if (ImGui::Button("Discard", {half, 0})) ImGui::OpenPopup("discard");
-  if (ImGui::BeginPopup("discard")) {
-    ImGui::TextUnformatted("Throw away this sculpting?");
-    if (ImGui::Button("Discard it")) {
-      ImGui::CloseCurrentPopup();
+  if (!(set.newScreen && named_ && sculptTab_)) {  // else they are in the ribbon
+    if (ImGui::Button("Done, keep it", {half, 0})) return sculptFinish(true);
+    ImGui::SameLine();
+    if (ImGui::Button("Discard", {half, 0})) ImGui::OpenPopup("discard");
+    if (ImGui::BeginPopup("discard")) {
+      ImGui::TextUnformatted("Throw away this sculpting?");
+      if (ImGui::Button("Discard it")) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return sculptFinish(false);
+      }
       ImGui::EndPopup();
-      return sculptFinish(false);
     }
-    ImGui::EndPopup();
+    if (ImGui::Button("Undo", {half, 0})) s.session->undo();
+    ImGui::SameLine();
+    if (ImGui::Button("Redo", {half, 0})) s.session->redo();
   }
-  if (ImGui::Button("Undo", {half, 0})) s.session->undo();
-  ImGui::SameLine();
-  if (ImGui::Button("Redo", {half, 0})) s.session->redo();
   if (!s.note.empty()) ImGui::TextWrapped("%s", s.note.c_str());
 
   auto run = [&](const char* line) { sculptIntercept(line); };

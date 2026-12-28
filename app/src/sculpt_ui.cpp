@@ -4,6 +4,8 @@
 #include "app.hpp"
 
 #include "file_dialog.hpp"
+#include "icons3d.hpp"
+#include "tool_text.hpp"
 #include "sculpt_state.hpp"
 
 #include <akriti/render/camera.hpp>
@@ -308,6 +310,12 @@ void App::sculptTray(ViewPanel& v, ImVec2 p0, ImVec2 size) {
 
   }
 
+  if (set.newScreen && named_ && sculptTab_) {  // all of it is in the ribbon
+    ImGui::PopStyleVar();
+    ImGui::PopID();
+    return;
+  }
+
   // Along the top: the brush numbers. Drag along a number to change it; double click to type it.
   const float left = p0.x + 128 * u, right = p0.x + size.x - 6 * u;
   ImVec2 at{left, p0.y + 6 * u};
@@ -440,6 +448,176 @@ void App::sculptColumn(ImVec2 pos, ImVec2 size) {
     dl->AddRectFilled({pos.x + size.x - 3 * u, pos.y}, {pos.x + size.x, pos.y + size.y}, ImGui::GetColorU32(ImGuiCol_SeparatorHovered));
   }
   if (ImGui::IsItemActive()) set.toolColumns = ImGui::GetIO().MousePos.x - pos.x > 80 * u ? 2 : 1;
+}
+
+// ---- the Sculpt tab of the ribbon --------------------------------------------------------------------
+
+bool App::sculptTabOffered() const { return sculpt_ && sculpt_->set.newScreen && persona_ == Persona::Model; }
+
+void App::sculptRibbon(ImVec2 pos, ImVec2 size) {
+  SculptState& s = sculptState();
+  SculptSettings& set = s.set;
+  const float u = uiPx(), row = 26 * u, high = 80 * u, icon = 32 * u;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(pos, {pos.x + size.x, pos.y + size.y}, ImGui::GetColorU32(ImGuiCol_ChildBg));
+  dl->AddLine({pos.x, pos.y + size.y - 1}, {pos.x + size.x, pos.y + size.y - 1}, ImGui::GetColorU32(ImGuiCol_Border));
+  const float titleY = pos.y + size.y - nameSize() - 3 * u, top = pos.y + 3 * u;
+  float x = pos.x + 6 * u;
+  auto tip = [](const char* text) {
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", text);
+  };
+  // A large button: its picture or icon, and its name below.
+  auto tile = [&](const char* label, const char* iconName, WGPUTextureView picture, const char* text, float width) {
+    const ImVec2 at{x, top};
+    ImGui::SetCursorScreenPos(at);
+    const bool pressed = ImGui::InvisibleButton(label, {width, high});
+    if (ImGui::IsItemHovered()) dl->AddRectFilled(at, {at.x + width, at.y + high}, ImGui::GetColorU32(ImGuiCol_ButtonHovered), 4 * u);
+    tip(text);
+    const ImVec2 p{at.x + (width - icon) / 2, at.y + 4 * u};
+    if (picture) dl->AddImage(reinterpret_cast<ImTextureID>(picture), p, {p.x + icon, p.y + icon});
+    else drawIcon3d(dl, iconName, p, icon, ImGui::GetColorU32(ImGuiCol_Text), iconAccent());
+    nameBelow(dl, label, {at.x + width / 2, at.y + icon + 6 * u}, width, ImGui::GetColorU32(ImGuiCol_Text));
+    x += width;
+    return pressed;
+  };
+  // A small one in a column of three.
+  auto small = [&](const char* label, int line, float width, const char* text, bool on = false) {
+    ImGui::SetCursorScreenPos({x, top + float(line) * row});
+    if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.45f, 0.10f, 1)), ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+    const bool pressed = ImGui::Button(label, {width, row - 3 * u});
+    if (on) ImGui::PopStyleColor(2);
+    tip(text);
+    return pressed;
+  };
+  float start = x;
+  auto group = [&](const char* title) {  // ends the one just drawn
+    nameLine(dl, title, (start + x) / 2, titleY, x - start, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+    x += 6 * u;
+    dl->AddLine({x, pos.y + 6 * u}, {x, pos.y + size.y - 7 * u}, ImGui::GetColorU32(ImGuiCol_Border));
+    x += 7 * u;
+    start = x;
+  };
+  // A narrow window shows the groups that fit; all of it is in the panel on the right too.
+  auto fits = [&](float width) { return x + width * u <= pos.x + size.x; };
+  ImGui::PushID("sculpt ribbon");
+  struct Pop {
+    ~Pop() { ImGui::PopID(); }
+  } pop;
+
+  if (!s.active()) {
+    if (tile("Sculpt", "Sculpt", nullptr, "Sculpt the selected mesh", 90 * u)) sculptStart();
+    group("Start");
+    return;
+  }
+  const int b = int(set.brush);
+  auto run = [&](const char* line) { sculptIntercept(line); };
+
+  if (tile("Done", "Check", nullptr, "Keep the work and leave sculpting", 52 * u)) return sculptFinish(true);
+  if (tile("Discard", "Cancel", nullptr, "Throw this sculpting away", 58 * u)) ImGui::OpenPopup("discard");
+  if (ImGui::BeginPopup("discard")) {
+    ImGui::TextUnformatted("Throw away this sculpting?");
+    if (ImGui::Button("Discard it")) {
+      ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+      return sculptFinish(false);
+    }
+    ImGui::EndPopup();
+  }
+  if (small("Undo", 0, 52 * u, "Ctrl+Z")) s.session->undo();
+  if (small("Redo", 1, 52 * u, "Ctrl+Y")) s.session->redo();
+  x += 52 * u;
+  group("Sculpt");
+
+  // ---- the brush's numbers: drag along one, double click to type
+  const float wide = 118 * u;
+  auto number = [&](int line, const char* id, float* value, float speed, float lo, float hi, const char* format, const char* text) {
+    ImGui::SetCursorScreenPos({x, top + float(line) * row});
+    ImGui::SetNextItemWidth(wide);
+    const bool changed = ImGui::DragFloat(id, value, speed, lo, hi, format, ImGuiSliderFlags_AlwaysClamp);
+    tip(text);
+    return changed;
+  };
+  number(0, "##size", &set.size, 1.0f, 1, 1000, "Draw Size %.0f", "F over the view");
+  float z = set.intensity[b] * 100;
+  if (number(1, "##z", &z, 0.4f, 0, 100, "Intensity %.0f", "Shift+F over the view")) set.intensity[b] = z / 100;
+  number(2, "##focal", &set.focal[b], 0.6f, -100, 100, "Focal %.0f", "How hard the brush's rim is");
+  x += wide + 4 * u;
+  if (small("ZAdd", 0, 54 * u, "Add (Alt while drawing subtracts)", !set.subtract)) set.subtract = false;
+  x += 56 * u;
+  if (small("ZSub", 0, 54 * u, "Subtract (Alt while drawing adds)", set.subtract)) set.subtract = true;
+  x -= 56 * u;
+  {
+    sculpt::BrushFeel& feel = set.feel[b];
+    ImGui::SetCursorScreenPos({x, top + row});
+    ImGui::SetNextItemWidth(110 * u);
+    if (ImGui::BeginCombo("##falloff", sculpt::falloffName(feel.falloff))) {
+      for (int f = 0; f < int(sculpt::Falloff::Count); ++f)
+        if (ImGui::Selectable(sculpt::falloffName(sculpt::Falloff(f)), int(feel.falloff) == f)) feel.falloff = sculpt::Falloff(f);
+      ImGui::EndCombo();
+    }
+    tip("Falloff: how the brush fades to its rim");
+  }
+  if (small("Front only", 2, 110 * u, "The brush leaves the far side alone", set.frontOnly)) set.frontOnly = !set.frontOnly;
+  x += 110 * u;
+  group("Brush");
+
+  if (fits(172)) {
+    static const char* strokes[] = {"Dots", "DragRect", "Spray"};
+    auto popup = [&](const char* id, float width, const std::function<void()>& body) {
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8 * u, 8 * u});
+      if (ImGui::BeginPopup(id)) {
+        ImGui::Dummy({width, 0});
+        body();
+        ImGui::EndPopup();
+      }
+      ImGui::PopStyleVar();
+    };
+    if (tile(strokes[int(set.stroke)], "Polyline", nullptr, "Stroke: dots, a stamp dragged out, or spray", 58 * u)) ImGui::OpenPopup("stroke");
+    popup("stroke", 260 * u, [&] { sculptStrokeOptions(); });
+    if (tile("Alpha", "Picture", alphaView(gpu_, s, set.alpha[b]), "Alpha: the texture of the brush", 54 * u)) ImGui::OpenPopup("alpha");
+    popup("alpha", 290 * u, [&] { sculptAlphaGrid(290 * u); });
+    if (tile("Material", "Materials", materialView(gpu_, s, int(set.clay)), "How the clay looks", 58 * u)) ImGui::OpenPopup("material");
+    popup("material", 330 * u, [&] { sculptMaterialGrid(330 * u); });
+    group("Stroke");
+  }
+  if (fits(96)) {
+    const float each = 28 * u;
+    if (small("X", 0, each, "Mirror across X (key X)", set.symX)) set.symX = !set.symX;
+    x += each + 2 * u;
+    if (small("Y", 0, each, "Mirror across Y", set.symY)) set.symY = !set.symY;
+    x += each + 2 * u;
+    if (small("Z", 0, each, "Mirror across Z", set.symZ)) set.symZ = !set.symZ;
+    x -= 2 * (each + 2 * u);
+    if (small("Sculptris", 1, 88 * u, "Sculptris Pro: triangles are added and removed under the brush", set.dyntopo)) set.dyntopo = !set.dyntopo;
+    if (small("Lazy", 2, 88 * u, "The brush follows on a string, for steady lines", set.lazy)) set.lazy = !set.lazy;
+    x += 88 * u;
+    group("Symmetry");
+  }
+  if (fits(272)) {
+    if (tile("Divide", "DivideMesh", nullptr, "Four times the triangles, as a finer level (Ctrl+D)", 52 * u)) run("DivideMesh");
+    if (tile("DynaMesh", "DynaMesh", nullptr, "Remesh evenly, at the resolution in the panel", 66 * u)) run("DynaMesh");
+    if (tile("ZRemesher", "ZRemesher", nullptr, "New, orderly faces, to the target in the panel", 68 * u)) run("ZRemesher");
+    if (small("Lower", 0, 82 * u, "A coarser level (Shift+D)")) run("SDivLower");
+    if (small("Higher", 1, 82 * u, "A finer level (D)")) run("SDivHigher");
+    if (small("Decimate", 2, 82 * u, "Fewer triangles, keeping the shape")) run("DecimationMaster");
+    x += 82 * u;
+    group("Geometry");
+  }
+  if (fits(64)) {
+    if (small("Clear", 0, 58 * u, "Take the mask off")) run("MaskClear");
+    if (small("Invert", 1, 58 * u, "Hold what is free")) run("MaskInvert");
+    if (small("Blur", 2, 58 * u, "A soft edge to the mask")) run("MaskBlur");
+    x += 58 * u;
+    group("Mask");
+  }
+  if (fits(64)) {
+    if (small("PolyF", 0, 58 * u, "Show the mesh's faces (Shift+W)", set.polyframe)) set.polyframe = !set.polyframe;
+    if (small("Frame", 1, 58 * u, "Fit the piece in the view (the keypad's dot)") && activeView_ >= 0 && activeView_ < int(views_.size()))
+      sculptFrameView(views_[std::size_t(activeView_)]);
+    if (small("Gizmo", 2, 58 * u, "Arrows, rings and boxes that move what is not masked", s.gizmo)) s.gizmo = !s.gizmo, s.gizmoSeen = std::size_t(-1);
+    x += 58 * u;
+    group("View");
+  }
 }
 
 // ---- popups and keys -------------------------------------------------------------------------------

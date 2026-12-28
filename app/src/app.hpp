@@ -608,6 +608,9 @@ class App {
   void sculptFrame();                              // once a frame
   void sculptProject(float distance);              // from the other meshes shown; 0: a distance is chosen
   float sculptColumnWidth() const;                 // of the new screen's tool column; 0: none
+  bool sculptTabOffered() const;                   // the new screen puts a Sculpt tab in the ribbon
+  void sculptRibbon(ImVec2 pos, ImVec2 size);      // what that tab holds
+  bool sculptTab_ = false;                         // and whether it is the one showing
   void sculptColumn(ImVec2 pos, ImVec2 size);
   void propertiesPanel();
   void schedulePanel();
