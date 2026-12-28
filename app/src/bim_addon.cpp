@@ -186,7 +186,7 @@ void BimLibrary::draw() {
       ImGui::Separator();
       const std::u8string where = root.u8string();
       ImGui::Text("Installed in %s", reinterpret_cast<const char*>(where.c_str()));
-      ImGui::TextUnformatted("In BIM, Library... opens its panel: search, choose and place.");
+      ImGui::TextUnformatted("In BIM, its items are in each tool's own type list.");
       if (ImGui::Button("Open its folder")) ShellExecuteW(nullptr, L"open", root.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       if (root == settingsFolder() / "bim-library") {
         ImGui::SameLine();

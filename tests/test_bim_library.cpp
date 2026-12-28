@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <string>
 
 namespace {
 using json = nlohmann::json;
@@ -63,119 +64,104 @@ std::string utf8(const fs::path& p) {
   return {s.begin(), s.end()};
 }
 
-std::string storeyId(ak::link::LapinEngine& engine) {
+
+// The names of a class among the model's nodes, each node once (nodes() may list one twice: a change
+// still on its way, and the answer).
+std::multiset<std::string> namesOf(ak::link::LapinEngine& engine, const std::string& cls) {
+  std::set<std::string> ids;
+  std::multiset<std::string> out;
   const json nodes = json::parse(engine.nodes());
   for (auto& n : nodes)
-    if (n.value("type", "") == "IfcBuildingStorey") return n.value("id", "");
-  return {};
-}
-
-const ak::link::LibraryItem* named(const std::vector<ak::link::LibraryItem>& items, const std::string& name) {
-  for (auto& i : items)
-    if (i.name == name) return &i;
-  return nullptr;
+    if (n.value("type", "") == cls && n.contains("name") && n["name"].is_string() && ids.insert(n.value("id", "")).second)
+      out.insert(n["name"].get<std::string>());
+  return out;
 }
 }  // namespace
 
-TEST_CASE("the BIM library: its packs and models as one list to search") {
-  const fs::path root = madeLibrary(R"({"format":"lapin-type-pack","version":1,"name":"Design Studio walls",
-      "types":[{"ref":"a","class":"IfcWallType","name":"Brick 230 external","attrs":{}}],"resources":[]})");
-  const auto items = ak::link::libraryItems(utf8(root));
-  REQUIRE(items.size() == 4);  // the model that points outside the folder is left out
-  const auto* wall = named(items, "Brick 230 external");
-  REQUIRE(wall != nullptr);
-  CHECK(wall->category == "Walls");
-  CHECK(wall->key == "a");
-  const auto* box = named(items, "Test box");
-  REQUIRE(box != nullptr);
-  CHECK(box->category == "Furniture: Living room");
-  CHECK(box->detail == "1000 x 1000 x 1000 mm");
-  CHECK(ak::link::libraryMatches(*wall, ""));
-  CHECK(ak::link::libraryMatches(*wall, "WALL brick"));
-  CHECK(ak::link::libraryMatches(*box, "living box"));
-  CHECK_FALSE(ak::link::libraryMatches(*box, "living brick"));
-  CHECK(ak::link::libraryItems(utf8(root / "nothing-here")).empty());
-  fs::remove_all(root);
-}
-
 // With a real Lapin engine running (.github/workflows/bim-addon.yml).
-TEST_CASE("the BIM library: one item into a real engine, once" * doctest::skip(std::getenv("LAPIN_PORT") == nullptr)) {
+TEST_CASE("the BIM library: its types and sections go into a real engine, once" * doctest::skip(std::getenv("LAPIN_PORT") == nullptr)) {
   auto engine = ak::link::LapinEngine::connect(std::atoi(std::getenv("LAPIN_PORT")), 2000);
   REQUIRE(engine != nullptr);
   auto execute = [&](const char* command, const json& args) {
     return json::parse(engine->call("doc.execute", json{{"command", command}, {"args", args}}.dump()));
   };
-  // The types of a name among the model's nodes. A type's layer set or model carries its name too, and
-  // types.list would leave an imported model's type out.
-  auto types = [&](const std::string& name) {
-    std::set<std::string> ids;  // nodes() may list one twice (a change still on its way, and the answer)
-    const json nodes = json::parse(engine->nodes());
-    for (auto& t : nodes) {
-      const std::string kind = t.value("type", "");
-      if (kind.size() < 4 || kind.compare(kind.size() - 4, 4, "Type") != 0) continue;
-      if (t.contains("name") && t["name"].is_string() && t["name"] == name) ids.insert(t.value("id", ""));
-    }
-    return int(ids.size());
+  auto wall = [&](const char* name, double thickness) {
+    return execute("architecture.createWallType", {{"name", name}, {"layers", json::array({{{"material", "Brick"}, {"thickness", thickness}, {"core", true}}})}})["id"];
   };
-  // A pack written by this engine itself: two wall types, of which only the chosen one must arrive.
+  // A pack written by this engine itself.
   engine->fresh();
-  json ids = json::array();
-  for (const char* name : {"Library wall A", "Library wall B"})
-    ids.push_back(execute("architecture.createWallType", {{"name", name}, {"layers", json::array({{{"material", "Brick"}, {"thickness", 0.23}, {"core", true}}})}})["id"]);
+  json ids = json::array({wall("Library wall A", 0.23), wall("Library wall B", 0.115)});
   const json pack = json::parse(engine->call("doc.query", json{{"name", "types.export"}, {"args", {{"ids", ids}, {"name", "Design Studio walls"}}}}.dump()));
   const fs::path root = madeLibrary(pack["text"].get<std::string>());
+
+  // A project that has its own type of one of the names keeps it, and gets no second one.
   engine->fresh();
+  wall("library wall b", 0.5);
+  auto got = ak::link::loadLibrary(*engine, utf8(root));
+  CHECK(got.failed.empty());
+  CHECK(got.types == 1);
+  CHECK(got.profiles == 2);
+  CHECK(namesOf(*engine, "IfcWallType").count("Library wall A") == 1);
+  CHECK(namesOf(*engine, "IfcWallType").count("Library wall B") == 0);
+  CHECK(namesOf(*engine, "IfcWallType").count("library wall b") == 1);
+  CHECK(namesOf(*engine, "LapinSectionProfile").count("ISMB 125") == 1);
+  CHECK(namesOf(*engine, "IfcFurnitureType").count("Test box") == 0);  // models come in only when picked
 
-  const auto items = ak::link::libraryItems(utf8(root));
-  for (const char* name : {"Library wall A", "Test box", "ISMB 125"}) {
-    const auto* item = named(items, name);
-    REQUIRE_MESSAGE(item != nullptr, name);
-    const auto added = ak::link::addFromLibrary(*engine, utf8(root), *item);
-    MESSAGE(added.said);
-    // With the add-on's patched engine the window is asked to start the placing tool; a section has none.
-    if (std::getenv("SHILPI_LAPIN_PATCHED")) CHECK(added.placing == (item->kind != ak::link::LibraryItem::Kind::Profile));
-    CHECK_NOTHROW(ak::link::addFromLibrary(*engine, utf8(root), *item));
+  got = ak::link::loadLibrary(*engine, utf8(root));
+  CHECK(got.types == 0);
+  CHECK(got.profiles == 0);
+  CHECK(namesOf(*engine, "IfcWallType").count("Library wall A") == 1);
+
+  // The add-on's patched engine hands Lapin's window the furniture models.
+  if (std::getenv("SHILPI_LAPIN_PATCHED")) {
+    const json list = json::parse(engine->call("shilpi.models", "{}"));
+    REQUIRE(list["models"].size() == 1);  // the one that points outside the folder is left out
+    CHECK(list["models"][0]["name"] == "Test box");
+    const json model = json::parse(engine->call("shilpi.model", json{{"file", "models/living/box.glb"}}.dump()));
+    CHECK_THROWS(engine->call("shilpi.model", json{{"file", "../outside.glb"}}.dump()));
+    CHECK_THROWS(engine->call("shilpi.model", json{{"file", "design-studio-walls.lapintypes"}}.dump()));
+    // What the window then does with it, and what its furniture tool does at a click.
+    json args{{"data", model["data"]}, {"name", model["name"]}, {"licence", model["licence"]}, {"source", "Design Studio"}, {"group", model["category"]}};
+    for (const char* key : {"predefined", "size", "slots"}) args[key] = model[key];
+    const json made = execute("furniture.importModel", args);
+    const json type = execute("furniture.createType", {{"kind", "model"}, {"name", "Test box"}, {"spec", {{"model", made["model"]}}}});
+    std::string floor;
+    for (auto& n : json::parse(engine->nodes()))
+      if (n.value("type", "") == "IfcBuildingStorey") floor = n.value("id", "");
+    REQUIRE_FALSE(floor.empty());
+    CHECK_NOTHROW(execute("furniture.place", {{"storeyId", floor}, {"typeId", type["id"]}, {"x", 1.0}, {"y", 1.0}}));
+    engine->call("shilpi.library", json{{"folder", ""}}.dump());
+    CHECK(json::parse(engine->call("shilpi.models", "{}"))["models"].empty());
   }
-  CHECK(types("Library wall A") == 1);
-  CHECK(types("Library wall B") == 0);
-  CHECK(types("Test box") == 1);
-
-  // The furniture type made of the model can be put down, which is what the window's tool then does.
-  const auto box = ak::link::addFromLibrary(*engine, utf8(root), *named(items, "Test box"));
-  const std::string floor = engine->state().storeys.empty() ? "" : storeyId(*engine);
-  REQUIRE_FALSE(floor.empty());
-  CHECK_NOTHROW(execute("furniture.place", {{"storeyId", floor}, {"typeId", box.typeId}, {"x", 1.0}, {"y", 1.0}}));
   fs::remove_all(root);
 }
 
-// With the real packs too (library/build.py --out; the workflow sets SHILPI_LIBRARY): the first item of
-// every pack goes in, and is of a class the window knows a placing tool for (lapin-addon/patches).
-TEST_CASE("the BIM library: every pack's items arrive as something that can be placed" *
+// With the real packs too (library/build.py --out; the workflow sets SHILPI_LIBRARY): every type and
+// section of every pack arrives under its own name.
+TEST_CASE("the BIM library: every pack goes into a project" *
           doctest::skip(std::getenv("LAPIN_PORT") == nullptr || std::getenv("SHILPI_LIBRARY") == nullptr)) {
   auto engine = ak::link::LapinEngine::connect(std::atoi(std::getenv("LAPIN_PORT")), 2000);
   REQUIRE(engine != nullptr);
   const std::string folder = std::getenv("SHILPI_LIBRARY");
-  const std::set<std::string> placed{"IfcWallType", "IfcSlabType", "IfcDoorType", "IfcWindowType", "IfcStairType", "LapinCeilingType",
-                                     "IfcColumnType", "IfcBeamType", "IfcFootingType", "IfcFurnitureType", "LapinDeviceType",
-                                     "IfcCableCarrierSegmentType", "IfcDistributionSystem"};
   engine->fresh();
-  std::set<std::string> seen;
-  int added = 0;
-  for (const auto& item : ak::link::libraryItems(folder)) {
-    // One of each pack, and of each class within the MEP packs, which mix them.
-    const bool mep = item.file.find("electrical") != std::string::npos || item.file.find("pipework") != std::string::npos ||
-                     item.file.find("sanitary") != std::string::npos;
-    if (!mep && !seen.insert(item.file).second) continue;
-    INFO(item.file, ": ", item.name);
-    ak::link::LibraryAdded got;
-    REQUIRE_NOTHROW(got = ak::link::addFromLibrary(*engine, folder, item));
-    ++added;
-    if (item.kind == ak::link::LibraryItem::Kind::Profile) continue;
-    std::string kind;
-    const json nodes = json::parse(engine->nodes());
-    for (auto& n : nodes)
-      if (n.value("id", "") == got.typeId) kind = n.value("type", "");
-    CHECK_MESSAGE(placed.count(kind) == 1, item.name, " is a ", kind);
+  const auto got = ak::link::loadLibrary(*engine, folder);
+  for (auto& f : got.failed) MESSAGE(f);
+  CHECK(got.failed.empty());
+  CHECK(got.types > 100);
+  CHECK(got.profiles > 10);
+  int checked = 0;
+  for (auto& file : fs::directory_iterator(fs::u8path(folder))) {
+    const bool profiles = file.path().extension() == ".lapinprofiles";
+    if (!profiles && file.path().extension() != ".lapintypes") continue;
+    const json pack = json::parse(std::ifstream(file.path(), std::ios::binary));
+    for (auto& t : pack[profiles ? "profiles" : "types"]) {
+      const std::string name = t.value("name", ""), cls = profiles ? "LapinSectionProfile" : t.value("class", "");
+      CHECK_MESSAGE(namesOf(*engine, cls).count(name) >= 1, cls, " ", name);
+      ++checked;
+    }
   }
-  CHECK(added > 10);
+  CHECK(checked > 100);
+  const auto again = ak::link::loadLibrary(*engine, folder);
+  CHECK(again.types == 0);
+  CHECK(again.profiles == 0);
 }

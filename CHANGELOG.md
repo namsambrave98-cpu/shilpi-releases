@@ -5,8 +5,9 @@
   `design-studio-mcp`. Updating or running the new setup takes over an installed Shilpi: settings, shortcuts, file
   types and AI app connections carry over, and drawings open as before. Scripts that call `shilpi-cli` need the new
   name, and a taskbar pin needs pinning again. Earlier entries below use the name of their time.
-- Added (Windows): the BIM library has a panel in the BIM screen (Library...). Search it or open a category, choose an
-  item and press Place: it goes into the project and a click in the view puts it down. Only that item goes in.
+- Added (Windows): the BIM library's items are in BIM's own lists. Its wall, floor, door, window and other types and
+  steel sections show in each tool's type list; its furniture shows in the furniture lists and the Place catalogue, and
+  one comes into the project when picked. Library... is for download, update and removal.
 - Fixed: a file inserted as a block or as objects keeps its real size when its unit is not the model's.
 - Added: `SplitFace` with `Isocurve` cuts one face along its own U or V lines through picked points.
 - Added: `FilletSrf` and `ChamferSrf` with `Join=Yes` give one joined surface.

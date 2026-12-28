@@ -3,7 +3,6 @@
 #include <akriti/bim.hpp>
 
 #include "bim_addon.hpp"
-#include "bim_library_panel.hpp"
 #include "lapin_screen.hpp"
 #include "crash.hpp"
 #include "sketch_screen.hpp"
