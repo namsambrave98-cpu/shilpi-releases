@@ -3,7 +3,6 @@
 #include <akriti/bim.hpp>
 
 #include "bim_addon.hpp"
-#include "bim_library_panel.hpp"
 #include "lapin_screen.hpp"
 #include "crash.hpp"
 #include "sketch_screen.hpp"
@@ -750,34 +749,14 @@ void App::zoomExtentsAll() {
 
 bool App::lapinOn() const { return lapin_ && lapin_->installed(); }
 
-// Temporary, for pictures only: the library panel on a machine without the BIM screen.
+// Temporary, for pictures only: what opening the BIM screen does with the library.
 void App::demoStep(const char* ctl) {
   std::string line;
   if (std::ifstream in(ctl); in) std::getline(in, line);
-  if (!line.empty()) {
-    std::remove(ctl);
-    std::fprintf(stderr, "demo: %s\n", line.c_str());
-    const std::string rest = line.size() > 2 ? line.substr(2) : std::string();
-    if (!libraryPanel_) libraryPanel_ = std::make_unique<BimLibraryPanel>();
-    if (line == "open") libraryPanel_->open(std::getenv("SHILPI_LIBRARY"));
-    else if (line.rfind("s ", 0) == 0) libraryPanel_->demoSearch(rest);
-    else if (line.rfind("c ", 0) == 0) libraryPanel_->demoChoose(rest);
-    else if (line == "place") libraryPanel_->demoPlace();
-  }
-  if (!libraryPanel_ || !libraryPanel_->shown()) return;
-  ImGui::SetNextWindowFocus();
-  const ImGuiViewport* vp = ImGui::GetMainViewport();
-  const auto f = libraryPanel_->draw(vp, [&](const link::LibraryItem& item) {
-    bool placing = false;
-    const std::string said = addLibraryItem(item, placing);
-    std::fprintf(stderr, "demo: said %s\n", said.c_str());
-    return said;
-  });
-  static float shown = 0;
-  if (f.width != shown) {
-    shown = f.width;
-    std::fprintf(stderr, "demo: panel %d %d %d %d\n", int(vp->WorkPos.x + vp->WorkSize.x - f.width - vp->Pos.x), int(vp->WorkPos.y - vp->Pos.y), int(f.width), int(vp->WorkSize.y));
-  }
+  if (line.empty()) return;
+  std::remove(ctl);
+  if (line == "load" && bimReady()) loadBimLibrary();
+  std::fprintf(stderr, "demo: done %s\n", line.c_str());
 }
 
 // ---- frame ------------------------------------------------------------------------------------
