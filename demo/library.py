@@ -44,8 +44,9 @@ OPEN = """([sel, rows]) => {
   c.id = 'pic-list'; c.removeAttribute('data-testid'); c.value = s.value;
   c.size = Math.min(rows, c.querySelectorAll('option,optgroup').length);
   const w = Math.max(r.width, 300);
-  Object.assign(c.style, { position: 'fixed', left: Math.min(r.left, innerWidth - w - 8) + 'px', top: (r.bottom + 2) + 'px', width: w + 'px',
-    height: 'auto', maxHeight: (innerHeight - r.bottom - 12) + 'px', zIndex: 99999, background: '#fff', color: '#222', font: '13px sans-serif',
+  const up = r.bottom > innerHeight / 2;
+  Object.assign(c.style, { position: 'fixed', left: Math.min(r.left, innerWidth - w - 8) + 'px', top: up ? 'auto' : (r.bottom + 2) + 'px',
+    bottom: up ? (innerHeight - r.top + 2) + 'px' : 'auto', width: w + 'px', height: 'auto', maxHeight: (up ? r.top - 12 : innerHeight - r.bottom - 12) + 'px', zIndex: 99999, background: '#fff', color: '#222', font: '13px sans-serif',
     border: '1px solid #888', boxShadow: '0 6px 18px rgba(0,0,0,.25)' });
   document.body.appendChild(c);
 }"""
