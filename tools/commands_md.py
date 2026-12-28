@@ -21,6 +21,11 @@ sculpting = [
     ('CreaseByAngle [degrees], CreasePG, UnCreaseAll', 'Mark edges that stay sharp: by angle, by polygroup borders, or none'),
     ('MaskClear, MaskAll, MaskInvert, MaskBlur, MaskSharpen, MaskGrow, MaskShrink', 'Change the mask'),
     ('MaskByCavity, MaskBySmoothness, MaskBorders, MaskGroupBorders, MaskCreases', 'Make a mask from the shape'),
+    ('SculptThickness [wall], SculptOffset [distance], OffsetPart [distance]', 'A wall; the surface moved out or in; only what is not masked moved'),
+    ('Extract [thickness]', 'The masked faces copied out as a part of their own, with a wall'),
+    ('FillHole [number] [Smooth, Flat or Bulged], FillMeshHoles, SculptCapFlat', 'Close one hole (the longest is 1), or all'),
+    ('SculptCut, DeleteSide [X, Y, Z], Symmetrize [X, Y, Z], MirrorAndWeld [X, Y, Z]', 'Cut at a plane; drop a side; mirror one over the other; add the mirror image'),
+    ('Weld, Unweld [degrees, Groups or Creases], SplitToParts', 'Join near points; part faces along lines; make each loose part an object'),
 ]
 tail = '\n## Typed while sculpting\n\n| Command | What it does |\n|---|---|\n' + ''.join('| `%s` | %s |\n' % r for r in sculpting)
 open(root + '/docs/COMMANDS.md', 'w').write(head + ''.join('| `%s` | %s | %s | %s |\n' % r for r in rows) + tail)

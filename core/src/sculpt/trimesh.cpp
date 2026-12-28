@@ -108,6 +108,8 @@ void turnOver(TriMesh& m, std::size_t i) {
   }
 }
 
+}  // namespace
+
 // Keeps the triangles marked, drops points no face uses.
 void keepTriangles(TriMesh& m, const std::vector<char>& keep) {
   std::vector<int> now(m.t.size(), -1);
@@ -146,8 +148,6 @@ void keepTriangles(TriMesh& m, const std::vector<char>& keep) {
   for (auto& f : m.t)
     for (int& k : f) k = at[std::size_t(k)];
 }
-
-}  // namespace
 
 std::string Report::text() const {
   std::ostringstream s;

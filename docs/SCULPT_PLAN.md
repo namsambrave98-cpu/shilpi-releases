@@ -7,7 +7,7 @@ merge without the owner's yes).
 
 ## Working on it
 
-- State: stages 1 to 3 are finished and on the branch. Next: stage 4. Stage 8 is not to be started by whoever builds 3 to 7.
+- State: stages 1 to 4 are finished and on the branch. Next: stage 5. Stage 8 is not to be started by whoever builds 3 to 7.
 - Branch: `claude/sculpt-quality`, from `main` 8707d62. One builder at a time on this branch. Never push to
   `main`; the owner decides on the merge.
 - Build and test (Ubuntu 24.04, packages in `.github/workflows/ci.yml`, job `linux-x64`):
@@ -118,7 +118,7 @@ Not done, or different:
   for them yet).
 - Not tried: the Ctrl and Ctrl+Shift drags with a real mouse or pen (the screen here has none), Windows.
 
-## Stage 4. Mesh tools
+## Stage 4. Mesh tools  (done)
 
 - Thickness: inside, outside, or both. Open surface: the second side is moved so that the wall is measured square to
   the faces, also at folds (least squares over the faces of a point), rim closed or left open. Closed: a shell from
@@ -129,6 +129,16 @@ Not done, or different:
 - Weld within a distance with a preview count; unweld at groups, creases or an angle; Mirror and Weld; delete one side;
   symmetrize; split to parts.
 Passes when: a 3 mm wall on the bracket measures 3.00 within 0.02 on flat ground; results on closed input are watertight.
+
+Done: all of the list above, in `solid.cpp`; panel sections Thickness and offset, Holes and caps, Modify topology,
+Repair; typed commands in `docs/COMMANDS.md`; `MirrorAndWeld` and `Symmetrize` also work on a mesh that is not being
+sculpted. The 3 mm wall measures within 0.02 on flat ground, closed and open, inside, outside and both.
+
+Not done, or different:
+- A closed shape's second side comes off a grid: its polygroups and creases are not carried to it.
+- "Split to parts" ends the sculpt, since there are no parts inside a sculpt yet; each part becomes an object.
+- The count of points Weld would join is shown up to 2 M triangles.
+- Picking a hole in the view and the panel buttons were not tried with a real mouse.
 
 ## Stage 5. Brushes and the feel of a stroke
 

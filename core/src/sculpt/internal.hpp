@@ -89,6 +89,9 @@ std::size_t fillLoops(TriMesh& m, const std::vector<std::vector<int>>& loops);
 // Only faces from `first` on are touched, and nothing moves. Returns how many sides were turned.
 std::size_t turnFlat(TriMesh& m, std::size_t first = 0);
 
+// Keeps the faces marked, and the points they use.
+void keepTriangles(TriMesh& m, const std::vector<char>& keep);
+
 // The nearest point to p on triangle abc, with its weights.
 V3 nearestOnTriangle(const V3& p, const V3& a, const V3& b, const V3& c, float& u, float& v, float& w);
 

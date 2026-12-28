@@ -478,6 +478,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MeshTrim` |  | All | Cut meshes with others and take away the piece you click |
 | `MeshTruncatedCone` |  | All | Cone with its tip cut off, as a mesh |
 | `Mirror` | Mi | All | Mirror objects across a line, an axis, three points or a flat object |
+| `MirrorAndWeld` |  | All | Add the mirror image of meshes across a world plane and join the two |
 | `MirrorHole` |  | Model | Add a mirror image of a hole across a line |
 | `ModelBasepoint` |  | All | The point other files place this one by when it is inserted as a block |
 | `ModifyRadius` |  | All | Give circles and arcs another radius |
@@ -874,6 +875,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SwapMeshEdge` |  | All | Turn the edge between two mesh triangles the other way |
 | `Sweep1` |  | Model | Surface from one or more cross sections carried along a rail; Frame=Freeform turns with the rail, Frame=Roadlike keeps the sections upright on the construction plane, Point=Yes brings the surface to a point at one end of the rail |
 | `Sweep2` |  | All | Surface from cross sections swept along two rails |
+| `Symmetrize` |  | All | Mirror one side of meshes over the other, across a world plane |
 | `Symmetry` |  | Model | Mirror a curve or a surface so that the two halves join smoothly |
 | `SynchronizeCPlanes` |  | All | Use the active view's construction plane in every view |
 | `SynchronizeRenderColors` |  | All | Give the materials of objects the colour the objects are drawn in; what has none gets a plain one |
@@ -961,3 +963,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CreaseByAngle [degrees], CreasePG, UnCreaseAll` | Mark edges that stay sharp: by angle, by polygroup borders, or none |
 | `MaskClear, MaskAll, MaskInvert, MaskBlur, MaskSharpen, MaskGrow, MaskShrink` | Change the mask |
 | `MaskByCavity, MaskBySmoothness, MaskBorders, MaskGroupBorders, MaskCreases` | Make a mask from the shape |
+| `SculptThickness [wall], SculptOffset [distance], OffsetPart [distance]` | A wall; the surface moved out or in; only what is not masked moved |
+| `Extract [thickness]` | The masked faces copied out as a part of their own, with a wall |
+| `FillHole [number] [Smooth, Flat or Bulged], FillMeshHoles, SculptCapFlat` | Close one hole (the longest is 1), or all |
+| `SculptCut, DeleteSide [X, Y, Z], Symmetrize [X, Y, Z], MirrorAndWeld [X, Y, Z]` | Cut at a plane; drop a side; mirror one over the other; add the mirror image |
+| `Weld, Unweld [degrees, Groups or Creases], SplitToParts` | Join near points; part faces along lines; make each loose part an object |

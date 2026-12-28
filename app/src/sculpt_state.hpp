@@ -108,6 +108,20 @@ struct SculptState {
   int planeShown = 0;                // frames the cut plane is still drawn for
   int polycount = 0;                 // triangles wanted
   bool showHoles = false;
+  int wallSide = 0;                  // sculpt::Side
+  bool wallRim = true, offsetWall = false, cutCap = true;
+  int mirrorAxis = 0;
+  int holePicked = -1, holeFill = 0;
+  bool pickHole = false, splitOnDone = false;
+  float bulge = 0.5f, extract = 0, unweldAngle = 30;
+  std::vector<sculpt::Hole> holes;   // as they were at holesOf
+  std::uint64_t holesOf = 0;
+  std::vector<sculpt::V3> pickedRim; // where the picked hole's points are
+  int pickedFor = -1;
+  std::uint64_t pickedOf = 0;
+  std::size_t weldWould = 0;         // points Weld would take away, as counted at weldOf
+  std::uint64_t weldOf = 0;
+  float weldAsked = -1;
   std::vector<std::pair<sculpt::V3, sculpt::V3>> rims;
   std::uint64_t rimsOf = 0;
   double area = 0;                   // of the surface, as it was at areaOf

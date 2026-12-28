@@ -372,6 +372,16 @@ TEST_CASE("sculpt: the whole-mesh tools are commands too") {
   doc.selectOnly(doc.objectIds());
   CommandSession::runLine(doc, "DecimationMaster Percent=10");
   CHECK(only()->f.size() < before);
+  // Mirroring across a world plane, on a ball that stands to one side of it.
+  Document side;
+  CommandSession::runLine(side, "MeshSphere 100,0,0 20");
+  side.selectOnly(side.objectIds());
+  const std::size_t one = mesh::of(side.get(side.objectIds().front())->shape)->f.size();
+  CommandSession::runLine(side, "MirrorAndWeld Axis=X");
+  CHECK(mesh::of(side.get(side.objectIds().front())->shape)->f.size() == one * 2);
+  side.selectOnly(side.objectIds());
+  CommandSession::runLine(side, "Symmetrize Axis=X KeepPositive=Yes");
+  CHECK(mesh::of(side.get(side.objectIds().front())->shape)->f.size() == one * 2);
 }
 
 TEST_CASE("sculpt: thickness, offset, cut, cap and triangle count") {
@@ -673,4 +683,138 @@ TEST_CASE("sculpt: the mask grows, shrinks and is made from the shape") {
   d.maskByCavity();
   CHECK(held(d.mesh()) > 0);
   CHECK(held(d.mesh()) < points / 4);
+}
+
+namespace {
+// The farthest a wall's second side is from `want`, at points of flat ground.
+float wallError(const sc::TriMesh& shape, const std::vector<sc::V3>& second, float want) {
+  const sc::Surface surface(shape);
+  const auto edges = shapes::onSharpEdges(shape, 30);
+  float worst = 0;
+  std::size_t asked = 0;
+  for (std::size_t i = 0; i < second.size(); i += 3) {
+    float near = 1e30f;
+    for (auto& e : edges) near = std::min(near, (e - second[i]).length2());
+    if (near < want * want * 4) continue;
+    worst = std::max(worst, std::abs(std::sqrt(surface.nearest(second[i]).dist2) - want));
+    ++asked;
+  }
+  return asked > 100 ? worst : 1e30f;
+}
+}  // namespace
+
+TEST_CASE("sculpt: a wall measures what was asked, on closed and open shapes") {
+  const sc::TriMesh block = shapes::bracket(20);
+  for (auto side : {sc::Side::Inside, sc::Side::Outside}) {
+    const sc::TriMesh hollow = sc::thicken(block, {3, side, true, 192});
+    CHECK(sc::report(hollow).closed());
+    CHECK(sc::report(hollow).parts == 2);
+    const auto parts = sc::splitParts(hollow);
+    REQUIRE(parts.size() == 2);
+    // The second side is the one that is not on the block.
+    const sc::Surface was(block);
+    const sc::TriMesh& second = parts[was.nearest(parts[0].v[0]).dist2 > 1 ? 0 : 1];
+    CHECK(wallError(block, second.v, 3) < 0.02f);
+    CHECK((std::abs(sc::volume(second)) > sc::volume(block)) == (side == sc::Side::Outside));
+  }
+  CHECK(sc::report(sc::thicken(block, {3, sc::Side::Both, true, 128})).closed());
+
+  // An open one: the block without the face it starts with.
+  sc::TriMesh open = block;
+  const sc::V3 away = sc::faceVector(open, int(open.t.size()) - 1).normalized();
+  std::erase_if(open.t, [&](const sc::Tri& f) { return (open.v[std::size_t(f[1])] - open.v[std::size_t(f[0])]).cross(open.v[std::size_t(f[2])] - open.v[std::size_t(f[0])]).normalized().dot(away) > 0.999f; });
+  sc::removeDegenerate(open);
+  REQUIRE(!sc::report(open).closed());
+  for (auto side : {sc::Side::Inside, sc::Side::Outside, sc::Side::Both}) {
+    const sc::TriMesh wall = sc::thicken(open, {3, side, true, 0});
+    CHECK(sc::report(wall).closed());
+    CHECK(sc::volume(wall) == doctest::Approx(sc::area(open) * 3).epsilon(0.12));  // mitres add or take a little
+    const auto middle = wall.v.begin() + std::ptrdiff_t(open.v.size());
+    const std::vector<sc::V3> second = side == sc::Side::Inside   ? std::vector<sc::V3>(middle, wall.v.end())
+                                       : side == sc::Side::Outside ? std::vector<sc::V3>(wall.v.begin(), middle)
+                                                                   : wall.v;
+    CHECK(wallError(open, second, side == sc::Side::Both ? 1.5f : 3) < 0.02f);
+  }
+  CHECK(sc::report(sc::thicken(open, {3, sc::Side::Inside, false, 0})).openEdges > 0);
+}
+
+TEST_CASE("sculpt: a masked part stays, the rest is offset, and held faces come out as a part") {
+  sc::TriMesh m = ball(4, 100);
+  m.mask.assign(m.v.size(), 0);
+  for (std::size_t i = 0; i < m.v.size(); ++i) m.mask[i] = m.v[i].z < 0 ? 1.0f : 0.0f;
+  for (bool wall : {false, true}) {
+    const sc::TriMesh out = sc::offsetPart(m, 10, wall);
+    CHECK(sc::report(out).closed());
+    CHECK(sc::report(out).parts == 1);
+    float lowest = 0, highest = 0;
+    for (auto& p : out.v) (p.z < -20 ? lowest : highest) = std::max(p.z < -20 ? lowest : highest, p.length());
+    CHECK(lowest == doctest::Approx(100).epsilon(0.001));
+    CHECK(highest == doctest::Approx(110).epsilon(0.005));
+  }
+  const sc::TriMesh shell = sc::extractMasked(m, 5, sc::Side::Outside);
+  CHECK(sc::report(shell).closed());
+  CHECK(sc::volume(shell) == doctest::Approx(2 * 3.14159 * 102.5 * 102.5 * 5).epsilon(0.06));
+  CHECK(sc::report(sc::extractMasked(m, 0, sc::Side::Outside)).holes == 1);
+}
+
+TEST_CASE("sculpt: holes are listed and filled smooth, flat or bulged") {
+  sc::TriMesh m = ball(4, 100);
+  std::erase_if(m.t, [&](const sc::Tri& f) { return m.v[std::size_t(f[0])].z > 80 || m.v[std::size_t(f[0])].z < -95; });
+  sc::removeDegenerate(m);
+  const auto found = sc::holes(m);
+  REQUIRE(found.size() == 2);
+  CHECK(found[0].length > found[1].length);
+  CHECK(found[0].centre.z > 70);
+  auto filled = [&](sc::HoleFill how) {
+    sc::TriMesh out = m;
+    CHECK(sc::fillHole(out, 0, how));
+    CHECK(sc::holes(out).size() == 1);
+    CHECK(sc::fillHole(out, 0, sc::HoleFill::Flat));
+    CHECK(sc::report(out).closed());
+    return sc::volume(out);
+  };
+  const double flat = filled(sc::HoleFill::Flat);
+  CHECK(filled(sc::HoleFill::Smooth) == doctest::Approx(flat).epsilon(0.01));
+  CHECK(filled(sc::HoleFill::Bulged) > flat * 1.02);
+}
+
+TEST_CASE("sculpt: weld, unweld, mirror, symmetrize and split") {
+  const int n = 6;
+  const sc::TriMesh c = cube(n);
+  sc::TriMesh soup;
+  for (auto& f : c.t) {
+    const int k = int(soup.v.size());
+    for (int i = 0; i < 3; ++i) soup.v.push_back(c.v[std::size_t(f[i])]);
+    soup.t.push_back({k, k + 1, k + 2});
+  }
+  CHECK(sc::weldCount(soup, 0.001f) == soup.v.size() - c.v.size());
+  sc::TriMesh apart = c;
+  CHECK(sc::unweld(apart, {false, false, 30}) == std::size_t(6 * (n + 1) * (n + 1)) - c.v.size());
+  CHECK(sc::report(apart).parts == 6);
+  sc::TriMesh byCrease = c;
+  sc::creaseByAngle(byCrease, 30);
+  CHECK(sc::unweld(byCrease, {false, true, 0}) == std::size_t(6 * (n + 1) * (n + 1)) - c.v.size());
+
+  // Half a ball mirrored is a whole one again.
+  const sc::TriMesh half = sc::planeCut(ball(3, 100), 0, 0, true, false);
+  const sc::TriMesh whole = sc::mirrorWeld(half, 0, 0);
+  CHECK(sc::report(whole).closed());
+  CHECK(sc::report(whole).parts == 1);
+  CHECK(whole.t.size() == half.t.size() * 2);
+  sc::TriMesh lop = ball(3, 100);
+  for (auto& p : lop.v)
+    if (p.x > 0) p.x *= 2;
+  for (bool above : {true, false}) {
+    const sc::TriMesh even = sc::symmetrize(lop, 0, 0, above);
+    CHECK(sc::report(even).closed());
+    CHECK(sc::bounds(even).hi.x == doctest::Approx(above ? 200 : 100).epsilon(0.01));
+    CHECK(sc::bounds(even).lo.x == doctest::Approx(above ? -200 : -100).epsilon(0.01));
+  }
+  sc::TriMesh small = ball(2, 5);
+  for (auto& p : small.v) p += sc::V3{40, 0, 0};
+  const sc::TriMesh big = ball(3, 10);
+  const auto parts = sc::splitParts(sc::join({&small, &big}));
+  REQUIRE(parts.size() == 2);
+  CHECK(parts[0].t.size() == big.t.size());
+  CHECK(sc::report(parts[1]).closed());
 }

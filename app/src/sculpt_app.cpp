@@ -128,9 +128,12 @@ void App::sculptFinish(bool keep) {
   SculptState& s = *sculpt_;
   s.session->endStroke();
   s.stroke = {};
-  if (keep && s.session->changed()) {
+  if (keep && (s.session->changed() || s.splitOnDone)) {
     try {
-      Mesh out = s.session->sameTopology() && s.ids.size() == 1
+      std::vector<sculpt::TriMesh> parts;
+      if (s.splitOnDone) parts = sculpt::splitParts(s.session->finest());
+      Mesh out = parts.size() > 1 ? sculpt::toMesh(parts.front(), s.origin)
+                 : s.session->sameTopology() && s.ids.size() == 1
                      ? sculpt::moved(*s.original, s.before, s.session->positions(), s.pointOf, s.origin)
                      : sculpt::toMesh(s.session->finest(), s.origin);
       TopoDS_Shape shape = mesh::toShape(std::move(out));
@@ -145,6 +148,14 @@ void App::sculptFinish(bool keep) {
         doc_.add(std::move(made));
         print("The mesh had changed while you sculpted, so the sculpted one was added as a new object");
       }
+      // The other parts, each an object of its own on the same layer.
+      for (std::size_t i = 1; i < parts.size(); ++i) {
+        Object made;
+        if (auto o = doc_.get(s.ids.front())) made.layer = o->layer, made.color = o->color, made.material = o->material;
+        made.shape = mesh::toShape(sculpt::toMesh(parts[i], s.origin));
+        doc_.add(std::move(made));
+      }
+      if (parts.size() > 1) print(std::to_string(parts.size()) + " parts, each an object of its own");
     } catch (const std::exception& e) {
       print(std::string("The sculpted mesh could not be written back: ") + e.what());
       return;  // stay in the tool, so that nothing is lost
@@ -154,7 +165,8 @@ void App::sculptFinish(bool keep) {
   if (s.wallStack >= 0 && s.wallStack < int(stacks_.size())) stacks_[std::size_t(s.wallStack)].open = s.wallWas;
   s.wallStack = -1;
   s.quick = 0, s.palette = false, s.showHoles = false, s.planeShown = 0;
-  s.rims.clear(), s.rimsOf = 0, s.offset = s.wall = 0, s.polycount = 0;
+  s.rims.clear(), s.rimsOf = 0, s.offset = s.wall = s.extract = 0, s.polycount = 0;
+  s.holes.clear(), s.holesOf = 0, s.holePicked = -1, s.pickHole = s.splitOnDone = false, s.weldOf = 0, s.weldAsked = -1;
   s.layer.reset();
   s.session.reset();
   s.before = {}, s.pointOf = {}, s.original.reset();
@@ -323,14 +335,83 @@ bool App::sculptIntercept(const std::string& line) {
       if (d == 0) throw std::runtime_error("give a distance, negative to go inwards");
       return sculpt::offsetSurface(m, d, s.solidResolution);
     });
+  // The words after the command: an axis (X, Y, Z) where one is asked for.
+  auto axis = [&] { return rest.empty() ? s.mirrorAxis : same(rest, "Y") ? 1 : same(rest, "Z") ? 2 : 0; };
+  // Where the plane stands: the middle of the mesh as it was opened, or the world origin.
+  auto plane = [&](int a) { return s.set.worldCentre ? float(-(a == 0 ? s.origin.x : a == 1 ? s.origin.y : s.origin.z)) : 0.0f; };
   if (same(head, "SculptThickness"))
-    return tool("Thickness", [&](const sculpt::TriMesh& m) { return sculpt::thicken(m, rest.empty() ? s.wall : number(0), s.solidResolution); });
+    return tool("Thickness", [&](const sculpt::TriMesh& m) {
+      sculpt::ThickenOptions o;
+      o.thickness = rest.empty() ? s.wall : number(0);
+      o.side = sculpt::Side(std::clamp(s.wallSide, 0, 2));
+      o.closeRim = s.wallRim, o.resolution = s.solidResolution;
+      return sculpt::thicken(m, o);
+    });
+  if (same(head, "OffsetPart"))
+    return tool("Offset the free part", [&](const sculpt::TriMesh& m) {
+      const float d = rest.empty() ? s.offset : number(0);
+      if (d == 0) throw std::runtime_error("give a distance, negative to go inwards");
+      return sculpt::offsetPart(m, d, s.offsetWall);
+    });
+  if (same(head, "Extract"))
+    return tool("Extract", [&](const sculpt::TriMesh& m) {
+      sculpt::TriMesh whole = m;
+      sculpt::TriMesh made = sculpt::extractMasked(m, rest.empty() ? s.extract : number(0), sculpt::Side::Outside, s.solidResolution);
+      int top = 0;
+      for (std::size_t f = 0; f < m.t.size(); ++f) top = std::max(top, m.groupAt(f));
+      made.group.assign(made.t.size(), std::uint16_t(std::min(top + 1, 65535)));
+      whole.mask.clear();
+      return sculpt::join({&whole, &made});
+    });
   if (same(head, "SculptCut"))
-    return tool("Cut and cap", [&](const sculpt::TriMesh& m) {
+    return tool("Cut", [&](const sculpt::TriMesh& m) {
       const sculpt::Box3 box = sculpt::bounds(m);
       const int a = s.cutAxis;
-      return sculpt::planeCut(m, a, box.lo[a] + (box.hi[a] - box.lo[a]) * s.cutAt, s.cutKeepAbove, true);
+      return sculpt::planeCut(m, a, box.lo[a] + (box.hi[a] - box.lo[a]) * s.cutAt, s.cutKeepAbove, s.cutCap);
     });
+  if (same(head, "DeleteSide"))
+    return tool("Delete one side", [&](const sculpt::TriMesh& m) {
+      const int a = axis();
+      return sculpt::planeCut(m, a, plane(a), s.cutKeepAbove, false);
+    });
+  if (same(head, "Symmetrize"))
+    return tool("Symmetrize", [&](const sculpt::TriMesh& m) {
+      const int a = axis();
+      return sculpt::symmetrize(m, a, plane(a), s.cutKeepAbove);
+    });
+  if (same(head, "MirrorAndWeld"))
+    return tool("Mirror and weld", [&](const sculpt::TriMesh& m) {
+      const int a = axis();
+      return sculpt::mirrorWeld(m, a, plane(a));
+    });
+  if (same(head, "Unweld"))
+    return tool("Unweld", [&](const sculpt::TriMesh& m) {
+      sculpt::UnweldRules r;
+      if (same(rest, "Groups")) r.groups = true;
+      else if (same(rest, "Creases")) r.creases = true;
+      else r.angle = number(s.unweldAngle);
+      sculpt::TriMesh out = m;
+      if (!sculpt::unweld(out, r)) throw std::runtime_error("there is nothing to part");
+      return out;
+    });
+  if (same(head, "FillHole")) {
+    // FillHole 2 Bulged: the second largest hole.
+    const std::size_t space = rest.find(' ');
+    const int which = rest.empty() ? std::max(s.holePicked, 0) : std::max(1, std::atoi(rest.c_str())) - 1;
+    const std::string how = space == std::string::npos ? "" : rest.substr(space + 1);
+    const int fill = how.empty() ? s.holeFill : same(how, "Flat") ? 1 : same(how, "Bulged") ? 2 : 0;
+    s.holePicked = -1;
+    return tool("Fill the hole", [&](const sculpt::TriMesh& m) {
+      sculpt::TriMesh out = m;
+      if (!sculpt::fillHole(out, std::size_t(which), sculpt::HoleFill(fill), s.bulge)) throw std::runtime_error("there is no such hole");
+      return out;
+    });
+  }
+  if (same(head, "SplitToParts")) {
+    s.splitOnDone = true;
+    sculptFinish(true);
+    return true;
+  }
   if (same(head, "SculptCapFlat"))
     return tool("Flat caps", [](const sculpt::TriMesh& m) {
       sculpt::TriMesh out = m;
@@ -600,6 +681,22 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
 
   if (!hovered || k.on || !ImGui::IsMouseClicked(ImGuiMouseButton_Left) || zoomWindow_) return false;
   activeView_ = index;
+  if (s.pickHole) {  // the hole whose rim is nearest the click
+    float best = 40 * uiPx() * scale;
+    s.holePicked = -1;
+    const sculpt::TriMesh mesh = s.session->mesh();
+    for (std::size_t i = 0; i < s.holes.size(); ++i)
+      for (int p : s.holes[i].rim) {
+        double x = 0, y = 0;
+        if (std::size_t(p) >= mesh.v.size()) continue;
+        const V3 q = mesh.v[std::size_t(p)];
+        if (!v.cam.project(s.origin + Vec3{q.x, q.y, q.z}, pw, ph, x, y)) continue;
+        if (const float d = std::hypot(float(x) - m.x, float(y) - m.y); d < best) best = d, s.holePicked = int(i);
+      }
+    s.pickHole = false;
+    if (s.holePicked < 0) print("No hole there");
+    return true;
+  }
   const PenState& pen = penState();
   const Ray3 ray = rayAt(v, s.origin, m, pw, ph);
   sculpt::Hit h;
@@ -707,6 +804,13 @@ void App::sculptOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVe
     if (all) {
       dl->AddQuadFilled(c[0], c[1], c[2], c[3], IM_COL32(60, 140, 240, 40));
       dl->AddQuad(c[0], c[1], c[2], c[3], IM_COL32(40, 110, 220, 220), 1.5f * u);
+    }
+  }
+  if (s.holePicked >= 0 && s.holePicked < int(s.holes.size()) && s.holesOf == s.layer->version()) {
+    const sculpt::Hole& h = s.holes[std::size_t(s.holePicked)];
+    for (std::size_t i = 0; i < h.rim.size() && i < s.pickedRim.size(); ++i) {
+      ImVec2 a, b;
+      if (seen(s.pickedRim[i], a) && seen(s.pickedRim[(i + 1) % s.pickedRim.size()], b)) dl->AddLine(a, b, IM_COL32(245, 140, 20, 255), 4 * u);
     }
   }
   if (s.showHoles) {
@@ -886,23 +990,79 @@ void App::sculptPanel() {
     ImGui::SliderFloat("##pct", &set.decimatePercent, 1, 90, "Keep %.0f %%");
     if (ImGui::Button("Decimate", {width, 0})) run("DecimationMaster");
   }
-  if (ImGui::CollapsingHeader("Offset and thickness")) {
+  if (ImGui::CollapsingHeader("Thickness and offset")) {
     if (s.offset == 0) s.offset = diagonal * 0.01f;
     if (s.wall == 0) s.wall = diagonal * 0.02f;
+    if (s.extract == 0) s.extract = diagonal * 0.01f;
+    ImGui::SetNextItemWidth(width);
+    ImGui::DragFloat("##wall", &s.wall, diagonal * 0.001f, diagonal * 0.001f, diagonal, "Wall %.3f");
+    ImGui::RadioButton("Inside", &s.wallSide, 0);
+    ImGui::SameLine();
+    ImGui::RadioButton("Outside", &s.wallSide, 1);
+    ImGui::SameLine();
+    ImGui::RadioButton("Both", &s.wallSide, 2);
+    ImGui::Checkbox("Close the rim", &s.wallRim);
+    if (ImGui::Button("Give thickness / hollow", {width, 0})) run("SculptThickness");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("An open surface gets a wall; a closed shape is hollowed");
+    ImGui::Separator();
     ImGui::SetNextItemWidth(width);
     ImGui::DragFloat("##offset", &s.offset, diagonal * 0.001f, -diagonal, diagonal, "Distance %.3f");
     if (ImGui::Button("Offset the surface", {width, 0})) run("SculptOffset");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Move the whole surface out, or in with a distance below zero");
+    ImGui::Checkbox("With a wall round the mask", &s.offsetWall);
+    if (ImGui::Button("Offset what is not masked", {width, 0})) run("OffsetPart");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Without the wall, a soft mask edge gives a slope");
     ImGui::Separator();
     ImGui::SetNextItemWidth(width);
-    ImGui::DragFloat("##wall", &s.wall, diagonal * 0.001f, diagonal * 0.001f, diagonal, "Wall %.3f");
-    if (ImGui::Button("Give thickness / hollow", {width, 0})) run("SculptThickness");
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("An open surface gets a wall; a closed shape is hollowed");
+    ImGui::DragFloat("##extract", &s.extract, diagonal * 0.001f, 0, diagonal, "Extract thickness %.3f");
+    if (ImGui::Button("Extract the masked faces", {width, 0})) run("Extract");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("A copy of them, with a wall, as a part and polygroup of its own");
     ImGui::SetNextItemWidth(width);
     ImGui::SliderInt("##solidres", &s.solidResolution, 64, 512, "Accuracy %d");
   }
-  if (ImGui::CollapsingHeader("Cut and cap")) {
-    s.planeShown = 2;
+  if (ImGui::CollapsingHeader("Holes and caps")) {
+    const std::uint64_t version = s.layer->version();
+    if (s.holesOf != version && !s.stroke.on) {
+      s.holesOf = version, s.holePicked = -1;
+      s.holes = sculpt::holes(s.session->mesh());
+    }
+    ImGui::Checkbox("Show holes", &s.showHoles);
+    if (s.holes.empty()) {
+      ImGui::TextDisabled("No holes");
+    } else {
+      ImGui::Text("%zu %s", s.holes.size(), s.holes.size() == 1 ? "hole" : "holes");
+      for (std::size_t i = 0; i < s.holes.size() && i < 12; ++i) {
+        ImGui::PushID(int(i));
+        char label[64];
+        std::snprintf(label, sizeof label, "Hole %zu: %zu points, %.3g round", i + 1, s.holes[i].rim.size(), double(s.holes[i].length));
+        if (ImGui::Selectable(label, s.holePicked == int(i))) s.holePicked = int(i);
+        ImGui::PopID();
+      }
+      if (ImGui::Button(s.pickHole ? "Click a hole's rim..." : "Pick in the view", {width, 0})) s.pickHole = !s.pickHole;
+      ImGui::RadioButton("Smooth", &s.holeFill, 0);
+      ImGui::SameLine();
+      ImGui::RadioButton("Flat", &s.holeFill, 1);
+      ImGui::SameLine();
+      ImGui::RadioButton("Bulged", &s.holeFill, 2);
+      if (s.holeFill == 2) {
+        ImGui::SetNextItemWidth(width);
+        ImGui::SliderFloat("##bulge", &s.bulge, -1, 1, "Bulge %.2f");
+      }
+      ImGui::BeginDisabled(s.holePicked < 0);
+      if (ImGui::Button("Fill the picked hole", {width, 0})) run("FillHole");
+      ImGui::EndDisabled();
+      if (ImGui::Button("Close all", {half, 0})) run("FillMeshHoles");
+      ImGui::SameLine();
+      if (ImGui::Button("Cap all flat", {half, 0})) run("SculptCapFlat");
+    }
+    if (s.holePicked >= 0 && s.holePicked < int(s.holes.size())) {
+      const sculpt::TriMesh m = s.pickedFor != s.holePicked || s.pickedOf != s.holesOf ? s.session->mesh() : sculpt::TriMesh{};
+      if (!m.v.empty()) {
+        s.pickedFor = s.holePicked, s.pickedOf = s.holesOf, s.pickedRim.clear();
+        for (int p : s.holes[std::size_t(s.holePicked)].rim) s.pickedRim.push_back(m.v[std::size_t(p)]);
+      }
+    }
+    ImGui::Separator();
     ImGui::RadioButton("Across X", &s.cutAxis, 0);
     ImGui::SameLine();
     ImGui::RadioButton("Y", &s.cutAxis, 1);
@@ -911,23 +1071,46 @@ void App::sculptPanel() {
     float at = s.cutAt * 100;
     ImGui::SetNextItemWidth(width);
     if (ImGui::SliderFloat("##cutat", &at, 0, 100, "Position %.1f %%")) s.cutAt = at / 100;
+    if (ImGui::IsItemActive() || ImGui::IsItemHovered()) s.planeShown = 2;
     static const char* sides[3][2] = {{"Keep right", "Keep left"}, {"Keep back", "Keep front"}, {"Keep above", "Keep below"}};
     if (ImGui::RadioButton(sides[s.cutAxis][0], s.cutKeepAbove)) s.cutKeepAbove = true;
     ImGui::SameLine();
     if (ImGui::RadioButton(sides[s.cutAxis][1], !s.cutKeepAbove)) s.cutKeepAbove = false;
-    if (ImGui::Button("Cut and close flat", {width, 0})) run("SculptCut");
+    ImGui::Checkbox("Cap the cut", &s.cutCap);
+    if (ImGui::Button("Cut", {width, 0})) run("SculptCut");
   }
-  if (ImGui::CollapsingHeader("Mesh repair")) {
-    ImGui::Checkbox("Show holes", &s.showHoles);
-    if (s.showHoles && s.rimsOf) ImGui::TextDisabled("%s", s.rims.empty() ? "No holes" : "Their rims are drawn in green");
-    if (ImGui::Button("Close holes", {half, 0})) run("FillMeshHoles");
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Smooth patches that follow the surface");
+  if (ImGui::CollapsingHeader("Modify topology")) {
+    ImGui::RadioButton("Mirror X", &s.mirrorAxis, 0);
     ImGui::SameLine();
-    if (ImGui::Button("Cap flat", {half, 0})) run("SculptCapFlat");
-    if (ImGui::Button("Fix normals", {half, 0})) run("UnifyMeshNormals");
+    ImGui::RadioButton("Y##m", &s.mirrorAxis, 1);
+    ImGui::SameLine();
+    ImGui::RadioButton("Z##m", &s.mirrorAxis, 2);
+    ImGui::Checkbox("Keep the positive side", &s.cutKeepAbove);
+    if (ImGui::Button("Mirror and weld", {width, 0})) run("MirrorAndWeld");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Adds the mirror image and joins the two where they meet");
+    if (ImGui::Button("Symmetrize", {half, 0})) run("Symmetrize");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("The kept side is mirrored over the other one");
+    ImGui::SameLine();
+    if (ImGui::Button("Delete side", {half, 0})) run("DeleteSide");
+    ImGui::Separator();
     ImGui::SetNextItemWidth(width);
     ImGui::InputFloat("##weld", &set.weldDistance, 0, 0, "Weld distance %.4f");
-    if (ImGui::Button("Weld points", {half, 0})) run("Weld");
+    // Counted again when the distance or the mesh has changed, and never during a stroke.
+    if (const std::uint64_t version = s.layer->version(); !s.stroke.on && !ImGui::IsItemActive() && (s.weldOf != version || s.weldAsked != set.weldDistance) && s.session->triangles() <= 2000000)
+      s.weldOf = version, s.weldAsked = set.weldDistance, s.weldWould = sculpt::weldCount(s.session->mesh(), set.weldDistance);
+    if (s.session->triangles() <= 2000000) ImGui::TextDisabled("Weld would join %zu points", s.weldWould);
+    if (ImGui::Button("Weld points", {width, 0})) run("Weld");
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderFloat("##unweld", &s.unweldAngle, 1, 90, "Unweld sharper than %.0f degrees");
+    if (ImGui::Button("Unweld", {width, 0})) run("Unweld");
+    if (ImGui::Button("Unweld groups", {half, 0})) run("Unweld Groups");
+    ImGui::SameLine();
+    if (ImGui::Button("Unweld creases", {half, 0})) run("Unweld Creases");
+    if (ImGui::Button("Split to parts", {width, 0})) run("SplitToParts");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Ends the sculpt: each loose part becomes an object of its own");
+  }
+  if (ImGui::CollapsingHeader("Repair")) {
+    if (ImGui::Button("Fix normals", {half, 0})) run("UnifyMeshNormals");
     ImGui::SameLine();
     if (ImGui::Button("Check", {half, 0})) run("Check");
     if (ImGui::Button("Repair all", {width, 0})) run("MeshRepair");

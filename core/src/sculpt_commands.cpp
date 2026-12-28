@@ -37,7 +37,35 @@ void each(CommandContext& c, const std::function<sculpt::TriMesh(const sculpt::T
 
 }  // namespace
 
+namespace {
+int axisOf(const std::string& a) {
+  if (a.empty() || (a.size() == 1 && std::string("XxYyZz").find(a[0]) != std::string::npos)) return a.empty() || a[0] == 'X' || a[0] == 'x' ? 0 : a[0] == 'Y' || a[0] == 'y' ? 1 : 2;
+  throw GeometryError("Axis is X, Y or Z");
+}
+}  // namespace
+
 void registerSculptCommands(CommandRegistry& r) {
+  // The plane goes through the world origin, as the axes do.
+  auto mirror = [](CommandContext& c, const std::function<sculpt::TriMesh(const sculpt::TriMesh&, int, float)>& f) {
+    const int axis = axisOf(c.a().opt("Axis"));
+    for (auto id : c.a().objects("obj")) {
+      const auto m = meshOf(c.doc(), id);
+      const Vec3 o = middle({m});
+      const auto out = f(sculpt::fromMesh(*m, o), axis, float(-(axis == 0 ? o.x : axis == 1 ? o.y : o.z)));
+      if (out.t.empty()) throw GeometryError("nothing is on that side");
+      replaceMesh(c, id, sculpt::toMesh(out, o));
+      say(c, out);
+    }
+  };
+  add(r, flow({"MirrorAndWeld", {}, "Add the mirror image of meshes across a world plane and join the two", "Mesh", Persona::All, {keyed(meshes(), "obj")},
+               [mirror](CommandContext& c) { mirror(c, [](const sculpt::TriMesh& m, int a, float at) { return sculpt::mirrorWeld(m, a, at); }); }},
+              {Opt::text("Axis", "X")}));
+  add(r, flow({"Symmetrize", {}, "Mirror one side of meshes over the other, across a world plane", "Mesh", Persona::All, {keyed(meshes(), "obj")},
+               [mirror](CommandContext& c) {
+                 const bool positive = c.a().on("KeepPositive");
+                 mirror(c, [&](const sculpt::TriMesh& m, int a, float at) { return sculpt::symmetrize(m, a, at, positive); });
+               }},
+              {Opt::text("Axis", "X"), Opt::toggle("KeepPositive", true)}));
   add(r, flow({"DynaMesh", {}, "Make meshes again as even quads, joining overlapping parts into one (ZBrush DynaMesh)", "Mesh", Persona::All,
                {keyed(meshes("Meshes to DynaMesh into one"), "obj")}, [](CommandContext& c) {
                  const auto ids = c.a().objects("obj");
