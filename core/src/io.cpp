@@ -245,7 +245,7 @@ ImportReport importDrawing(Document& doc, const draft::MemDb& db) {
 }
 
 std::vector<std::string> importExtensions() {
-  std::vector<std::string> v{"ish", "akr", "step", "stp", "iges", "igs", "stl", "obj", "ply", "akd"};
+  std::vector<std::string> v{"ish", "akr", "skp", "step", "stp", "iges", "igs", "stl", "obj", "ply", "akd"};
   if (drawingReader) v.push_back("dxf"), v.push_back("dwg");
   if (has3dmSupport()) v.push_back("3dm");
   return v;
@@ -274,6 +274,7 @@ ImportReport importFile(Document& doc, const std::string& path) {
   Transaction tx(doc, "Import");
   ImportReport r;
   if (e == "step" || e == "stp") r = importStep(doc, path);
+  else if (e == "skp") r = importSkp(doc, path);
   else if (e == "iges" || e == "igs") r = importIges(doc, path);
   else if (e == "3dm") r = import3dm(doc, path);
   else if (e == "stl" || e == "obj" || e == "ply") r = meshio::importFile(doc, path, e);

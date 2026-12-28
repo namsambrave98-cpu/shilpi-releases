@@ -159,6 +159,28 @@ NamedPosition keeps where objects are and puts them back there, however they wer
 
 In Macros and command files, `Pause` waits for one answer and `MultiPause` until the command ends: `Circle Pause` on one line, `25` on the next.
 
+## Push Pull mode
+
+The *Push Pull* tab in Model 3D turns on a way of modelling like SketchUp's; leaving the tab gives the usual Design Studio
+back. The left panel holds its tools. One key starts a tool with no Enter, and it stays until you pick another:
+
+| Key | Tool | Key | Tool |
+|---|---|---|---|
+| Space | Select | P | Push/Pull (double-click repeats the last distance) |
+| E | Eraser | F | Offset |
+| B | Paint | M | Move (tap Ctrl to copy, then type `x5` or `/5`) |
+| L | Line | Q | Rotate |
+| R | Rectangle | S | Scale |
+| C | Circle | T | Tape measure and guides |
+| G | Polygon | O, H, Z | Orbit, pan, zoom |
+| A | Arc | Shift+Z | Show everything |
+
+Click to start and click to finish, or type a size and press Enter (also just after finishing, to correct it). Lines
+that close a flat outline make a surface, a line drawn across a face splits it, closed faces make a solid, and erasing
+an edge joins the faces beside it. The cursor snaps to ends, middles, edges and faces; the arrow keys lock a direction,
+Shift holds the one you are on, and Esc cancels. The middle button orbits, with Shift it pans, and the wheel zooms at
+the cursor. Everything drawn is ordinary Design Studio geometry and saves to `.3dm` as usual.
+
 ## Mouse
 
 | Action | Effect |
@@ -587,11 +609,18 @@ a rotation, and an object can have several, one to a channel. A texture uses the
 
 ## Files
 
-*File > Open or import* reads `.akr`, `.3dm`, `.step`/`.stp` and
+*File > Open or import* reads `.akr`, `.3dm`, `.skp`, `.step`/`.stp` and
 `.iges`/`.igs` (you can also drop files on the window). *Save* writes `.akr`,
 which keeps everything, including the node graph, materials and the pictures they use. *Export* writes `.3dm`,
 STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
 (the drawing sheets, or the Top view when there are none).
+
+**SketchUp files** (`.skp`) are read and rebuilt: faces become flat surfaces and closed ones solids, circles and arcs
+true curves, smoothed round shapes true cylinders, cones and spheres, components blocks, groups groups, tags layers,
+and materials and their pictures materials placed as they were. Scenes become named views, section planes clipping
+planes (switched off), and guides, text and dimensions come too. The command line says what came in and what did not.
+Design Studio does not write `.skp`. The reader is [OpenSKP](https://github.com/iamahsanmehmood/openskp), an open-source
+reading of the format that is not from or endorsed by Trimble, so keep the original file.
 
 Materials, their pictures, decals and the texture mapping also go through `.3dm`. Patterns are written as pictures, so other
 programs show them too. What was changed in Rhino is kept when the file comes back. A blend goes to Rhino as a mean of its two

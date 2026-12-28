@@ -25,6 +25,7 @@
 #include <akriti/subd.hpp>
 #include <akriti/render/viewport.hpp>
 
+#include <TopoDS_Edge.hxx>
 #include <gp_Trsf.hxx>
 
 #include <imgui.h>
@@ -166,6 +167,9 @@ class MaterialsPanel;
 struct RenderTools;  // render_tools.hpp
 struct SculptState;  // sculpt_state.hpp
 class ScreenPicture;
+struct PushPullState;  // pushpull_ui.hpp
+struct PpInference;
+enum class PpTool;
 class LayoutsUi;
 class PropertiesUi;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
@@ -581,6 +585,40 @@ class App {
   bool advancedChanged_ = false;
   int modeShown_ = 1;
   void layersPanel();
+
+  // ---- pushpull_ui.cpp: the Push Pull mode (SketchUp-style tools)
+  std::shared_ptr<PushPullState> pp_;
+  PushPullState& ppState();
+  bool pushPulling() const;
+  bool ppTabOpen() const;                          // the Push Pull tab of the ribbon is the open one
+  void setPushPull(bool on);
+  void ppFrame();                                  // once a frame
+  bool ppCommand(const std::string& line);         // PushPullMode, PushPullTool
+  void ppTool(PpTool tool);
+  void ppCancel();                                 // the step under way, not the tool
+  std::string ppPrompt() const;
+  PpInference ppInfer(ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph);
+  bool ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, std::uint32_t pw, std::uint32_t ph, float scale);
+  void ppOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
+  void ppOrbit(ViewPanel& v, float dx, float dy, float scale, std::uint32_t ph);
+  void ppKeys(bool cmdFree);                       // letters start tools, figures go to the value box
+  void ppEnter();
+  void ppPanel(const ImVec2& pos, const ImVec2& size);
+  bool ppTry(const std::function<void()>& step);
+  bool ppLength(const std::string& text, double& out) const;
+  std::vector<ObjectId> ppTransform(const std::string& command, const std::vector<ObjectId>& ids, const Plane& plane, const Vec3& from,
+                                    const std::string& amount, const std::optional<Vec3>& to, bool copy);
+  void ppRemember(std::function<bool(const std::string&)> again);
+  void ppDraw(const std::vector<TopoDS_Edge>& edges, const std::optional<Plane>& plane, int* faces = nullptr);
+  void ppShape(const Vec3& end);
+  void ppLineTo(const Vec3& end);
+  void ppPushPull(ObjectId face, double distance, bool keep);
+  void ppOffset(ObjectId face, double distance);
+  void ppMove(const std::vector<ObjectId>& ids, const Vec3& delta, bool copy);
+  void ppRotate(const std::vector<ObjectId>& ids, const Plane& at, double degrees, bool copy);
+  void ppScale(const std::vector<ObjectId>& ids, const Vec3& base, double factor);
+  void ppGuide(const Vec3& at, const Vec3& direction);
+  void ppPaint(ObjectId face);
 
   // ---- sculpt_app.cpp: ZBrush-style sculpting of a mesh in the 3D screen
   std::shared_ptr<SculptState> sculpt_;      // made when first used; the settings stay

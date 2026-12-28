@@ -1124,4 +1124,8 @@ void registerSolidEditCommands(CommandRegistry& r) {
   });
 }
 
+TopoDS_Shape cmdutil::pushedOpenFace(const TopoDS_Shape& shape, const TopoDS_Face& face, const Vec3& by, double tol) {
+  return pushedOpen(shape, face, by, tol);
+}
+
 }  // namespace ak

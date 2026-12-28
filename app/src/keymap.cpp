@@ -178,6 +178,8 @@ const std::vector<AppCommand>& App::appCommands() {
   const V views{"Top", "Front", "Right", "Perspective", "Bottom", "Back", "Left"};
   const V sides{"Left", "Right", "Up", "Down"};
   static const std::vector<AppCommand> list = {
+      {"PushPullMode", "SketchUp-style drawing and push/pull on the 3D screen, on or off", "", {}, ""},
+      {"PushPullTool", "Start a tool of the Push Pull mode: Line, Rectangle, PushPull, Move and the rest", "", {}, ""},
       {"Sculpt", "Sculpt the selected mesh with brushes, or finish sculpting (ZBrush-style)", "", {}, ""},
       {"SculptBrush", "Sculpt with a brush: Standard, Clay, Move, DamStandard and the rest", "", {}, ""},
       {"SculptDone", "Keep the sculpted mesh", "", {}, ""},
@@ -540,7 +542,7 @@ bool App::windowCommand(const std::string& line, bool ask) {
       focusInput_ = true;
       return true;
     }
-  return lastCommand(line) || renderCommand(line) || extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  return ppCommand(line) || lastCommand(line) || renderCommand(line) || extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
 }
 
 // The answer to a window command's options ("Zoom", then "Extents").
@@ -668,6 +670,7 @@ void App::handleKeys() {
   const bool cmdFree = !otherBox && input_.empty();
 
   sculptKeys(cmdFree);  // before the command line's box sees the letters
+  ppKeys(cmdFree);
 
 
   auto pressed = [&](const Shortcut& s) {

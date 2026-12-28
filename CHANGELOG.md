@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Added: a **Push Pull** tab in Model 3D, a way of modelling like SketchUp's: one-key tools in the left panel, closed
+  outlines become surfaces and closed faces solids, Push/Pull, Offset, Follow Me, typed sizes, locking snaps.
+- Added: SketchUp `.skp` files open and import, rebuilt as surfaces, solids, true curves and round shapes, blocks,
+  groups, layers, materials with their pictures, named views, clipping planes, guides and notes.
 - Renamed: the program is now Design Studio (it was Shilpi). The programs are `design-studio`, `design-studio-cli` and
   `design-studio-mcp`. Updating or running the new setup takes over an installed Shilpi: settings, shortcuts, file
   types and AI app connections carry over, and drawings open as before. Scripts that call `shilpi-cli` need the new
