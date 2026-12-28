@@ -1311,3 +1311,66 @@ TEST_CASE("sculpt: every brush is in one family, and its icon carries the colour
       CHECK(differ > 64 * 64 / 50);
     }
 }
+
+// ---- found in review -----------------------------------------------------------------------------------
+TEST_CASE("sculpt: levels still work after a Sculptris stroke was undone") {
+  sc::Session s(ball(3, 100));
+  REQUIRE(s.divide(true));
+  REQUIRE(s.goTo(1));
+  REQUIRE(s.deleteHigher());
+  const auto plain = s.mesh();
+  sc::Detail det;
+  det.on = true, det.edge = 4;
+  stroke(s, sc::Brush::Standard, det);
+  const auto worked = s.mesh();
+  REQUIRE(worked.v.size() > plain.v.size());
+  REQUIRE(s.undo());
+  CHECK(s.mesh().v.size() == plain.v.size());
+  REQUIRE(s.undo());  // the higher level is back
+  REQUIRE(s.redo());
+  REQUIRE(s.redo());  // and the stroke again, points it added and all
+  CHECK(same(s.mesh().v, worked.v));
+  CHECK(s.mesh().t == worked.t);
+  REQUIRE(s.undo());
+  REQUIRE(s.undo());
+  CHECK(s.finest().t.size() == plain.t.size() * 4);
+  REQUIRE(s.goTo(2));
+  CHECK(s.mesh().t.size() == plain.t.size() * 4);
+  REQUIRE(s.undo());
+  REQUIRE(s.redo());
+  CHECK(s.mesh().t.size() == plain.t.size() * 4);
+}
+
+TEST_CASE("sculpt: a morph target stored after a change of faces is put aside when that change is undone") {
+  sc::Session s(ball(3, 100));
+  const auto plain = s.mesh();
+  sc::Detail det;
+  det.on = true, det.edge = 4;
+  stroke(s, sc::Brush::Standard, det);
+  s.storeMorph();
+  REQUIRE(s.undo());
+  CHECK(!s.hasMorph());
+  CHECK(!s.switchMorph());
+  CHECK(same(s.mesh().v, plain.v));
+  REQUIRE(s.redo());
+  CHECK(s.hasMorph());  // back with the faces it belongs to
+}
+
+TEST_CASE("sculpt: changing another layer while one records stays with that other layer") {
+  const sc::TriMesh m = ball(3, 100);
+  sc::Session s(m);
+  s.addLayer("A");
+  stroke(s, sc::Brush::Standard);
+  s.stopRecording();
+  REQUIRE(furthest(s.mesh(), m) > 0.1f);
+  s.addLayer("B");
+  REQUIRE(s.setLayerStrength(0, 0));
+  CHECK(furthest(s.mesh(), m) < 1e-3f);
+  REQUIRE(s.deleteLayer(1));
+  CHECK(furthest(s.mesh(), m) < 1e-3f);
+  REQUIRE(s.undo());
+  s.addLayer("C");  // B recording again after the undo, then C: A off must stay off
+  REQUIRE(s.setLayerStrength(0, 1));
+  REQUIRE(s.deleteLayer(0));
+  CHECK(furthest(s.mesh(), m) < 1e-3f);
+}

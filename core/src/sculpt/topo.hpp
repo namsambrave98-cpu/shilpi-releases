@@ -38,6 +38,8 @@ class Topo {
 
   void load(const TriMesh& m);
   TriMesh store(std::vector<int>* newPoint = nullptr) const;  // without the gaps
+  void room(std::size_t points, std::size_t faces);          // at least that many, the new ones unused
+  void cut(std::size_t points, std::size_t faces);           // the tail beyond these, where nothing uses it
   void rebuildFans();                                         // after the arrays were written directly
 
   Span fan(int p) const {

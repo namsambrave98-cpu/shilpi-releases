@@ -46,6 +46,22 @@ void Topo::rebuildFans() {
       }
 }
 
+void Topo::room(std::size_t points, std::size_t faces) {
+  while (t.size() < faces) t.push_back({-1, -1, -1}), mate.push_back(-1), group.push_back(0), crease.push_back(0), freeFaces_.push_back(int(t.size()) - 1);
+  while (v.size() < points) {
+    freePoints_.push_back(int(v.size()));
+    v.push_back({}), mask.push_back(0), fans_.push_back({std::uint32_t(pool_.size()), 0, 8});
+    pool_.resize(pool_.size() + 8);
+  }
+}
+
+void Topo::cut(std::size_t points, std::size_t faces) {
+  while (t.size() > faces && !alive(int(t.size()) - 1)) t.pop_back(), mate.pop_back(), group.pop_back(), crease.pop_back();
+  while (v.size() > points && !fans_.back().n) v.pop_back(), mask.pop_back(), fans_.pop_back();
+  std::erase_if(freeFaces_, [&](int f) { return std::size_t(f) >= t.size(); });
+  std::erase_if(freePoints_, [&](int p) { return std::size_t(p) >= v.size(); });
+}
+
 TriMesh Topo::store(std::vector<int>* newPoint) const {
   TriMesh m;
   std::vector<int> now(v.size(), -1), face(t.size(), -1);

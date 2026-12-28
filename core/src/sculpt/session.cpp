@@ -175,7 +175,7 @@ void Session::beginStroke(const BrushSettings& s, const Symmetry& sym, const Det
   d_->brush = s, d_->sym = sym, d_->detail = detail;
   if (d_->levels.count() > 1) d_->detail.on = false;  // the levels stand on these faces
   d_->turn = turns(sym);
-  d_->step = {};
+  d_->begin();
   if (s.brush == Brush::PaintGroup) d_->strokeGroup = s.group > 0 ? s.group : d_->nextGroup();
   d_->stroking = true;
   d_->startStroke();
@@ -217,6 +217,7 @@ bool Session::undo() {
   Step s = std::move(d_->undo.back());
   d_->undo.pop_back();
   d_->swapWith(s);
+  d_->tie(s);  // a morph target made since goes with the faces it was made on
   if (s.topology) --d_->topologySteps;
   d_->redo.push_back(std::move(s));
   ++d_->edits;
@@ -228,6 +229,7 @@ bool Session::redo() {
   Step s = std::move(d_->redo.back());
   d_->redo.pop_back();
   d_->swapWith(s);
+  d_->tie(s);  // a morph target made since goes with the faces it was made on
   if (s.topology) ++d_->topologySteps;
   d_->undo.push_back(std::move(s));
   ++d_->edits;
@@ -401,7 +403,7 @@ void changeMask(Session& s, F f) {
 
 void Session::fillMask(float value) {
   endStroke();
-  d_->stroking = true, ++d_->stroke, d_->step = {};
+  d_->stroking = true, ++d_->stroke, d_->begin();
   for (std::size_t p = 0; p < d_->tp.v.size(); ++p)
     if (d_->visible(int(p)) && d_->tp.mask[p] != value) d_->saveVert(int(p)), d_->tp.mask[p] = value;
   for (std::size_t l = 0; l < d_->leaves.size(); ++l) d_->touch(int(l));
@@ -409,7 +411,7 @@ void Session::fillMask(float value) {
 }
 void Session::invertMask() {
   endStroke();
-  d_->stroking = true, ++d_->stroke, d_->step = {};
+  d_->stroking = true, ++d_->stroke, d_->begin();
   for (std::size_t p = 0; p < d_->tp.v.size(); ++p)
     if (d_->visible(int(p))) d_->saveVert(int(p)), d_->tp.mask[p] = 1 - d_->tp.mask[p];
   for (std::size_t l = 0; l < d_->leaves.size(); ++l) d_->touch(int(l));
@@ -417,7 +419,7 @@ void Session::invertMask() {
 }
 void Session::blurTheMask(bool sharpen) {
   endStroke();
-  d_->stroking = true, ++d_->stroke, d_->step = {};
+  d_->stroking = true, ++d_->stroke, d_->begin();
   std::vector<float> to = d_->tp.mask;
   std::vector<int> ring;
   for (std::size_t p = 0; p < d_->tp.v.size(); ++p) {

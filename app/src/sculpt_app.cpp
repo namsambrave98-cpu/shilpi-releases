@@ -144,6 +144,8 @@ bool App::sculptStart() {
   showPanel("Sculpt");
   // The brush wall goes in the other side panel, and that one shows it while sculpting.
   s.wallStack = -1;
+  s.adjust = 0;  // nothing of the last sculpt's gizmo or F drag carries over
+  s.gizmo = false, s.gizmoHandle = -1, s.gizmoSeen = std::size_t(-1);
   if (stacks_.size() > 1 && !s.set.newScreen) {
     const auto has = [&](std::size_t k, const char* n) { return std::count(stacks_[k].panels.begin(), stacks_[k].panels.end(), n) > 0; };
     const std::size_t settings = has(0, "Sculpt") ? 0 : 1;
@@ -890,6 +892,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
       bs.feel = s.set.feel[b];
       sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, {}};
       if (s.set.worldCentre) sym.centre = asV3(Vec3{} - s.origin);
+      const std::size_t depth = s.session->undoDepth();
       s.session->beginStroke(bs, sym, {});
       sculpt::Dab dab;
       dab.centre = h.point, dab.view = -ray.d, dab.up = asV3(v.cam.up());
@@ -897,7 +900,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
       dab.angle = std::atan2(-(m.x - k.start.x), -(m.y - k.start.y));
       s.session->dab(dab);
       s.session->endStroke();
-      k.applied = true;
+      k.applied = s.session->undoDepth() > depth;  // a stamp that moved nothing left no step to take back
       return true;
     }
     // Dots and spray: stamps a set way apart along the path.

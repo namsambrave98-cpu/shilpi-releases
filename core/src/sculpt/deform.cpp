@@ -129,7 +129,7 @@ void Session::Impl::shift(int p, const V3& to) {
 // One undo step of points moving, with the layers and morph target as they were.
 template <class F>
 void Session::Impl::reshape(std::shared_ptr<Kept> before, F&& change) {
-  stroking = true, ++stroke, step = {};
+  stroking = true, ++stroke, begin();
   moved.clear();
   change();
   stroking = false;
@@ -241,7 +241,7 @@ bool Session::deform(const FormChange& c) {
 bool Session::beginTransform() {
   endStroke();
   Impl& d = *d_;
-  d.stroking = true, ++d.stroke, d.step = {};
+  d.stroking = true, ++d.stroke, d.begin();
   for (std::size_t p = 0; p < d.tp.v.size(); ++p)
     if (d.visible(int(p)) && d.tp.mask[p] < 1) d.saveVert(int(p));
   d.transforming = !d.step.verts.empty();
@@ -311,6 +311,11 @@ void Session::Impl::fold() {
   kept.base.reset();
 }
 void Session::Impl::addOffsets(const Layer& l, float times) {
+  if (times != 0 && kept.recording >= 0 && kept.base) {  // not part of what is being recorded
+    std::vector<V3> base(*kept.base);
+    for (std::size_t p = 0; p < l.offsets->size() && p < base.size(); ++p) base[p] += (*l.offsets)[p] * times;
+    kept.base = std::make_shared<const std::vector<V3>>(std::move(base));
+  }
   for (std::size_t p = 0; p < l.offsets->size() && p < tp.v.size(); ++p)
     if (times != 0 && (*l.offsets)[p].length2() > 0 && tp.fan(int(p)).size()) shift(int(p), tp.v[p] + (*l.offsets)[p] * times);
 }

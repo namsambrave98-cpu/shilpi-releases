@@ -521,6 +521,7 @@ void App::sculptKeys(bool cmdFree) {
     return;
   }
   if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) return;
+  if (s.adjust && s.cursorView < 0) s.adjust = 0;  // the pointer left the views: keep what it had reached
   if (s.set.newScreen && s.adjust) {  // the key held down repeats: nothing more to do with it
     io.InputQueueCharacters.resize(0);
     return;

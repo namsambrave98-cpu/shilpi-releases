@@ -65,11 +65,13 @@ struct Step {
   bool topology = false;
   Levels levels;                                 // Whole and Cut: those to put back
   int level = 0;                                 // Go: where to
+  std::size_t points = 0, slots = 0;             // Edit: how long the point and face lists were before
+  std::vector<std::pair<V3, float>> tail;        // Edit: the points (and masks) cut off their end
   bool smooth = true;                            // Divide
   std::vector<Levels::Above> usedUp;             // Go: what the way there used, last step last
   std::vector<Levels::Below> usedDown;
   std::size_t bytes() const {
-    std::size_t n = sizeof(Step) + verts.size() * sizeof(VertSave) + faces.size() * sizeof(FaceSave);
+    std::size_t n = sizeof(Step) + verts.size() * sizeof(VertSave) + faces.size() * sizeof(FaceSave) + tail.size() * sizeof(V3) * 2;
     if (whole) n += whole->v.size() * 16 + whole->t.size() * 19;
     n += levels.bytes() + hidden.size();
     for (auto& a : usedUp) n += a.bytes();
@@ -1176,6 +1178,14 @@ struct Session::Impl : Topo::Hooks {
       std::swap(levels, s.levels);
       return;
     }
+    // Points a Sculptris stroke added go when it is undone, so that levels see a mesh without gaps.
+    const std::size_t longPoints = tp.v.size(), longSlots = tp.t.size();
+    if (s.points > longPoints || s.slots > longSlots) {
+      tp.room(s.points, s.slots), grow();
+      for (std::size_t i = 0; i < s.tail.size() && longPoints + i < tp.v.size(); ++i)
+        tp.v[longPoints + i] = s.tail[i].first, tp.mask[longPoints + i] = s.tail[i].second;
+      s.tail.clear();
+    }
     std::vector<int> points;
     for (auto& v : s.verts) {
       std::swap(tp.v[std::size_t(v.i)], v.p);
@@ -1205,15 +1215,26 @@ struct Session::Impl : Topo::Hooks {
     }
     std::sort(points.begin(), points.end());
     points.erase(std::unique(points.begin(), points.end()), points.end());
-    std::erase_if(points, [&](int p) { return !tp.fan(p).size(); });
+    if (s.points) {
+      std::vector<std::pair<V3, float>> end;
+      for (std::size_t p = s.points; p < tp.v.size(); ++p) end.emplace_back(tp.v[p], tp.mask[p]);
+      tp.cut(s.points, s.slots);
+      if (tp.v.size() < longPoints) s.tail.assign(end.begin() + std::ptrdiff_t(tp.v.size() - s.points), end.end());
+      s.points = longPoints, s.slots = longSlots;
+    }
+    std::erase_if(points, [&](int p) { return std::size_t(p) >= tp.v.size() || !tp.fan(p).size(); });
     renormal(points);
     refit();
   }
 
   // Undo steps made whole: `edit` records what `change` saves, `keep` takes a step ready made.
+  void begin() {
+    step = {};
+    step.points = tp.v.size(), step.slots = tp.t.size();
+  }
   template <class F>
   void edit(F&& change) {
-    stroking = true, ++stroke, step = {};
+    stroking = true, ++stroke, begin();
     change();
     stroking = false;
     splitBigLeaves();
