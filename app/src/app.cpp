@@ -554,6 +554,7 @@ void App::submitInput() {
   if (asking_) return answerAsking(line);
   if (line.empty()) {
     if (render_->looking) return void(render_->lookDone = true);
+    if (pushPulling() && session_.status() != CommandSession::Status::Collecting) return ppEnter();
     if (acceptHeldPoint()) return;
     if (session_.status() == CommandSession::Status::Collecting) session_.enter();
     else repeatLast();
@@ -796,6 +797,7 @@ void App::frame() {
   };
   at("keys");
   sculptFrame();
+  ppFrame();
   materialsUi_->newFrame();
   noticeActivity();
   if (session_.status() == CommandSession::Status::Done && !matchPairs().empty()) matchPerspective();
@@ -1168,11 +1170,12 @@ void App::viewport(ViewPanel& v, int index) {
     hoverValid_ = hoverSeen_ = true;
   }
   const bool sculptTook = !passive && modelView(index) && sculptInput(v, index, hovered, mx, my, pw, ph, scale);
-  if (!passive && shape_.kind == ShapePick::None) gumballUpdate(v, index, p0, scale, pw, ph, hovered);
+  const bool ppTook = !passive && ppInput(v, index, hovered, mx, my, pw, ph, scale);
+  if (!passive && shape_.kind == ShapePick::None && !pushPulling()) gumballUpdate(v, index, p0, scale, pw, ph, hovered);
   if (!passive && shape_.kind == ShapePick::None) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool mappingBusy = !passive && dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
   const bool shaping = !passive && modelView(index) && shapeUpdate(v, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = sculptTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
+  const bool gumballBusy = sculptTook || ppTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
   if (hovered) {
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
@@ -1196,7 +1199,7 @@ void App::viewport(ViewPanel& v, int index) {
         activeView_ = index;
         zoomDragging_ = b == ImGuiMouseButton_Left && zoomWindow_;
         // Left on an object with nothing running: a drag moves it. Shift and Ctrl select instead.
-        if (b == ImGuiMouseButton_Left && !zoomDragging_ && session_.status() != CommandSession::Status::Collecting &&
+        if (b == ImGuiMouseButton_Left && !zoomDragging_ && !pushPulling() && session_.status() != CommandSession::Status::Collecting &&
             !io.KeyShift && !io.KeyCtrl)
           armObjectDrag(v, index, mx, my, pw, ph);
       }
@@ -1245,7 +1248,8 @@ void App::viewport(ViewPanel& v, int index) {
           orbitView(v, d.x, d.y);
         }
       } else if (dragButton_ == ImGuiMouseButton_Middle) {
-        if (!v.locked) v.cam.pan(d.x * scale, d.y * scale, ph);
+        if (!v.locked && pushPulling() && !io.KeyShift) ppOrbit(v, d.x, d.y, scale, ph);  // SketchUp: middle orbits, Shift slides
+        else if (!v.locked) v.cam.pan(d.x * scale, d.y * scale, ph);
       } else if (dragButton_ == ImGuiMouseButton_Left) {
         if (objDrag_.armed) {
           if (!objDrag_.active) startObjectDrag();
@@ -1372,11 +1376,12 @@ void App::viewport(ViewPanel& v, int index) {
         } else if (dragButton_ == ImGuiMouseButton_Right) {
           // Right click = Enter: finish the input, or repeat the last command.
           if (asking_) answerAsking("");
+          else if (pushPulling() && session_.status() != CommandSession::Status::Collecting) ppEnter();
           else if (sculpting()) sculpt_->menu = true, sculpt_->menuAt = m;
           else if (acceptHeldPoint()) {
           } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
           else repeatLast();
-        } else if (dragButton_ == ImGuiMouseButton_Middle) {
+        } else if (dragButton_ == ImGuiMouseButton_Middle && !pushPulling()) {
           if (prefs_.middleButton == 1 && !prefs_.middleBar.empty()) popupBar_ = prefs_.middleBar, popupBarNew_ = true;
           else if (prefs_.middleButton == 2) runMacro(prefs_.middleMacro);
           else if (prefs_.middleButton == 0) radialOpen_ = true, radialCenter_ = m;
@@ -1477,12 +1482,13 @@ void App::viewport(ViewPanel& v, int index) {
     materialsUi_->handles().draw(v.cam, index, dl, p0, scale, pw, ph);
     pointsDraw(v, index, dl, p0, scale, pw, ph);
     drawSubObjects(v, dl, p0, scale, pw, ph);
+    ppOverlay(v, index, dl, p0, scale, pw, ph);
   }
   // Axes in the corner, active frame, cursor, window-selection rectangle.
   if (modelView(index)) drawAxisIcon(v, dl, {p0.x, p0.y + avail.y});
   if (activeView_ == index && maximized_ < 0 && modelView(index))
     dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);
-  if (!passive && !sculpting()) drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
+  if (!passive && !sculpting() && !(pushPulling() && session_.status() != CommandSession::Status::Collecting)) drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
   if (objDrag_.active && objDrag_.view == index) {
     char lab[64];
     std::snprintf(lab, sizeof lab, "%s%.6g %s", objDrag_.copy || io.KeyAlt ? "copy, " : "", objDrag_.delta.length(), unitName(doc_.state().units));

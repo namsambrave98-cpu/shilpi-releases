@@ -548,7 +548,8 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
         const float room = pos.y + size.y - y - 4 * u, most = std::min(b, 32 * u);
         const float fit = rows ? std::clamp((room - gaps * 7 * u) / rows, 25 * u, most) : most;
         ImGui::SetCursorScreenPos({pos.x + 5 * u, y});
-        if (column) namedSide(seen, {pos.x, y}, {size.x, pos.y + size.y - y});
+        if (pushPulling() && edge == Edge::Left) ppPanel({pos.x, y}, {size.x, pos.y + size.y - y});
+        else if (column) namedSide(seen, {pos.x, y}, {size.x, pos.y + size.y - y});
         else barButtons(seen, {size.x - 10 * u, room}, fit, true);
       }
       ImGui::End();
