@@ -63,7 +63,7 @@ merge without the owner's yes).
 | Rough ball of 1.3 M, DynaMesh 256: mean distance | 0.0122 | 0.0066 (2.2 s) |
 | the same at 512 | | 0.0042 (3.9 s, 2.5 M triangles) |
 | Bracket at 256: farthest at a sharp edge | 0.337 | under 0.0001 |
-| Open leaf at 256 | closed up, 5.94 off | stays open, rim within 0.03 of a cell |
+| Open leaf at 256 (a rougher one than the bench has now) | closed up, 5.94 off | stays open, 0.22 off at most, rim within 0.12 of a cell |
 | Rough ball of 0.3 M, ten times over: mean distance | 0.0241 | 0.0177 (once: 0.0160) |
 | Offset of the bracket by 2, -2 and 6 | edges cut off | sharp, watertight, one part |
 
