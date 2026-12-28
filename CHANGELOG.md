@@ -1,6 +1,19 @@
 # Changes
 
 ## Next
+- Sculpt: has its own tab and screen: brush families with new icons down the left, the brush and mesh tools along the
+  top, and the sculpt panel on the whole right side. F and Shift+F drag the size and strength; Shift+W shows the faces.
+  `SculptNewScreen` goes back to the screen before.
+- Sculpt: hiding, polygroups, creases and more masking; walls, offsets, hole filling, weld, mirror and split.
+- Sculpt: ten new brushes, falloff curves, auto-masks and saved brushes.
+- Sculpt: whole-form tools (smooth, inflate, bend, twist and more), a move gizmo, a morph target, layers and projection.
+- Sculpt: DynaMesh keeps sharp edges, creases and open rims exactly where they are, goes to resolution 4096, and closes
+  holes only when *Close holes* is on. *Extra detail* adds smaller faces where they are needed.
+- Sculpt: subdivision levels. Divide (Ctrl+D) adds one, D and Shift+D go up and down, and fine detail follows changes
+  made on a lower level. *Keep the detail as levels* does the same after DynaMesh, ZRemesher and Decimate.
+- Sculpt: offset keeps sharp edges sharp and always comes out watertight. Large meshes take about half the memory.
+- Added (Windows): the BIM library has a panel in the BIM screen (Library...). Search it or open a category, choose an
+  item and press Place: it goes into the project and a click in the view puts it down. Only that item goes in.
 - Added: a **Push Pull** tab in Model 3D, a way of modelling like SketchUp's: one-key tools in the left panel, closed
   outlines become surfaces and closed faces solids, Push/Pull, Offset, Follow Me, typed sizes, locking snaps.
 - Added: SketchUp `.skp` files open and import, rebuilt as surfaces, solids, true curves and round shapes, blocks,

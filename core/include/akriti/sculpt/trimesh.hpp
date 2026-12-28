@@ -69,10 +69,15 @@ struct TriMesh {
   std::vector<Tri> t;
   std::vector<float> mask;  // per point, 0 = free to move, 1 = held; empty = none
   std::vector<int> mate;    // per triangle, the other half of its quad or -1; empty = all triangles
+  std::vector<std::uint16_t> group;   // per triangle, its polygroup; empty = all in group 0
+  std::vector<std::uint8_t> crease;   // per triangle, a bit for each side (corner k to k + 1) that must stay sharp
 
   std::size_t points() const { return v.size(); }
   std::size_t triangles() const { return t.size(); }
   float maskAt(std::size_t i) const { return i < mask.size() ? mask[i] : 0; }
+  int groupAt(std::size_t tri) const { return tri < group.size() ? group[tri] : 0; }
+  bool creased(std::size_t tri, int side) const { return tri < crease.size() && ((crease[tri] >> side) & 1); }
+  void fit();               // per-triangle lists that are in use get as long as `t`
 };
 
 Box3 bounds(const TriMesh& m);
@@ -114,25 +119,80 @@ TriMesh join(const std::vector<const TriMesh*>& parts);
 // ---- progress and cancelling for the long ones
 using Progress = std::function<bool(float done)>;      // false: stop
 
-// DynaMesh: the form again as even four-sided faces on a grid of `resolution` cells along its longest
-// side. Overlapping parts become one; holes are closed first.
-struct DynaMeshOptions {
-  int resolution = 256;      // 16 .. 1024
-  bool project = true;       // pull the new points back onto the old surface
-  int relax = 1;             // rounds of even spacing afterwards
+// Lines of a mesh that a remesh has to keep.
+struct EdgeRules {
+  bool sharp = true;         // folds sharper than `angle`, when they are more than surface roughness
+  float angle = 30;          // degrees
+  bool creases = true;       // sides marked as creased
+  bool groups = true;        // borders between polygroups
 };
+
+// DynaMesh: the form again as even four-sided faces on a grid of `resolution` cells along its longest
+// side. Overlapping closed parts become one. Sharp edges, creases and open rims stay where they are.
+struct DynaMeshOptions {
+  int resolution = 256;      // 16 .. 4096
+  bool project = true;       // carry the old surface's detail over
+  int relax = 1;             // rounds of even spacing afterwards
+  EdgeRules keep;
+  bool closeHoles = false;   // false: an open part stays open, its rim exactly where it was
+  float detail = 0;          // more than 0: triangles are added where the new surface is farther than
+                             // this part of a grid cell from the old one
+};
+// `detail` from a slider that goes from 0 (none added) to 100: a tenth of a cell down to a hundredth.
+inline float extraDetail(float percent) { return percent > 0 ? 0.1f * std::pow(0.1f, percent / 100) : 0; }
+constexpr int kMaxResolution = 4096;
+constexpr std::size_t kMaxTriangles = 60000000;
 TriMesh dynamesh(const TriMesh& m, const DynaMeshOptions& opt, const Progress& progress = {});
 
 // ---- thickness, cuts and caps (as Meshmixer has them)
 // The surface moved `distance` outwards (inwards when negative), read off a grid of `resolution`
 // cells, so that it never folds through itself. Empty when nothing is left.
-TriMesh offsetSurface(const TriMesh& m, float distance, int resolution, const Progress& progress = {});
-// A wall `thickness` thick. An open surface gets a second side inwards and its rim is closed; a
-// closed one is hollowed. Throws when the shape is too small for the wall.
-TriMesh thicken(const TriMesh& m, float thickness, int resolution);
+TriMesh offsetSurface(const TriMesh& m, float distance, int resolution, const Progress& progress = {}, bool sharp = true);
+// Which way a wall goes from the surface.
+enum class Side { Inside, Outside, Both };
+struct ThickenOptions {
+  float thickness = 1;
+  Side side = Side::Inside;
+  bool closeRim = true;      // an open surface: the two sides are joined round the rim
+  int resolution = 192;      // a closed surface: the grid the second side is read off
+};
+// A wall. An open surface gets a second side, moved so that the wall measures the thickness square to
+// the faces, also at folds; a closed one is hollowed (or grows a shell). Throws when the shape is too
+// small for the wall.
+TriMesh thicken(const TriMesh& m, const ThickenOptions& opt);
+TriMesh thicken(const TriMesh& m, float thickness, int resolution);  // inwards, rim closed
+// The part that is not held (masked) moved `distance` outwards. Without `wall` the mask's soft edge
+// makes the slope; with it the faces go straight out and a wall is built round them.
+TriMesh offsetPart(const TriMesh& m, float distance, bool wall);
+// The held faces copied out as a surface of their own, given a wall when `thickness` is more than 0.
+TriMesh extractMasked(const TriMesh& m, float thickness, Side side, int resolution = 192);
 // Cut at a plane square to an axis, keeping one side; the cut face is closed flat when `cap`.
 TriMesh planeCut(const TriMesh& m, int axis, float position, bool keepAbove, bool cap);
 std::size_t capFlat(TriMesh& m);                       // every open rim closed with a flat face
+
+// ---- holes, one at a time
+struct Hole {
+  std::vector<int> rim;      // its points, as boundaryLoops gives them
+  V3 centre;
+  float length = 0;          // round the rim
+};
+std::vector<Hole> holes(const TriMesh& m);             // the longest first
+enum class HoleFill { Smooth, Flat, Bulged };
+// Closes hole `index` of holes(). `bulge`: how far a bulged patch stands out, in hole radii.
+bool fillHole(TriMesh& m, std::size_t index, HoleFill how, float bulge = 0.5f);
+
+// ---- welding, mirroring, parts
+std::size_t weldCount(const TriMesh& m, float distance);  // how many points weld() would take away
+struct UnweldRules {
+  bool groups = false, creases = false;
+  float angle = 0;           // degrees; 0: not by angle
+};
+std::size_t unweld(TriMesh& m, const UnweldRules& rules);  // points added: faces on the two sides of a line get their own
+// The plane square to `axis` at `position`. mirrorWeld: the whole mesh and its mirror image, joined where
+// they meet. symmetrize: one side cut away and the other mirrored over it. A side alone: planeCut.
+TriMesh mirrorWeld(const TriMesh& m, int axis, float position);
+TriMesh symmetrize(const TriMesh& m, int axis, float position, bool keepAbove);
+std::vector<TriMesh> splitParts(const TriMesh& m);     // the loose parts, the largest first
 // About `target` triangles: divided smoothly to go up, decimated to come down.
 TriMesh setTriangles(const TriMesh& m, std::size_t target);
 
@@ -156,6 +216,13 @@ struct RemeshOptions {
 TriMesh remesh(const TriMesh& m, const RemeshOptions& opt, const Progress& progress = {});
 std::size_t pairQuads(TriMesh& m, float maxFold);      // fills `mate`; returns the number of quads
 
+// The detail of one mesh put on another of about the same form: each free point of `target` goes to the
+// nearest place of `source` that looks the same way and is no farther than `distance`. Points on creased
+// sides go to the sharp lines of `source`. Returns how many points found a place.
+std::size_t projectDetail(TriMesh& target, const TriMesh& source, float distance);
+// Marks sides where the faces meet more sharply than `angle` degrees as creased. Returns how many.
+std::size_t creaseByAngle(TriMesh& m, float angle);
+
 // The nearest point of a surface, asked many times.
 class Surface {
  public:
@@ -167,8 +234,12 @@ class Surface {
     float dist2 = 1e30f;
   };
   Near nearest(const V3& p, float maxDist2 = 1e30f) const;
+  // The nearest place that looks about the same way as n: the far wall of a thin part is passed over.
+  Near nearestFacing(const V3& p, const V3& n, float minCos, float maxDist2 = 1e30f) const;
 
  private:
+  template <class Accept>
+  Near search(const V3& p, float maxDist2, Accept&& accept) const;
   struct Node {
     Box3 b;
     int left = -1, from = 0, to = 0;                   // right child is left + 1

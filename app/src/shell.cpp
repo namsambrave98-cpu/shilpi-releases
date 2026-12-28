@@ -708,6 +708,21 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
   if (ImGui::IsItemActive()) rightWidth_ = std::clamp(rightWidth_ - double(ImGui::GetIO().MouseDelta.x / u), 180.0, 900.0);
   if (ImGui::IsItemDeactivated()) savePrefs();
 
+  // Sculpting on the new screen, the sculpt tools have the whole side; the panels come back afterwards.
+  if (sculptColumnWidth() > 0) {
+    const float head = ImGui::GetFrameHeight() + 2 * u;
+    dl->AddRectFilled({pos.x + 5 * u, pos.y}, {pos.x + size.x, pos.y + head}, themed(ImGuiCol_TitleBg));
+    dl->AddText({pos.x + 12 * u, pos.y + (head - ImGui::GetFontSize()) / 2}, themed(ImGuiCol_Text), "Sculpt");
+    ImGui::SetCursorScreenPos({pos.x + 8 * u, pos.y + head + 4 * u});
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
+    ImGui::BeginChild("sculpt side", {size.x - 12 * u, size.y - head - 8 * u});
+    ImGui::PopStyleColor();
+    panelBody("Sculpt");
+    ImGui::EndChild();
+    ImGui::End();
+    return;
+  }
+
   auto known = [&](const std::string& n) { const auto& all = panelNames(); return std::find(all.begin(), all.end(), n) != all.end(); };
   const int shown = int(std::count_if(stacks_.begin(), stacks_.end(), [&](auto& s) { return std::any_of(s.panels.begin(), s.panels.end(), known); }));
   const float strip = 34 * u, head = ImGui::GetFrameHeight() + 2 * u;

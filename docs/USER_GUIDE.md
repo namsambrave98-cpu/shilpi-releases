@@ -412,6 +412,10 @@ CageEdit bends objects by a few points round them. Pick the objects, then a box,
   mends what it can. Colours given to vertices or faces are kept in files but not drawn yet.
 
 ShrinkWrap makes one closed mesh round anything, open or overlapping, for printing. ThicknessAnalysis colours where solids and closed meshes are thin; ThicknessAnalysisOff ends it.
+- Sculpting (`Sculpt`): *DynaMesh* makes the mesh again as even faces. *Keep sharp edges* leaves edges where they are,
+  *Close holes* off leaves an open surface open, *Extra detail* adds smaller faces where fine detail needs them.
+- Sculpting on levels: *Divide* (Ctrl+D) adds a finer level. Shift+D goes down to shape the large forms, D up again to
+  the detail, which follows. *Keep the detail as levels* builds levels over a DynaMesh, ZRemesher or Decimate result.
 
 ## SubD
 SubD objects are smooth forms shaped by a cage of points, edges and faces, as in Rhino. The SubD menu and the SubD Tools tab hold them.

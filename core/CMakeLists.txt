@@ -175,13 +175,20 @@ add_library(akriti_core
   src/sculpt/parallel.cpp
   src/sculpt/trimesh.cpp
   src/sculpt/topo.cpp
+  src/sculpt/divide.cpp
+  src/sculpt/voxel.cpp
+  src/sculpt/lines.cpp
   src/sculpt/dynamesh.cpp
+  src/sculpt/offset.cpp
+  src/sculpt/project.cpp
   src/sculpt/solid.cpp
   src/sculpt/preview.cpp
   src/sculpt/remesh.cpp
   src/sculpt/decimate.cpp
   src/sculpt/alpha.cpp
   src/sculpt/session.cpp
+  src/sculpt/select.cpp
+  src/sculpt/deform.cpp
   src/sculpt/bridge.cpp
 )
 add_library(akriti::core ALIAS akriti_core)

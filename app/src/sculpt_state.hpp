@@ -28,6 +28,7 @@ struct SculptSettings {
   float intensity[kBrushes];         // Z intensity, per brush
   float focal[kBrushes];             // focal shift, per brush
   int alpha[kBrushes];               // -1 none
+  sculpt::BrushFeel feel[kBrushes];  // falloff, accumulate, what strokes are kept to
   bool subtract = false;             // ZSub
   bool frontOnly = true;
   bool pressureSize = false, pressureIntensity = true;
@@ -44,12 +45,23 @@ struct SculptSettings {
   int detail = 5;                    // 1 coarse .. 10 fine, relative to the brush
   int dynaResolution = 256;
   bool dynaProject = true;
+  bool dynaSharp = true;             // sharp edges stay where they are
+  float dynaAngle = 30;              // what counts as sharp, degrees
+  bool dynaCloseHoles = false;       // open parts stay open
+  int dynaExtra = 0;                 // 0..100: faces added where detail would be lost
+  bool keepLevels = false;           // a remeshed form is divided again and takes the old detail
   int remeshFaces = 10000;
   bool remeshQuads = true;
   float decimatePercent = 25;
   float weldDistance = 0.01f;
   render::Clay clay = render::Clay::RedWax;
   bool polyframe = false, faceted = false;
+  bool newScreen = true;             // off (SculptNewScreen): the screen as it was before
+  int toolColumns = 1;               // its tool column: one or two wide
+  int familyPick[16] = {};           // the brush last used in each family
+  bool lasso = false;                // hiding and box masks are drawn freehand
+  bool selectFront = false;          // they take only what is turned towards the eye
+  float groupAngle = 45, creaseAngle = 30;
   SculptSettings();
 };
 
@@ -63,6 +75,8 @@ struct SculptStroke {
   sculpt::V3 anchor, previous, planeNormal;
   bool applied = false;              // DragRect: a stamp is in place to be taken back
   int dabs = 0;
+  int area = 0;                      // a box or lasso being drawn: 1 for the mask, 2 for what is shown
+  std::vector<ImVec2> path;          // its corners as drawn, in the view's pixels
 };
 
 struct SculptState {
@@ -86,6 +100,27 @@ struct SculptState {
   ImVec2 quickAt{0, 0};
   std::string typed;                 // letters typed into the palette
   bool paletteUp = false;            // the palette is open and takes the letters
+  std::vector<sculpt::BrushPreset> presets;  // brushes saved under a name
+  bool presetsRead = false;
+  char presetName[48] = "";
+  // the Deformation sliders, the layer being named, and the move gizmo
+  float form[int(sculpt::Form::Count)] = {};
+  int formAxis = 2;
+  float noiseSize = 0;               // model units; 0: offered from the model's size
+  bool noiseAlpha = false;
+  char layerName[48] = "";
+  float layerValue = 1;              // a strength being dragged
+  int layerDragged = -1;
+  int adjust = 0;                    // F: 1 the size is being dragged, Shift+F: 2 the strength
+  ImVec2 adjustFrom{0, 0};
+  float adjustWas = 0;
+  bool adjustMoved = false;
+  bool gizmo = false;
+  int gizmoHandle = -1;              // 0..2 move, 3..5 turn, 6..8 size along x y z, 9 size all round
+  sculpt::V3 gizmoAt;
+  std::size_t gizmoSeen = std::size_t(-1);
+  float gizmoFrom = 0;               // where along the axis, the angle or the distance the drag began
+  float gizmoLength = 1;             // of an arrow, model units
   int wallStack = -1, wallWas = 0;   // the side panel the brush wall was put into, and what it showed
   // little pictures for the palettes, made when first looked at
   std::map<int, std::unique_ptr<ScreenPicture>> brushPictures, alphaPictures, materialPictures;
@@ -98,8 +133,24 @@ struct SculptState {
   int planeShown = 0;                // frames the cut plane is still drawn for
   int polycount = 0;                 // triangles wanted
   bool showHoles = false;
+  int wallSide = 0;                  // sculpt::Side
+  bool wallRim = true, offsetWall = false, cutCap = true;
+  int mirrorAxis = 0;
+  int holePicked = -1, holeFill = 0;
+  bool pickHole = false, splitOnDone = false;
+  float bulge = 0.5f, extract = 0, unweldAngle = 30;
+  std::vector<sculpt::Hole> holes;   // as they were at holesOf
+  std::uint64_t holesOf = 0;
+  std::vector<sculpt::V3> pickedRim; // where the picked hole's points are
+  int pickedFor = -1;
+  std::uint64_t pickedOf = 0;
+  std::size_t weldWould = 0;         // points Weld would take away, as counted at weldOf
+  std::uint64_t weldOf = 0;
+  float weldAsked = -1;
   std::vector<std::pair<sculpt::V3, sculpt::V3>> rims;
   std::uint64_t rimsOf = 0;
+  double area = 0;                   // of the surface, as it was at areaOf
+  std::uint64_t areaOf = 0;
   // the cursor, worked out while the mouse is over a view
   int cursorView = -1;
   ImVec2 cursor{0, 0};

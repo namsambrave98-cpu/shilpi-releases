@@ -333,9 +333,23 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
     grip(dl, {x, pos.y}, {9 * u, h}, u, ImGui::IsItemHovered());
     x += 10 * u;
   }
+  // The Sculpt tab of the new sculpt screen stands after Mesh. It is not a toolbar of the layout: nothing is saved.
+  const bool offered = l.named && group.edge == Edge::Top && sculptTabOffered();
+  bool placed = !offered;
+  auto sculptTabHere = [&] {
+    placed = true;
+    const ImVec2 ts = ImGui::CalcTextSize("Sculpt"), p{x, pos.y}, box{ts.x + 14 * u, h};
+    ImGui::SetCursorScreenPos(p);
+    if (ImGui::InvisibleButton("##sculpttab", box)) sculptTab_ = true;
+    const bool hot = ImGui::IsItemHovered();
+    if (sculptTab_ || hot) dl->AddRectFilled(p, {p.x + box.x, p.y + box.y}, col(sculptTab_ ? ImGuiCol_TabSelected : ImGuiCol_TabHovered), 4 * u, ImDrawFlags_RoundCornersTop);
+    if (sculptTab_) mark = {p.x, p.x + box.x};
+    dl->AddText({p.x + 7 * u, p.y + (box.y - ts.y) / 2}, col(sculptTab_ ? ImGuiCol_Text : ImGuiCol_TextDisabled), "Sculpt");
+    x += box.x + 2 * u;
+  };
   for (int i = 0; i < int(group.bars.size()); ++i) {
     const std::string name = group.bars[std::size_t(i)];
-    const bool on = i == group.open;
+    const bool on = i == group.open && !(offered && sculptTab_);
     // "Main" says which set it is showing.
     const std::string label = on && name == "Main" ? l.shownIn(group) : name;
     const ImVec2 ts = ImGui::CalcTextSize(label.c_str()), p{x, pos.y}, box{ts.x + 14 * u, h};
@@ -358,6 +372,7 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
     const bool hot = ImGui::IsItemHovered();
     if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
       l.pick(g, i);
+      if (group.edge == Edge::Top) sculptTab_ = false;
       if (!l.locked) movingBar_ = {g, name, ImGui::GetIO().MousePos, false, false};
     }
     if (hot && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) barMenu_ = name, ImGui::OpenPopup("barmenu");
@@ -365,7 +380,9 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
     if (on) mark = {p.x, p.x + box.x};
     dl->AddText({p.x + 7 * u, p.y + (box.y - ts.y) / 2}, col(on ? ImGuiCol_Text : ImGuiCol_TextDisabled), label.c_str());
     x += box.x + 2 * u;
+    if (!placed && name == "Mesh") sculptTabHere();
   }
+  if (!placed) sculptTabHere();
   if (mark.y > mark.x) {                                    // glides to the tab that was picked
     const float a = motion::ease(ImGui::GetID("mark from"), mark.x, 0.16f), z = motion::ease(ImGui::GetID("mark to"), mark.y, 0.16f);
     dl->AddLine({a, pos.y + h - 1}, {z, pos.y + h - 1}, kOrange, 2 * u);
@@ -486,7 +503,21 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
   bool gear = true;
   float right = at.z - rightW;
   const int count = int(l.groups.size());
-  for (Edge edge : {Edge::Top, Edge::Bottom, Edge::Left, Edge::Right})
+  for (Edge edge : {Edge::Top, Edge::Bottom, Edge::Left, Edge::Right}) {
+    // While sculpting on the new screen the brush families stand where the left toolbar does.
+    const float tools = edge == Edge::Left ? sculptColumnWidth() : 0;
+    if (tools > 0) {
+      const ImVec2 pos{at.x, at.y}, size{tools, at.w - at.y};
+      at.x += tools;
+      ImGui::SetNextWindowPos(pos);
+      ImGui::SetNextWindowSize(size);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+      beginPinned("##sculpttools", nullptr, kDocked);
+      sculptColumn(pos, size);
+      ImGui::End();
+      ImGui::PopStyleVar();
+      continue;
+    }
     for (int g = 0; g < count && g < int(l.groups.size()); ++g) {
       const BarGroup group = l.groups[std::size_t(g)];
       if (group.edge != edge || (edge == Edge::Left && !leftBar_)) continue;
@@ -507,7 +538,8 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
       if (!upright) {
         barStrip(g, {pos.x + 4 * u, pos.y + 2 * u}, size.x - 8 * u, edge == Edge::Top && std::exchange(gear, false));
         ImGui::SetCursorScreenPos({pos.x + 6 * u, pos.y + strip + 3 * u});
-        if (ribboned && g < int(l.groups.size())) ribbon(l.shownIn(l.groups[std::size_t(g)]), {pos.x, pos.y + strip}, {size.x, size.y - strip});
+        if (ribboned && sculptTab_ && sculptTabOffered()) sculptRibbon({pos.x, pos.y + strip}, {size.x, size.y - strip});
+        else if (ribboned && g < int(l.groups.size())) ribbon(l.shownIn(l.groups[std::size_t(g)]), {pos.x, pos.y + strip}, {size.x, size.y - strip});
         else if (g < int(l.groups.size())) barButtons(l.shownIn(l.groups[std::size_t(g)]), {size.x - 12 * u, b}, b, false);
       } else {
         // A narrow one: the dots to take hold of it, a list when there are several, then two to a row.
@@ -555,6 +587,7 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
       ImGui::End();
       ImGui::PopStyleVar(2);
     }
+  }
   barsView_ = {at.x, at.y, right, at.w};
   return {at.x, at.y, right + rightW, at.w};
 }

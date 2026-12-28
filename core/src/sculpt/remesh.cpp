@@ -21,6 +21,7 @@ std::size_t pairQuads(TriMesh& m, float maxFold) {
       for (const int* j = a.begin(p); j != a.end(p); ++j) {
         const std::size_t g = std::size_t(*j);
         if (g <= f || !runs(m.t[g], q, p)) continue;
+        if (m.groupAt(f) != m.groupAt(g) || m.creased(f, s)) continue;
         if (faceVector(m, int(f)).normalized().dot(faceVector(m, int(g)).normalized()) < fold) continue;
         const int c = third(m.t[f], p, q), d = third(m.t[g], p, q);
         const V3 quad[4] = {m.v[std::size_t(p)], m.v[std::size_t(d)], m.v[std::size_t(q)], m.v[std::size_t(c)]};
@@ -62,7 +63,7 @@ TriMesh remesh(const TriMesh& src, const RemeshOptions& opt, const Progress& pro
   auto feature = [&](int a, int b) {
     int on[2];
     const int n = tp.facesOn(a, b, on);
-    if (n != 2) return true;
+    if (n != 2 || tp.group[std::size_t(on[0])] != tp.group[std::size_t(on[1])] || tp.creasedEdge(a, b)) return true;
     return tp.normal(on[0]).normalized().dot(tp.normal(on[1]).normalized()) < sharp;
   };
   std::vector<char> onLine(tp.v.size(), 0);
@@ -75,6 +76,20 @@ TriMesh remesh(const TriMesh& src, const RemeshOptions& opt, const Progress& pro
   auto flag = [&](int p) -> char& {
     if (std::size_t(p) >= onLine.size()) onLine.resize(std::size_t(p) + 1, 0);
     return onLine[std::size_t(p)];
+  };
+  // Where lines end, meet or bend sharply, the point stays.
+  std::vector<int> about;
+  auto corner = [&](int p) {
+    if (!flag(p)) return false;
+    tp.ring(p, about);
+    V3 way[2];
+    int n = 0;
+    for (int q : about)
+      if (flag(q) && feature(p, q)) {
+        if (n < 2) way[n] = (tp.v[std::size_t(q)] - tp.v[std::size_t(p)]).normalized();
+        ++n;
+      }
+    return n != 2 || way[0].dot(way[1]) > -0.76f;
   };
   const float longest2 = L * L * 1.7778f, shortest2 = L * L * 0.64f;
   std::vector<std::pair<int, int>> edges;
@@ -113,7 +128,13 @@ TriMesh remesh(const TriMesh& src, const RemeshOptions& opt, const Progress& pro
       if (flag(y) && !flag(x)) std::swap(x, y);
       V3 to = (tp.v[std::size_t(x)] + tp.v[std::size_t(y)]) * 0.5f;
       if (flag(x) && !flag(y)) to = tp.v[std::size_t(x)];
-      else if (flag(x) && flag(y) && !feature(x, y)) continue;
+      else if (flag(x) && flag(y)) {
+        if (!feature(x, y)) continue;
+        const bool cx = corner(x), cy = corner(y);
+        if (cx && cy) continue;
+        if (cy) std::swap(x, y);
+        if (cx || cy) to = tp.v[std::size_t(x)];
+      }
       if (tp.mayCollapse(x, y, to, longest2)) tp.collapse(x, y, to);
     }
     // Edges turned until most points have six neighbours.
@@ -132,6 +153,8 @@ TriMesh remesh(const TriMesh& src, const RemeshOptions& opt, const Progress& pro
     // Points slide to the middle of their neighbours and back onto the form.
     for (int it = 0; it < 2; ++it) {
       std::vector<V3> to = tp.v;
+      std::vector<char> held(tp.v.size(), 0);
+      for (int p = 0; p < int(tp.v.size()); ++p) held[std::size_t(p)] = tp.fan(p).size() && corner(p);
       parallelFor(tp.v.size(), 2000, [&](std::size_t from, std::size_t until) {
         std::vector<int> nb;
         for (std::size_t i = from; i < until; ++i) {
@@ -144,7 +167,7 @@ TriMesh remesh(const TriMesh& src, const RemeshOptions& opt, const Progress& pro
             // Along its own line only, when it has one.
             for (int q : nb)
               if (std::size_t(q) < onLine.size() && onLine[std::size_t(q)] && feature(p, q)) s += tp.v[std::size_t(q)], ++n;
-            if (n != 2) continue;
+            if (n != 2 || held[i]) continue;
             to[i] = tp.v[i] * 0.5f + s * 0.25f;
           } else {
             for (int q : nb) s += tp.v[std::size_t(q)], ++n;
