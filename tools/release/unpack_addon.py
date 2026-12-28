@@ -1,4 +1,4 @@
-"""unpack_addon.py <Shilpi-BIM-win-x64.zip> <folder>: unpacks the BIM add-on for a setup and checks it is whole.
+"""unpack_addon.py <Design-Studio-BIM-win-x64.zip> <folder>: unpacks the BIM add-on for a setup and checks it is whole.
 
 Windows writes that zip with backslashes in its names. unzip reads most of it and silently leaves out the
 modules and python folders, so every wall, slab and floor command was "Unknown command" (0.5.1, 0.6.0).

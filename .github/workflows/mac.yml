@@ -1,4 +1,4 @@
-# Builds Shilpi.app and a disk image on an Apple Silicon runner. Publishes nothing:
+# Builds Design Studio.app and a disk image on an Apple Silicon runner. Publishes nothing:
 # the disk image is kept as a file of the run (Actions > Mac app > the run > Artifacts).
 name: Mac app
 
@@ -55,7 +55,7 @@ jobs:
         # Shown as it runs, and cut off, so that a test that hangs is named and the app is still made.
         timeout-minutes: 30
         run: ctest --preset macos-arm64 -V --timeout 1200
-      - name: Make Shilpi.app and the disk image
+      - name: Make Design Studio.app and the disk image
         run: packaging/macos/make_dmg.sh
       # The checks below run from the finished disk image, with the build folder out of the way, so
       # only what is inside the app can be used. Each one is run even if an earlier one failed.
@@ -76,16 +76,16 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/try"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" out/*.dmg
-          cp -R "$RUNNER_TEMP/image/Shilpi.app" "$RUNNER_TEMP/try/"
+          cp -R "$RUNNER_TEMP/image/Design Studio.app" "$RUNNER_TEMP/try/"
           hdiutil detach "$RUNNER_TEMP/image"
           mv build "$RUNNER_TEMP/build.away"
-          echo "APP=$RUNNER_TEMP/try/Shilpi.app" >> "$GITHUB_ENV"
+          echo "APP=$RUNNER_TEMP/try/Design Studio.app" >> "$GITHUB_ENV"
       - name: Check that nothing outside the app is needed
         id: links
         continue-on-error: true
         run: |
           bad=0
-          for f in "$APP"/Contents/MacOS/shilpi "$APP"/Contents/MacOS/shilpi-cli "$APP"/Contents/MacOS/shilpi-mcp "$APP"/Contents/Frameworks/*.dylib; do
+          for f in "$APP"/Contents/MacOS/design-studio "$APP"/Contents/MacOS/design-studio-cli "$APP"/Contents/MacOS/design-studio-mcp "$APP"/Contents/Frameworks/*.dylib; do
             if otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/|@rpath/)'; then echo "^ in $f"; bad=1; fi
             lipo -archs "$f" | grep -q arm64 || { echo "not arm64: $f"; bad=1; }
           done
@@ -99,24 +99,24 @@ jobs:
           set -x
           T="$APP/Contents/MacOS"
           mkdir -p work && export AKRITI_HOME="$PWD/work/home"
-          "$T/shilpi-cli" run examples/cabinet.txt -o work/cabinet.3dm
-          "$T/shilpi-cli" info work/cabinet.3dm
+          "$T/design-studio-cli" run examples/cabinet.txt -o work/cabinet.3dm
+          "$T/design-studio-cli" info work/cabinet.3dm
           for e in akr step igs stl obj dxf svg pdf; do
-            "$T/shilpi-cli" convert work/cabinet.3dm work/cabinet.$e
+            "$T/design-studio-cli" convert work/cabinet.3dm work/cabinet.$e
             test -s work/cabinet.$e
           done
-          "$T/shilpi-cli" script examples/house.js -o work/house.akr -o work/house.3dm -o work/house.ifc -o work/house.dwg -o work/house.pdf
+          "$T/design-studio-cli" script examples/house.js -o work/house.akr -o work/house.3dm -o work/house.ifc -o work/house.dwg -o work/house.pdf
           for e in akr 3dm ifc dwg pdf; do test -s work/house.$e; done
-          "$T/shilpi-cli" model work/house.dwg | tee work/dwg-model.json
-          "$T/shilpi-cli" convert work/house.dwg work/back.dxf
+          "$T/design-studio-cli" model work/house.dwg | tee work/dwg-model.json
+          "$T/design-studio-cli" convert work/house.dwg work/back.dxf
           test -s work/back.dxf
-          "$T/shilpi-cli" model work/cabinet.step
-          "$T/shilpi-mcp" --version
+          "$T/design-studio-cli" model work/cabinet.step
+          "$T/design-studio-mcp" --version
       - name: Check pictures made without a window
         id: pictures
         continue-on-error: true
         run: |
-          "$APP/Contents/MacOS/shilpi-cli" snapshot work/cabinet.3dm cabinet.png Perspective 1280 800
+          "$APP/Contents/MacOS/design-studio-cli" snapshot work/cabinet.3dm cabinet.png Perspective 1280 800
           test -s cabinet.png
       - name: Check that the window opens and draws
         id: window
@@ -125,7 +125,7 @@ jobs:
           export AKRITI_HOME="$PWD/app-home"
           AKRITI_SCREENSHOT_FRAMES=300 AKRITI_ECHO_LOG=1 \
             AKRITI_STARTUP_COMMANDS="Box 0,0,0 100,60,0 40;Sphere 150,30,20 25;ScreenCaptureToFile $PWD/inside.png" \
-            "$APP/Contents/MacOS/shilpi" > app.log 2>&1 &
+            "$APP/Contents/MacOS/design-studio" > app.log 2>&1 &
           pid=$!
           sleep 12
           screencapture -x window.png || true
@@ -138,14 +138,14 @@ jobs:
           grep -q "is on the screen" app-home/startup-log.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Shilpi-Mac-AppleSilicon
+          name: Design-Studio-Mac-AppleSilicon
           path: |
             out/*.dmg
             out/*.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Shilpi-Mac-check-pictures
+          name: Design-Studio-Mac-check-pictures
           path: |
             cabinet.png
             window.png

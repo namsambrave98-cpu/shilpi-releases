@@ -29,7 +29,8 @@ namespace {
 
 using json = nlohmann::json;
 constexpr const char* kNote = "bim.background";  // the chosen layers, one a line
-constexpr const char* kName = "Shilpi background";
+constexpr const char* kName = "Design Studio background";
+constexpr const char* kOldName = "Shilpi background";  // models from before the rename
 
 std::string lower(std::string s) {
   for (auto& c : s) c = char(std::tolower((unsigned char)c));
@@ -164,7 +165,7 @@ bool hideBimBackground(LapinEngine& lapin) {
   const json links = json::parse(lapin.call("doc.query", json{{"name", "link.list"}, {"args", json::object()}}.dump()), nullptr, false);
   if (!links.is_array()) return false;
   for (auto& l : links)
-    if (l.value("name", "") == kName) {
+    if (const std::string name = l.value("name", ""); name == kName || name == kOldName) {
       execute(lapin, "link.unlink", {{"id", l.value("id", "")}});
       any = true;
     }

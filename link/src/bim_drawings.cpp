@@ -1,6 +1,6 @@
 // 2D and BIM both ways. See akriti/link/bim_drawings.hpp.
 // Lapin does the converting (drafting.convert) and the plans (export.dxf of a floor's plan);
-// Shilpi passes the drawing's flat curves in, and keeps which element each line is.
+// Design Studio passes the drawing's flat curves in, and keeps which element each line is.
 #include <akriti/link/bim_drawings.hpp>
 
 #include <akriti/bim.hpp>
@@ -83,7 +83,7 @@ json execute(LapinEngine& lapin, const std::string& command, json args) {
 // The DXF Lapin writes of a floor's plan, each line carrying its element (the BIM round-trip profile).
 std::string planDxf(LapinEngine& lapin, const std::string& floor) {
   std::random_device rd;
-  const fs::path file = fs::temp_directory_path() / ("shilpi-plan-" + std::to_string(rd()) + std::to_string(rd()) + ".dxf");
+  const fs::path file = fs::temp_directory_path() / ("design-studio-plan-" + std::to_string(rd()) + std::to_string(rd()) + ".dxf");
   struct Remove {
     const fs::path& p;
     ~Remove() {
@@ -269,7 +269,7 @@ void layersToBim(CommandContext& c, bool countOnly) {
   std::string floorName, floorId;
   int total = 0;
   // One step on Lapin's side; counting takes all of it back again.
-  lapin->call("doc.begin", json{{"label", "Layers from Shilpi"}}.dump());
+  lapin->call("doc.begin", json{{"label", "Layers from Design Studio"}}.dump());
   try {
     std::vector<Floor> floors = floorsOf(nodes);
     std::string want = onFloor.empty() ? bim::currentLevel(doc) : onFloor;

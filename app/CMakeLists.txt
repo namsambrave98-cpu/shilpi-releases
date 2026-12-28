@@ -22,7 +22,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/busy.cpp src/crash.cpp
   src/sketch_screen.cpp
   src/sketch_workspace.cpp
-  src/lapin_screen.cpp src/lapin_workspace.cpp src/bim_addon.cpp src/bim_library_panel.cpp
+  src/lapin_screen.cpp src/lapin_workspace.cpp src/bim_addon.cpp
   src/bim_make_ui.cpp src/bim_family_ui.cpp src/draft/bim_layers.cpp
   src/onefile_app.cpp
   src/app.cpp
@@ -107,9 +107,9 @@ endif()
 file(COPY sketch/ DESTINATION "${CMAKE_BINARY_DIR}/share/${AK_APP_SLUG}/sketch")
 if(WIN32)
   target_sources(akriti PRIVATE win/akriti.rc)  # file names in any script
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/win/shilpi.ico")  # not kept in the public source
-    set_source_files_properties(win/akriti.rc PROPERTIES COMPILE_DEFINITIONS SHILPI_HAS_ICON
-      OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/win/shilpi.ico")
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/win/design-studio.ico")  # not kept in the public source
+    set_source_files_properties(win/akriti.rc PROPERTIES COMPILE_DEFINITIONS DESIGN_STUDIO_HAS_ICON
+      OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/win/design-studio.ico")
   endif()
   include(WebView2)
   target_sources(akriti PRIVATE src/sketch_screen_win.cpp)

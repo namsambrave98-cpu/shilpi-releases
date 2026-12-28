@@ -723,8 +723,8 @@ sealed class Writer {
     string n;
     do n = "*T" + ++picture; while (doc.BlockRecords.Contains(n));
     var pic = new BlockRecord(n) { Flags = ACadSharp.Blocks.BlockTypeFlags.Anonymous };
-    var style = doc.TableStyles?.FirstOrDefault(q => Is(q.Name, "Shilpi"));
-    if (style == null && doc.TableStyles != null) doc.TableStyles.Add(style = new TableStyle("Shilpi") { SuppressTitle = true, SuppressHeaderRow = true });
+    var style = doc.TableStyles?.FirstOrDefault(q => Is(q.Name, "Design Studio") || Is(q.Name, "Shilpi"));
+    if (style == null && doc.TableStyles != null) doc.TableStyles.Add(style = new TableStyle("Design Studio") { SuppressTitle = true, SuppressHeaderRow = true });
     var t = new TableEntity(pic) { InsertPoint = new XYZ(x[0], y[0], 0), HorizontalDirection = XYZ.AxisX };
     if (style != null) t.Style = style;
     var cells = new Rec[y.Count - 1, x.Count - 1];

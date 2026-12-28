@@ -69,6 +69,10 @@ fs::path ownFolder() {
 #endif
   else p = fs::temp_directory_path() / "akriti";
   std::error_code ec;
+#if !defined(_WIN32)
+  // The folder carried the program's name before the rename: bring it along once.
+  if (p.filename() == AK_APP_SLUG && !fs::exists(p, ec) && fs::is_directory(p.parent_path() / "shilpi", ec)) fs::rename(p.parent_path() / "shilpi", p, ec);
+#endif
   fs::create_directories(p, ec);
   return p;
 }

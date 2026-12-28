@@ -27,6 +27,7 @@ using ordered = nlohmann::ordered_json;   // other people's settings keep their 
 namespace {
 
 constexpr const char* kName = AK_APP_SLUG;
+constexpr const char* kOldNames[] = {"shilpi", "akriti"};   // the program's names before the renames
 
 fs::path u8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 std::string utf8(const fs::path& p) {
@@ -191,7 +192,7 @@ void replaceFile(const fs::path& from, const fs::path& to) {
 #endif
 }
 
-// Whole or not at all, beside a copy of the file as it was before Shilpi first touched it.
+// Whole or not at all, beside a copy of the file as it was before Design Studio first touched it.
 void writeAll(const fs::path& given, const std::string& text) {
   std::error_code ec;
   fs::path p = given;
@@ -298,6 +299,35 @@ std::optional<std::string> jsonWithout(const std::string& text, const fs::path& 
   return j.dump(2) + "\n";
 }
 
+// An entry made under an earlier name may be moved when it starts that name's connector and the
+// connector has gone, which is how an update to the new name leaves it.
+bool movable(const std::string& command, const std::string& old) {
+  const std::string file = lower(utf8(u8(command).filename()));
+  std::string windows = lower(command);   // a Windows path read on another system has one "file name"
+  windows = windows.substr(windows.find_last_of('\\') + 1);
+  const std::string named = old + "-mcp";
+  return (file == named || file == named + ".exe" || windows == named + ".exe") && !isFile(u8(command));
+}
+
+std::optional<std::string> jsonRenamed(const std::string& text, const fs::path& p, const char* list, const std::string& old, const std::string& program) {
+  const ordered look = ordered::parse(text, nullptr, false, true);
+  if (!look.is_object() || !look.contains(list) || !look[list].is_object() || !look[list].contains(old)) return std::nullopt;
+  const auto& was = look[list][old];
+  if (!was.is_object() || !was.contains("command") || !was["command"].is_string() || !movable(was["command"].get<std::string>(), old)) return std::nullopt;
+  ordered j = parseJson(text, p);
+  ordered moved = ordered::object();   // in the same order, the entry where it was
+  for (const auto& [key, value] : j[list].items()) {
+    if (key != old) {
+      moved[key] = value;
+    } else if (!j[list].contains(kName)) {
+      moved[kName] = value;
+      moved[kName]["command"] = program;
+    }
+  }
+  j[list] = moved;
+  return j.dump(2) + "\n";
+}
+
 // ---- TOML: only what is needed to find, change, add and take out one table -------------------------
 
 struct Lines {
@@ -398,7 +428,8 @@ std::vector<Table> tables(const Lines& t, bool& odd) {
   return out;
 }
 
-bool ours(const std::vector<std::string>& name) { return name.size() >= 2 && name[0] == "mcp_servers" && name[1] == kName; }
+bool server(const std::vector<std::string>& name, const std::string& called) { return name.size() >= 2 && name[0] == "mcp_servers" && name[1] == called; }
+bool ours(const std::vector<std::string>& name) { return server(name, kName); }
 
 std::string tomlText(const std::string& s) { return nlohmann::json(s).dump(); }   // a JSON text is a TOML one too
 
@@ -467,13 +498,13 @@ std::string tomlWith(const std::string& text, const fs::path& p, const std::stri
   return t.text();
 }
 
-std::optional<std::string> tomlWithout(const std::string& text, const fs::path& p) {
+std::optional<std::string> tomlWithout(const std::string& text, const fs::path& p, const std::string& called = kName) {
   Lines t(text);
   bool odd = false, any = false;
   auto all = tables(t, odd);
   if (odd) throw Problem(utf8(p) + " could not be understood, so it was left alone");
   for (std::size_t i = all.size(); i-- > 0;) {
-    if (!ours(all[i].name)) continue;
+    if (!server(all[i].name, called)) continue;
     // Remarks right above the next heading belong to that one.
     std::size_t to = all[i].to;
     if (i + 1 < all.size())
@@ -486,6 +517,33 @@ std::optional<std::string> tomlWithout(const std::string& text, const fs::path& 
   return t.text();
 }
 
+std::optional<std::string> tomlRenamed(const std::string& text, const fs::path& p, const std::string& old, const std::string& program) {
+  Lines t(text);
+  bool odd = false;
+  const auto all = tables(t, odd);
+  if (odd) return std::nullopt;
+  bool go = false, there = false;
+  for (auto& x : all) {
+    if (x.name.size() != 2) continue;
+    if (server(x.name, old)) go = movable(valueOf(t, x, "command").value_or(""), old);
+    there |= ours(x.name);
+  }
+  if (!go) return std::nullopt;
+  if (there) return tomlWithout(text, p, old);
+  for (auto& x : all) {   // its own table and any under it, such as .env
+    if (!server(x.name, old)) continue;
+    std::string heading = "[mcp_servers." + std::string(kName);
+    for (std::size_t i = 2; i < x.name.size(); ++i) {   // .env stays bare; a key that needs quotes gets them
+      const bool bare = std::all_of(x.name[i].begin(), x.name[i].end(), [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; });
+      heading += "." + (bare && !x.name[i].empty() ? x.name[i] : tomlText(x.name[i]));
+    }
+    t.l[x.from] = heading + "]";
+    std::size_t n = 0;
+    if (x.name.size() == 2 && valueOf(t, x, "command", &n)) t.l[n] = "command = " + tomlText(program);
+  }
+  return t.text();
+}
+
 // ---- together -----------------------------------------------------------------------------------
 
 std::string commandIn(const Place& x, const std::string& text) { return x.kind == Kind::Toml ? tomlCommand(text) : jsonCommand(text, x.list); }
@@ -494,7 +552,8 @@ bool hasExtension(const Place& x) {
   for (auto& f : x.extensions) {
     std::error_code ec;
     for (fs::directory_iterator it(f, ec), end; !ec && it != end; it.increment(ec))
-      if (lower(utf8(it->path().filename())).find(kName) != std::string::npos && isFile(it->path() / "manifest.json")) return true;
+      for (const char* name : {kName, kOldNames[0], kOldNames[1]})   // one added before a rename still works
+        if (lower(utf8(it->path().filename())).find(name) != std::string::npos && isFile(it->path() / "manifest.json")) return true;
   }
   return false;
 }
@@ -597,9 +656,34 @@ bool disconnectApp(const Places& p, const std::string& id, std::string& why) {
 
 std::vector<std::string> mendApps(const Places& p, const std::string& program) {
   std::vector<std::string> out;
+  if (p.home.empty() || !isFile(u8(program))) return out;
+  for (auto& a : places(p)) {
+    std::string why;
+    bool moved = false;
+    const bool named = std::any_of(a.app.files.begin(), a.app.files.end(), [](const std::string& f) {
+      try {
+        const std::string t = readAll(u8(f));
+        return std::any_of(std::begin(kOldNames), std::end(kOldNames), [&](const char* n) { return t.find(n) != std::string::npos; });
+      } catch (const std::exception&) {
+        return false;
+      }
+    });
+    if (!named) continue;
+    change(p, a.app.id, why, [&](const Place& x, const std::string& was, const fs::path& file) {
+      std::optional<std::string> now;
+      for (const char* old : kOldNames) {
+        const std::string& text = now ? *now : was;
+        if (auto next = x.kind == Kind::Toml ? tomlRenamed(text, file, old, program) : jsonRenamed(text, file, x.list, old, program)) now = next;
+      }
+      moved |= now.has_value();
+      return now;
+    });
+    if (moved) out.push_back(a.app.title);
+  }
   for (auto& a : aiApps(p, program)) {
     std::string why;
-    if (a.state == AiApp::State::Elsewhere && a.gone && connectApp(p, a.id, program, {}, why)) out.push_back(a.title);
+    if (a.state == AiApp::State::Elsewhere && a.gone && connectApp(p, a.id, program, {}, why) && std::find(out.begin(), out.end(), a.title) == out.end())
+      out.push_back(a.title);
   }
   return out;
 }

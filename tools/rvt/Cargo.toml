@@ -1,13 +1,13 @@
 [package]
-name = "shilpi-rvt"
-description = "Reads a Revit file and writes it as IFC, for Shilpi's BIM mode"
+name = "design-studio-rvt"
+description = "Reads a Revit file and writes it as IFC, for Design Studio's BIM mode"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
 publish = false
 
-# A program of its own, run by Shilpi. The reader and the IFC writer are BIMCraft's
+# A program of its own, run by Design Studio. The reader and the IFC writer are BIMCraft's
 # (github.com/IPedrax/BIMCraft, at one fixed commit, unchanged): bimcraft-rvt is Apache-2.0 and holds
 # code ported from rvt-rs; bimcraft-core is MIT OR Apache-2.0. See NOTICE beside this file.
 [dependencies]

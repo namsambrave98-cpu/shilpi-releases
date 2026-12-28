@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Shilpi</string>
-  <key>CFBundleDisplayName</key><string>Shilpi</string>
+  <key>CFBundleName</key><string>Design Studio</string>
+  <key>CFBundleDisplayName</key><string>Design Studio</string>
   <key>CFBundleIdentifier</key><string>io.github.namsambrave98-cpu.shilpi</string>
-  <key>CFBundleExecutable</key><string>shilpi</string>
+  <key>CFBundleExecutable</key><string>design-studio</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>

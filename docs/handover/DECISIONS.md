@@ -8,7 +8,7 @@
   One shader language; Direct3D 12, Metal, Vulkan. No OpenGL.
 - **Dear ImGui + GLFW** for now; the UI layer is kept thin so it can move to Qt 6 or a touch UI.
 - **LGPL (OCCT) is linked dynamically** everywhere.
-- **Apache 2.0** for Shilpi itself.
+- **Apache 2.0** for Design Studio itself.
 - **MinGW cross builds** (llvm-mingw for ARM64) because no Windows machine or CI was at hand. The MSVC
   presets and CI job exist but have never run.
 

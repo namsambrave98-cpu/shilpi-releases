@@ -14,7 +14,8 @@ namespace ak::link {
 
 inline constexpr const char* kOpeningLayer = "Family opening";
 // Parameters written in BIM: on each placed door or window, and on its part.
-inline constexpr const char* kFamilyParam = "Shilpi family";
+inline constexpr const char* kFamilyParam = "Design Studio family";
+inline constexpr const char* kOldFamilyParam = "Shilpi family";  // models from before the rename
 inline constexpr const char* kOpeningWidth = "OpeningWidth";
 inline constexpr const char* kOpeningHeight = "OpeningHeight";
 // The schedule made in BIM for doors and windows, families included.

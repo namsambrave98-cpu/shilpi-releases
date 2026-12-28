@@ -30,7 +30,7 @@ jobs:
       - name: Get the disk image of that run
         uses: actions/download-artifact@v4
         with:
-          name: Shilpi-Mac-AppleSilicon
+          name: Design-Studio-Mac-AppleSilicon
           path: out
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
@@ -41,13 +41,13 @@ jobs:
         run: |
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" out/*.dmg
           cd "$RUNNER_TEMP/image"
-          S=Shilpi.app/Contents/Resources/share/shilpi
-          ls -A . Shilpi.app/Contents Shilpi.app/Contents/MacOS "$S" "$S/licenses"
+          S="Design Studio.app/Contents/Resources/share/design-studio"
+          ls -A . "Design Studio.app/Contents" "Design Studio.app/Contents/MacOS" "$S" "$S/licenses"
           test -s "$S/LICENSE"
           test -s "$S/licenses/OpenCASCADE-LICENSE.txt"
           test -s "$S/licenses/wgpu-native-LICENSE.MIT"
           echo "built from commit $(cat "$S/commit.txt"), $(find . -type f | wc -l) files"
-          find . -type f ! -path '*/Frameworks/*' ! -path '*/share/shilpi/words/*' | sort | head -150
+          find . -type f ! -path '*/Frameworks/*' ! -path '*/share/design-studio/words/*' | sort | head -150
           if find . \( -name '.env*' -o -name '*.pem' -o -name '*.p12' -o -name '*.key' -o -name 'id_rsa*' -o -name '.git' \) | grep .; then
             echo "a file that should not be shipped"; exit 1
           fi
@@ -63,13 +63,13 @@ jobs:
           # The tag goes on the commit this workflow runs from: GitHub does not let a workflow's own token put
           # a tag on a commit whose workflow files differ. The notes name the commit the app was built from.
           cat > notes.md <<NOTES
-          Test build of Shilpi for Mac with Apple Silicon, macOS 13.3 or newer. It has not been tried by a person on a Mac yet.
+          Test build of Design Studio for Mac with Apple Silicon, macOS 13.3 or newer. It has not been tried by a person on a Mac yet.
 
-          Download the .dmg, drag Shilpi onto Applications and open it. macOS will say it cannot check it, because the
+          Download the .dmg, drag Design Studio onto Applications and open it. macOS will say it cannot check it, because the
           build is not signed with an Apple Developer account: press Done, then System Settings > Privacy & Security >
           "Open Anyway". Only needed once.
 
           This build does not check for updates and has no Python scripting. Built from ${sha}.
           NOTES
           gh release create "$TAG" out/*.dmg out/*.sha256 --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "Shilpi for Mac (test build)" --notes-file notes.md
+            --title "Design Studio for Mac (test build)" --notes-file notes.md

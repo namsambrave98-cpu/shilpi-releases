@@ -1,6 +1,6 @@
 # Handover (24 December 2026)
 
-Everything needed to carry on with Shilpi from a new machine or a new Claude account is in this
+Everything needed to carry on with Design Studio from a new machine or a new Claude account is in this
 repository. Nothing here depends on earlier chats or files.
 
 ## Continue from another Claude account

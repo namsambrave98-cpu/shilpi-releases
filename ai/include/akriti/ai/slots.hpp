@@ -1,4 +1,4 @@
-// Headless slots for AI apps: each is a file open in a program of its own (shilpi-cli serve),
+// Headless slots for AI apps: each is a file open in a program of its own (design-studio-cli serve),
 // with no window, beside whatever the person has on the screen. Several work at once, and one
 // that crashes takes nothing else with it.
 //

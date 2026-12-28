@@ -48,7 +48,7 @@ struct Template {
 };
 
 Template parse(const std::string& json);   // throws std::runtime_error saying what is wrong
-// .shtemplate files are read from share/shilpi/templates beside the program, from the templates folder
+// .shtemplate files are read from share/design-studio/templates beside the program, from the templates folder
 // among the user's settings, and from folders added here. A file replaces a built-in of the same name.
 void addFolder(const std::string& folder);
 std::vector<Template> all();

@@ -81,7 +81,7 @@ TEST_CASE("BIM make: the background is what is on the chosen layers, as DXF") {
 TEST_CASE("BIM make: linked elements in a real engine" * doctest::skip(std::getenv("LAPIN_PORT") == nullptr)) {
   namespace fs = std::filesystem;
   const int port = std::atoi(std::getenv("LAPIN_PORT"));
-  const fs::path dir = fs::temp_directory_path() / "shilpi-bim-make-test";
+  const fs::path dir = fs::temp_directory_path() / "design-studio-bim-make-test";
   fs::create_directories(dir);
   auto engine = ak::link::LapinEngine::connect(port, 2000);
   REQUIRE(engine != nullptr);

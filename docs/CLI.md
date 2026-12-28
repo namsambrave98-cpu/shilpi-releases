@@ -1,22 +1,22 @@
-# Shilpi without a window
+# Design Studio without a window
 
-`shilpi-cli` does what Shilpi does, from a terminal or from another program: it makes and
+`design-studio-cli` does what Design Studio does, from a terminal or from another program: it makes and
 changes models and drawings, converts files, prints pages and takes pictures. No window opens
 and nobody has to answer a question. It suits work in batches, checks that run by themselves and
 AI coding agents, which write a script, run it, read the error and run it again.
 
-On Windows it is in Shilpi's `bin` folder: `shilpi-cli.exe`.
+On Windows it is in Design Studio's `bin` folder: `design-studio-cli.exe`.
 
 ```sh
-shilpi-cli script house.js -o house.akr -o house.ifc -o house.png   # run a script, write what it made
-shilpi-cli script fix.js -i old.dwg -o new.dwg                      # change a file
-shilpi-cli draft "line 0,0 100,0 100,50" "circle 50,50 10" -o a.dwg  # 2D command lines as they are typed
-shilpi-cli eval "cad.Box([0,0,0],[600,300],18).volume"              # one line
-shilpi-cli convert plan.dwg plan.akr                                # any format to any other
-shilpi-cli see house.akr plan.png draft                             # a picture: perspective, top ..., draft, page:NAME
-shilpi-cli model house.akr                                          # what is in a file, as JSON
-shilpi-cli help fillet edge                                         # commands by words, with their arguments
-shilpi-cli help                                                     # what a script can use
+design-studio-cli script house.js -o house.akr -o house.ifc -o house.png   # run a script, write what it made
+design-studio-cli script fix.js -i old.dwg -o new.dwg                      # change a file
+design-studio-cli draft "line 0,0 100,0 100,50" "circle 50,50 10" -o a.dwg  # 2D command lines as they are typed
+design-studio-cli eval "cad.Box([0,0,0],[600,300],18).volume"              # one line
+design-studio-cli convert plan.dwg plan.akr                                # any format to any other
+design-studio-cli see house.akr plan.png draft                             # a picture: perspective, top ..., draft, page:NAME
+design-studio-cli model house.akr                                          # what is in a file, as JSON
+design-studio-cli help fillet edge                                         # commands by words, with their arguments
+design-studio-cli help                                                     # what a script can use
 ```
 
 - `-i` and `-o` can be given more than once. The ending says the format. Reads akr, dwg, dxf, akd,
@@ -27,17 +27,17 @@ shilpi-cli help                                                     # what a scr
 - An error names the line of the script, what was wrong and the arguments the command takes. The
   exit code is then 1 and nothing is written with `-o`.
 - Words after `--` are in the list `args`.
-- `--live` with `script`, `eval`, `model` and `see` works in the Shilpi window that is open instead.
-  Shilpi then asks the person first, as it does for any AI app (docs/AI.md).
+- `--live` with `script`, `eval`, `model` and `see` works in the Design Studio window that is open instead.
+  Design Studio then asks the person first, as it does for any AI app (docs/AI.md).
 
 ## BIM
 
 With the BIM add-on installed, scripts have `bim.*` (docs/AI.md, The BIM model), lengths in metres:
 
 ```sh
-shilpi-cli eval "bim.architecture.addWall({x1:0,y1:0,x2:5,y2:0})" -o house.ish
-shilpi-cli model house.ish                       # storeys, elements, types
-shilpi-cli eval "exportTo('house.ifc')" -i house.ish
+design-studio-cli eval "bim.architecture.addWall({x1:0,y1:0,x2:5,y2:0})" -o house.ish
+design-studio-cli model house.ish                       # storeys, elements, types
+design-studio-cli eval "exportTo('house.ifc')" -i house.ish
 ```
 
 `SHILPI_BIM` can name a folder that holds Lapin's engine.
@@ -45,9 +45,9 @@ shilpi-cli eval "exportTo('house.ifc')" -i house.ish
 ## Many files at once
 
 ```sh
-shilpi-cli batch purge.js jobs/*.3dm --out done/                # the same files, changed, in another folder
-shilpi-cli batch plot.js  jobs/*.dwg --to pdf --jobs 8          # a PDF beside each drawing
-shilpi-cli batch audit.js jobs/*.3dm --json > audit.json        # nothing written: only what the script returns
+design-studio-cli batch purge.js jobs/*.3dm --out done/                # the same files, changed, in another folder
+design-studio-cli batch plot.js  jobs/*.dwg --to pdf --jobs 8          # a PDF beside each drawing
+design-studio-cli batch audit.js jobs/*.3dm --json > audit.json        # nothing written: only what the script returns
 ```
 
 - Each file is worked on by a program of its own, four at a time (`--jobs`). One that crashes does
@@ -60,7 +60,7 @@ shilpi-cli batch audit.js jobs/*.3dm --json > audit.json        # nothing writte
 
 ## Stay open: `serve`
 
-`shilpi-cli serve` stays on one file and takes a tool call per line on standard input, so that a
+`design-studio-cli serve` stays on one file and takes a tool call per line on standard input, so that a
 program does not open the file again for every step:
 
 ```json
@@ -119,12 +119,12 @@ draft.shapes({layer: 'CUT'}).filter(s => s.crosses_itself || s.double_points)
 ## The other commands
 
 `run file.txt` and `exec "Box 0,0 10,10 10"` run typed 3D commands. `script file.py` runs a Python script
-where Shilpi was built with Python, which the Windows downloads are not. `snapshot` and `render` make
+where Design Studio was built with Python, which the Windows downloads are not. `snapshot` and `render` make
 pictures of the model.
 
 ## Limits
 
-- DWG needs `shilpi-dwg` beside the program, as in the window. Without it a DXF is written from the
+- DWG needs `design-studio-dwg` beside the program, as in the window. Without it a DXF is written from the
   model's curves only.
 - Commands that open a window, wait for a mouse drag or run LISP and Python are refused in a script.
 - Without a graphics card, 3D pictures are made by following light, which takes longer.

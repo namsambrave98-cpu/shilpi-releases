@@ -35,7 +35,7 @@ Two changes outside sculpting:
 - core/src/tessellate.cpp: no wire edges for meshes with more than 600000 edges.
 - render/src/gpu.cpp: asks for the adapter's maxBufferSize. Without it a mesh over about 4.5M
   triangles is not drawn (256 MB default).
-Strings still say Akriti where the surrounding code does; take them in the rename to Shilpi.
+Strings still say Akriti where the surrounding code does; take them in the rename to Design Studio.
 
 ## Tested
 - 7 sculpt tests pass. Full suite 428 of 433; the 5 failures (CageEdit, SubD) also happen without

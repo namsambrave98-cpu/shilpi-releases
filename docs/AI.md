@@ -1,41 +1,41 @@
-# Shilpi and AI
+# Design Studio and AI
 
-There are two ways to work with an AI in Shilpi. Both use the same tools and the same
+There are two ways to work with an AI in Design Studio. Both use the same tools and the same
 rules, and both work in the drawing and model that are open on the screen. For work without a window see [CLI.md](CLI.md).
 
-- **From Claude Desktop, Claude Code or another AI app**, through `shilpi-mcp`, a small
-  program beside Shilpi. It speaks MCP, the common way AI apps use other programs.
-- **In Shilpi's own AI tab**, with your own key for Claude, or a model that runs on this
+- **From Claude Desktop, Claude Code or another AI app**, through `design-studio-mcp`, a small
+  program beside Design Studio. It speaks MCP, the common way AI apps use other programs.
+- **In Design Studio's own AI tab**, with your own key for Claude, or a model that runs on this
   computer (Ollama, LM Studio and others with an OpenAI-style address).
 
 ## Connect an AI app
 
-1. The first time Shilpi finds an AI app on the computer it offers to connect it: press **Connect**.
+1. The first time Design Studio finds an AI app on the computer it offers to connect it: press **Connect**.
    Later, the same is under *AI tab > Other apps > Connect Claude, ChatGPT...*, *Tools > Connect AI apps...*
    or the command `ConnectAI` (Rhino's name `MCPConnect` works too).
 2. Close that app and open it again, once. For Claude on Windows, quit it from its icon beside the clock.
-3. Ask it something like "what is in my Shilpi model?". Shilpi asks whether it may. Press **Look and
+3. Ask it something like "what is in my Design Studio model?". Design Studio asks whether it may. Press **Look and
    change** or **Only look**.
 
 From then on it connects by itself, whichever of the two is opened first. There is no port to choose.
 
 The window knows Claude, Claude Code, ChatGPT, Cursor, VS Code (Copilot), Gemini CLI and LM Studio, and
-shows those that are on the computer. **Connect** adds Shilpi to that app's own settings file and keeps a copy of the file as it was
-(`.before-shilpi`); **Disconnect** takes it out again. A file that Shilpi cannot write back whole, such as
-one with comments in it, is left alone, and the window says so. If Shilpi is later moved to another
+shows those that are on the computer. **Connect** adds Design Studio to that app's own settings file and keeps a copy of the file as it was
+(`.before-design-studio`); **Disconnect** takes it out again. A file that Design Studio cannot write back whole, such as
+one with comments in it, is left alone, and the window says so. If Design Studio is later moved to another
 folder, it puts the entry right the next time it starts.
 
 - **ChatGPT**: the ChatGPT app for the desktop and Codex, which share one settings file. ChatGPT in a
   browser cannot reach programs on your computer, and neither can Claude in a browser.
-- **Claude, as an extension**: double-clicking *Shilpi for Claude.mcpb* in Shilpi's folder and pressing
+- **Claude, as an extension**: double-clicking *Design Studio for Claude.mcpb* in Design Studio's folder and pressing
   Install does the same, with a setting for the folders of headless work (below).
-- **By typing**: `shilpi-mcp --apps` lists the apps, `shilpi-mcp --connect claude-code` (or `all`) connects,
+- **By typing**: `design-studio-mcp --apps` lists the apps, `design-studio-mcp --connect claude-code` (or `all`) connects,
   `--disconnect` undoes it. `--setup <app>` only prints what to add.
-- **Any other AI app** needs `shilpi-mcp` as a local (stdio) MCP server, without arguments.
+- **Any other AI app** needs `design-studio-mcp` as a local (stdio) MCP server, without arguments.
 
 ## Several files and several AI chats
 
-Open as many files as you like, in tabs of the 2D screen or in several Shilpi windows (*File > New
+Open as many files as you like, in tabs of the 2D screen or in several Design Studio windows (*File > New
 window*, or open a second file from the folder). Up to eight windows can be reached.
 
 - Each AI chat keeps to the file it began in, also while you look at another one. Two or more can work at the same time,
@@ -46,7 +46,7 @@ window*, or open a second file from the folder). Up to eight windows can be reac
 - When a chat's file is closed, it is told so; it does not go on in another file by itself.
 - Each chat can take back only its own changes.
 - Claude's own app runs one connection for all its chats. When those work in different files, each
-  change has to say which file it is for, and Shilpi refuses one that does not.
+  change has to say which file it is for, and Design Studio refuses one that does not.
 
 ## Use the AI tab
 
@@ -56,7 +56,7 @@ A Claude key is billed by use to its owner's Console account; it is separate fro
 
 ## What an AI can do
 
-Shilpi gives an AI three tools, so that they take little of what it can keep in mind:
+Design Studio gives an AI three tools, so that they take little of what it can keep in mind:
 
 | Tool | What it does |
 |---|---|
@@ -65,7 +65,7 @@ Shilpi gives an AI three tools, so that they take little of what it can keep in 
 | `see_view` | A picture of any 3D view, of a page, or of the 2D drawing or a part of it |
 
 It looks commands up from inside a script with `find('words')` when it needs them. docs/CLI.md
-describes the scripts; the same ones run without a window with `shilpi-cli`.
+describes the scripts; the same ones run without a window with `design-studio-cli`.
 
 ## The BIM model
 
@@ -80,10 +80,10 @@ connect. It needs the BIM add-on installed.
 - One script is still one undo step, and a script that fails leaves the model as it was. The AI's own
   undo takes back both; the person's Undo takes back what shows in 3D and 2D, not the model itself.
 - While the BIM screen is open on the file, the change shows there. Otherwise, and in headless slots and
-  `shilpi-cli`, Lapin's engine runs without a window and ends with the program that started it.
+  `design-studio-cli`, Lapin's engine runs without a window and ends with the program that started it.
 - As with a guest in Lapin, an AI cannot pass file paths, reach the network or run Lapin's scripts through
   `bim.*`. Files go through `open()`, `save()` and `exportTo()`, which ask.
-- `exportTo('house.ifc')` writes Lapin's IFC when the file holds a BIM model and no BIM objects of Shilpi's
+- `exportTo('house.ifc')` writes Lapin's IFC when the file holds a BIM model and no BIM objects of Design Studio's
   own; `{from:'bim'}` asks for it in any case.
 
 ## Without the window: headless slots
@@ -92,13 +92,13 @@ An AI app can also work on files that are not on the screen. `open_slot` opens a
 model, in a slot with no window; `get_model`, `run_script` and `see_view` take the slot's number;
 `close_slot` closes it, saving first when asked. Up to four slots work at once, each in a program
 of its own, so a batch or a set of variations does not disturb what you are doing, and a crash in
-one leaves the rest. `start_window` opens Shilpi when it is not open.
+one leaves the rest. `start_window` opens Design Studio when it is not open.
 
 A slot has no person to ask, so it reads and writes files **only in the folders you choose**: *Tools > Connect AI apps... >
 Choose a folder*. That counts for every connected app from the next slot on, with nothing to restart. By typing it is:
 
 ```sh
-claude mcp add --scope user shilpi -- "C:\path\to\Shilpi\bin\shilpi-mcp.exe" --files "D:\Jobs"
+claude mcp add --scope user design-studio -- "C:\path\to\Design Studio\bin\design-studio-mcp.exe" --files "D:\Jobs"
 ```
 
 The Claude extension has a setting for them too. Without a folder a slot can model and
@@ -110,12 +110,12 @@ look, but cannot touch any file. `--read-only` lets slots only look, `--slots 0`
   network port, so no web page or other computer can reach it.
 - Each program asks once before it connects. *AI tab > Other apps* lists the ones you allowed
   and takes a permission back.
-- A script can do only what Shilpi's commands do. It cannot reach the network, other programs or your
+- A script can do only what Design Studio's commands do. It cannot reach the network, other programs or your
   files, and it is stopped after 20 seconds.
 - **Only look** means that: a script that would change something is taken back and refused.
 - Every script is one **Undo**. If one line fails, the whole script is dropped. A script that worked on
   both sides is one Undo on the 3D screen and one on the 2D screen; the AI's own undo takes back both.
-- Opening, saving, exporting and saving over a file asks in Shilpi every time; the new files of one
+- Opening, saving, exporting and saving over a file asks in Design Studio every time; the new files of one
   script are one question. Nothing deletes a file, and network folders are refused. A file an AI opens
   gets a tab of its own.
 - LISP, Python scripts and Python nodes cannot be run or changed from here.
@@ -123,7 +123,7 @@ look, but cannot touch any file. `--read-only` lets slots only look, `--slots 0`
   somebody sent you is not taken for an order. An AI can still be fooled; the questions above
   do not depend on it.
 - The key is kept in Windows Credential Manager, never in a model, a settings file or a log. On
-  Linux and macOS it is kept only until Shilpi closes.
+  Linux and macOS it is kept only until Design Studio closes.
 - What the AI reads from the model goes to the AI service you use. A model on this computer
   sends it nowhere.
 
@@ -136,11 +136,11 @@ look, but cannot touch any file. `--read-only` lets slots only look, `--slots 0`
 ## For developers
 
 ```
-AI app -> shilpi-mcp ----> named pipe or Unix socket -> Desk -> Gate -> ToolBox -> document
-                  \------> shilpi-cli serve (one per slot) -------------> ToolBox -> a file, no window
-shilpi-cli --live ------> the same
+AI app -> design-studio-mcp ----> named pipe or Unix socket -> Desk -> Gate -> ToolBox -> document
+                  \------> design-studio-cli serve (one per slot) -------------> ToolBox -> a file, no window
+design-studio-cli --live ------> the same
 AI tab (Chat) ------------------------------------------> Desk
-shilpi-cli ----------------------------------------------------> ToolBox -> a file, no window
+design-studio-cli ----------------------------------------------------> ToolBox -> a file, no window
 ```
 
 - `ai/` holds it all: `pipe` (the local connection, reusable by any helper), `mcp` (the protocol),
@@ -150,10 +150,10 @@ shilpi-cli ----------------------------------------------------> ToolBox -> a fi
   window `slots`, `serve`, `batch` and `child` (starting other programs).
 - Every word in `tool_list.cpp` is sent with every conversation. Put help where `find()` shows it instead.
 - `app/src/ai_screen.*` is the tab and the questions, `ai_connect.cpp` the window that connects apps.
-- `connect` finds the AI apps and edits their settings. `windows` runs in `shilpi-mcp`: it finds the open windows, keeps
+- `connect` finds the AI apps and edits their settings. `windows` runs in `design-studio-mcp`: it finds the open windows, keeps
   each connection to its file and routes a call that names one. A window works in a file behind the one on the screen with
   `App::withProject`, which puts the person's file back before the next picture is drawn.
-- `tools/try_mcp.py` drives `shilpi-mcp` as an AI app would, with no AI service.
-- `shilpi-mcp` answers both the 2026-07-28 protocol and the older ones that start with `initialize`.
-- Windows builds make `Shilpi for Claude.mcpb` beside the program (`mcp/CMakeLists.txt`).
+- `tools/try_mcp.py` drives `design-studio-mcp` as an AI app would, with no AI service.
+- `design-studio-mcp` answers both the 2026-07-28 protocol and the older ones that start with `initialize`.
+- Windows builds make `Design Studio for Claude.mcpb` beside the program (`mcp/CMakeLists.txt`).
 - Tests: `tests/test_ai_connect.cpp`.

@@ -1,4 +1,4 @@
-// "A newer Shilpi is ready": the check for updates and its small window, shared by
+// "A newer Design Studio is ready": the check for updates and its small window, shared by
 // the drafting and modelling screens. Nothing is installed without a click.
 #pragma once
 

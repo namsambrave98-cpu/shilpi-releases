@@ -1,6 +1,6 @@
-# Shilpi: notes for a Claude session
+# Design Studio: notes for a Claude session
 
-Shilpi (called Akriti until 24 Dec 2026) is a lightweight open-source CAD app: 2D drafting like
+Design Studio (called Shilpi until 28 Dec 2026, and Akriti until 24 Dec) is a lightweight open-source CAD app: 2D drafting like
 GstarCAD, 3D modelling like Rhino, BIM, sculpting, mesh-to-STEP, sheet nesting and a sketch screen
 over one document. C++20, OpenCASCADE, openNURBS, WebGPU (wgpu-native), Dear ImGui.
 
@@ -28,7 +28,7 @@ Windows builds are cross-compiled from Linux: `docs/handover/BUILD_AND_RELEASE.m
   and `python/` stay free of OS and CPU headers (`tools/check_core_portability.py`).
 - Save: DWG from Draft 2D, Rhino 7 `.3dm` from Model 3D by default.
 - Sketch: its own screen, Concepts-like, pen-first, polished.
-- BIM is Lapin, run inside Shilpi as an add-on (docs/LAPIN.md). Do not rewrite it in C++.
+- BIM is Lapin, run inside Design Studio as an add-on (docs/LAPIN.md). Do not rewrite it in C++.
 
 ## Rules
 
@@ -41,12 +41,18 @@ Windows builds are cross-compiled from Linux: `docs/handover/BUILD_AND_RELEASE.m
   owner's computers, needs the owner's yes each time.
 - Say plainly what was not tested (Windows, the Surface, a pen, real files).
 
-## Names that still say Akriti (on purpose)
+## Names that still say Akriti or Shilpi (on purpose)
 
 Code namespace and identifiers (`ak::`, `akriti_*` targets, `AKRITI_*` CMake options and environment
-variables), old file type `.akr`, the settings folder `%LOCALAPPDATA%\Akriti`, stored secret names,
-`tools/dwg/akriti-dwg.csproj` and `AkritiLink.gha`. The program and everything a user reads is Shilpi.
-Renaming the settings folder or secrets would lose people's settings.
+variables, `SHILPI_*` environment variables), the old file type `.akr`, the settings folder
+`%LOCALAPPDATA%\Akriti`, stored secret names, `tools/dwg/akriti-dwg.csproj` and `AkritiLink.gha`.
+The repository is still `shilpi-releases` (renaming it is the owner's choice). Marks written into
+people's files or shared between parts keep their spelling: `shilpiNest`, `SHILPI-OBJECTS`,
+`shilpi-family:`, `bim.owner` = `shilpi`, `shilpi-models`, the add-on's `shilpi.place`, the Sketch
+screen's `sketch.shilpi.test` (its saved data is filed under it) and the Mac bundle id.
+The program and everything a user reads is Design Studio. Renaming the settings folder, the secrets or
+the marks would lose people's settings or work. The installer and `mendApps` take over an installed
+Shilpi and its AI app connections; keep that until nobody runs Shilpi.
 
 ## Working habits
 

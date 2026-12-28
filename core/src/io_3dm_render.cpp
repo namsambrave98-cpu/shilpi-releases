@@ -222,7 +222,7 @@ struct Writer::Impl {
         for (std::size_t k = 0; k < 3; ++k) px[i * 4 + k] = rgb.empty() ? std::uint8_t(t.invert ? 255 - p.rgba[i * 4 + 1] : p.rgba[i * 4 + 1]) : rgb[i * 3 + k];
     }
     int pw = w, ph = h;
-    if (t.mirror) {                         // four tiles as one, turned over where they are in Shilpi
+    if (t.mirror) {                         // four tiles as one, turned over where they are in Design Studio
       std::vector<std::uint8_t> q(px.size() * 4);
       pw = w * 2, ph = h * 2;
       for (int y = 0; y < ph; ++y)
@@ -571,7 +571,7 @@ void Writer::object(const Object& o, ON_3dmObjectAttributes& a, ON_Object* geome
       }
   if (o.decals)
     for (auto& d : *o.decals) p_->decal(d, a);
-  // The part's own axes, and beside them everything exactly as Shilpi has it.
+  // The part's own axes, and beside them everything exactly as Design Studio has it.
   const bool world = o.mapping->frame.xAxis == Vec3{1, 0, 0} && o.mapping->frame.yAxis == Vec3{0, 1, 0} && o.mapping->frame.origin == Vec3{};
   if (((m || faces) && !world) || !o.mapping->channels.empty() || (o.decals && !o.decals->empty()) || (m && grainy(p_->flat(*m)))) {
     bool mir = false;
@@ -978,7 +978,7 @@ void Reader::object(const ON_3dmObjectAttributes& a, const ON_Geometry& g, Objec
   if (!ref && refs.Count()) ref = &refs[0];
   auto out = std::make_shared<ObjectMapping>();
   bool any = false, axes = false;
-  // Shilpi's own copy, where Rhino changed nothing: exact, and moved along if the object was.
+  // Design Studio's own copy, where Rhino changed nothing: exact, and moved along if the object was.
   for (int i = 0; ref && i < ref->m_mapping_channels.Count(); ++i) {
     const ON_MappingChannel& mc = ref->m_mapping_channels[i];
     auto* t = ON_TextureMapping::Cast(p_->model.ComponentFromId(ON_ModelComponent::Type::TextureMapping, mc.m_mapping_id).ModelComponent());

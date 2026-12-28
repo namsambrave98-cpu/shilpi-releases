@@ -1,9 +1,9 @@
 // Shape fonts (.shx): the single-stroke letters of DWG drawings, read from the files that a drafting
-// program put on this computer or that came beside a drawing. Nothing of them is kept by Shilpi.
+// program put on this computer or that came beside a drawing. Nothing of them is kept by Design Studio.
 //
 // The reading of the three kinds of file and the pen program follow craft-shx of CADCraft,
 // Copyright (c) 2026 ArtCraft Team and the CADCraft contributors, MIT or Apache-2.0; see
-// THIRD_PARTY_LICENSES.md. Rewritten in C++ for Shilpi's own fonts.
+// THIRD_PARTY_LICENSES.md. Rewritten in C++ for Design Studio's own fonts.
 #pragma once
 
 #include <akriti/draft/text.hpp>
