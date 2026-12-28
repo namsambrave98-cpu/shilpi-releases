@@ -98,6 +98,8 @@ struct InputSpec {
   bool window = false;                   // show the options in a window as well (Make2D, Hatch, TextObject)
   // The last look at a result before Enter accepts it. A command line that already gave every answer goes on past it.
   bool review = false;
+  // A number shown with the mouse is measured from `from` even before any point has been picked.
+  bool fromAlone = false;
   std::vector<std::string> words;        // review: options that plain values set, in this order ("Loft #1 #2 enter No Straight")
   // Point: each answer is run at once and the prompt stays until Enter, as at Rhino's Trim. The
   // command's run() is not called. The answer is read under this input's key, and every step of the

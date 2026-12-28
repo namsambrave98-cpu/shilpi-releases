@@ -375,8 +375,8 @@ bool App::lastCommand(const std::string& line) {
     if (r.rfind('y', 0) != 0) return say("Nothing was changed");
     snaps_ = SnapSettings{}, selFilter_ = SelectionFilter{}, prefs_ = Prefs{};
     prefsChanged();
-    menus_ = leftBar_ = rightBar_ = snapBar_ = crosshair_ = gumballOn_ = gumballReset_ = lightTheme_ = true;
-    gumballDynamic_ = gumballSizes_ = dragCopies_ = gradient_ = worldCoords_ = false;
+    menus_ = leftBar_ = rightBar_ = snapBar_ = gumballOn_ = gumballReset_ = lightTheme_ = true;
+    crosshair_ = gumballDynamic_ = gumballSizes_ = dragCopies_ = gradient_ = worldCoords_ = false;
     gumballAlign_ = GumballAlign::Object, smartTrack_ = true, dragSelectedOnly_ = false;
     track_ = {}, gumballHandles_ = {}, gumballSnappy_ = gumballTips_ = true, gumballMerge_ = gumballOrbit_ = false;
     gumballRadius_ = 90, gumballStrength_ = 100, gumballPlaneAngle_ = 50;

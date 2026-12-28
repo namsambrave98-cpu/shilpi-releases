@@ -668,6 +668,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
       const bool across = a.on("Diameter");
       InputSpec s = num(across ? "Diameter" : "Radius", "1");
       s.key = "r", s.clickScale = across ? 2 : 1;
+      // As in Rhino, the radius may be shown with the mouse, from the start of the first curve.
+      const TopoDS_Shape rail = shapeOfRef(a.doc, a.objects("obj").front());
+      TopoDS_Vertex start, end;
+      if (rail.ShapeType() == TopAbs_EDGE) TopExp::Vertices(TopoDS::Edge(rail), start, end, true);
+      else if (rail.ShapeType() == TopAbs_WIRE) TopExp::Vertices(TopoDS::Wire(rail), start, end);
+      if (!start.IsNull()) s.from = occ::toVec(BRep_Tool::Pnt(start)), s.fromAlone = true;
       // EndRadius and WallThickness are in the same terms as the typed radius; 0: none.
       s.options = {OptionSpec::list("Cap", {"None", "Flat", "Round"}, "Flat"), OptionSpec::number("EndRadius", "0"),
                    OptionSpec::number("WallThickness", "0")};

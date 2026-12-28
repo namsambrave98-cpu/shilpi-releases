@@ -348,20 +348,24 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
   ImVec2 q;
   if (wanted && proj(at, q)) {
     if (hovered) {
-      // The picking cursor: a small cross at the mouse in place of the arrow.
+      // As in Rhino: the arrow until a point is asked for, then a small cross open in the middle, with
+      // a white marker on the place a click will take.
       ImVec2 m = ImGui::GetIO().MousePos;
-      if (commandWantsPoint()) {
+      const bool picking = commandWantsPoint();
+      if (picking) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_None);
         for (int pass = 0; pass < 2; ++pass) {
-          ImU32 c = pass ? IM_COL32(20, 20, 20, 255) : IM_COL32(255, 255, 255, 200);
-          float w = (pass ? 1.0f : 3.0f) * u;
-          dl->AddLine({m.x - 9 * u, m.y}, {m.x + 10 * u, m.y}, c, w);
-          dl->AddLine({m.x, m.y - 9 * u}, {m.x, m.y + 10 * u}, c, w);
+          const ImU32 c = pass ? IM_COL32(255, 255, 255, 255) : IM_COL32(20, 20, 20, 210);
+          const float w = (pass ? 1.0f : 3.0f) * u, from = (pass ? 4.0f : 3.0f) * u, to = (pass ? 10.0f : 11.0f) * u;
+          for (const ImVec2 d : {ImVec2{1, 0}, ImVec2{-1, 0}, ImVec2{0, 1}, ImVec2{0, -1}})
+            dl->AddLine({m.x + d.x * from, m.y + d.y * from}, {m.x + d.x * to, m.y + d.y * to}, c, w);
         }
       }
-      if (std::hypot(q.x - m.x, q.y - m.y) > 3 * u) {  // held away from the mouse
-        dl->AddCircleFilled(q, 3.5f * u, IM_COL32(255, 255, 255, 255));
-        dl->AddCircle(q, 4.5f * u, IM_COL32(20, 20, 20, 255));
+      const bool away = std::hypot(q.x - m.x, q.y - m.y) > 3 * u;  // held away from the mouse
+      if (picking || away) {
+        const float r = (away ? 3.5f : 1.8f) * u;
+        dl->AddCircleFilled(q, r, IM_COL32(255, 255, 255, 255));
+        dl->AddCircle(q, r + u, IM_COL32(20, 20, 20, 255));
       }
     } else {
       // The other views show where the point is.

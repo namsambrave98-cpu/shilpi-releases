@@ -7,6 +7,12 @@
 #include <akriti/geometry.hpp>
 #include <akriti/tessellate.hpp>
 
+#include <BRepAdaptor_Surface.hxx>
+#include <BRep_Builder.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -425,8 +431,27 @@ std::vector<render::OverlayLine> App::commandPreview() const {
   }
   auto drawShape = [&](const TopoDS_Shape& sh) {
     if (sh.IsNull()) return;
-    for (auto& pl : tessellate(sh).edgePolylines)
-      for (std::size_t i = 1; i < pl.size(); ++i) out.push_back({pl[i - 1], pl[i], c});
+    auto lines = [&](const DisplayMesh& m) {
+      for (auto& pl : m.edgePolylines)
+        for (std::size_t i = 1; i < pl.size(); ++i) out.push_back({pl[i - 1], pl[i], c});
+    };
+    lines(tessellate(sh));
+    // Curved faces get their isocurves too, as in Rhino: a ball has one seam and would show as a lone arc.
+    BRep_Builder build;
+    TopoDS_Compound curved;
+    build.MakeCompound(curved);
+    int n = 0;
+    for (TopExp_Explorer f(sh, TopAbs_FACE); f.More() && n <= 200; f.Next())
+      if (BRepAdaptor_Surface(TopoDS::Face(f.Current()), false).GetType() != GeomAbs_Plane) build.Add(curved, f.Current()), ++n;
+    if (n > 0 && n <= 200) {
+      TessellationOptions opt;
+      opt.isocurves = 1;
+      const DisplayMesh m = tessellate(curved, opt);
+      // Isocurves are segments belonging to no edge, told from the mesh's own middle.
+      auto at = [&](std::size_t i) { return m.origin + Vec3{m.edgePoints[i], m.edgePoints[i + 1], m.edgePoints[i + 2]}; };
+      for (std::size_t i = 0; i < m.segmentEdge.size() && 6 * i + 5 < m.edgePoints.size(); ++i)
+        if (m.segmentEdge[i] == 0) out.push_back({at(6 * i), at(6 * i + 3), c});
+    }
   };
   for (auto& [a, b] : pv->lines) out.push_back({a, b, soft});
   for (auto& sh : pv->shapes) drawShape(sh);

@@ -110,3 +110,18 @@ TEST_CASE("Rhino's prefixes before a command and its words") {
   CommandSession::runLine(d, "_Polyline 0,0 1,0 1,1 _Enter");
   CHECK(d.objectIds().size() == 4);
 }
+
+TEST_CASE("Pipe: the radius can be shown with a click, from the start of the curve") {
+  Document d;
+  auto line = CommandSession::runLine(d, "Line 100,50,0 100,50,300");
+  CommandSession s(d, [](const std::string&) {});
+  d.selectOnly(line);
+  CHECK(s.start("Pipe") == CommandSession::Status::Collecting);
+  CHECK(s.takesClick());  // no point has been picked, yet a click means something
+  CHECK(s.measured({130, 90, 0}).value_or(0) == doctest::Approx(50));
+  CHECK(s.preview(Vec3{130, 90, 0}).has_value());
+  s.feedPoint({130, 90, 0});
+  while (s.status() == CommandSession::Status::Collecting) s.enter();
+  REQUIRE(d.lastCreated().size() == 1);
+  CHECK(geom::volume(d.get(d.lastCreated()[0])->shape) == doctest::Approx(M_PI * 50 * 50 * 300).epsilon(1e-3));
+}
