@@ -1,7 +1,7 @@
-# BIM: Lapin inside Shilpi
+# BIM: Lapin inside Design Studio
 
 The BIM screen is [Lapin](https://lapinbim.com) (MIT, C#/.NET engine and a web interface in its own
-window), built from its source and run inside Shilpi's window. Shilpi carries none of its code.
+window), built from its source and run inside Design Studio's window. Design Studio carries none of its code.
 Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 
 ## Pieces
@@ -11,7 +11,7 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 | Lapin's window in the BIM screen | `app/src/lapin_screen.cpp` |
 | The model between Lapin and the open file, saving | `app/src/lapin_workspace.cpp` |
 | Calls to Lapin's engine (WebSocket on 127.0.0.1) | `link/src/lapin.cpp`, `lapin_session.cpp` |
-| AI apps and `shilpi-cli` (`bim.*` in scripts) | `ai/src/bim.cpp` |
+| AI apps and `design-studio-cli` (`bim.*` in scripts) | `ai/src/bim.cpp` |
 | `SendToLapin` (drawn walls, slabs, columns into BIM elements) | `link/src/lapin_commands.cpp` |
 | Revit files (`ImportRVT`) | `ai/src/revit.cpp`, `tools/rvt/` |
 | 3D solids from the model | `core/src/bim_view.cpp` |
@@ -25,9 +25,9 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 ## How it works
 
 - The `.ish` file holds the BIM model (a `.lapin` project) as `bim`. `.akr` is the older name of the same file.
-- Lapin edits a copy in the temporary folder. Shilpi takes it back on leaving the BIM screen, on saving,
+- Lapin edits a copy in the temporary folder. Design Studio takes it back on leaving the BIM screen, on saving,
   on closing, and when Lapin saves (Ctrl+S there saves an open `.ish` with it).
-- Undo in the BIM screen is Lapin's; undo in Shilpi never changes the BIM model, except to take back a
+- Undo in the BIM screen is Lapin's; undo in Design Studio never changes the BIM model, except to take back a
   `SendToLapin`: one Undo then reverses both sides, unless the model was changed in BIM since.
 - `SendToLapin` sends closed solids as STEP to the floor at their level (added if missing) and asks Lapin to
   make walls, slabs, columns and beams real elements. Floors are never removed. The originals are hidden, not
@@ -49,10 +49,10 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 
 ## Revit files
 
-`ImportRVT` (Open Revit in the BIM screen, File > Import) runs `shilpi-rvt` (`tools/rvt/`), which reads the
+`ImportRVT` (Open Revit in the BIM screen, File > Import) runs `design-studio-rvt` (`tools/rvt/`), which reads the
 file with BIMCraft's reader and writes IFC; Lapin imports that and `mep.convertToRuns` turns straight pipes,
 ducts and cables into MEP runs. The file's levels replace the model's empty ones. `.rfa` families are not taken.
-Shilpi looks for the reader beside its own program, then in the add-on's folder; `SHILPI_RVT` names one.
+Design Studio looks for the reader beside its own program, then in the add-on's folder; `SHILPI_RVT` names one.
 The setups carry it, inside the part that can be unticked (`.github/workflows/release-build.yml` builds it).
 
 Only part of a Revit file is read, and what is left out is listed after the import.
@@ -69,7 +69,7 @@ new in the run's summary. To accept it, put that commit in `PIN` and publish the
 
 ## In the setups
 
-Both setups carry Lapin and the Revit reader, ticked, with a box to leave them out (`packaging/windows/shilpi.nsi`;
+Both setups carry Lapin and the Revit reader, ticked, with a box to leave them out (`packaging/windows/design-studio.nsi`;
 `/NOBIM` and `/BIM` do the same for a silent setup). `release-build.yml` takes the add-on zip from a "BIM add-on" run
 named in `ADDON_RUN`: when `lapin-addon/` or its `PIN` changes, run that workflow and put the new run there.
 Nothing is published as an add-on of its own.

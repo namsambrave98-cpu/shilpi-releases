@@ -3,7 +3,7 @@
 A sheet template is a border and title block that goes on a page of any size. Three are built in: **Engineering**,
 **Engineering strip** and **Plain border**. Your own are `.shtemplate` files, read from
 
-- `share/shilpi/templates` beside the program, and
+- `share/design-studio/templates` beside the program, and
 - the `templates` folder among your settings (on Windows `%LOCALAPPDATA%\Akriti\templates`).
 
 *Add a template file...* in the *New sheet from template* window copies one there. A file with the same `name` as a

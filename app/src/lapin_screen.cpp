@@ -27,7 +27,7 @@ struct LapinScreen::Side {
   DWORD pid = 0;
   fs::path exe;
 
-  // LAPIN_EXE; the BIM add-on beside Shilpi (the offline setup) or downloaded (bim_addon.cpp); else Lapin's own install.
+  // LAPIN_EXE; the BIM add-on beside Design Studio (the offline setup) or downloaded (bim_addon.cpp); else Lapin's own install.
   static fs::path find() {
     std::error_code ec;
     if (const wchar_t* named = _wgetenv(L"LAPIN_EXE"); named && fs::exists(named, ec)) return named;

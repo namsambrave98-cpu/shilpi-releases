@@ -3,7 +3,7 @@
 Branch `release` on main fa8d0a1. Fetch: `git fetch release.bundle release`.
 
 Done
-- packaging/windows: shilpi.nsi, make_setup.sh, release_setup.sh (+prune_dlls.py), test_setup.sh.
+- packaging/windows: design-studio.nsi, make_setup.sh, release_setup.sh (+prune_dlls.py), test_setup.sh.
 - In-app updates: ai/src/update.cpp, app/src/update_ui.cpp; Help > Check for updates. Version and
   address are -DAKRITI_APP_VERSION / -DAKRITI_UPDATE_URL. No host chosen yet (the owner's choice).
 - Setup tests: 34 of 34 passed in Wine (before the last two small test additions and DLL pruning).
@@ -24,7 +24,7 @@ Findings so far
 - Setup is unsigned; app has no icon; README in the current zip mentions test exes it does not hold.
 
 ## Wound up 2026-12-24 ~02:50Z (replaces the PAUSED notes above)
-- Final setup: akriti-cad/release/Shilpi-Setup-0.1.0.exe, sha256 303ce800bdb42decb75ac6279813d6dcb87d1ae488edc2f911494c3883128926
+- Final setup: akriti-cad/release/Design-Studio-Setup-0.1.0.exe, sha256 303ce800bdb42decb75ac6279813d6dcb87d1ae488edc2f911494c3883128926
   (main fa8d0a1 + this branch; no update address built in; unsigned).
 - Does NOT hold: Sketch, Sculpt, nesting, mesh-to-STEP (own branches, not merged).
 - akriti_tests: 429/429 on Linux and on the Windows build under Wine. The 5 earlier failures were the
@@ -38,14 +38,14 @@ Findings so far
 - Real PC still needed for: Direct3D drawing, SmartScreen/antivirus, pen and touch, screen scaling, printers.
 
 ## 03:10Z: rebased onto main 1c8103a (rename). Fetch: git fetch release.bundle release
-- make_setup.sh <Shilpi-windows-{x64,arm64}.zip> <version> <out.exe> branches/release/licenses
+- make_setup.sh <Design-Studio-windows-{x64,arm64}.zip> <version> <out.exe> branches/release/licenses
   makes either setup (ARM64 one refuses Intel/AMD PCs). test_setup.sh takes the x64 zip: 35/35 on 1c8103a.
 - The user asked (timeline, 03:04Z): once mesh-to-STEP is done, setups for Surface and Intel, no nesting.
   Waiting for the coordinator's note with the merged commit. If `release` is merged into that build,
   the zips carry web updates too and only make_setup.sh is needed.
 
 ## 03:50Z: 0.2.0 setups built from main 83ad7ef (release branch is merged into main)
-- akriti-cad/release/Shilpi-Setup-0.2.0-Intel-AMD.exe (sha256 70733b41...) and -Surface.exe (52b6c4e2...).
+- akriti-cad/release/Design-Studio-Setup-0.2.0-Intel-AMD.exe (sha256 70733b41...) and -Surface.exe (52b6c4e2...).
 - Made with: packaging/windows/make_setup.sh <zip> 0.2.0 <out> <licences> (branches/release/licenses; no GCC file for ARM).
 - test_setup.sh on the x64 zip: 35/35. Installed x64 setup starts under Wine; Sketch shows the no-WebView2 message there.
 - ARM64 setup not run (no ARM machine; refuses Intel PCs with exit 3, checked on the 0.2.0 trial build).

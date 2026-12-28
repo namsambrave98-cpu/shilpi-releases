@@ -1,5 +1,5 @@
 // Another program started by this one, talked to in lines over its standard input and output.
-// The AI connection starts a shilpi-cli for each headless slot, and a batch run one for each file.
+// The AI connection starts a design-studio-cli for each headless slot, and a batch run one for each file.
 //
 // Nothing here knows about AI or geometry.
 #pragma once

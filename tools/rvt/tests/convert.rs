@@ -8,7 +8,7 @@ fn a_revit_file_becomes_ifc() {
     let (rvt, ifc) = (folder.join("house.rvt"), folder.join("house.ifc"));
     let made = Command::new(env!("CARGO")).args(["run", "--quiet", "--example", "fixture", "--"]).arg(&rvt).status().unwrap();
     assert!(made.success());
-    let out = Command::new(env!("CARGO_BIN_EXE_shilpi-rvt")).arg(&rvt).arg(&ifc).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_design-studio-rvt")).arg(&rvt).arg(&ifc).output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{said}");
     println!("{said}");
@@ -23,7 +23,7 @@ fn a_file_that_is_not_revit_is_said_so() {
     let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
     let bad = folder.join("bad.rvt");
     std::fs::write(&bad, b"not a Revit file").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_shilpi-rvt")).arg(&bad).arg(folder.join("bad.ifc")).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_design-studio-rvt")).arg(&bad).arg(folder.join("bad.ifc")).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("SHILPI_RVT_ERROR "));
 }

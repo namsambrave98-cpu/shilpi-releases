@@ -884,7 +884,7 @@ struct Reader::Impl {
     e.set = tidy(j.get<Settings>());
     std::string name = utf8(s.Name());
     if (name.empty()) name = "Imported";
-    if (name == kDefaultName || name == "Akriti Default") name = "Default";   // the second: files from before the rename
+    if (name == kDefaultName || name == "Shilpi Default" || name == "Akriti Default") name = "Default";   // the last two: files from before the renames
     // The same style is there already, or the name is taken by another.
     bool taken = false;
     for (auto& have : annotation::styles(doc))

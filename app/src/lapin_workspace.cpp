@@ -63,7 +63,7 @@ bool App::bimReady() {
       auto engine = port ? link::LapinEngine::connect(port) : nullptr;
       if (!engine) return false;  // still starting
       std::random_device rd;
-      const auto file = (fs::temp_directory_path() / ("shilpi-bim-" + std::to_string(rd())) / "model.lapin").u8string();
+      const auto file = (fs::temp_directory_path() / ("design-studio-bim-" + std::to_string(rd())) / "model.lapin").u8string();
       bim_ = std::make_unique<link::BimSync>(std::move(engine), std::string(file.begin(), file.end()));
       bimProject_ = 0;
     }
@@ -111,7 +111,7 @@ std::string App::addLibraryItem(const link::LibraryItem& item, bool& placing) {
 
 void App::openRevit(const std::string& path) {
   if (!lapinPage().installed()) return print("Revit files open in BIM mode: open the BIM screen, install its add-on, then open the file again");
-  if (ai::revitReader().empty()) return print("This copy of " AK_APP_NAME " has no Revit reader (shilpi-rvt)");
+  if (ai::revitReader().empty()) return print("This copy of " AK_APP_NAME " has no Revit reader (design-studio-rvt)");
   revitWaiting_ = path;
   setPersona(Persona::Bim);
 }

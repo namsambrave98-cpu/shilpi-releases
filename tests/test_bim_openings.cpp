@@ -69,7 +69,7 @@ TEST_CASE("openings: a window family keeps the solid it cuts with on its own lay
 TEST_CASE("openings: a window cuts its wall in a real engine" * doctest::skip(std::getenv("LAPIN_PORT") == nullptr)) {
   namespace fs = std::filesystem;
   const int port = std::atoi(std::getenv("LAPIN_PORT"));
-  const fs::path dir = fs::temp_directory_path() / "shilpi-opening-engine";
+  const fs::path dir = fs::temp_directory_path() / "design-studio-opening-engine";
   fs::create_directories(dir);
   auto engine = ak::link::LapinEngine::connect(port, 2000);
   REQUIRE(engine != nullptr);

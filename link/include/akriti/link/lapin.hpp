@@ -1,5 +1,5 @@
-// Shilpi's link to Lapin (lapinbim.com, MIT): the open Lapin's engine takes JSON calls over a
-// WebSocket on 127.0.0.1. Shilpi only talks to it and carries none of its code.
+// Design Studio's link to Lapin (lapinbim.com, MIT): the open Lapin's engine takes JSON calls over a
+// WebSocket on 127.0.0.1. Design Studio only talks to it and carries none of its code.
 #pragma once
 
 #include <akriti/document.hpp>
@@ -70,7 +70,7 @@ class LapinEngine {
 };
 
 // Keeps one BIM model (the bytes of a .lapin project) and the project open in an engine in step.
-// The engine works on a file of its own, `workFile`; Shilpi's file holds the bytes.
+// The engine works on a file of its own, `workFile`; Design Studio's file holds the bytes.
 class BimSync {
  public:
   BimSync(std::unique_ptr<LapinEngine> engine, std::string workFile);
@@ -87,7 +87,7 @@ class BimSync {
   std::string last_;  // the bytes both sides agree on
 };
 
-// What SendToLapin writes on a Shilpi object it has sent, the link from it to its BIM element:
+// What SendToLapin writes on a Design Studio object it has sent, the link from it to its BIM element:
 // the element's id (its GlobalId), the object it was written on (a copy carries it too, and is not
 // linked), and who owns the shape now ("bim": a real element, edited there; "shilpi": a shape).
 inline constexpr const char* kElementKey = "bim.element";
@@ -112,7 +112,7 @@ struct Triangles {
 };
 Triangles lapinTriangles(const Document& doc, const Object& o);
 
-// Work to run when Shilpi has opened the file's model in Lapin, and before it takes it back on
+// Work to run when Design Studio has opened the file's model in Lapin, and before it takes it back on
 // leaving the BIM screen. Added once, at start-up; each gets the engine and the open document.
 using BimStep = std::function<void(LapinEngine&, Document&)>;
 void onBimOpen(BimStep step);

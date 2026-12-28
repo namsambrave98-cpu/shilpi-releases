@@ -1,5 +1,5 @@
 // Task F (furniture families) and G (doors and windows): families made from 3D. See docs/BIM_FAMILIES.md and the plan
-// "Shilpi and BIM: how the modes should work together".
+// "Design Studio and BIM: how the modes should work together".
 #include <akriti/link/bim_families.hpp>
 #include <akriti/link/bim_openings.hpp>
 
@@ -197,17 +197,21 @@ struct Part {
   std::string id, name, uid, hash, symbol;
 };
 
-// The library's parts that came from Shilpi: their description says from which family.
+// The library's parts that came from Design Studio: their description says from which family.
 std::vector<Part> readParts(LapinEngine& lapin) {
   const json answer = json::parse(lapin.call("doc.query", json{{"name", "studio.parts"}, {"args", json::object()}}.dump()));
   std::vector<Part> out;
   for (auto& p : answer.at("parts")) {
     if (!p.contains("def") || !p["def"].is_object()) continue;
     const json& def = p["def"];
-    std::istringstream words(def.value("description", ""));
-    std::string from, shilpi, family, uid, hash;
-    words >> from >> shilpi >> family >> uid >> hash;
-    if (from != "From" || shilpi != "Shilpi" || family != "family") continue;
+    const std::string said = def.value("description", "");
+    std::size_t lead = 0;
+    for (const char* by : {"From Design Studio family ", "From Shilpi family "})  // the second: before the rename
+      if (const std::string s = by; said.rfind(s, 0) == 0) lead = s.size();
+    if (!lead) continue;
+    std::istringstream words(said.substr(lead));
+    std::string uid, hash;
+    words >> uid >> hash;
     out.push_back({p.value("id", ""), p.value("name", ""), uid, hash, def.value("planSymbol", "")});
   }
   return out;
@@ -240,7 +244,7 @@ std::map<int, Part> match(const std::vector<Family>& all, const std::vector<Part
 }
 
 void writePart(LapinEngine& lapin, const Family& f, Definition d, const std::string& hash, const Part* old) {
-  lapin.call("doc.begin", json{{"label", "Family from Shilpi"}}.dump());
+  lapin.call("doc.begin", json{{"label", "Family from Design Studio"}}.dump());
   try {
     if (!d.symbol.empty()) {
       const json symbol{{"scale", "model"}, {"category", "furniture"}, {"items", d.symbol}};
@@ -253,7 +257,7 @@ void writePart(LapinEngine& lapin, const Family& f, Definition d, const std::str
       if (id.empty()) id = execute(lapin, "symbols.create", {{"name", f.block->name}, {"def", symbol}}).at("id").get<std::string>();
       d.def["planSymbol"] = id;
     }
-    d.def["description"] = "From Shilpi family " + f.uid + " " + hash;
+    d.def["description"] = "From Design Studio family " + f.uid + " " + hash;
     std::string part = old ? old->id : "";
     if (old) execute(lapin, "studio.updatePart", {{"id", old->id}, {"name", f.block->name}, {"def", d.def}});
     else part = execute(lapin, "studio.createPart", {{"name", f.block->name}, {"def", d.def}}).at("id").get<std::string>();
@@ -487,7 +491,7 @@ void placeFamily(CommandContext& c) {
   if (todo.empty() && cuts.empty()) throw std::runtime_error(already ? "already in the BIM model" : "nothing to place: pick copies of a family");
 
   std::vector<std::string> elements;
-  lapin.call("doc.begin", json{{"label", "Place families from Shilpi"}}.dump());
+  lapin.call("doc.begin", json{{"label", "Place families from Design Studio"}}.dump());
   try {
     if (floors.empty()) {
       const json made = execute(lapin, "storey.create", {{"name", "Ground floor"}, {"elevation", 0.0}});

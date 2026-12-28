@@ -1,7 +1,7 @@
 // Updates over the web. A small manifest says which version is newest and where its
 // setup.exe is; the file is only kept if it matches the manifest's SHA-256.
 //
-//   {"version":"0.2.0","url":"https://.../Shilpi-Setup-0.2.0.exe",
+//   {"version":"0.2.0","url":"https://.../Design-Studio-Setup-0.2.0.exe",
 //    "sha256":"<64 hex>","size":123,"notes":"What changed"}
 #pragma once
 

@@ -7,7 +7,7 @@ index 054d71d97..9a23884b7 100644
  
      /// <summary>The families of the host's own calls, answered at once, past the queue of calls (a cancel stops the one running).</summary>
 -    static readonly string[] OwnPrefixes = ["share.", "presence.", "cancel.", "extensions.", "script.", "measure.", "pair.", "sites.", "support.report", "support.messages", "render."];
-+    static readonly string[] OwnPrefixes = ["share.", "presence.", "cancel.", "extensions.", "script.", "measure.", "pair.", "sites.", "support.report", "support.messages", "render.", "shilpi."];
++    static readonly string[] OwnPrefixes = ["share.", "presence.", "cancel.", "extensions.", "script.", "measure.", "pair.", "sites.", "support.report", "support.messages", "render.", "design-studio."];
  
      /// <summary>A share.*, presence.*, cancel.*, extensions.*, script.*, measure.*, pair.*, sites.*, support.report, support.messages or engine.hello call, parsed; null for any other.</summary>
      static JsonObject? Own(string text)
@@ -15,7 +15,7 @@ index 054d71d97..9a23884b7 100644
                  // whose commands hold the queue); what the script does comes back through its own connection as ordinary calls.
                  // Stage 3: a connection of the Script panel's own Python (lapinbim.Lapin() in a script) shows its kernel's token and joins its
                  // run's step; any other token, or none, is refused and the connection stays its own (refused while a step is open, as ever).
-+                // Shilpi (the program this add-on is built for) put a type in the project from its library: this computer's windows
++                // Design Studio (the program this add-on is built for) put a type in the project from its library: this computer's windows
 +                // take the tool that places it, so that the next click puts it down.
 +                case "shilpi.place":
 +                    if (caller.Remote) throw new CommandException("Only the host can do that.");
@@ -32,7 +32,7 @@ index 000000000..310c1f844
 +++ b/ui/src/app/shilpiPlace.ts
 @@ -0,0 +1,46 @@
 +/**
-+ * Shilpi's library panel put a type in the project (the engine's `shilpi.place`, sent to this computer's windows): the
++ * Design Studio's library panel put a type in the project (the engine's `shilpi.place`, sent to this computer's windows): the
 + * type is chosen for the tool that places it and the tool is started, so that the next click puts it down.
 + */
 +import { useSession } from '../engine/session';

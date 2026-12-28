@@ -1,6 +1,6 @@
 # Families from 3D: furniture, fixtures, doors and windows
 
-A family is a Shilpi block and a part of the same name in the BIM library.
+A family is a Design Studio block and a part of the same name in the BIM library.
 
 | Command | What it does |
 |---|---|
@@ -8,7 +8,7 @@ A family is a Shilpi block and a part of the same name in the BIM library.
 | `EditFamily` | Opens the exact shape in 3D. Run it again and choose Save: every copy changes, in 3D and in BIM. |
 | `PlaceFamily` | Copies placed with `Insert`, `Copy` or `Array` become BIM elements. The 3D copies are hidden, not deleted. |
 
-All three are in the Blocks menu, and in AI apps and `shilpi-cli` like any command.
+All three are in the Blocks menu, and in AI apps and `design-studio-cli` like any command.
 
 ## How it works
 

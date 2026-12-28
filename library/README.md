@@ -1,6 +1,6 @@
-# Shilpi BIM Library
+# Design Studio BIM Library
 
-Ready-made types for Shilpi's BIM mode (the Lapin add-on), installed separately.
+Ready-made types for Design Studio's BIM mode (the Lapin add-on), installed separately.
 
 | Folder or file | What it holds |
 | --- | --- |
@@ -17,23 +17,23 @@ python3 library/build.py --out dist --models   # about 100 MB of GLB models and 
 ```
 
 The workflow **BIM library** builds the packs on GitHub and keeps them as the run's artifacts:
-`Shilpi-BIM-library.zip` with its `.sha256`, and `Shilpi-BIM-Library-Setup.exe` for PCs without a
+`Design-Studio-BIM-library.zip` with its `.sha256`, and `Design-Studio-BIM-Library-Setup.exe` for PCs without a
 connection, which it also installs and removes once on Windows. Nothing is published.
 
 ## Installing
 
-In Shilpi's BIM screen: **Library…** on the top bar. It downloads the zip,
-checks its SHA-256, or takes a zip file you have, and unpacks it into Shilpi's settings folder. The
+In Design Studio's BIM screen: **Library…** on the top bar. It downloads the zip,
+checks its SHA-256, or takes a zip file you have, and unpacks it into Design Studio's settings folder. The
 same window opens the folder and removes it. The setup file instead puts it in `bim-library` beside
-Shilpi, and it is removed from Windows Settings.
+Design Studio, and it is removed from Windows Settings.
 
-**Download and install** takes `Shilpi-BIM-library.zip` and `Shilpi-BIM-library.zip.sha256` from the release of
-this version of Shilpi (tag `vX.Y.Z`), so every release must carry both.
+**Download and install** takes `Design-Studio-BIM-library.zip` and `Design-Studio-BIM-library.zip.sha256` from the release of
+this version of Design Studio (tag `vX.Y.Z`), so every release must carry both.
 
 ## Placing from the panel
 
 With the library installed, **Library…** on the BIM screen's top bar opens a panel at the right. Search by name or open a
-category, then double-click an item or press **Place**. Shilpi puts that one item into the project
+category, then double-click an item or press **Place**. Design Studio puts that one item into the project
 (`link/src/bim_library.cpp`) and the BIM window starts the tool that places it (`lapin-addon/patches/0002-shilpi-place.patch`),
 so the next click puts it down. A steel section has nothing to place: it is added to the project's profile libraries.
 With an add-on built before that patch, the item is only added, and is picked from BIM's own tools.

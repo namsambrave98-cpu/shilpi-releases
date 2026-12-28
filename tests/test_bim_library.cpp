@@ -42,10 +42,10 @@ std::string boxGlb() {
 
 // A small library folder: a type pack, a profile pack and one model.
 fs::path madeLibrary(const std::string& walls) {
-  const fs::path root = fs::temp_directory_path() / "shilpi-library-test";
+  const fs::path root = fs::temp_directory_path() / "design-studio-library-test";
   fs::remove_all(root);
-  write(root / "shilpi-walls.lapintypes", walls);
-  write(root / "shilpi-steel.lapinprofiles",
+  write(root / "design-studio-walls.lapintypes", walls);
+  write(root / "design-studio-steel.lapinprofiles",
         R"({"format":"lapin-profiles","version":1,"name":"Indian steel sections","material":"steel","standard":"IS",
             "profiles":[{"name":"ISMB 100","family":"ISMB","kind":"I","h":0.1,"b":0.05,"tw":0.0047,"tf":0.007,"standard":"IS","material":"steel"},
                         {"name":"ISMB 125","family":"ISMB","kind":"I","h":0.125,"b":0.075,"tw":0.005,"tf":0.008,"standard":"IS","material":"steel"}]})");
@@ -53,7 +53,7 @@ fs::path madeLibrary(const std::string& walls) {
   write(root / "models" / "index.json",
         R"({"format":"shilpi-models","version":1,"models":[
             {"name":"Test box","category":"Living room","file":"models/living/box.glb","size":[1.0,1.0,1.0],"predefined":"NOTDEFINED",
-             "slots":{"body":"body"},"author":"Shilpi","licence":"CC0-1.0","source":"made for this test"},
+             "slots":{"body":"body"},"author":"Design Studio","licence":"CC0-1.0","source":"made for this test"},
             {"name":"Outside","category":"Living room","file":"../outside.glb"}]})");
   return root;
 }
@@ -78,7 +78,7 @@ const ak::link::LibraryItem* named(const std::vector<ak::link::LibraryItem>& ite
 }  // namespace
 
 TEST_CASE("the BIM library: its packs and models as one list to search") {
-  const fs::path root = madeLibrary(R"({"format":"lapin-type-pack","version":1,"name":"Shilpi walls",
+  const fs::path root = madeLibrary(R"({"format":"lapin-type-pack","version":1,"name":"Design Studio walls",
       "types":[{"ref":"a","class":"IfcWallType","name":"Brick 230 external","attrs":{}}],"resources":[]})");
   const auto items = ak::link::libraryItems(utf8(root));
   REQUIRE(items.size() == 4);  // the model that points outside the folder is left out
@@ -122,7 +122,7 @@ TEST_CASE("the BIM library: one item into a real engine, once" * doctest::skip(s
   json ids = json::array();
   for (const char* name : {"Library wall A", "Library wall B"})
     ids.push_back(execute("architecture.createWallType", {{"name", name}, {"layers", json::array({{{"material", "Brick"}, {"thickness", 0.23}, {"core", true}}})}})["id"]);
-  const json pack = json::parse(engine->call("doc.query", json{{"name", "types.export"}, {"args", {{"ids", ids}, {"name", "Shilpi walls"}}}}.dump()));
+  const json pack = json::parse(engine->call("doc.query", json{{"name", "types.export"}, {"args", {{"ids", ids}, {"name", "Design Studio walls"}}}}.dump()));
   const fs::path root = madeLibrary(pack["text"].get<std::string>());
   engine->fresh();
 

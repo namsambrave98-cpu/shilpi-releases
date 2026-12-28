@@ -766,7 +766,7 @@ void App::frame() {
     savePrompt();
     return;
   }
-  if (persona_ == Persona::Bim && !lapinPage().installed()) {  // Shilpi's own BIM screen, with the add-on on offer
+  if (persona_ == Persona::Bim && !lapinPage().installed()) {  // Design Studio's own BIM screen, with the add-on on offer
     if (!addon_) addon_ = std::make_unique<BimAddon>();
     addon_->draw();
   }

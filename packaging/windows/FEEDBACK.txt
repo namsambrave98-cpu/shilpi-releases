@@ -1,4 +1,4 @@
-Shilpi - tester feedback sheet
+Design Studio - tester feedback sheet
 Fill this in and send it back to the person who gave you the setup file.
 Please test on copies of your drawings, never the only copy.
 
@@ -13,7 +13,7 @@ Pen or touch used? (yes / no):
 FIRST RUN                                                  Yes / No    Notes
 1. Did Windows warn you when you ran the setup?
 2. Did it install without asking for an admin password?
-3. Did Shilpi open, with the grid drawn and no black areas?
+3. Did Design Studio open, with the grid drawn and no black areas?
 4. Draft 2D: draw lines and circles, trim, add a dimension.
 5. Draft 2D: open a copy of a DWG you know. Does it look right?
 6. Model 3D: make a box, move it, fillet an edge.

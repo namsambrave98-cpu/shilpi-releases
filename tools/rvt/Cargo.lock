@@ -1260,7 +1260,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "shilpi-rvt"
+name = "design-studio-rvt"
 version = "0.1.0"
 dependencies = [
  "bimcraft-core",

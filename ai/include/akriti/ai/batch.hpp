@@ -1,4 +1,4 @@
-// shilpi-cli batch: one script over many files, each in a program of its own, so that one bad
+// design-studio-cli batch: one script over many files, each in a program of its own, so that one bad
 // file cannot take the others with it. This part knows nothing about geometry.
 #pragma once
 
@@ -47,7 +47,7 @@ std::vector<BatchResult> runBatch(const std::vector<BatchJob>& jobs, int atOnce,
                                   const std::function<void(const BatchJob&, const BatchResult&)>& told);
 // What one run of the script printed, taken apart.
 BatchResult readRun(const std::vector<std::string>& lines, int exitCode);
-// The whole command. `program` and `before` start this shilpi-cli again. Gives the exit code.
+// The whole command. `program` and `before` start this design-studio-cli again. Gives the exit code.
 int batch(const BatchOptions& o, const std::string& program, const std::vector<std::string>& before, std::ostream& out, std::ostream& err);
 
 }  // namespace ak::ai

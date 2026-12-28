@@ -798,7 +798,7 @@ void App::copyToClipboard() {
     if (auto* l = doc_.layer(o->layer)) c.layer = *l;
     clipboard_.push_back(std::move(c));
   }
-  // Onto the system's clipboard too, so that another Shilpi window can paste them.
+  // Onto the system's clipboard too, so that another Design Studio window can paste them.
   try {
     Document other;
     other.editState("Copy", [&](Document::State& s) {
@@ -817,7 +817,7 @@ void App::copyToClipboard() {
   print("Copied " + std::to_string(clipboard_.size()) + " object" + (clipboard_.size() == 1 ? "" : "s"));
 }
 
-// What another Shilpi window copied last, if the system's clipboard holds that.
+// What another Design Studio window copied last, if the system's clipboard holds that.
 void App::takeSystemClipboard() {
   const char* text = ImGui::GetClipboardText();
   if (!text || std::strncmp(text, kClipMark, std::strlen(kClipMark)) != 0 || clipText_ == text) return;

@@ -1,4 +1,4 @@
-# Shilpi (then Akriti): command by command
+# Design Studio (then Akriti): command by command
 
 Tested on Linux, on a copy of the source (branch command-testing). Nothing was tried on a Surface, with a pen, or in a Windows build.
 
@@ -34,7 +34,7 @@ Done since the first report, on top of the version with 2D and 3D in one file:
 - The five tests that failed only in a full run were being upset by another test leaving command options behind. All 443 tests pass, and the 930-case command check has no failures.
 - Saving .3dm from a model in another unit wrote its numbers as millimetres; it now saves at the real size.
 
-## Third round, 24 December (Shilpi, on top of 0.2.0)
+## Third round, 24 December (Design Studio, on top of 0.2.0)
 
 - **One-direction scaling:** after a stretch, a box's flat faces had turned into curved (spline) surfaces and a drawn rectangle could vanish from the 2D drawing. Planes, lines and ellipses now stay what they were. The arrow dot that errored when dragged on a solid is hidden. I could not make a cube come apart on screen here.
 - **Options by letter:** every command option can be picked by its underlined letter, then Space.

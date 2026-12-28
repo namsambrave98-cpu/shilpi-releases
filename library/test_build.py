@@ -45,7 +45,7 @@ class Catalogue(unittest.TestCase):
 
     def test_credits_name_the_source_and_licence(self):
         text = build.credits(self.register, self.packs)
-        self.assertIn("Shilpi contributors", text)
+        self.assertIn("Design Studio contributors", text)
         self.assertIn("Apache-2.0", text)
 
 

@@ -111,7 +111,7 @@ class Notice {
       c.hInstance = GetModuleHandleW(nullptr);
       c.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_WAIT));
       c.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-      c.lpszClassName = L"ShilpiBusy";
+      c.lpszClassName = L"DesignStudioBusy";
       RegisterClassW(&c);
       return c.lpszClassName;
     }();

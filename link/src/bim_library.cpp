@@ -59,7 +59,8 @@ void readPack(const fs::path& file, const std::string& name, std::vector<Library
   const auto list = pack.find(profiles ? "profiles" : "types");
   if (list == pack.end() || !list->is_array()) return;
   std::string category = text(pack, "name");
-  if (category.rfind("Shilpi ", 0) == 0) category = category.substr(7);
+  for (const std::string by : {"Design Studio ", "Shilpi "})  // the second: a library downloaded before the rename
+    if (category.rfind(by, 0) == 0) category = category.substr(by.size());
   if (!category.empty()) category[0] = char(std::toupper(static_cast<unsigned char>(category[0])));
   for (auto& t : *list) {
     LibraryItem item;

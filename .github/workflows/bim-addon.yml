@@ -1,7 +1,7 @@
-# The BIM add-on (Lapin, lapin-addon/) and its check against Shilpi.
+# The BIM add-on (Lapin, lapin-addon/) and its check against Design Studio.
 #  - windows:  builds the add-on; the zip and its SHA-256 are the run's artifact. Nothing is published.
-#  - contract: builds Shilpi on Linux and runs its tests with the same Lapin engine running, so that
-#              the calls Shilpi makes are tried for real.
+#  - contract: builds Design Studio on Linux and runs its tests with the same Lapin engine running, so that
+#              the calls Design Studio makes are tried for real.
 # Every Monday the newest Lapin is tried the same way when it has moved on from lapin-addon/PIN; the run's
 # summary lists what is new. To accept it, put that commit in lapin-addon/PIN.
 name: BIM add-on
@@ -48,7 +48,7 @@ jobs:
 
   windows:
     needs: which
-    # The add-on itself changes only on the BIM mode branch; elsewhere only Shilpi's side is checked.
+    # The add-on itself changes only on the BIM mode branch; elsewhere only Design Studio's side is checked.
     if: needs.which.outputs.commit != '' && (github.event_name != 'push' || github.ref == 'refs/heads/feature/bim-mode' || github.ref == 'refs/heads/feature/bim-library-panel')
     runs-on: windows-2022
     timeout-minutes: 90
@@ -57,7 +57,7 @@ jobs:
       - id: kept
         uses: actions/cache@v4
         with:
-          path: out/Shilpi-BIM-*
+          path: out/Design-Studio-BIM-*
           key: bim-addon-${{ needs.which.outputs.commit }}-${{ hashFiles('lapin-addon/build.sh', 'lapin-addon/patches/**', 'packaging/windows/bim-addon.nsi') }}
       - if: steps.kept.outputs.cache-hit != 'true'
         shell: bash
@@ -86,13 +86,13 @@ jobs:
         if: steps.kept.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          Expand-Archive out/Shilpi-BIM-win-x64.zip -DestinationPath unpacked
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 "/DFILES=$PWD\unpacked" "/DOUT=$PWD\out\Shilpi-BIM-Setup-Intel-AMD.exe" packaging\windows\bim-addon.nsi
+          Expand-Archive out/Design-Studio-BIM-win-x64.zip -DestinationPath unpacked
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 "/DFILES=$PWD\unpacked" "/DOUT=$PWD\out\Design-Studio-BIM-Setup-Intel-AMD.exe" packaging\windows\bim-addon.nsi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: Shilpi-BIM-add-on
-          path: out/Shilpi-BIM-*
+          name: Design-Studio-BIM-add-on
+          path: out/Design-Studio-BIM-*
 
   contract:
     needs: which
@@ -117,7 +117,7 @@ jobs:
           git clone -q --filter=blob:none https://github.com/Ciuntuc-BIM-Studio/lapin "$RUNNER_TEMP/lapin"
           cd "$RUNNER_TEMP/lapin"
           git checkout -q "${{ needs.which.outputs.commit }}"
-          # with the add-on's patches, so that Shilpi's own call (shilpi.place) is tried too
+          # with the add-on's patches, so that Design Studio's own call (shilpi.place) is tried too
           for p in "$GITHUB_WORKSPACE"/lapin-addon/patches/*.patch; do git apply --ignore-whitespace "$p"; done
           echo "SHILPI_LAPIN_PATCHED=1" >> "$GITHUB_ENV"
           dotnet build engine/Lapin.slnx -c Release -v q -nologo
@@ -127,7 +127,7 @@ jobs:
           for i in $(seq 60); do curl -sf http://127.0.0.1:47810/health && break; sleep 1; done
           curl -sf http://127.0.0.1:47810/health || { cat "$RUNNER_TEMP/lapin.log"; exit 1; }
           # The same engine laid out as in the add-on, for the AI tools to start by themselves.
-          bim="$RUNNER_TEMP/shilpi-bim"
+          bim="$RUNNER_TEMP/design-studio-bim"
           mkdir -p "$bim/resources/modules"
           cp product.json "$bim/resources/product.json"
           cp -r engine/artifacts/modules/. "$bim/resources/modules/"
@@ -146,7 +146,7 @@ jobs:
           [ -f tools/rvt/Cargo.toml ] || exit 0
           cargo build --release --manifest-path tools/rvt/Cargo.toml
           cargo run --release --manifest-path tools/rvt/Cargo.toml --example fixture -- "$RUNNER_TEMP/sample.rvt"
-          echo "SHILPI_RVT=$PWD/tools/rvt/target/release/shilpi-rvt" >> "$GITHUB_ENV"
+          echo "SHILPI_RVT=$PWD/tools/rvt/target/release/design-studio-rvt" >> "$GITHUB_ENV"
           echo "SHILPI_RVT_SAMPLE=$RUNNER_TEMP/sample.rvt" >> "$GITHUB_ENV"
       - name: Configure
         run: cmake --preset linux-x64

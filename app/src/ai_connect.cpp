@@ -1,4 +1,4 @@
-// Connecting AI apps to Shilpi with one press: the window, and the offer the first time.
+// Connecting AI apps to Design Studio with one press: the window, and the offer the first time.
 #include "ai_screen.hpp"
 
 #include "app.hpp"

@@ -25,11 +25,11 @@ jobs:
           cargo build --release --manifest-path tools/rvt/Cargo.toml --target x86_64-pc-windows-msvc
           cargo build --release --manifest-path tools/rvt/Cargo.toml --target aarch64-pc-windows-msvc
           mkdir -p out/Intel-AMD out/Surface
-          cp tools/rvt/target/x86_64-pc-windows-msvc/release/shilpi-rvt.exe out/Intel-AMD/
-          cp tools/rvt/target/aarch64-pc-windows-msvc/release/shilpi-rvt.exe out/Surface/
+          cp tools/rvt/target/x86_64-pc-windows-msvc/release/design-studio-rvt.exe out/Intel-AMD/
+          cp tools/rvt/target/aarch64-pc-windows-msvc/release/design-studio-rvt.exe out/Surface/
           cp tools/rvt/NOTICE tools/rvt/LICENSE-APACHE-2.0 out/
           ls -l out/*
       - uses: actions/upload-artifact@v4
         with:
-          name: shilpi-rvt-windows
+          name: design-studio-rvt-windows
           path: out

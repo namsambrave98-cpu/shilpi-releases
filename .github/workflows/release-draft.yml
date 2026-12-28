@@ -26,10 +26,10 @@ jobs:
       - name: Gather the files
         run: |
           get() { gh run download "$1" -R "$GITHUB_REPOSITORY" -n "$2" -D "$3"; }
-          get "$BUILD_RUN" Shilpi-setup-Intel-AMD files
-          get "$BUILD_RUN" Shilpi-setup-Surface files
-          get "$MAC_RUN" Shilpi-Mac-AppleSilicon files
-          get "$LIBRARY_RUN" Shilpi-BIM-library files
+          get "$BUILD_RUN" Design-Studio-setup-Intel-AMD files
+          get "$BUILD_RUN" Design-Studio-setup-Surface files
+          get "$MAC_RUN" Design-Studio-Mac-AppleSilicon files
+          get "$LIBRARY_RUN" Design-Studio-BIM-library files
           cp cmake/patches/occt_v8_0_0_mingw_arm64.patch files/
           ls -l files
       - name: Check that they belong together
@@ -39,10 +39,10 @@ jobs:
             exe=$(basename "$(jq -r .url $list)")
             echo "$(jq -r .sha256 $list)  $exe" | sha256sum -c -
           done
-          sha256sum -c Shilpi-BIM-library.zip.sha256
+          sha256sum -c Design-Studio-BIM-library.zip.sha256
           sha256sum -c ./*.dmg.sha256
       - name: Make the draft
         run: |
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "there is already a release $TAG"; exit 1; fi
-          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --target "$TARGET" --title "Shilpi ${TAG#v}" \
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --target "$TARGET" --title "Design Studio ${TAG#v}" \
             --notes-file "docs/release-notes-${TAG#v}.md" files/*

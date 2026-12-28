@@ -27,13 +27,13 @@ namespace fs = std::filesystem;
 namespace {
 // The library: where it is published, and how it is told from another zip.
 struct Package {
-  const char* url;     // a file of the release this version of Shilpi came from
+  const char* url;     // a file of the release this version of Design Studio came from
   const char* folder;  // its folder, in the settings folder when downloaded
   const char* marker;  // a file that is always in it
   const char* what;
 };
 constexpr Package kLibrary{"https://github.com/namsambrave98-cpu/shilpi-releases/releases/download/v" AKRITI_APP_VERSION
-                           "/Shilpi-BIM-library.zip",
+                           "/Design-Studio-BIM-library.zip",
                            "bim-library", "CREDITS.md", "library"};
 
 // Runs one of Windows' own tools (System32) without a window; false unless it ends well.
@@ -92,7 +92,7 @@ std::string download(const Package& p, const std::atomic<bool>& stop) {
   return why;
 }
 
-// The library as it is on this PC: the downloaded one first, else the one its own setup put beside Shilpi.
+// The library as it is on this PC: the downloaded one first, else the one its own setup put beside Design Studio.
 fs::path libraryFolder() {
   std::error_code ec;
   for (const fs::path& root : {settingsFolder() / "bim-library", programFolder().parent_path() / "bim-library", programFolder() / "bim-library"})
@@ -165,8 +165,8 @@ std::string BimLibrary::folder() const {
 void BimAddon::draw() {
   if (!shown_) return;
   if (ImGui::Begin("Full BIM", &shown_, kOfferFlags)) {
-    ImGui::TextUnformatted("The full BIM screen (Lapin, free and open source) was left out when Shilpi was installed.");
-    ImGui::TextUnformatted("To add it, close Shilpi, run its setup again and tick BIM.");
+    ImGui::TextUnformatted("The full BIM screen (Lapin, free and open source) was left out when Design Studio was installed.");
+    ImGui::TextUnformatted("To add it, close Design Studio, run its setup again and tick BIM.");
   }
   ImGui::End();
 }

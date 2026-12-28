@@ -1,6 +1,6 @@
 # Start here, new contributors
 
-Welcome. In this order: `README.md` (what Shilpi is), `docs/handover/HANDOVER.md` (state, open work,
+Welcome. In this order: `README.md` (what Design Studio is), `docs/handover/HANDOVER.md` (state, open work,
 known bugs), `docs/ARCHITECTURE.md` and `docs/handover/CODEMAP.md` (how it is put together),
 `docs/handover/DECISIONS.md` (why). `CLAUDE.md` holds the product aims and rules everyone keeps to,
 with or without Claude.
@@ -30,7 +30,7 @@ local AI connection. `core/`, `render/` and `python/` hold no Windows headers.
 | Saved API keys | Windows Credential Manager; elsewhere forgotten on exit. Needs the Keychain | `ai/src/secrets.cpp` |
 | Pen and touch | Windows messages | `app/src/pen_touch.cpp` |
 | Keys | Shortcuts say Ctrl; decide what Cmd does | `app/src/keymap.cpp` |
-| App bundle | Files are found in `../share/shilpi` beside the program; lay out the `.app` to suit, or change `programFolder()` users | `cmake/AkritiInstall.cmake`, `app/CMakeLists.txt` |
+| App bundle | Files are found in `../share/design-studio` beside the program; lay out the `.app` to suit, or change `programFolder()` users | `cmake/AkritiInstall.cmake`, `app/CMakeLists.txt` |
 | Updates and setup | The update only launches a Windows setup; a Mac needs a `.dmg`, signing, notarisation and its own update list | `ai/src/update.cpp`, `app/src/update_ui.cpp`, `packaging/` |
 | Grasshopper, Rhino shortcut import | Look for Rhino in Windows places | `app/src/gh_setup.cpp`, `rhino_import.cpp` |
 

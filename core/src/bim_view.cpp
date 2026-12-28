@@ -107,7 +107,7 @@ std::string floorByHeight(const std::vector<Storey>& storeys, const std::vector<
   return (best ? best : lowest)->name;
 }
 
-// One list of floors for both sides: the model's storeys become Shilpi's levels too. A level of the
+// One list of floors for both sides: the model's storeys become Design Studio's levels too. A level of the
 // same name takes the storey's height; a height that already has a level gets no second one.
 void addLevels(Document& doc, const std::vector<Storey>& storeys) {
   for (auto& s : storeys) {
@@ -146,7 +146,7 @@ int showModel(Document& doc, const std::string& stepPath, const std::vector<Stor
   }
 
   Transaction tx(doc, "BIM view");
-  // What shows the model now, and Shilpi's own objects that were sent to it and are on show.
+  // What shows the model now, and Design Studio's own objects that were sent to it and are on show.
   std::map<std::string, std::vector<ObjectId>> shown;
   std::map<std::string, ObjectPtr> originals;
   std::vector<ObjectId> plans;
@@ -182,7 +182,7 @@ int showModel(Document& doc, const std::string& stepPath, const std::vector<Stor
     for (auto& o : group) build.Add(all, o->shape);
     const std::string element = textOf(*group.front(), kViewElementKey);
     if (const auto own = originals.find(element); !element.empty() && own != originals.end()) {
-      // Shown already: a shape is Shilpi's to edit, and a BIM element as long as it still fills the same space.
+      // Shown already: a shape is Design Studio's to edit, and a BIM element as long as it still fills the same space.
       if (textOf(*own->second, "bim.owner") == "shilpi" || sameBox(boxOf({own->second}), boxOf(group), 5.0 / mm)) continue;
     }
     solids += int(group.size());

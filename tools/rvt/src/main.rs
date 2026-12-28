@@ -1,5 +1,5 @@
-//! `shilpi-rvt <file.rvt> <file.ifc>`: reads a Revit project with BIMCraft's reader and writes what it
-//! read as IFC4, which Shilpi then gives to its BIM engine. The last line printed says what came in:
+//! `design-studio-rvt <file.rvt> <file.ifc>`: reads a Revit project with BIMCraft's reader and writes what it
+//! read as IFC4, which Design Studio then gives to its BIM engine. The last line printed says what came in:
 //! `SHILPI_RVT {"levels":2,"elements":{"wall":4},"skipped":[...]}`, or `SHILPI_RVT_ERROR why`.
 
 use std::collections::BTreeMap;
@@ -24,7 +24,7 @@ fn convert(from: &Path, to: &Path) -> Result<serde_json::Value, String> {
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [from, to] = &args[..] else {
-        println!("SHILPI_RVT_ERROR usage: shilpi-rvt <file.rvt> <file.ifc>");
+        println!("SHILPI_RVT_ERROR usage: design-studio-rvt <file.rvt> <file.ifc>");
         return ExitCode::FAILURE;
     };
     match convert(Path::new(from), Path::new(to)) {

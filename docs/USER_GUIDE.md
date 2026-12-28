@@ -1,6 +1,6 @@
-# Using Shilpi
+# Using Design Studio
 
-Shilpi was called Akriti before. Files, settings, shortcuts and saved keys carry over, so the settings
+Design Studio was called Shilpi before, and Akriti before that. Files, settings, shortcuts and saved keys carry over, so the settings
 folder and a few names inside files still say Akriti.
 
 ## The screen
@@ -59,7 +59,7 @@ cannot be picked by clicking or by a box, and the button turns orange.
 
 **Groups**: `Group` ties objects together so a click on one picks them all;
 `Ungroup`, `AddToGroup`, `RemoveFromGroup`, `SetGroupName` and `SelGroup` look
-after them. Groups are kept in Shilpi files and in .3dm files. The Properties
+after them. Groups are kept in Design Studio files and in .3dm files. The Properties
 panel shows the group of what is selected.
 
 **Hiding and locking** (the *Visibility* tools): `Hide` (Ctrl+H) takes objects
@@ -70,7 +70,7 @@ or change them; `Unlock` (Ctrl+Alt+L) and `UnlockSelected` free them. A
 locked layer locks its objects the same way. `Isolate` hides everything but
 the chosen objects and `Unisolate` brings back what it hid; `IsolateLock` and
 `UnisolateLock` do the same with locking. `HideSwap` and `LockSwap` swap the
-two sides. Hidden and locked objects keep that state in Shilpi and .3dm files.
+two sides. Hidden and locked objects keep that state in Design Studio and .3dm files.
 
 **Holes** (the *Holes* tools): `RoundHole` drills a round hole where you click
 on a surface, through or to a depth. `MakeHole` cuts flat closed curves in,
@@ -90,7 +90,7 @@ is made again to follow. A chain follows along. Changing an output by itself
 (moving it, say) or deleting one of its inputs makes it stop following.
 `HistoryUpdate` remakes everything now, `HistoryPurge` makes objects forget,
 and `SelChildren` and `SelParents` select what was made from the selection, or
-what it was made from. History is kept in Shilpi files.
+what it was made from. History is kept in Design Studio files.
 
 ### Picking with a shape
 
@@ -238,7 +238,7 @@ Options show as buttons beside the prompt, such as `Copy=No`. Click one to flip
 it, pick from its list or run it, or type enough of its name to tell it apart:
 `c` flips Copy, `Copy=Yes` sets it, `Spacing` asks for the value. Options that
 do not fit are under *More*. Commands with many options (`BoxEdit`, `SetPt`)
-open a window as well. A command remembers its options until Shilpi closes,
+open a window as well. A command remembers its options until Design Studio closes,
 apart from Copy, which only stays after `RememberCopyOptions`.
 
 ## Move, scale, array and align
@@ -481,7 +481,7 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
 - **Text.** A text keeps the fonts, heights, colours, underlines, lists and stacked fractions it was made with, also when you
   edit its words. Type them as codes: `1\S1/2;` for a stacked half, `{\H1.5x;Title}` for larger letters, `%%c` for Ø, `%%d` for °,
   `%%p` for ±, `%%u` for underlined. Letters of SHX fonts are taken from the font files beside the drawing, or from GstarCAD or
-  another drafting program on the same computer. Shilpi has no such files of its own and uses a plain stroke font without them.
+  another drafting program on the same computer. Design Studio has no such files of its own and uses a plain stroke font without them.
 - **Texts that update by themselves.** `FIELD` puts in the area of a room, the
   length of a line, a date, the sheet's name or number. They follow the drawing.
 - **Views of any outline.** `VPCLIP` cuts a view on a sheet to a circle or any
@@ -493,7 +493,7 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
   beside the drawings.
 - **Spelling.** `SPELL` goes through the texts and learns your own words.
 - **Routines and scripts.** `APPLOAD` loads AutoLISP routines (`.lsp`) and
-  scripts (`.scr`) as commands, each time Shilpi starts if you tick it. Two to
+  scripts (`.scr`) as commands, each time Design Studio starts if you tick it. Two to
   try are in `examples/lisp`: `SHELVES` and `LENGTHS`. An expression such as
   `(* 2 1220)` can be typed in the command line. A whole routine is one step to
   undo. Compiled files (`.fas`, `.vlx`, `.arx`, `.grx`), dialog boxes in DCL and most
@@ -518,7 +518,7 @@ The 2D drafting screen and the 3D screen are two looks at the same file.
   .3dm with the same name is saved beside it. Opening either one brings up both.
 - Once a piece of work has both files, each save brings the other up to date. A file another program has
   changed since is left as it is.
-- A .3dm that Rhino saved is opened as Rhino left it. Before Shilpi first saves over it, a copy is kept as
+- A .3dm that Rhino saved is opened as Rhino left it. Before Design Studio first saves over it, a copy is kept as
   "name original.3dm". Each save keeps the version before as .3dmbak.
 - Older .akr files open as before and stay .akr unless you use **Save as**.
 - Each drawing tab has its own 3D model. Closing asks once for each file with unsaved work.
@@ -595,18 +595,18 @@ STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
 
 Materials, their pictures, decals and the texture mapping also go through `.3dm`. Patterns are written as pictures, so other
 programs show them too. What was changed in Rhino is kept when the file comes back. A blend goes to Rhino as a mean of its two
-materials and a two-sided material as its front; Shilpi reads both back whole.
+materials and a two-sided material as its front; Design Studio reads both back whole.
 
 `Worksession Attach` shows another file behind this one: locked, but there to snap to. `Worksession Refresh` reads it again after someone has saved it. `STEPTree`, `StepUnitsAndTolerance` and `IGESStudy` tell what is in such a file before you open it, and `Rescue3dmFile` brings in what can still be read of a damaged Rhino file.
 
 ### Options, notes and copies
 
-- `Options` holds the settings of the file (units, tolerance, scales) and of Shilpi, listed as Rhino lists them: Advanced (every setting by name), Alerter, Aliases, Appearance, Display Modes, the drafting screen, Files, General, Keyboard; under Modeling Aids Snaps, Nudge, SmartTrack and Guides, Cursor ToolTips and Gumball; then Mouse, Rendering, Selection Menu, Toolbars and View. The box at its top finds a page by what is on it.
-- Unsaved work is kept soon after each change and every 10 minutes. If Shilpi closes by accident or
+- `Options` holds the settings of the file (units, tolerance, scales) and of Design Studio, listed as Rhino lists them: Advanced (every setting by name), Alerter, Aliases, Appearance, Display Modes, the drafting screen, Files, General, Keyboard; under Modeling Aids Snaps, Nudge, SmartTrack and Guides, Cursor ToolTips and Gumball; then Mouse, Rendering, Selection Menu, Toolbars and View. The box at its top finds a page by what is on it.
+- Unsaved work is kept soon after each change and every 10 minutes. If Design Studio closes by accident or
   with a fault, `Autosave Recover` opens the newest copy.
 - **A long command** shows a small window with its name and the time. **Esc** cancels it and leaves
   the model as it was before. Some steps of the geometry kernel cannot be stopped part way: after
-  three seconds **Shift+Esc** starts Shilpi again with the model as it was before the command (undo
+  three seconds **Shift+Esc** starts Design Studio again with the model as it was before the command (undo
   steps from before are lost). Commands on the 2D drafting screen and saving or exporting cannot be
   cancelled this way.
 - `IncrementalSave` saves as the next number, `SaveACopy` leaves you in the file you had, `SaveAsTemplate` makes new files start as this one, `Revert` goes back to the saved file.
@@ -631,7 +631,7 @@ computer and keeps their result in the model. See [GRASSHOPPER.md](GRASSHOPPER.m
 
 The *AI* tab lets an AI work in the open drawing and model, and connects Claude, ChatGPT's
 desktop app and others with one press.
-See [AI.md](AI.md). The same scripts run without a window with `shilpi-cli`: see [CLI.md](CLI.md).
+See [AI.md](AI.md). The same scripts run without a window with `design-studio-cli`: see [CLI.md](CLI.md).
 
 ## Python
 

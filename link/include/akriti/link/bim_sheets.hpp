@@ -1,4 +1,4 @@
-// The sheets of the BIM model in a Lapin engine, for Shilpi's one print list. Lapin draws each
+// The sheets of the BIM model in a Lapin engine, for Design Studio's one print list. Lapin draws each
 // sheet and hands it over as a PDF.
 #pragma once
 

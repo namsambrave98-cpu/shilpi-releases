@@ -9,7 +9,7 @@ __pycache__/
 *.pyc
 .DS_Store
 # the app icon: in the released downloads only, never in the public source
-app/win/shilpi.ico
+app/win/design-studio.ico
 tools/grasshopper/AkritiLink/obj/
 # the BIM library's downloads and built packs
 .library-cache/
