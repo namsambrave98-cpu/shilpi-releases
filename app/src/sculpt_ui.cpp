@@ -452,7 +452,7 @@ void App::sculptColumn(ImVec2 pos, ImVec2 size) {
 
 // ---- the Sculpt tab of the ribbon --------------------------------------------------------------------
 
-bool App::sculptTabOffered() const { return sculpt_ && sculpt_->set.newScreen && persona_ == Persona::Model; }
+bool App::sculptTabOffered() const { return persona_ == Persona::Model && (!sculpt_ || sculpt_->set.newScreen); }
 
 void App::sculptRibbon(ImVec2 pos, ImVec2 size) {
   SculptState& s = sculptState();

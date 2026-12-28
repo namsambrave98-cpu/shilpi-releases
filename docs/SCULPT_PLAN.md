@@ -7,7 +7,7 @@ merge without the owner's yes).
 
 ## Working on it
 
-- State: stages 1 to 5 and 7 are finished and on the branch; stage 6 waits for the owner's yes. Stage 8 is not to be started by whoever builds 3 to 7.
+- State: stages 1 to 5 and 7 are finished and on the branch; stage 6 is finished too. Stage 8 is not started. Stage 8 is not to be started by whoever builds 3 to 7.
 - Branch: `claude/sculpt-quality`, from `main` 8707d62. One builder at a time on this branch. Never push to
   `main`; the owner decides on the merge.
 - Build and test (Ubuntu 24.04, packages in `.github/workflows/ci.yml`, job `linux-x64`):
@@ -162,7 +162,7 @@ Not done, or different:
 - Settings of a brush last while the program runs; only saved brushes are written to disk.
 - New brushes were not tried with a real mouse or pen; strengths are a first guess. Windows not tried.
 
-## Stage 6. The screen  (built, waiting for the owner to see it)
+## Stage 6. The screen  (done)
 
 - Brush icons: 64 px pictures drawn by our own code: a small clay form with the stroke on it in the accent colour, one
   colour for each family (add, level, move, mask), the way Blender groups them. Not traced from Blender or ZBrush.
@@ -175,7 +175,7 @@ Not done, or different:
 - The owner sees a picture of the layout before it replaces today's.
 Passes when: every tool is reachable on a 1366 x 768 screen, and in the light, dark and glass looks.
 
-Done, behind the typed command `SculptNewScreen` (today's screen stays the usual one until the owner agrees):
+Done, and the usual screen since the owner saw it (`SculptNewScreen` goes back to the one before):
 brush icons drawn by `brushIcon` (blue adds, orange levels, yellow moves, purple masks); a tool column of eleven
 families where the left toolbar was, one or two wide, with the others of a family on a second click or right-click;
 a Sculpt tab in the ribbon (after Mesh) with the brush numbers, stroke, alpha, material, symmetry, geometry, mask
@@ -185,7 +185,7 @@ right side while sculpting, in place of Layers and Properties (asked for by the 
 Not done, or different:
 - F was Frame: on the new screen Frame is the top button and the keypad's dot.
 - The Brushes wall is no longer opened by itself; B still shows all brushes.
-- To make it the usual screen: `newScreen = true` in `sculpt_state.hpp`, then remove today's branch.
+- The screen as it was before is still in the code; remove it once the new one has been used for a while.
 - Not tried with a pen, on the Surface, at other display scales, or on Windows.
 
 ## Stage 7. Whole-form tools and reversible detail  (done)

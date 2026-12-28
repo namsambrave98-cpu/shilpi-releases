@@ -56,7 +56,7 @@ struct SculptSettings {
   float weldDistance = 0.01f;
   render::Clay clay = render::Clay::RedWax;
   bool polyframe = false, faceted = false;
-  bool newScreen = false;            // stage 6's layout, until the owner has seen it
+  bool newScreen = true;             // off (SculptNewScreen): the screen as it was before
   int toolColumns = 1;               // its tool column: one or two wide
   int familyPick[16] = {};           // the brush last used in each family
   bool lasso = false;                // hiding and box masks are drawn freehand

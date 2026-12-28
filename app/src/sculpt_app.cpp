@@ -312,7 +312,7 @@ bool App::sculptIntercept(const std::string& line) {
   if (same(head, "SculptNewScreen")) {
     SculptSettings& set = sculptState().set;
     set.newScreen = !set.newScreen;
-    print(set.newScreen ? "The new sculpt screen (start the sculpt again to see all of it)" : "Today's sculpt screen");
+    print(set.newScreen ? "The sculpt screen (start the sculpt again to see all of it)" : "The sculpt screen as it was before");
     return true;
   }
   if (same(head, "SculptSize")) return sculptState().set.size = std::clamp(number(60), 1.0f, 1000.0f), true;
