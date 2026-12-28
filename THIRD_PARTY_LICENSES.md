@@ -17,6 +17,8 @@ number of computers at no cost. None of them limits commercial or in-house use.
 | [pybind11](https://github.com/pybind/pybind11) | 2.13 | BSD 3-clause | Python bindings | Keep the copyright notice. |
 | [CPython](https://www.python.org) | 3.9+ | PSF licence | Embedded scripting | Keep the licence text when shipping the Python runtime. |
 | [nlohmann/json](https://github.com/nlohmann/json) | 3.11.3 | MIT | `.akr` documents and graphs | Keep the copyright notice. |
+| [OpenSKP](https://github.com/iamahsanmehmood/openskp) | commit dbaf1b1 (26 Dec 2026) | MIT, © Ahsan Mehmood | Reading SketchUp `.skp` files (its C++ reader, linked in) | Ship the copyright notice and licence (`share/shilpi/licenses`). An independent reading of the format, not from or endorsed by Trimble or SketchUp. |
+| [miniz](https://github.com/richgel999/miniz) | commit 77d0dce | MIT | The zip inside `.skp` files, for OpenSKP | Keep the copyright notice. |
 | [stb_image, stb_image_write, stb_truetype](https://github.com/nothings/stb) | commit 2186693 | MIT or public domain | Pictures, PNG snapshots, letter shapes in drawings | None. |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | 0.18.0 | MIT | Runs the scripts of AI apps and shilpi-cli | Keep the copyright notice. |
 | [ACadSharp](https://github.com/DomCR/ACadSharp) | 3.8.67 | MIT | Reading and writing DWG and DXF, in the separate helper program `shilpi-dwg` (tools/dwg) | Keep the copyright notice. Includes CSMath and CSUtilities by the same author, MIT. |

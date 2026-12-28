@@ -50,8 +50,8 @@ access, in-app updates. See [CHANGELOG.md](CHANGELOG.md).
   importable `akriti` module.
 - **Files:** `.akr` (native, keeps everything), `.3dm` read and write
   (curves, NURBS surfaces, trimmed polysurfaces, layers, names, user text),
-  STEP and IGES, STL, DXF (lines, arcs, circles, polylines, for laser and CNC
-  cutting) and SVG.
+  SketchUp `.skp` read (surfaces, solids, blocks, layers, materials), STEP and IGES,
+  STL, DXF (lines, arcs, circles, polylines, for laser and CNC cutting) and SVG.
 - **AI**: Claude, ChatGPT's desktop app and other AI apps connect with one press and work in the open model, and
   the AI tab takes your own key or a model on your computer. See [docs/AI.md](docs/AI.md).
 - **WebGPU viewport** (Direct3D 12, Metal or Vulkan, chosen per platform),

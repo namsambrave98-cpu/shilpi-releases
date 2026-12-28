@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Added: a **Push Pull** tab in Model 3D, a way of modelling like SketchUp's: one-key tools in the left panel, closed
+  outlines become surfaces and closed faces solids, Push/Pull, Offset, Follow Me, typed sizes, locking snaps.
+- Added: SketchUp `.skp` files open and import, rebuilt as surfaces, solids, true curves and round shapes, blocks,
+  groups, layers, materials with their pictures, named views, clipping planes, guides and notes.
 - Added (Windows): the BIM library has a panel in the BIM screen (Library...). Search it or open a category, choose an
   item and press Place: it goes into the project and a click in the view puts it down. Only that item goes in.
 - Fixed: a file inserted as a block or as objects keeps its real size when its unit is not the model's.

@@ -6,7 +6,7 @@ add_executable(akriti_tests
   test_geometry.cpp
   test_naming.cpp
   test_commands.cpp test_units.cpp test_open_items.cpp
-  test_cursor.cpp test_tracking.cpp test_pushpull.cpp
+  test_cursor.cpp test_tracking.cpp test_pushpull.cpp test_skp.cpp
   test_onefile.cpp
   test_fingers.cpp
   test_ribbon.cpp
@@ -59,7 +59,8 @@ add_executable(akriti_tests
   test_preview_options.cpp
   test_work.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
-target_link_libraries(akriti_tests PRIVATE akriti::core akriti::ai)
+target_link_libraries(akriti_tests PRIVATE akriti::core akriti::ai akriti_skp)
+target_compile_definitions(akriti_tests PRIVATE AKRITI_SKP_SAMPLES="${openskp_SOURCE_DIR}/packages/cpp/tests/fixtures")
 if(TARGET OpenNURBS)
   # Texture mappings are compared with openNURBS's own.
   target_link_libraries(akriti_tests PRIVATE OpenNURBS)
