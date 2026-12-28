@@ -105,7 +105,7 @@ try:
 
         listed("1-wall-list", ["WA"], "Brick 230 external")
         listed("2-door-list", ["DR", "DO"], "Timber door 900 x 2100")
-        listed("3-pipe-list", ["RN"], "Cold water, CPVC")
+        listed("3-pipe-list", ["DV"], "Wash basin, counter 550 x 450", rows=36)
         bed = listed("4-bed-list", ["BD"], "Bed 2")
         try:
             sel = start(["BD"], "Bed 2")
