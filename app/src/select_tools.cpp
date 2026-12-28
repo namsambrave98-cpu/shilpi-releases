@@ -339,7 +339,7 @@ void App::useValues(const std::map<std::string, std::string>& s) {
   b("snap.locked", snapLocked_);
   b("ui.viewtabs", viewTabs_);
   if (auto it = s.find("sketch.size"); it != s.end()) grabSize_ = std::clamp(std::atoi(it->second.c_str()), 0, 4096);
-  b("view.crosshair", crosshair_);
+  b("view.fullcrosshair", crosshair_);
   auto n = [&](const char* k, double& v) {
     if (auto it = s.find(k); it != s.end())
       if (double d = std::atof(it->second.c_str()); d > 0) v = d;
@@ -455,7 +455,7 @@ std::map<std::string, std::string> App::prefValues() const {
   b("snap.locked", snapLocked_);
   b("ui.viewtabs", viewTabs_);
   if (grabSize_) s["sketch.size"] = std::to_string(grabSize_);
-  b("view.crosshair", crosshair_);
+  b("view.fullcrosshair", crosshair_);
   auto n = [&](const char* k, double v) {
     char buf[40];
     std::snprintf(buf, sizeof buf, "%.10g", v);

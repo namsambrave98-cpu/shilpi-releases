@@ -507,7 +507,7 @@ class App {
   bool anyMesh_ = false;                    // is there a mesh in the model?
   std::vector<ObjectId> subSel_;           // picked faces and edges (Ctrl+Shift+click)
   double nudgeStep_[3] = {1, 0.1, 10};     // mm: alone, with Ctrl, with Shift
-  bool crosshair_ = true;
+  bool crosshair_ = false;                 // the lines right across the view, as Rhino's: off until asked for
   bool scripted_ = false;                  // running lines from a script: never stop to ask
   bool showCamera_ = false;                // F6
   bool altTapped_ = false;
