@@ -11,9 +11,9 @@ PASS=0 FAIL=0
 check() { local name=$1; shift; if "$@" >/dev/null 2>&1; then PASS=$((PASS+1)); echo "  pass  $name"; else FAIL=$((FAIL+1)); echo "  FAIL  $name"; fi; }
 wineboot -i >/dev/null 2>&1; wineserver -w
 U=$WINEPREFIX/drive_c/users/$(whoami)
-INST="$U/AppData/Local/Programs/Shilpi"
-LAPIN="$INST/bim/Lapin/Lapin.exe" RVT="$INST/bin/shilpi-rvt.exe" GOT="$U/AppData/Local/Akriti/bim/Lapin"
-chosen() { wine reg query 'HKCU\Software\Shilpi' /v BIM 2>/dev/null | tr -d '\r' | awk '$1=="BIM"{print $3}'; }
+INST="$U/AppData/Local/Programs/Design Studio"
+LAPIN="$INST/bim/Lapin/Lapin.exe" RVT="$INST/bin/design-studio-rvt.exe" GOT="$U/AppData/Local/Akriti/bim/Lapin"
+chosen() { wine reg query 'HKCU\Software\Design Studio' /v BIM 2>/dev/null | tr -d '\r' | awk '$1=="BIM"{print $3}'; }
 run() { wine "$NEW" "$@"; local rc=$?; wineserver -w; return $rc; }
 gone() { for _ in $(seq 60); do [ -e "$1" ] || return 0; sleep 0.5; done; return 1; }
 
@@ -24,7 +24,8 @@ for old in "$@"; do
   check "setup ends with code 0" run /S
   check "BIM is in" [ -f "$LAPIN" ]
   check "the Revit reader is in" [ -f "$RVT" ]
-  check "a copy of BIM that Shilpi had downloaded is gone" [ ! -e "$GOT" ]
+  check "an older copy under the name Shilpi was taken over" [ ! -e "$U/AppData/Local/Programs/Shilpi/bin" ]
+  check "a copy of BIM that Design Studio had downloaded is gone" [ ! -e "$GOT" ]
   wine "$INST/Uninstall.exe" /S; gone "$INST/bin"; sleep 2; wineserver -w
 done
 
@@ -40,7 +41,7 @@ echo "Left out (/NOBIM)"
 check "setup ends with code 0" run /S /NOBIM
 check "BIM is gone" [ ! -e "$INST/bim" ]
 check "the Revit reader is gone" [ ! -e "$RVT" ]
-check "Shilpi is still there" [ -f "$INST/bin/shilpi.exe" ]
+check "Design Studio is still there" [ -f "$INST/bin/design-studio.exe" ]
 check "the choice is remembered as out" [ "$(chosen)" = 0 ]
 echo "Set up again, nothing said"
 check "setup ends with code 0" run /S

@@ -1,4 +1,4 @@
-// Furniture and fixture families made in 3D. A family is a Shilpi block, which keeps the exact shape in
+// Furniture and fixture families made in 3D. A family is a Design Studio block, which keeps the exact shape in
 // the file, and a part of the same name in the BIM library, which holds its triangles.
 #pragma once
 

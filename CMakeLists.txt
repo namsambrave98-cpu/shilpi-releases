@@ -16,8 +16,9 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 # The name people see, in this one place: windows, menus, messages, program and download names take it
 # from here. (The project, its targets, the file formats and the settings folder keep their first name,
 # Akriti, so that files and settings carry over.)
-set(AK_APP_NAME "Shilpi")
+set(AK_APP_NAME "Design Studio")
 string(TOLOWER "${AK_APP_NAME}" AK_APP_SLUG)
+string(REPLACE " " "-" AK_APP_SLUG "${AK_APP_SLUG}")  # program and folder names: no spaces
 add_compile_definitions(AK_APP_NAME="${AK_APP_NAME}" AK_APP_SLUG="${AK_APP_SLUG}")
 
 option(AKRITI_BUILD_APP     "Build the desktop application (GLFW + Dear ImGui + WebGPU)" ON)

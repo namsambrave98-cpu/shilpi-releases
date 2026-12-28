@@ -18,11 +18,11 @@ permissions:
 
 env:
   # the "BIM add-on" run whose zip goes in; lapin-addon/ has not changed since it
-  ADDON_RUN: '52140325106'
+  ADDON_RUN: '52208597957'
   # the run whose Revit reader is taken again (empty: compile it)
-  RVT_RUN: '52060155772'
+  RVT_RUN: ''   # the reader was renamed with the program: compile it once, then put that run's number here
   # what a copy up to 0.5.1 is told, as it cannot fetch a setup this large itself
-  NOTES: Fixes BIM mode, where walls and floors answered Unknown command. From 0.5.1 or older, download the setup from github.com/namsambrave98-cpu/shilpi-releases/releases and run it once.
+  NOTES: Shilpi is now called Design Studio. Your files and settings stay. From 0.5.1 or older, download the setup from github.com/namsambrave98-cpu/shilpi-releases/releases and run it once.
   OMIT_SIZE: '1'
   GH_TOKEN: ${{ github.token }}
 
@@ -34,7 +34,7 @@ jobs:
       # the reader takes most of an hour to compile: an earlier run's is taken while tools/rvt is as it was then
       - if: env.RVT_RUN != ''
         shell: bash
-        run: gh run download "$RVT_RUN" -R "$GITHUB_REPOSITORY" -n shilpi-rvt -D out
+        run: gh run download "$RVT_RUN" -R "$GITHUB_REPOSITORY" -n design-studio-rvt -D out
       - if: env.RVT_RUN == ''
         shell: bash
         env:
@@ -46,7 +46,7 @@ jobs:
           cargo vendor --locked --manifest-path tools/rvt/Cargo.toml vendor > /dev/null
           for kind in Intel-AMD:x86_64 Surface:aarch64; do
             d=out/${kind%:*}; mkdir -p "$d/licenses"
-            cp "tools/rvt/target/${kind#*:}-pc-windows-msvc/release/shilpi-rvt.exe" "$d/"
+            cp "tools/rvt/target/${kind#*:}-pc-windows-msvc/release/design-studio-rvt.exe" "$d/"
             # the licence files of everything the reader is built from
             for c in vendor/*/; do
               for f in "$c"LICENSE* "$c"COPYING* "$c"NOTICE*; do
@@ -57,7 +57,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: shilpi-rvt
+          name: design-studio-rvt
           path: out
 
   intel-amd:
@@ -88,26 +88,26 @@ jobs:
           path: build/occt8-win
           key: ${{ steps.occt.outputs.cache-primary-key }}
       - uses: actions/download-artifact@v4
-        with: { name: shilpi-rvt, path: rvt }
-      - name: Build Shilpi and the setup
+        with: { name: design-studio-rvt, path: rvt }
+      - name: Build Design Studio and the setup
         run: |
-          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
-          OCCT_DIR="$PWD/build/occt8-win" BIM_ADDON_ZIP="$PWD/addon/Shilpi-BIM-win-x64.zip" RVT_DIR="$PWD/rvt/Intel-AMD" \
+          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -p '*-BIM-add-on' -D addon   # an older run's artifact has the earlier name
+          OCCT_DIR="$PWD/build/occt8-win" BIM_ADDON_ZIP="$(find "$PWD/addon" -name '*-BIM-win-x64.zip' | head -1)" RVT_DIR="$PWD/rvt/Intel-AMD" \
             bash tools/release/release.sh x64 "$PWD/out"
           cat out/latest.json; ls -l out
-          test "$(stat -c %s out/Shilpi-Setup-*.exe)" -gt 100000000
+          test "$(stat -c %s out/Design-Studio-Setup-*.exe)" -gt 100000000
       - uses: actions/upload-artifact@v4
         with:
-          name: Shilpi-setup-Intel-AMD
+          name: Design-Studio-setup-Intel-AMD
           path: |
-            out/Shilpi-Setup-*.exe
+            out/Design-Studio-Setup-*.exe
             out/latest.json
           compression-level: 0
       - name: The BIM box, over 0.5.1 and on a clean PC
         run: |
           gh release download v0.5.1 -R "$GITHUB_REPOSITORY" -D old \
             -p 'Shilpi-Setup-0.5.1-Intel-AMD-with-BIM.exe' -p 'Shilpi-Setup-0.5.1-Intel-AMD.exe'
-          bash packaging/windows/test_bim_part.sh out/Shilpi-Setup-*.exe old/*.exe
+          bash packaging/windows/test_bim_part.sh out/Design-Studio-Setup-*.exe old/*.exe
       - name: Tests under Wine
         continue-on-error: true
         timeout-minutes: 40
@@ -147,7 +147,7 @@ jobs:
       - name: Build Open CASCADE and wgpu
         if: steps.deps.outputs.cache-hit != 'true'
         run: |
-          # the script's later steps build Shilpi itself, which release.sh below does instead
+          # the script's later steps build Design Studio itself, which release.sh below does instead
           sed '/^# 3\. Akriti/,$d' tools/build_windows_arm64.sh > tools/build_windows_arm64_deps.sh
           sh tools/build_windows_arm64_deps.sh "$PWD/build/woa"
           rm tools/build_windows_arm64_deps.sh
@@ -161,19 +161,19 @@ jobs:
             build/woa/wgpu-native-woa
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - uses: actions/download-artifact@v4
-        with: { name: shilpi-rvt, path: rvt }
-      - name: Build Shilpi and the setup
+        with: { name: design-studio-rvt, path: rvt }
+      - name: Build Design Studio and the setup
         run: |
-          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
+          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -p '*-BIM-add-on' -D addon   # an older run's artifact has the earlier name
           OCCT_DIR="$PWD/build/woa/occt-install" WGPU_DIR="$PWD/build/woa/wgpu-native-woa" \
-            BIM_ADDON_ZIP="$PWD/addon/Shilpi-BIM-win-x64.zip" RVT_DIR="$PWD/rvt/Surface" \
+            BIM_ADDON_ZIP="$(find "$PWD/addon" -name '*-BIM-win-x64.zip' | head -1)" RVT_DIR="$PWD/rvt/Surface" \
             bash tools/release/release.sh arm64 "$PWD/out"
           cat out/latest-surface.json; ls -l out
-          test "$(stat -c %s out/Shilpi-Setup-*.exe)" -gt 100000000
+          test "$(stat -c %s out/Design-Studio-Setup-*.exe)" -gt 100000000
       - uses: actions/upload-artifact@v4
         with:
-          name: Shilpi-setup-Surface
+          name: Design-Studio-setup-Surface
           path: |
-            out/Shilpi-Setup-*.exe
+            out/Design-Studio-Setup-*.exe
             out/latest-surface.json
           compression-level: 0

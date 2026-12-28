@@ -3,9 +3,10 @@
 // The stages, in the order a person works through them:
 //   1. examine / repair     a "mesh doctor": holes, pinched edges, spikes, crossing faces, loose bits
 //   2. contours             the main edges and the lines where the curvature peaks
-//   3. layout               a network of four-sided patches over the mesh (a coarse quad mesh)
-//   4. fit                  a smooth B-spline patch on every face of the network, refined until the
-//                           surface is within a chosen distance of the mesh
+//   3. layout               a network of four-sided patches that run with the form, with their
+//                           borders along the folds and open borders of the mesh
+//   4. fit                  one smooth spline skin over the network, with finer cells only where the
+//                           mesh asks for them, and then as few surfaces as say the same
 // and, for machined parts, `exact`, which finds planes, cylinders, cones, spheres and tori and
 // cuts them against each other instead.
 #pragma once
@@ -18,6 +19,7 @@
 
 namespace ak::reverse {
 
+// Called with what is being done, and often in between with nothing: throw from it to stop the work.
 using Progress = std::function<void(const std::string&)>;
 
 // ---- 1. the mesh doctor -------------------------------------------------------------------------
@@ -46,6 +48,8 @@ struct Repairs {
 
 Health examine(const Mesh& m);
 Mesh repair(const Mesh& m, const Repairs& how, std::string* report = nullptr);
+// What to mend before surfaces are laid: an open sheet stays open, only small holes are filled.
+Repairs beforeSurfaces(const Mesh& m);
 
 // ---- 2. contour lines ---------------------------------------------------------------------------
 struct Contours {
@@ -56,26 +60,28 @@ Contours contours(const Mesh& m, double foldAngle = 35, double sensitivity = 0.5
 
 // ---- 3. patch layout ----------------------------------------------------------------------------
 struct LayoutOptions {
-  int patches = 0;                     // about how many; 0 = estimated from the tolerance
-  double tolerance = 0;                // mm, for that estimate; 0 = by the size of the mesh
+  int patches = 0;                     // about how many; 0 = by the form of the mesh
+  double tolerance = 0;                // mm; 0 = by the size of the mesh
   double foldAngle = 35;               // folds sharper than this stay as patch borders
+  double follow = 0.4;                 // patch sizes: 0 = all alike, 1 = small where it bends, large where it is flat
 };
 // A coarse mesh of four-sided faces lying on `m`.
 Mesh layout(const Mesh& m, const LayoutOptions& how, const Progress& progress = {});
 
 // ---- the auto estimate --------------------------------------------------------------------------
 // What the stages start from when a value is left at 0: everything follows from the tolerance and
-// the form of the mesh, and any of it may be changed.
+// the form of the mesh, and any of it may be changed. None of it is a limit.
 struct Estimate {
   double tolerance = 0;                // the one given, or one that suits the size
-  int patches = 0;
-  int control = 6;                     // control points along a patch side
+  int patches = 0;                     // as few as the form asks for
+  int control = 7;                     // control points along a patch side to start with
   int resolution = 12;                 // grid points along a patch side
   std::size_t triangles = 0;
   double size = 0;                     // diagonal of the mesh
-  int mostPatches = 0;                 // beyond this the mesh has too few points to shape them
 };
 Estimate estimate(const Mesh& m, double tolerance = 0, double foldAngle = 35);
+// Memory (bytes) that fitting takes with these numbers, before any refining.
+double memoryFor(std::size_t triangles, double patches, int control);
 
 // ---- 3b. the grid on each patch -----------------------------------------------------------------
 struct Grid {
@@ -95,37 +101,47 @@ struct Deviation {
 
 struct FitOptions {
   double tolerance = 0;                // mm: how far the surface may lie from the mesh; 0 = by size
-  int control = 0;                     // control points along a patch side to start with (4..18); 0 = auto
-  int maxControl = 18;
-  bool adaptive = true;                // add control points (up to maxControl) until within tolerance
-  int resolution = 0;                  // grid points along a patch side the surface follows; 0 = all of the mesh
-  double outliers = 0.5;               // % of the mesh's points that may lie farther than the tolerance (stray points)
-  bool tangent = true;                 // neighbouring patches meet without a kink (G1)
+  int control = 0;                     // control points along a patch side to start with; 0 = auto (7)
+  int maxControl = 0;                  // along a side at most; 0 = as fine as the mesh itself
+  bool adaptive = true;                // finer cells where a patch is not within tolerance
+  double outliers = 0.5;               // % of a patch's points that may lie farther than the tolerance (stray points)
+  bool tangent = true;                 // neighbouring patches meet without a kink
   double foldAngle = 35;               // patch borders over folds sharper than this may kink
   double fairness = 1.0;               // more = smoother, less = closer
+  double join = 2.5;                   // patches that run on into each other become one surface, as long as it takes no
+                                       // more than this many times the control points; 0 = a surface for every patch
+  double memory = 0;                   // bytes it may take; refining stops there. 0 = 4 GB
 };
 
 struct Result {
   TopoDS_Shape shape;
   bool solid = false, valid = false;
-  int faces = 0;
+  int faces = 0;                       // surfaces
+  int patches = 0;                     // patches they were joined from
   Deviation deviation;                 // from the mesh's points to the surface
   double overshoot = 0;                // farthest the surface lies from the mesh, the other way round
-  int control = 0;                     // control points along a patch side, as fitted
+  int control = 0;                     // control points along a patch side, where most
+  std::size_t controlPoints = 0;       // in all
   double worstKink = 0;                // degrees: largest angle between neighbouring patches across a smooth border
+  double kinked = 0;                   // share of the smooth borders with more than one degree
+  int folded = 0;                      // patches that turn back on themselves somewhere
   int planes = 0, cylinders = 0, cones = 0, spheres = 0, tori = 0, freeform = 0;
   std::vector<std::string> notes;      // what did not go well, in plain words
   std::string summary(double tolerance) const;
 };
 
-// Smooth patches over a given network (from layout(), or one the user moved about).
+// Smooth surfaces over a given network (from layout(), or one the user moved about).
 Result fit(const Mesh& m, const Mesh& network, const FitOptions& how, const Progress& progress = {});
 
 struct AutoOptions {
   LayoutOptions layout;
   FitOptions fit;
   int maxPatches = 0;                  // the network is made finer up to this; 0 = as many as it takes
+  // Asked while a first result is being bettered: true ends that, and the best so far is the result.
+  std::function<bool()> enough;
 };
+// What the progress says first once there is a result that `enough` can settle for.
+inline constexpr const char* kBettering = "bettering: ";
 Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progress = {});
 
 // ---- machined parts -----------------------------------------------------------------------------

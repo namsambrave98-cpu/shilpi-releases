@@ -9,8 +9,8 @@
 # Needs: cmake, ninja, zip, nsis, python3, the .NET 8 SDK (DWG helper and Grasshopper plug-in),
 # and for x64 g++-mingw-w64-x86-64-posix.
 # A release carries BIM, which the setup lets the person leave out. Set both of these for that:
-#   BIM_ADDON_ZIP  Shilpi-BIM-win-x64.zip from a "BIM add-on" run (Lapin)
-#   RVT_DIR        the Revit reader for this kind: shilpi-rvt.exe and a licenses/ folder
+#   BIM_ADDON_ZIP  Design-Studio-BIM-win-x64.zip from a "BIM add-on" run (Lapin)
+#   RVT_DIR        the Revit reader for this kind: design-studio-rvt.exe and a licenses/ folder
 # OMIT_SIZE=1 leaves the size out of the update list: copies up to 0.5.1 refuse a list with a size
 # past 128 MB without showing its note.
 # Nothing is uploaded anywhere. docs/handover/BUILD_AND_RELEASE.md says how a release is published.
@@ -31,12 +31,12 @@ opts=(-DCMAKE_BUILD_TYPE=Release -DAKRITI_BUILD_PYTHON=OFF -DAKRITI_BUILD_TESTS=
       -DAKRITI_APP_VERSION="$VERSION" -DOpenCASCADE_DIR="$OCCT_DIR/cmake" -DAKRITI_TEST_LABEL="${TEST_LABEL:-}")
 case $kind in
   x64)
-    list=latest.json; setup=Shilpi-Setup-$VERSION-Intel-AMD.exe; rid=win-x64
+    list=latest.json; setup=Design-Studio-Setup-$VERSION-Intel-AMD.exe; rid=win-x64
     STRIP=x86_64-w64-mingw32-strip; OBJDUMP=x86_64-w64-mingw32-objdump
     opts+=(-DCMAKE_TOOLCHAIN_FILE="$SRC/cmake/toolchains/mingw-w64-x86_64.cmake") ;;
   arm64)
     : "${LLVM_MINGW_ROOT:?}" "${WGPU_DIR:?}"
-    list=latest-surface.json; setup=Shilpi-Setup-$VERSION-Surface.exe; rid=win-arm64
+    list=latest-surface.json; setup=Design-Studio-Setup-$VERSION-Surface.exe; rid=win-arm64
     STRIP=$LLVM_MINGW_ROOT/bin/llvm-strip; OBJDUMP=$LLVM_MINGW_ROOT/bin/llvm-objdump
     opts+=(-DCMAKE_TOOLCHAIN_FILE="$SRC/cmake/toolchains/llvm-mingw-aarch64.cmake"
            -DLLVM_MINGW_ROOT="$LLVM_MINGW_ROOT" -DAKRITI_WGPU_DIR="$WGPU_DIR") ;;
@@ -48,10 +48,10 @@ opts+=(-DAKRITI_UPDATE_URL="$url")
 cmake -S "$SRC" -B "$B" -G Ninja "${opts[@]}"
 ninja -C "$B"
 
-rm -rf "$W"; A=$W/Shilpi; L=$A/share/shilpi/licenses
+rm -rf "$W"; A="$W/Design Studio"; L=$A/share/design-studio/licenses
 cmake --install "$B" --prefix "$A" >/dev/null
 rm -rf "$A/include" "$A/lib"
-mkdir -p "$WORK/tests-$kind" "$L" "$A/share/shilpi/grasshopper"
+mkdir -p "$WORK/tests-$kind" "$L" "$A/share/design-studio/grasshopper"
 cp "$B"/bin/*tests*.exe "$WORK/tests-$kind/" 2>/dev/null || true
 rm -f "$A"/bin/*tests*.exe
 
@@ -60,7 +60,7 @@ dotnet publish "$SRC/tools/dwg" -c Release -r $rid --self-contained -p:PublishSi
   -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -o "$WORK/dwg-$kind"
 # Grasshopper plug-in (any processor).
 dotnet build "$SRC/tools/grasshopper/AkritiLink" -c Release -o "$WORK/gha"
-cp "$WORK/gha/AkritiLink.gha" "$A/share/shilpi/grasshopper/"
+cp "$WORK/gha/AkritiLink.gha" "$A/share/design-studio/grasshopper/"
 
 cp "$SRC"/packaging/windows/licenses/* "$L/"
 cp "$OCCT_DIR/LICENSE_LGPL_21.txt" "$OCCT_DIR/OCCT_LGPL_EXCEPTION.txt" "$L/"
@@ -86,23 +86,23 @@ python3 -I "$SRC/packaging/windows/prune_dlls.py" "$A/bin" "$OBJDUMP"
 for f in "$A"/bin/*.exe "$A"/bin/libTK*.dll "$A"/bin/libstdc++-6.dll; do
   [ -f "$f" ] && $STRIP --strip-unneeded "$f"
 done
-cp "$WORK/dwg-$kind/akriti-dwg.exe" "$A/bin/shilpi-dwg.exe"
+cp "$WORK/dwg-$kind/akriti-dwg.exe" "$A/bin/design-studio-dwg.exe"
 if [ -n "${BIM_ADDON_ZIP:-}" ]; then
   : "${RVT_DIR:?set RVT_DIR to the Revit reader built for this kind}"
   mkdir "$A/bim"
   # Not unzip: it leaves out the engine's modules (see unpack_addon.py, which also checks they are there).
   python3 -I "$SRC/tools/release/unpack_addon.py" "$BIM_ADDON_ZIP" "$A/bim"
   test -f "$A/bim/Lapin/Lapin.exe"
-  cp "$RVT_DIR/shilpi-rvt.exe" "$A/bin/"
-  cp -r "$RVT_DIR/licenses" "$L/shilpi-rvt"
-  cp "$SRC/tools/rvt/NOTICE" "$SRC/tools/rvt/LICENSE-APACHE-2.0" "$L/shilpi-rvt/"
+  cp "$RVT_DIR/design-studio-rvt.exe" "$A/bin/"
+  cp -r "$RVT_DIR/licenses" "$L/design-studio-rvt"
+  cp "$SRC/tools/rvt/NOTICE" "$SRC/tools/rvt/LICENSE-APACHE-2.0" "$L/design-studio-rvt/"
 fi
 note=README-Windows.txt; [ $kind = x64 ] || note=README-Windows-ARM64.txt
 cp "$SRC/packaging/windows/zip/$note" "$A/"
-git -C "$SRC" rev-parse --short HEAD > "$A/share/shilpi/commit.txt"
+git -C "$SRC" rev-parse --short HEAD > "$A/share/design-studio/commit.txt"
 
-mkdir -p "$OUT"; zip=$OUT/Shilpi-windows-$kind.zip
-rm -f "$zip"; (cd "$W" && zip -qr6 "$zip" Shilpi)
+mkdir -p "$OUT"; zip=$OUT/Design-Studio-windows-$kind.zip
+rm -f "$zip"; (cd "$W" && zip -qr6 "$zip" "Design Studio")
 sh "$SRC/packaging/windows/make_setup.sh" "$zip" "$VERSION" "$OUT/$setup"
 if [ -n "$BASE" ]; then
   size="\"size\": $(stat -c %s "$OUT/$setup"),"; [ -z "${OMIT_SIZE:-}" ] || size=
@@ -110,5 +110,5 @@ if [ -n "$BASE" ]; then
     "$VERSION" "$BASE" "$VERSION" "$setup" "$(sha256sum "$OUT/$setup" | cut -d' ' -f1)" "$size" \
     "$(printf %s "${NOTES:-}" | tr -d '\n\r' | sed 's/["\\]/\\&/g')" > "$OUT/$list"
 fi
-(cd "$OUT" && sha256sum Shilpi-windows-*.zip > SHA256SUMS.txt)
+(cd "$OUT" && sha256sum Design-Studio-windows-*.zip > SHA256SUMS.txt)
 echo "done: $OUT"

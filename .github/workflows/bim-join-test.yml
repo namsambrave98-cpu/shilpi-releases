@@ -1,5 +1,5 @@
 # Test copies of the joined BIM plan (feature/bim-join), with the BIM add-on inside. Zips only, on
-# purpose: unzip and run, so the installed, released Shilpi is left as it is. The window title says
+# purpose: unzip and run, so the installed, released Design Studio is left as it is. The window title says
 # "BIM test copy" and they do not look for updates. Nothing is published.
 name: BIM test copies
 
@@ -51,23 +51,23 @@ jobs:
         with:
           path: build/occt8-win
           key: ${{ steps.occt.outputs.cache-primary-key }}
-      - name: Build Shilpi
+      - name: Build Design Studio
         run: OCCT_DIR="$PWD/build/occt8-win" bash tools/release/release.sh x64 "$PWD/out"
       - name: Put the BIM add-on inside
         run: |
-          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
+          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -p '*-BIM-add-on' -D addon
           mkdir -p full test
-          unzip -q out/Shilpi-windows-x64.zip -d full
-          mv full/Shilpi full/Shilpi-BIM-test
-          mkdir full/Shilpi-BIM-test/bim
+          unzip -q out/Design-Studio-windows-x64.zip -d full
+          mv "full/Design Studio" full/Design-Studio-BIM-test
+          mkdir full/Design-Studio-BIM-test/bim
           # Not unzip: it leaves out the engine's modules (see tools/release/unpack_addon.py).
-          python3 -I tools/release/unpack_addon.py addon/Shilpi-BIM-win-x64.zip full/Shilpi-BIM-test/bim
-          test -f full/Shilpi-BIM-test/bim/Lapin/Lapin.exe
-          (cd full && zip -qr6 ../test/Shilpi-BIM-test-Intel-AMD.zip Shilpi-BIM-test)
+          python3 -I tools/release/unpack_addon.py "$(find addon -name '*-BIM-win-x64.zip' | head -1)" full/Design-Studio-BIM-test/bim
+          test -f full/Design-Studio-BIM-test/bim/Lapin/Lapin.exe
+          (cd full && zip -qr6 ../test/Design-Studio-BIM-test-Intel-AMD.zip Design-Studio-BIM-test)
       - uses: actions/upload-artifact@v4
         with:
-          name: Shilpi-BIM-test-Intel-AMD
-          path: test/Shilpi-BIM-test-Intel-AMD.zip
+          name: Design-Studio-BIM-test-Intel-AMD
+          path: test/Design-Studio-BIM-test-Intel-AMD.zip
           compression-level: 0
       - name: Tests under Wine
         continue-on-error: true
@@ -117,7 +117,7 @@ jobs:
       - name: Build Open CASCADE and wgpu
         if: steps.deps.outputs.cache-hit != 'true'
         run: |
-          # the script's later steps build Shilpi itself, which release.sh below does instead
+          # the script's later steps build Design Studio itself, which release.sh below does instead
           sed '/^# 3\. Akriti/,$d' tools/build_windows_arm64.sh > tools/build_windows_arm64_deps.sh
           sh tools/build_windows_arm64_deps.sh "$PWD/build/woa"
           rm tools/build_windows_arm64_deps.sh
@@ -130,21 +130,21 @@ jobs:
             build/woa/occt-install
             build/woa/wgpu-native-woa
           key: ${{ steps.deps.outputs.cache-primary-key }}
-      - name: Build Shilpi
+      - name: Build Design Studio
         run: OCCT_DIR="$PWD/build/woa/occt-install" WGPU_DIR="$PWD/build/woa/wgpu-native-woa" bash tools/release/release.sh arm64 "$PWD/out"
       - name: Put the BIM add-on inside
         run: |
-          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
+          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -p '*-BIM-add-on' -D addon
           mkdir -p full test
-          unzip -q out/Shilpi-windows-arm64.zip -d full
-          mv full/Shilpi full/Shilpi-BIM-test
-          mkdir full/Shilpi-BIM-test/bim
+          unzip -q out/Design-Studio-windows-arm64.zip -d full
+          mv "full/Design Studio" full/Design-Studio-BIM-test
+          mkdir full/Design-Studio-BIM-test/bim
           # Not unzip: it leaves out the engine's modules (see tools/release/unpack_addon.py).
-          python3 -I tools/release/unpack_addon.py addon/Shilpi-BIM-win-x64.zip full/Shilpi-BIM-test/bim
-          test -f full/Shilpi-BIM-test/bim/Lapin/Lapin.exe
-          (cd full && zip -qr6 ../test/Shilpi-BIM-test-Surface.zip Shilpi-BIM-test)
+          python3 -I tools/release/unpack_addon.py "$(find addon -name '*-BIM-win-x64.zip' | head -1)" full/Design-Studio-BIM-test/bim
+          test -f full/Design-Studio-BIM-test/bim/Lapin/Lapin.exe
+          (cd full && zip -qr6 ../test/Design-Studio-BIM-test-Surface.zip Design-Studio-BIM-test)
       - uses: actions/upload-artifact@v4
         with:
-          name: Shilpi-BIM-test-Surface
-          path: test/Shilpi-BIM-test-Surface.zip
+          name: Design-Studio-BIM-test-Surface
+          path: test/Design-Studio-BIM-test-Surface.zip
           compression-level: 0

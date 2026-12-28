@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Shilpi's BIM add-on: Lapin (MIT, github.com/Ciuntuc-BIM-Studio/lapin) at the commit in PIN, with
+# Builds Design Studio's BIM add-on: Lapin (MIT, github.com/Ciuntuc-BIM-Studio/lapin) at the commit in PIN, with
 # the patches here. Windows x64 only, from a Visual Studio x64 environment (.github/workflows/bim-addon.yml).
 #   lapin-addon/build.sh <output folder> [lapin commit]
 set -euo pipefail
@@ -22,9 +22,9 @@ if command -v cygpath >/dev/null; then
 fi
 LAPIN_NO_UPDATER=1 pnpm build:product lapin
 zips=(build/lapin/bundle/nsis/*portable.zip)
-cp "${zips[0]}" "$out/Shilpi-BIM-win-x64.zip"
+cp "${zips[0]}" "$out/Design-Studio-BIM-win-x64.zip"
 # Lapin's licence travels inside the add-on.
 cp LICENSE "$out/LAPIN-LICENSE.txt"
-(cd "$out" && powershell -NoProfile -Command "Compress-Archive -Update -Path LAPIN-LICENSE.txt -DestinationPath Shilpi-BIM-win-x64.zip")
-(cd "$out" && sha256sum Shilpi-BIM-win-x64.zip > Shilpi-BIM-win-x64.zip.sha256)
-echo "Lapin $commit -> $out/Shilpi-BIM-win-x64.zip"
+(cd "$out" && powershell -NoProfile -Command "Compress-Archive -Update -Path LAPIN-LICENSE.txt -DestinationPath Design-Studio-BIM-win-x64.zip")
+(cd "$out" && sha256sum Design-Studio-BIM-win-x64.zip > Design-Studio-BIM-win-x64.zip.sha256)
+echo "Lapin $commit -> $out/Design-Studio-BIM-win-x64.zip"

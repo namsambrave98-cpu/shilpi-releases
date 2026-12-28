@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shilpi BIM Library: the licence list and the pack builder.
+"""Design Studio BIM Library: the licence list and the pack builder.
 
     python3 library/build.py --check                 check every item's author, source and licence
     python3 library/build.py --out dist              also write CREDITS.md
@@ -146,7 +146,7 @@ def check_models(register, config):
 
 
 def credits(register, packs):
-    lines = ["# Shilpi BIM Library: credits", "", "Each pack's items, who made them and on what terms.", ""]
+    lines = ["# Design Studio BIM Library: credits", "", "Each pack's items, who made them and on what terms.", ""]
     for key, source in register["sources"].items():
         used = [(p["title"], sum(1 for i in p["items"] if i.get("source", p.get("source")) == key)) for p in packs]
         used = [(title, n) for title, n in used if n]
@@ -319,9 +319,9 @@ def main(argv=None):
             lapin = Lapin(port=a.port)
             for pack in packs:
                 if pack["kind"] == "profile":
-                    files[f"shilpi-{pack['pack']}.lapinprofiles"] = build_profiles(lapin, pack)
+                    files[f"design-studio-{pack['pack']}.lapinprofiles"] = build_profiles(lapin, pack)
                 else:
-                    files[f"shilpi-{pack['pack']}.lapintypes"] = build_types(lapin, pack)
+                    files[f"design-studio-{pack['pack']}.lapintypes"] = build_types(lapin, pack)
                 print(f"built {pack['pack']}: {len(pack['items'])}")
         if a.models:
             index = models.build(out, pathlib.Path(a.cache))

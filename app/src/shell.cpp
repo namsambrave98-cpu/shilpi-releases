@@ -220,6 +220,8 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("View")) {
+    menuCommand("Push Pull mode", "PushPullMode", pushPulling());
+    ImGui::Separator();
     list({"Pan", "Rotate=RotateView", "Zoom>", "Window=Zoom Window", "Extents=Zoom Extents", "Extents, all views=Zoom All",
           "Selected=Zoom Selected", "Target=Zoom Target", "In=Zoom In", "Out=Zoom Out", "Lens length=ZoomLens", "<", "-",
           "Set view>", "Top=SetView Top", "Bottom=SetView Bottom", "Left=SetView Left", "Right=SetView Right",
@@ -1227,6 +1229,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
 
   std::string prompt = asking_ ? asking_->ask + (asking_->def.empty() ? "" : " <" + asking_->def + ">")
                        : session_.status() == CommandSession::Status::Collecting ? promptText()
+                       : pushPulling()                                           ? ppPrompt()
                                                                                  : "Command";
   if (std::string held = aidsText(); !held.empty() && !asking_) prompt += " [" + held + "]";
   ImGui::AlignTextToFramePadding();

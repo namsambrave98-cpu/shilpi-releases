@@ -2,6 +2,7 @@
 //
 //   .akr   Akriti's own document (JSON with exact B-rep geometry; keeps every component)
 //   .3dm   Rhino files through openNURBS (curves, surfaces, polysurfaces, layers, names, user text)
+//   .skp   SketchUp files, rebuilt as surfaces, solids, curves, blocks and layers (import only)
 //   .step  .stp  .iges  .igs   exchange with other CAD through OpenCASCADE
 //   .stl   mesh export for printing
 //   .dxf   2D curves for laser and CNC cutting (R12, lines, arcs, circles, polylines)
@@ -53,6 +54,7 @@ using DrawingReader = std::function<bool(const std::string& path, draft::MemDb& 
 void setDrawingReader(DrawingReader reader);
 // The model space of a drawing as curves of the model, in mm, on layers of the same names.
 ImportReport importDrawing(Document& doc, const draft::MemDb& db);
+ImportReport importSkp(Document& doc, const std::string& path);
 ImportReport importStep(Document& doc, const std::string& path);
 ImportReport importIges(Document& doc, const std::string& path);
 ImportReport import3dm(Document& doc, const std::string& path);

@@ -7,7 +7,7 @@ index 8af968502..d8b7aaeb8 100644
    version,
    identifier: product.brand?.identifier ?? `ro.ciuntucbimstudio.${id}`,
 -  plugins: { updater: { endpoints: updaterEndpoints(id) } },
-+  // Shilpi's add-on is updated by Shilpi, never by Lapin's own updater, which would replace it with Lapin's build.
++  // Design Studio's add-on is updated by Design Studio, never by Lapin's own updater, which would replace it with Lapin's build.
 +  plugins: { updater: { endpoints: process.env.LAPIN_NO_UPDATER ? [] : updaterEndpoints(id) } },
    // Relative to desktop/src-tauri, with forward slashes: Tauri reads an absolute Windows path ("D:\\a\\…") as a URL with the
    // scheme "d:", embeds nothing and the installed app opens on "File not found".

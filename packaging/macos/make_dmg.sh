@@ -1,5 +1,5 @@
 #!/bin/bash
-# Put a finished macOS build into Shilpi.app and a disk image. Run on a Mac, after
+# Put a finished macOS build into Design Studio.app and a disk image. Run on a Mac, after
 #   cmake --preset macos-arm64 && cmake --build --preset macos-arm64
 # Needs the .NET 8 SDK for the DWG helper. Nothing is uploaded anywhere.
 #
@@ -16,17 +16,17 @@ VERSION=$(sed -n '/^project(/,/)/s/^ *VERSION \([0-9.]*\).*/\1/p' "$SRC/CMakeLis
 VCPKG_LIB=$B/vcpkg_installed/arm64-osx-dynamic/lib
 
 STAGE=$OUT/dmg
-APP=$STAGE/Shilpi.app
+APP="$STAGE/Design Studio.app"
 C=$APP/Contents
 rm -rf "$STAGE"
-mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources/share/shilpi/licenses"
+mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources/share/design-studio/licenses"
 sed "s/@VERSION@/$VERSION/g" "$SRC/packaging/macos/Info.plist.in" > "$C/Info.plist"
 
-cp "$B/bin/shilpi.app/Contents/MacOS/shilpi" "$C/MacOS/"
-cp "$B/bin/shilpi-cli" "$B/bin/shilpi-mcp" "$C/MacOS/"
+cp "$B/bin/design-studio.app/Contents/MacOS/design-studio" "$C/MacOS/"
+cp "$B/bin/design-studio-cli" "$B/bin/design-studio-mcp" "$C/MacOS/"
 
-# Data: the program looks for ../share/shilpi beside its own folder.
-S=$C/Resources/share/shilpi
+# Data: the program looks for ../share/design-studio beside its own folder.
+S=$C/Resources/share/design-studio
 cp "$SRC/LICENSE" "$SRC/THIRD_PARTY_LICENSES.md" "$SRC/README.md" "$S/"
 cp -R "$SRC/examples" "$S/examples"
 cp -R "$SRC/share/words" "$S/words"
@@ -65,7 +65,7 @@ find_lib() {
 }
 deps() { otool -L "$1" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/)' || true; }
 
-todo=("$C/MacOS/shilpi" "$C/MacOS/shilpi-cli" "$C/MacOS/shilpi-mcp")
+todo=("$C/MacOS/design-studio" "$C/MacOS/design-studio-cli" "$C/MacOS/design-studio-mcp")
 i=0
 while [ $i -lt ${#todo[@]} ]; do
   f=${todo[$i]}
@@ -97,26 +97,26 @@ for f in "$C"/Frameworks/*.dylib; do
   relink "$f" "@loader_path"
   codesign --force --sign - "$f"
 done
-for f in shilpi shilpi-cli shilpi-mcp; do
+for f in design-studio design-studio-cli design-studio-mcp; do
   relink "$C/MacOS/$f" "@executable_path/../Frameworks"
 done
 # The main program is signed with the app as a whole, below.
-for f in shilpi-cli shilpi-mcp; do
+for f in design-studio-cli design-studio-mcp; do
   codesign --force --sign - "$C/MacOS/$f"
 done
 
 # DWG helper: one file that needs no .NET on the Mac. It is signed by the .NET SDK; leave it as it is.
 dotnet publish "$SRC/tools/dwg" -c Release -r osx-arm64 --self-contained -p:PublishSingleFile=true \
   -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -o "$B/dwg-publish"
-cp "$B/dwg-publish/akriti-dwg" "$C/MacOS/shilpi-dwg"
+cp "$B/dwg-publish/akriti-dwg" "$C/MacOS/design-studio-dwg"
 
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 
 cp "$SRC/packaging/macos/How to open.txt" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-DMG=$OUT/Shilpi-$VERSION-Mac-AppleSilicon.dmg
+DMG=$OUT/Design-Studio-$VERSION-Mac-AppleSilicon.dmg
 rm -f "$DMG"
-hdiutil create -volname "Shilpi $VERSION" -srcfolder "$STAGE" -format UDZO "$DMG"
+hdiutil create -volname "Design Studio $VERSION" -srcfolder "$STAGE" -format UDZO "$DMG"
 (cd "$OUT" && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256")
 echo "done: $DMG"

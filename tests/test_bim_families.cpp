@@ -69,7 +69,7 @@ TEST_CASE("families: made from solids and curves, edited once, kept in the file"
   REQUIRE(doc.objectCount() == 2);
   for (auto use : doc.objectIds()) CHECK(ak::geom::boundingBox(doc.get(use)->shape).max.z == doctest::Approx(1350));
 
-  const auto file = (std::filesystem::temp_directory_path() / "shilpi-family-test.akr").string();
+  const auto file = (std::filesystem::temp_directory_path() / "design-studio-family-test.akr").string();
   ak::io::saveAkr(doc, file);
   ak::Document back;
   ak::io::importFile(back, file);
@@ -95,7 +95,7 @@ TEST_CASE("families: curves alone make none") {
 TEST_CASE("families: in a real engine's library, placed and updated" * doctest::skip(std::getenv("LAPIN_PORT") == nullptr)) {
   namespace fs = std::filesystem;
   const int port = std::atoi(std::getenv("LAPIN_PORT"));
-  const fs::path dir = fs::temp_directory_path() / "shilpi-family-engine";
+  const fs::path dir = fs::temp_directory_path() / "design-studio-family-engine";
   fs::create_directories(dir);
   auto engine = ak::link::LapinEngine::connect(port, 2000);
   REQUIRE(engine != nullptr);
@@ -117,7 +117,7 @@ TEST_CASE("families: in a real engine's library, placed and updated" * doctest::
     fs::remove(step);
     return sync.engine().exportStep(step);
   };
-  // Everything BIM held at the last solids(), as Shilpi shows it.
+  // Everything BIM held at the last solids(), as Design Studio shows it.
   auto inBim = [&] {
     ak::Document shown;
     ak::bim::showModel(shown, step, {});

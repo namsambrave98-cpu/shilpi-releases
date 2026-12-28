@@ -13,7 +13,9 @@ add_library(akriti_core
   src/reverse_doctor.cpp
   src/reverse_contours.cpp
   src/reverse_auto.cpp
-  src/reverse_layout.cpp
+  src/reverse_quads.cpp
+  src/reverse_skin.cpp
+  src/reverse_solid.cpp
   src/reverse_exact.cpp
   src/reverse_commands.cpp
   src/mesh_commands.cpp
@@ -75,6 +77,8 @@ add_library(akriti_core
   src/document_commands.cpp
   src/object_commands.cpp
   src/solid_edit_commands.cpp
+  src/pushpull.cpp
+  src/io_skp.cpp
   src/selection_commands.cpp
   src/everyday_commands.cpp
   src/cleanup_commands.cpp
@@ -198,7 +202,7 @@ target_link_libraries(akriti_core
   PUBLIC ${AKRITI_OCCT_LIBS} akriti::flags
   PRIVATE nlohmann_json::nlohmann_json)
 find_package(Threads REQUIRED)
-target_link_libraries(akriti_core PRIVATE Threads::Threads)
+target_link_libraries(akriti_core PRIVATE Threads::Threads akriti_skp)
 if(AKRITI_WITH_3DM)
   # openNURBS's bundled zlib calls back into openNURBS for memory, so on GNU-style
   # linkers the two static libraries must be scanned as a group.

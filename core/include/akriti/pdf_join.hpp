@@ -1,5 +1,5 @@
 // Several PDF files as one, page after page: how sheets from 2D, 3D and BIM end up in one file.
-// Made for the PDFs Shilpi and Lapin write (a plain table of objects, no object streams, not
+// Made for the PDFs Design Studio and Lapin write (a plain table of objects, no object streams, not
 // encrypted). Pages are copied as they are, so sizes and line widths stay.
 #pragma once
 

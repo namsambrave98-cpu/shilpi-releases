@@ -6,7 +6,7 @@ add_executable(akriti_tests
   test_geometry.cpp
   test_naming.cpp
   test_commands.cpp test_units.cpp test_open_items.cpp
-  test_cursor.cpp test_tracking.cpp
+  test_cursor.cpp test_tracking.cpp test_pushpull.cpp test_skp.cpp
   test_onefile.cpp
   test_fingers.cpp
   test_ribbon.cpp
@@ -37,7 +37,7 @@ add_executable(akriti_tests
   test_layers.cpp test_layouts.cpp test_pages.cpp
   test_transforms.cpp
   test_flows.cpp
-  test_mesh.cpp test_blocks.cpp test_curves.cpp test_solid_edit.cpp test_shaping.cpp test_wrap.cpp test_light.cpp test_subd.cpp test_more.cpp
+  test_mesh.cpp test_reverse.cpp test_blocks.cpp test_curves.cpp test_solid_edit.cpp test_shaping.cpp test_wrap.cpp test_light.cpp test_subd.cpp test_more.cpp
   test_annotations.cpp test_notes_follow.cpp test_make2d.cpp test_3dm_notes.cpp
   test_draft_geom.cpp test_lose_work.cpp test_curve_faults.cpp test_solid_faults.cpp test_mesh_faults.cpp test_surface_faults.cpp test_selection_faults.cpp test_left_faults.cpp test_high_curves.cpp test_high_surfaces.cpp test_high_solids.cpp test_high_editing.cpp test_high_settings.cpp test_high_mesh.cpp
   test_draft_commands.cpp
@@ -59,7 +59,8 @@ add_executable(akriti_tests
   test_preview_options.cpp
   test_work.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
-target_link_libraries(akriti_tests PRIVATE akriti::core akriti::ai)
+target_link_libraries(akriti_tests PRIVATE akriti::core akriti::ai akriti_skp)
+target_compile_definitions(akriti_tests PRIVATE AKRITI_SKP_SAMPLES="${openskp_SOURCE_DIR}/packages/cpp/tests/fixtures")
 if(TARGET OpenNURBS)
   # Texture mappings are compared with openNURBS's own.
   target_link_libraries(akriti_tests PRIVATE OpenNURBS)

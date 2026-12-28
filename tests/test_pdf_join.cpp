@@ -30,7 +30,7 @@ std::string layoutSheet(double width, double height) {
   return ak::layouts::pdf(doc, {page});
 }
 
-// A PDF put together by hand, laid out unlike Shilpi's own: the size on the page tree, the length
+// A PDF put together by hand, laid out unlike Design Studio's own: the size on the page tree, the length
 // of a stream in an object of its own, a layer, and a line 1.5 wide.
 std::string otherPdf() {
   const std::string lines = "1.5 w 0 0 m 100 100 l S";
@@ -105,7 +105,7 @@ TEST_CASE("BIM sheets from a real engine join with a 2D sheet" * doctest::skip(s
   CHECK(sheets[0].name == "First");
   CHECK(sheets[1].paper == "A2 portrait");
 
-  const std::string folder = (std::filesystem::temp_directory_path() / "shilpi-bim-sheets-test").string();
+  const std::string folder = (std::filesystem::temp_directory_path() / "design-studio-bim-sheets-test").string();
   std::vector<ak::pdf::Part> parts = {{flatSheet(297, 210), "2D"}};
   for (auto& s : sheets) parts.push_back({ak::link::bimSheetPdf(*engine, s.id, folder, ak::link::BimColour::Greys), s.name});
   const auto sizes = ak::pdf::pageSizes(ak::pdf::join(parts));

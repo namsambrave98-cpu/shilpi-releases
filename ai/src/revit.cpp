@@ -24,9 +24,9 @@ namespace {
 namespace fs = std::filesystem;
 
 #if defined(_WIN32)
-constexpr const char* kReader = "shilpi-rvt.exe";
+constexpr const char* kReader = "design-studio-rvt.exe";
 #else
-constexpr const char* kReader = "shilpi-rvt";
+constexpr const char* kReader = "design-studio-rvt";
 #endif
 
 std::string utf8(const fs::path& p) {
@@ -39,7 +39,7 @@ struct Folder {
   fs::path path;
   Folder() {
     std::random_device rd;
-    path = fs::temp_directory_path() / ("shilpi-rvt-" + std::to_string(rd()) + std::to_string(rd()));
+    path = fs::temp_directory_path() / ("design-studio-rvt-" + std::to_string(rd()) + std::to_string(rd()));
     fs::create_directories(path);
   }
   ~Folder() {

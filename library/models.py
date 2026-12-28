@@ -299,7 +299,7 @@ def glb(vertices, triangles):
         primitives.append({"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "material": len(mats) - 1})
     while len(blob) % 4:
         blob.append(0)
-    doc = {"asset": {"version": "2.0", "generator": "Shilpi BIM Library"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+    doc = {"asset": {"version": "2.0", "generator": "Design Studio BIM Library"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
            "meshes": [{"primitives": primitives}], "materials": mats, "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}]}
     head = json.dumps(doc, separators=(",", ":")).encode("utf-8")
     head += b" " * (-len(head) % 4)
@@ -378,7 +378,7 @@ def build(out, cache, config=None, progress=print):
 
 
 def credits(index):
-    lines = ["# Shilpi BIM Library: furniture and fixture models", "", index["changes"],
+    lines = ["# Design Studio BIM Library: furniture and fixture models", "", index["changes"],
              "Models under the Free Art License 1.3 stay under it, converted or not; the originals are at the address given.", "",
              "Licences: CC0-1.0 https://creativecommons.org/publicdomain/zero/1.0/ ; CC-BY-3.0 https://creativecommons.org/licenses/by/3.0/ ;",
              "CC-BY-3.0-US https://creativecommons.org/licenses/by/3.0/us/ ; LAL-1.3 (Free Art License) https://artlibre.org/licence/lal/en/", ""]

@@ -1,5 +1,5 @@
 // Task D (Make BIM element): 3D objects as linked BIM elements. See akriti/link/bim_make.hpp and
-// the plan "Shilpi and BIM: how the modes should work together", sections 3 and 6.
+// the plan "Design Studio and BIM: how the modes should work together", sections 3 and 6.
 #include <akriti/link/bim_make.hpp>
 
 #include <akriti/bim.hpp>
@@ -64,7 +64,7 @@ std::string linkedElement(const Object& o) {
 
 struct Model {
   std::set<std::string> ids;
-  std::vector<std::pair<std::string, json>> linked;  // element id, what Shilpi wrote on it
+  std::vector<std::pair<std::string, json>> linked;  // element id, what Design Studio wrote on it
   struct Floor {
     std::string id;
     double elevation = 0;  // mm
@@ -197,7 +197,7 @@ std::string putShape(LapinEngine& lapin, const Document& doc, const Object& o, s
   json mark{{"object", o.id}, {"hash", fingerprint(doc, o)}};
   const json origin{{"at", {0, 0, 0}}};
   if (id.empty()) {
-    json args{{"ifcClass", cls}, {"body", body}, {"units", "mm"}, {"name", name}, {"owner", "Shilpi"}, {"attrs", {{kLinkAttr, mark}}}};
+    json args{{"ifcClass", cls}, {"body", body}, {"units", "mm"}, {"name", name}, {"owner", "Design Studio"}, {"attrs", {{kLinkAttr, mark}}}};
     if (!floor.empty()) args["storey"] = floor;
     id = execute(lapin, "element.createBody", std::move(args)).value("id", "");
     if (id.empty()) throw std::runtime_error("Lapin made nothing of #" + std::to_string(o.id));
@@ -280,7 +280,7 @@ InputSpec pickObjects() {
   return s;
 }
 
-// After the objects: what Shilpi suggests, with Type and Floor to correct it before Enter.
+// After the objects: what Design Studio suggests, with Type and Floor to correct it before Enter.
 std::optional<InputSpec> askMake(const Answers& a) {
   if (!a.has("objects")) return pickObjects();
   if (a.has("accept")) return std::nullopt;
@@ -297,7 +297,7 @@ std::optional<InputSpec> askMake(const Answers& a) {
   s.choices = {"Accept"};
   s.defaultValue = "Accept";
   s.key = "accept";
-  s.prompt = "Shilpi suggests: " + said + ". Press Enter to make, or set Type and Floor first";
+  s.prompt = "Design Studio suggests: " + said + ". Press Enter to make, or set Type and Floor first";
   s.options = {OptionSpec::list("Type", types, "Auto"), OptionSpec::list("Floor", floors, "Auto")};
   for (auto& o : s.options) o.remember = false;
   s.review = s.window = true;

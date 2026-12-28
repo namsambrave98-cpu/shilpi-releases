@@ -53,7 +53,7 @@ std::string bimUsage(link::LapinEngine& engine, const std::string& command);
 bool bimTake(link::BimSync& sync, Document& doc);
 // The document's BIM model as IFC, written by Lapin.
 void bimExportIfc(const Document& doc, const std::string& path);
-// A BIM model and no BIM objects of Shilpi's own: its IFC is the one Lapin writes.
+// A BIM model and no BIM objects of Design Studio's own: its IFC is the one Lapin writes.
 bool bimOnly(const Document& doc);
 
 }  // namespace ak::ai

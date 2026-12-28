@@ -14,7 +14,7 @@ User ask: Dec 24 "timeline" message (Sketch part only).
 - 2D: DraftUi::shot renders the drawing alone (no crosshair, grips, UCS icon).
 - ViewportRenderer::pictureScale keeps the on-screen grid spacing in enlarged pictures (also affects
   the other users of App::pictureOf, such as copy view picture and save view picture).
-- Grabs are Shilpi's own views, not other programs' windows.
+- Grabs are Design Studio's own views, not other programs' windows.
 
 ## Likely merge points
 app.cpp (frame(), viewport(), host wiring), app.hpp, shell.cpp (screenTabs), draft/ui.cpp (top bar),

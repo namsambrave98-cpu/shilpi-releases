@@ -393,7 +393,7 @@ int bring(Document& doc, const Document::State& from, int id, std::map<int, int>
 int fromFile(Document& doc, const std::string& path, const std::string& name, bool linked) {
   Document other;
   io::importFile(other, path);
-  // A Shilpi file keeps its own unit, and other files arrive in mm: bring the parts to this file's unit,
+  // A Design Studio file keeps its own unit, and other files arrive in mm: bring the parts to this file's unit,
   // at their real size.
   const double fit = unitToMm(other.state().units) / unitToMm(doc.state().units);
   units::change(other, doc.state().units, true);

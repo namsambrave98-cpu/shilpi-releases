@@ -1,4 +1,4 @@
-# Shilpi: handover, start here
+# Design Studio: handover, start here
 
 Date: 25 Dec 2026. Code: main on https://github.com/namsambrave98-cpu/shilpi-releases at bb4e288 (plus this file).
 
@@ -373,7 +373,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Dir and ShowDir: ReverseU, ReverseV and SwapUV work for single surfaces now; arrows to click, colours and a window are missing [Medium] - core/src/modelling_commands.cpp, app/src/view_commands.cpp
 - ShowEdges covers the selected objects or the whole model now; All, Next, Previous, Mark and zooming to one edge are missing [Medium] - app/src/points_edit.cpp
 - CurvatureGraph: one shared scale, Scale and Density now; curves only, without a window or colours [Medium] - app/src/points_edit.cpp
-- Clipboard: units are converted and another Shilpi window can paste; objects cannot go to Rhino, and paste is always in place [Medium] - app/src/cursor_aids.cpp
+- Clipboard: units are converted and another Design Studio window can paste; objects cannot go to Rhino, and paste is always in place [Medium] - app/src/cursor_aids.cpp
 
 ### Medium
 

@@ -524,7 +524,7 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
       const bool upright = edge == Edge::Left || edge == Edge::Right;
       // The named layout: the ribbon at the top and names on the left; what the user docks elsewhere is as in the classic one.
       const bool ribboned = l.named && edge == Edge::Top, column = l.named && edge == Edge::Left;
-      const float thick = ribboned ? strip + 104 * u : column ? l.side * u : upright ? 2 * std::min(b, 32 * u) + 10 * u : strip + b + 8 * u;
+      const float thick = ribboned ? strip + 104 * u : column ? (pushPulling() ? std::max(l.side, 134.f) : l.side) * u : upright ? 2 * std::min(b, 32 * u) + 10 * u : strip + b + 8 * u;
       ImVec2 pos, size;
       if (edge == Edge::Top) pos = {at.x, at.y}, size = {at.z - at.x, thick}, at.y += thick;
       else if (edge == Edge::Bottom) at.w -= thick, pos = {at.x, at.w}, size = {at.z - at.x, thick};
@@ -580,7 +580,8 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
         const float room = pos.y + size.y - y - 4 * u, most = std::min(b, 32 * u);
         const float fit = rows ? std::clamp((room - gaps * 7 * u) / rows, 25 * u, most) : most;
         ImGui::SetCursorScreenPos({pos.x + 5 * u, y});
-        if (column) namedSide(seen, {pos.x, y}, {size.x, pos.y + size.y - y});
+        if (pushPulling() && edge == Edge::Left) ppPanel({pos.x, y}, {size.x, pos.y + size.y - y});
+        else if (column) namedSide(seen, {pos.x, y}, {size.x, pos.y + size.y - y});
         else barButtons(seen, {size.x - 10 * u, room}, fit, true);
       }
       ImGui::End();

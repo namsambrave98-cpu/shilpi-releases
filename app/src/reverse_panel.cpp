@@ -1,6 +1,8 @@
 // The Reverse engineering window.
 #include "reverse_panel.hpp"
 
+#include "free_memory.hpp"
+
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
@@ -9,6 +11,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace ak::app {
@@ -21,13 +24,13 @@ std::string number(double v) {
 }
 
 // A whole number that is worked out unless "Auto" is unticked.
-void autoInt(const char* label, const char* tip, bool& automatic, int& value, int estimate, int least, int most) {
+void autoInt(const char* label, const char* tip, bool& automatic, int& value, int estimate, int least) {
   ImGui::PushID(label);
   if (automatic) value = estimate;
   ImGui::BeginDisabled(automatic);
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
   ImGui::InputInt("##v", &value, 0, 0);
-  value = std::clamp(value, least, most);
+  value = std::max(value, least);
   ImGui::EndDisabled();
   ImGui::SameLine();
   ImGui::Checkbox("Auto", &automatic);
@@ -37,13 +40,31 @@ void autoInt(const char* label, const char* tip, bool& automatic, int& value, in
   ImGui::PopID();
 }
 
+// A stage's heading, with what has come of it so far at the right.
+bool stage(const char* label, const std::string& state, bool openAtFirst = false) {
+  const bool open = ImGui::CollapsingHeader(label, openAtFirst ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+  if (!state.empty()) {
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const float wide = ImGui::CalcTextSize(state.c_str()).x, pad = ImGui::GetStyle().FramePadding.x;
+    if (b.x - a.x > wide + ImGui::CalcTextSize(label).x + 6 * pad + ImGui::GetFontSize())
+      ImGui::GetWindowDrawList()->AddText({b.x - wide - 2 * pad, a.y + ImGui::GetStyle().FramePadding.y}, ImGui::GetColorU32(ImGuiCol_Text, 0.65f), state.c_str());
+  }
+  return open;
+}
+
+std::string counted(std::size_t n, const char* one, const char* more) {
+  std::string s = std::to_string(n);
+  for (int i = int(s.size()) - 3; i > 0; i -= 3) s.insert(std::size_t(i), ",");
+  return s + " " + (n == 1 ? one : more);
+}
+
 // The stages that lay patches need a sound mesh: a faulty one is mended first, on a copy, so that
 // the model's own mesh stays as it is. The same mesh is always mended the same way.
 MeshPtr sound(const MeshPtr& m, const reverse::Progress& p) {
   p("checking the mesh");
   if (reverse::examine(*m).problems() == 0) return m;
   p("mending a copy of the mesh");
-  return std::make_shared<const Mesh>(reverse::repair(*m, {}, nullptr));
+  return std::make_shared<const Mesh>(reverse::repair(*m, reverse::beforeSurfaces(*m), nullptr));
 }
 
 }  // namespace
@@ -72,7 +93,7 @@ void ReversePanel::documentReplaced() {
   stop();
   mesh_ = net_ = gridId_ = surfaces_ = 0;
   estimated_ = false;
-  say_.clear();
+  say_.clear(), checked_.clear(), headline_.clear(), detail_.clear();
 }
 
 bool ReversePanel::command(const std::string& line) {
@@ -103,15 +124,18 @@ void ReversePanel::useSelection() {
       net_ = id;
       continue;
     }
-    if (id != mesh_) mesh_ = id, net_ = 0, estimated_ = false;
+    if (id != mesh_) mesh_ = id, net_ = gridId_ = surfaces_ = 0, estimated_ = false, say_.clear(), checked_.clear(), headline_.clear(), detail_.clear();
     break;
   }
   if (mesh() && !estimated_) refresh();
 }
 
+double ReversePanel::room() const { return free_ > 0 ? free_ * 0.6 : 4e9; }
+
 void ReversePanel::refresh() {
   const MeshPtr m = mesh();
   if (!m || job_) return;
+  free_ = freeMemory();
   const double tol = autoTolerance_ ? 0 : tolerance_;
   const double fold = foldAngle_;
   start("Estimating", [this, m, tol, fold](const reverse::Progress&) -> Apply {
@@ -125,6 +149,7 @@ void ReversePanel::refresh() {
 
 void ReversePanel::start(const std::string& stage, Work work) {
   if (job_) return;
+  free_ = freeMemory();
   stage_ = stage;
   job_ = std::make_unique<Job>();
   Job* j = job_.get();
@@ -132,6 +157,7 @@ void ReversePanel::start(const std::string& stage, Work work) {
     try {
       auto apply = work([j](const std::string& s) {
         if (j->cancel) throw GeometryError("cancelled");
+        if (s.empty()) return;
         std::lock_guard<std::mutex> g(j->lock);
         j->progress = s;
       });
@@ -203,13 +229,85 @@ void ReversePanel::addSurfaces(ObjectId from, const reverse::Result& r, const st
   if (net_) hide(net_);
   if (gridId_) hide(gridId_);
   doc_.clearSelection();  // no gumball left standing on what is now hidden
-  say_ = r.summary(tolerance);
-  print_(say_);
+  say_.clear();
+  detail_ = r.summary(tolerance);
+  char share[16];
+  std::snprintf(share, sizeof share, "%.4g", std::floor(r.deviation.within * 1e4) / 100);
+  headline_ = counted(std::size_t(r.faces), "surface", "surfaces") + (r.solid ? ", one closed solid" : ", open") + "\n" + share + "% of the mesh within " + number(tolerance) + " mm, farthest " + number(std::max(r.deviation.max, r.overshoot)) + " mm";
+  for (auto& n : r.notes) headline_ += "\nNote: " + n;
+  print_(detail_);
 }
 
 void ReversePanel::frame(float scale) {
   take();
   if (open_) window(scale);
+}
+
+void ReversePanel::running(float s) {
+  std::string now;
+  {
+    std::lock_guard<std::mutex> g(job_->lock);
+    now = job_->progress;
+  }
+  // once there is a first result, a long job may be told that it will do
+  const std::string bettering = reverse::kBettering;
+  const bool some = enough_ && now.compare(0, bettering.size(), bettering) == 0;
+  if (some) now = "First result ready, making it better: " + now.substr(bettering.size());
+  const int seconds = int(std::chrono::duration<double>(std::chrono::steady_clock::now() - job_->since).count());
+  char label[96];
+  std::snprintf(label, sizeof label, "%s  %d:%02d", stage_.c_str(), seconds / 60, seconds % 60);
+  ImGui::ProgressBar(-0.6f * float(ImGui::GetTime()), {-1, 24 * s}, label);
+  ImGui::TextWrapped("%s", now.empty() ? "Working..." : now.c_str());
+  if (some) {
+    ImGui::BeginDisabled(*enough_ || job_->cancel);
+    if (ImGui::Button(*enough_ ? "Finishing..." : "Use the best so far")) *enough_ = true;
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+  }
+  ImGui::BeginDisabled(job_->cancel);
+  if (ImGui::Button(job_->cancel ? "Stopping..." : "Cancel")) job_->cancel = true;
+  ImGui::EndDisabled();
+}
+
+void ReversePanel::outcome() {
+  if (!headline_.empty() && doc_.get(surfaces_)) {
+    ImGui::TextWrapped("%s", headline_.c_str());
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", detail_.c_str());
+    const MeshPtr m = mesh();
+    if (ImGui::Button("Deviation colours") && m) colours(m);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shows on the mesh how far the surfaces lie from it, everywhere.");
+    ImGui::SameLine();
+    if (ImGui::Button("Export STEP...")) {
+      show(surfaces_);
+      doc_.selectOnly({surfaces_});
+      run_("Export");
+    }
+  }
+  if (!say_.empty()) ImGui::TextWrapped("%s", say_.c_str());
+}
+
+void ReversePanel::colours(const MeshPtr& m) {
+  const TopoDS_Shape made = doc_.get(surfaces_)->shape;
+  const ObjectId of = surfaces_;
+  const double tol = tolerance_ > 0 ? tolerance_ : estimate_.tolerance;
+  start("Deviation", [this, m, made, of, tol](const reverse::Progress& p) -> Apply {
+    p("measuring");
+    std::vector<double> at;
+    const auto d = reverse::deviation(*m, made, tol, &at);
+    return [this, bands = reverse::deviationBands(*m, at, tol), of, text = d.describe(tol)] {
+      Transaction tx(doc_, "Deviation colours");
+      for (auto& band : bands) {
+        const ObjectId shown = addMesh(band.mesh, band.name, "Deviation", {160, 160, 160});
+        Object copy = *doc_.get(shown);
+        copy.color = band.color;
+        copy.userText["Deviation"] = band.name;  // shown without the mesh's wires over it
+        doc_.replace(shown, copy);
+      }
+      hide(of);
+      say_ = text + ". Blue to green is well within, yellow is near the limit, orange and red are over.";
+      print_(say_);
+    };
+  });
 }
 
 void ReversePanel::window(float s) {
@@ -249,34 +347,48 @@ void ReversePanel::window(float s) {
     const double tol = tolerance_ > 0 ? tolerance_ : estimate_.tolerance;
     const double fold = foldAngle_;
 
-    if (ImGui::Button("Auto surface: all stages", {-1, 30 * s})) {
-      reverse::AutoOptions o;
-      o.fit.tolerance = tol;
-      o.fit.foldAngle = o.layout.foldAngle = fold;
-      o.fit.fairness = tension_;
-      o.fit.adaptive = method_ == 0;
-      o.fit.control = autoControl_ ? 0 : control_;
-      o.fit.maxControl = mostControl_;
-      o.fit.outliers = outliers_;
-      o.fit.tangent = continuity_ == 0;
-      o.fit.resolution = useGrid_ && !autoGrid_ ? grid_ : 0;
-      o.layout.patches = autoPatches_ ? 0 : patches_;
-      o.maxPatches = mostPatches_;
-      const ObjectId from = mesh_;
-      const std::string tag = nextTag("reverse");
-      net_ = 0;
-      start("Auto surface", [this, m, o, from, tag](const reverse::Progress& p) -> Apply {
-        const auto r = reverse::autoSurface(*sound(m, p), o, p);
-        const auto names = nameFresh(r.shape, tag);
-        return [this, r, from, tag, names, t = o.fit.tolerance] { addSurfaces(from, r, tag, names, t); };
-      });
+    if (job_) {
+      ImGui::EndDisabled();
+      running(s);
+      ImGui::BeginDisabled();
+    } else {
+      if (ImGui::Button("Auto surface: all stages", {-1, 30 * s})) {
+        reverse::AutoOptions o;
+        o.fit.tolerance = tol;
+        o.fit.foldAngle = o.layout.foldAngle = fold;
+        o.fit.fairness = tension_;
+        o.fit.adaptive = method_ == 0;
+        o.fit.control = autoControl_ ? 0 : control_;
+        o.fit.maxControl = mostControl_;
+        o.fit.outliers = outliers_;
+        o.fit.tangent = continuity_ == 0;
+        o.fit.join = join_ ? grow_ : 0;
+        o.fit.memory = room();
+        o.layout.follow = follow_;
+        o.layout.patches = autoPatches_ ? 0 : patches_;
+        o.maxPatches = mostPatches_;
+        enough_ = std::make_shared<std::atomic<bool>>(false);
+        o.enough = [e = enough_] { return e->load(); };
+        const ObjectId from = mesh_;
+        const std::string tag = nextTag("reverse");
+        net_ = 0;
+        start("Auto surface", [this, m, o, from, tag](const reverse::Progress& p) -> Apply {
+          const auto r = reverse::autoSurface(*sound(m, p), o, p);
+          const auto names = nameFresh(r.shape, tag);
+          return [this, r, from, tag, names, t = o.fit.tolerance] { addSurfaces(from, r, tag, names, t); };
+        });
+      }
+      if (m && estimated_) {
+        const double needs = reverse::memoryFor(estimate_.triangles, autoPatches_ ? estimate_.patches : patches_, autoControl_ ? estimate_.control : control_);
+        ImGui::TextDisabled("Starts with about %d patches, needs about %s MB", autoPatches_ ? estimate_.patches : patches_, number(std::ceil(needs / 1e6)).c_str());
+        if (needs > room()) ImGui::TextColored({0.9f, 0.55f, 0.15f, 1}, "That is more than this computer has to spare (%s MB).\nUse fewer patches or control points, or a larger tolerance.", number(std::floor(room() / 1e6)).c_str());
+      }
+      outcome();
     }
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
-    ImGui::InputInt("Most patches (0 = no limit)", &mostPatches_, 0, 0);
-    mostPatches_ = std::max(mostPatches_, 0);
 
+    ImGui::SeparatorText("Stage by stage");
     // ---- the stages
-    if (ImGui::CollapsingHeader("1  Mesh doctor", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (stage("1  Mesh doctor", checked_)) {
       const bool check = ImGui::Button("Check");
       ImGui::SameLine();
       const bool mend = ImGui::Button("Repair");
@@ -286,10 +398,10 @@ void ReversePanel::window(float s) {
           p("examining the mesh");
           const auto before = reverse::examine(*m);
           std::string report = before.describe();
-          if (!mend || before.problems() == 0) return [this, report] { say_ = report, print_(report); };
+          if (!mend || before.problems() == 0) return [this, report, sick = before.problems()] { say_ = report, checked_ = sick ? "needs repair" : "sound", print_(report); };
           p("repairing");
           std::string done;
-          Mesh fixed = reverse::repair(*m, {}, &done);
+          Mesh fixed = reverse::repair(*m, reverse::beforeSurfaces(*m), &done);
           report = "Mended: " + done + "\nAfter: " + reverse::examine(fixed).describe();
           return [this, id, report, fixed] {
             auto o = doc_.get(id);
@@ -300,12 +412,12 @@ void ReversePanel::window(float s) {
             copy.names = nameFresh(copy.shape, nextTag("reverse"));
             doc_.replace(id, copy);
             estimated_ = false;
-            say_ = report, print_(report);
+            say_ = report, checked_ = "repaired", print_(report);
           };
         });
       }
     }
-    if (ImGui::CollapsingHeader("2  Contour lines")) {
+    if (stage("2  Contour lines", "")) {
       float f = float(foldAngle_), k = float(sensitivity_);
       ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
       if (ImGui::SliderFloat("Sharp edge above", &f, 5, 90, "%.0f deg")) foldAngle_ = f;
@@ -314,13 +426,22 @@ void ReversePanel::window(float s) {
       if (ImGui::Button("Detect contours"))
         show(mesh_), run_("DetectContours #" + std::to_string(mesh_) + " FoldAngle=" + number(foldAngle_) + " Sensitivity=" + number(sensitivity_) + " Enter");
     }
-    if (ImGui::CollapsingHeader("3  Patches", ImGuiTreeNodeFlags_DefaultOpen)) {
-      autoInt("Patch count", "How many four-sided patches to lay. Auto takes it from the tolerance.", autoPatches_, patches_, estimate_.patches, 12, 4000000);
+    if (const MeshPtr n = network(); stage("3  Patches", n ? counted(n->f.size(), "patch", "patches") : "", true)) {
+      autoInt("Patch count", "How many four-sided patches to lay. Auto takes it from the tolerance.", autoPatches_, patches_, estimate_.patches, 6);
+      float follow = float(follow_);
+      ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
+      if (ImGui::SliderFloat("Smaller where it bends", &follow, 0, 1, "%.2f")) follow_ = follow;
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = all patches of one size, the smoothest flow.\n1 = small patches in tight places, large ones where it is flat.");
+      ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
+      ImGui::InputInt("Most patches (0 = no limit)", &mostPatches_, 0, 0);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Auto surface adds patches where the form asks for them, up to this many.");
+      mostPatches_ = std::max(mostPatches_, 0);
       if (ImGui::Button("Construct patches")) {
         reverse::LayoutOptions o;
         o.patches = patches_;
         o.tolerance = tol;
         o.foldAngle = fold;
+        o.follow = follow_;
         start("Construct patches", [this, m, o](const reverse::Progress& p) -> Apply {
           Mesh net = reverse::layout(*sound(m, p), o, p);
           return [this, net] {
@@ -333,9 +454,8 @@ void ReversePanel::window(float s) {
         });
       }
     }
-    if (ImGui::CollapsingHeader("4  Grids")) {
-      autoInt("Grid per patch", "Grid points along each patch side.", autoGrid_, grid_, estimate_.resolution, 4, 64);
-      ImGui::Checkbox("Fit to the grid only (smoother, faster)", &useGrid_);
+    if (stage("4  Grids", doc_.get(gridId_) ? "laid" : "")) {
+      autoInt("Grid per patch", "Grid points along each patch side.", autoGrid_, grid_, estimate_.resolution, 2);
       ImGui::BeginDisabled(!network());
       if (ImGui::Button("Construct grids")) {
         const MeshPtr n = network();
@@ -353,14 +473,15 @@ void ReversePanel::window(float s) {
       }
       ImGui::EndDisabled();
     }
-    if (ImGui::CollapsingHeader("5  Fit surfaces", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (auto made = doc_.get(surfaces_); stage("5  Fit surfaces", made ? "done" : "", true)) {
       ImGui::RadioButton("Adaptive", &method_, 0);
       ImGui::SameLine();
       ImGui::RadioButton("Constant", &method_, 1);
-      autoInt("Control points", "Control points along each patch side (adaptive starts here).", autoControl_, control_, estimate_.control, 4, 18);
+      autoInt("Control points", "Control points along each patch side (adaptive starts here).", autoControl_, control_, estimate_.control, 4);
       ImGui::BeginDisabled(method_ != 0);
       ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
-      ImGui::SliderInt("Most control points", &mostControl_, 4, 18);
+      ImGui::InputInt("Most control points (0 = no limit)", &mostControl_, 0, 0);
+      mostControl_ = mostControl_ <= 0 ? 0 : std::max(mostControl_, 4);
       ImGui::EndDisabled();
       float stray = float(outliers_);
       ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
@@ -369,6 +490,8 @@ void ReversePanel::window(float s) {
       float t = float(tension_);
       ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
       if (ImGui::SliderFloat("Surface tension", &t, 0.05f, 4, "%.2f", ImGuiSliderFlags_Logarithmic)) tension_ = t;
+      ImGui::Checkbox("Join patches into few surfaces", &join_);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Patches that run on into each other become one surface. The form stays exactly the same.");
       ImGui::RadioButton("Tangent (G1)", &continuity_, 0);
       ImGui::SameLine();
       ImGui::RadioButton("Position only (G0)", &continuity_, 1);
@@ -383,7 +506,8 @@ void ReversePanel::window(float s) {
         o.maxControl = mostControl_;
         o.outliers = outliers_;
         o.tangent = continuity_ == 0;
-        o.resolution = useGrid_ ? grid_ : 0;
+        o.join = join_ ? grow_ : 0;
+        o.memory = room();
         const MeshPtr n = network();
         const ObjectId from = mesh_;
         const std::string tag = nextTag("reverse");
@@ -395,54 +519,7 @@ void ReversePanel::window(float s) {
       }
       ImGui::EndDisabled();
     }
-    if (ImGui::CollapsingHeader("6  Check and export")) {
-      ImGui::BeginDisabled(!doc_.get(surfaces_));
-      if (ImGui::Button("Deviation colours")) {
-        const TopoDS_Shape made = doc_.get(surfaces_)->shape;
-        const ObjectId of = surfaces_;
-        start("Deviation", [this, m, made, of, tol](const reverse::Progress& p) -> Apply {
-          p("measuring");
-          std::vector<double> at;
-          const auto d = reverse::deviation(*m, made, tol, &at);
-          return [this, bands = reverse::deviationBands(*m, at, tol), of, text = d.describe(tol)] {
-            Transaction tx(doc_, "Deviation colours");
-            for (auto& band : bands) {
-              const ObjectId shown = addMesh(band.mesh, band.name, "Deviation", {160, 160, 160});
-              Object copy = *doc_.get(shown);
-              copy.color = band.color;
-              copy.userText["Deviation"] = band.name;  // shown without the mesh's wires over it
-              doc_.replace(shown, copy);
-            }
-            hide(of);
-            say_ = text + ". Blue to green is well within, yellow is near the limit, orange and red are over.";
-            print_(say_);
-          };
-        });
-      }
-      ImGui::SameLine();
-      if (ImGui::Button("Export STEP...")) {
-        show(surfaces_);
-        doc_.selectOnly({surfaces_});
-        run_("Export");
-      }
-      ImGui::EndDisabled();
-    }
     ImGui::EndDisabled();
-
-    // ---- what is going on
-    if (job_) {
-      std::string now;
-      {
-        std::lock_guard<std::mutex> g(job_->lock);
-        now = job_->progress;
-      }
-      ImGui::Separator();
-      ImGui::TextWrapped("%s: %s", stage_.c_str(), now.empty() ? "working..." : now.c_str());
-      if (ImGui::Button(job_->cancel ? "Stopping..." : "Cancel")) job_->cancel = true;
-    } else if (!say_.empty()) {
-      ImGui::Separator();
-      ImGui::TextWrapped("%s", say_.c_str());
-    }
   }
   ImGui::End();
   ImGui::PopStyleVar();

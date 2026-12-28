@@ -1,5 +1,5 @@
 // Contour lines: the folds of a mesh, and the crests where it bends most (its rounded edges).
-#include "reverse_common.hpp"
+#include "reverse_quads.hpp"
 
 #include <set>
 
@@ -50,7 +50,14 @@ Contours contours(const Mesh& m, double foldAngle, double sensitivity) {
   const Edges e(s);
   BBox box;
   for (auto& p : s.v) box.add(p);
-  std::vector<std::pair<int, int>> folds;
+  // the same lines that the patches will end on
+  double all = 0;
+  for (int f = 0; f < int(s.t.size()); ++f) all += triArea(s, f);
+  const Folds folds = findFolds(s, foldAngle, 2 * std::sqrt(all / 400));
+  for (std::size_t i = 0; i < folds.piece.size(); ++i) {
+    if (i == 0 || folds.piece[i].line != folds.piece[i - 1].line) out.edges.push_back({s.v[size_t(folds.piece[i].a)]});
+    out.edges.back().push_back(s.v[size_t(folds.piece[i].b)]);
+  }
   std::vector<Sym3> bend(s.v.size());
   std::vector<double> area(s.v.size(), 0), turn(s.v.size(), 0);
   std::vector<char> onFold(s.v.size(), 0);
@@ -63,12 +70,12 @@ Contours contours(const Mesh& m, double foldAngle, double sensitivity) {
     const double len = along.length();
     mean += len / double(e.at.size());
     if (use.size() != 2) {
-      folds.push_back({a, b}), onFold[size_t(a)] = onFold[size_t(b)] = 1;
+      onFold[size_t(a)] = onFold[size_t(b)] = 1;
       continue;
     }
     const Vec3 n0 = triNormal(s, use[0]), n1 = triNormal(s, use[1]);
     const double angle = angleBetween(n0, n1);
-    if (angle > foldAngle) folds.push_back({a, b}), onFold[size_t(a)] = onFold[size_t(b)] = 1;
+    if (angle > foldAngle) onFold[size_t(a)] = onFold[size_t(b)] = 1;
     // convex edges count positive
     const double sign = n0.dot(triCentre(s, use[1]) - triCentre(s, use[0])) < 0 ? 1 : -1;
     for (int v : {a, b}) {
@@ -78,7 +85,6 @@ Contours contours(const Mesh& m, double foldAngle, double sensitivity) {
   }
   for (int f = 0; f < int(s.t.size()); ++f)
     for (int k : s.t[size_t(f)]) area[size_t(k)] += triArea(s, f) / 3;
-  out.edges = chains(s, folds, mean * 2);
   // Crests: spread the bending a little, then keep the points that bend more than their neighbours
   // across the bend.
   std::vector<Sym3> t = bend;

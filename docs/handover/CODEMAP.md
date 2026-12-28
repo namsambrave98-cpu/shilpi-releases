@@ -7,8 +7,8 @@ core/    headless: document, commands, geometry, formats          (library akrit
 render/  WebGPU renderer, ray tracer (raytrace.cpp), sculpt layer
 app/     desktop window: screens, panels, input
 ai/      tools for AI apps and the AI tab, headless runner, updates
-mcp/     shilpi-mcp (+ "Shilpi for Claude.mcpb")
-cli/     shilpi-cli
+mcp/     design-studio-mcp (+ "Design Studio for Claude.mcpb")
+cli/     design-studio-cli
 link/    Grasshopper link (loopback connection)
 python/  embedded Python module (not in the Windows builds)
 tests/   doctest unit tests

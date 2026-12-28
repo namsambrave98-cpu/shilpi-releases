@@ -27,7 +27,7 @@ struct Storey {
 // Brings what shows the BIM model up to date with the solids of `stepPath` (empty: none) on layer
 // "BIM": an element that is as it was keeps its objects, only what changed is replaced. For each
 // storey a plan cut 1200 mm above its floor, drawn at the floor, goes on layer "BIM plan::<storey>"
-// (only the lowest storey's is left on). The storeys are added to Shilpi's levels. An object that
+// (only the lowest storey's is left on). The storeys are added to Design Studio's levels. An object that
 // was sent to BIM and is on show is not shown a second time. Returns the number of solids that show
 // the model. One undo step.
 int showModel(Document& doc, const std::string& stepPath, const std::vector<Storey>& storeys);

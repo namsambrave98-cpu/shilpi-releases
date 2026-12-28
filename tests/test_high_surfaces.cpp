@@ -328,7 +328,7 @@ TEST_CASE("Dir turns a surface's directions round") {
 }
 
 TEST_CASE("Inserting a file made in another unit keeps its real size") {
-  const std::string file = (std::filesystem::temp_directory_path() / "shilpi-unit-part.akr").string();
+  const std::string file = (std::filesystem::temp_directory_path() / "design-studio-unit-part.akr").string();
   {
     Document part;  // millimetres
     run(part, "Box 0,0 1000,500 200");

@@ -1,6 +1,6 @@
 (Notes on what was seen on screen in the installed program. Later correction: the Priority list is Highest, High, Normal, Low, Lowest; sheet DXF import uses the same CAD File Importer.)
 
-# Solid Edge 2D Nesting: UI reference for Shilpi's nesting screen
+# Solid Edge 2D Nesting: UI reference for Design Studio's nesting screen
 
 Studied 2026-12-24 on this PC. Version 2310 (build 224.00.00.6 x64), engine 3.6.2, .NET ribbon app, project files `.nfb`.
 Screenshots are in `solidedge_nesting\`. Items marked (help) come from the program's help file and were not seen on screen.

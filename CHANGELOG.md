@@ -1,6 +1,12 @@
 # Changes
 
 ## Next
+- Sculpt: has its own tab and screen: brush families with new icons down the left, the brush and mesh tools along the
+  top, and the sculpt panel on the whole right side. F and Shift+F drag the size and strength; Shift+W shows the faces.
+  `SculptNewScreen` goes back to the screen before.
+- Sculpt: hiding, polygroups, creases and more masking; walls, offsets, hole filling, weld, mirror and split.
+- Sculpt: ten new brushes, falloff curves, auto-masks and saved brushes.
+- Sculpt: whole-form tools (smooth, inflate, bend, twist and more), a move gizmo, a morph target, layers and projection.
 - Sculpt: DynaMesh keeps sharp edges, creases and open rims exactly where they are, goes to resolution 4096, and closes
   holes only when *Close holes* is on. *Extra detail* adds smaller faces where they are needed.
 - Sculpt: subdivision levels. Divide (Ctrl+D) adds one, D and Shift+D go up and down, and fine detail follows changes
@@ -8,6 +14,21 @@
 - Sculpt: offset keeps sharp edges sharp and always comes out watertight. Large meshes take about half the memory.
 - Added (Windows): the BIM library has a panel in the BIM screen (Library...). Search it or open a category, choose an
   item and press Place: it goes into the project and a click in the view puts it down. Only that item goes in.
+- Added: a **Push Pull** tab in Model 3D, a way of modelling like SketchUp's: one-key tools in the left panel, closed
+  outlines become surfaces and closed faces solids, Push/Pull, Offset, Follow Me, typed sizes, locking snaps.
+- Added: SketchUp `.skp` files open and import, rebuilt as surfaces, solids, true curves and round shapes, blocks,
+  groups, layers, materials with their pictures, named views, clipping planes, guides and notes.
+- Renamed: the program is now Design Studio (it was Shilpi). The programs are `design-studio`, `design-studio-cli` and
+  `design-studio-mcp`. Updating or running the new setup takes over an installed Shilpi: settings, shortcuts, file
+  types and AI app connections carry over, and drawings open as before. Scripts that call `shilpi-cli` need the new
+  name, and a taskbar pin needs pinning again. Earlier entries below use the name of their time.
+- Added (Windows): the BIM library's items are in BIM's own lists. Its wall, floor, door, window and other types and
+  steel sections show in each tool's type list; its furniture shows in the furniture lists and the Place catalogue, and
+  one comes into the project when picked. Library... is for download, update and removal.
+- Changed: mesh to STEP (Reverse engineering window, `AutoSurface`, `ConstructPatches`, `FitSurfaces`) is rebuilt. Patches
+  follow the edges and the flow of the form, one smooth skin is fitted over all of them, and patches that run on into
+  each other are joined into few surfaces. There is no limit on patches or control points; the window shows the memory a
+  mesh will take and warns when that is too much. While a first result is being bettered, "Use the best so far" takes it.
 - Fixed: a file inserted as a block or as objects keeps its real size when its unit is not the model's.
 - Added: `SplitFace` with `Isocurve` cuts one face along its own U or V lines through picked points.
 - Added: `FilletSrf` and `ChamferSrf` with `Join=Yes` give one joined surface.

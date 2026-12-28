@@ -1,4 +1,4 @@
-// shilpi-cli serve: one file with no window that takes tool calls, a line each, on standard
+// design-studio-cli serve: one file with no window that takes tool calls, a line each, on standard
 // input and answers them on standard output. The same messages as the open window's connection.
 // It is what a headless slot runs, and any script or program can drive it too.
 //

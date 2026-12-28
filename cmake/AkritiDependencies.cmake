@@ -87,6 +87,44 @@ if(AKRITI_WITH_3DM)
   set(BUILD_TESTING ${_akriti_saved_testing})
 endif()
 
+# --- OpenSKP (MIT) for SketchUp .skp files, with miniz (MIT) for the zip inside them. --------
+# Its reader is built here as a library of our own: its own build file also makes exporters we don't
+# need and fetches more libraries for them. The writer (create.cpp) is only used by the tests.
+FetchContent_Declare(openskp
+  GIT_REPOSITORY https://github.com/iamahsanmehmood/openskp.git
+  GIT_TAG        dbaf1b1aea0a63c32a79bb1e37902e4e3b2515ed
+  SOURCE_SUBDIR  akriti-do-not-build)
+FetchContent_Declare(skp_miniz
+  GIT_REPOSITORY https://github.com/richgel999/miniz.git
+  GIT_TAG        77d0dce8627735138c51770d1799a1ef48f2117d
+  SOURCE_SUBDIR  akriti-do-not-build)
+FetchContent_MakeAvailable(openskp skp_miniz)
+set(_skp "${openskp_SOURCE_DIR}/packages/cpp")
+set(_skp_gen "${CMAKE_BINARY_DIR}/_deps/openskp-gen")
+file(WRITE "${_skp_gen}/openskp/export.hpp.in" "#pragma once\n#define OPENSKP_EXPORT\n")
+configure_file("${_skp_gen}/openskp/export.hpp.in" "${_skp_gen}/openskp/export.hpp" COPYONLY)
+file(WRITE "${_skp_gen}/miniz_export.h.in" "#pragma once\n#define MINIZ_EXPORT\n")
+configure_file("${_skp_gen}/miniz_export.h.in" "${_skp_gen}/miniz_export.h" COPYONLY)
+set(_skp_sources)
+foreach(_name core create curves earcut errors face_groups geometry glb_textures instanced_scene legacy model
+    observability pages_dimensions parser scene tlv transforms triangulator vff)
+  list(APPEND _skp_sources "${_skp}/src/${_name}.cpp")
+endforeach()
+add_library(akriti_skp STATIC ${_skp_sources}
+  ${skp_miniz_SOURCE_DIR}/miniz.c ${skp_miniz_SOURCE_DIR}/miniz_tdef.c
+  ${skp_miniz_SOURCE_DIR}/miniz_tinfl.c ${skp_miniz_SOURCE_DIR}/miniz_zip.c)
+target_compile_features(akriti_skp PUBLIC cxx_std_17)
+target_include_directories(akriti_skp SYSTEM PUBLIC "${_skp}/include" "${_skp_gen}")
+target_include_directories(akriti_skp PRIVATE "${_skp}/src")
+target_include_directories(akriti_skp SYSTEM PRIVATE "${_skp}/third_party/stb" ${skp_miniz_SOURCE_DIR})
+target_compile_definitions(akriti_skp PUBLIC OPENSKP_STATIC_DEFINE OPENSKP_ENABLE_GLTF=0 OPENSKP_ENABLE_FRAGMENTS=0)
+if(MSVC)
+  target_compile_options(akriti_skp PRIVATE /w /bigobj)
+  target_compile_definitions(akriti_skp PRIVATE _CRT_SECURE_NO_WARNINGS)
+else()
+  target_compile_options(akriti_skp PRIVATE -w)
+endif()
+
 # --- Python (PSF licence) and pybind11 (BSD) --------------------------------
 if(AKRITI_BUILD_PYTHON)
   find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter Development.Embed Development.Module)

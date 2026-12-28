@@ -1,5 +1,5 @@
 # Fabrication profiles with Python: a slotted panel, its flat profile, and DXF for the laser.
-#   shilpi-cli script examples/profiles.py -o profiles.dxf
+#   design-studio-cli script examples/profiles.py -o profiles.dxf
 import akriti as ak
 
 ak.layer("Panels", "#b07a3c")

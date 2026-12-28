@@ -40,11 +40,11 @@ jobs:
         with:
           path: build/occt8-win
           key: ${{ steps.occt.outputs.cache-primary-key }}
-      - name: Build Shilpi
+      - name: Build Design Studio
         run: OCCT_DIR="$PWD/build/occt8-win" bash tools/release/release.sh x64 "$PWD/out"
       - uses: actions/upload-artifact@v4
         with:
-          name: Shilpi-test-Intel-AMD
+          name: Design-Studio-test-Intel-AMD
           path: |
             out/*.exe
             out/*.zip
@@ -98,7 +98,7 @@ jobs:
       - name: Build Open CASCADE and wgpu
         if: steps.deps.outputs.cache-hit != 'true'
         run: |
-          # the script's later steps build Shilpi itself, which release.sh below does instead
+          # the script's later steps build Design Studio itself, which release.sh below does instead
           sed '/^# 3\. Akriti/,$d' tools/build_windows_arm64.sh > tools/build_windows_arm64_deps.sh
           sh tools/build_windows_arm64_deps.sh "$PWD/build/woa"
           rm tools/build_windows_arm64_deps.sh
@@ -111,11 +111,11 @@ jobs:
             build/woa/occt-install
             build/woa/wgpu-native-woa
           key: ${{ steps.deps.outputs.cache-primary-key }}
-      - name: Build Shilpi
+      - name: Build Design Studio
         run: OCCT_DIR="$PWD/build/woa/occt-install" WGPU_DIR="$PWD/build/woa/wgpu-native-woa" bash tools/release/release.sh arm64 "$PWD/out"
       - uses: actions/upload-artifact@v4
         with:
-          name: Shilpi-test-Surface
+          name: Design-Studio-test-Surface
           path: |
             out/*.exe
             out/*.zip

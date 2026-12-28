@@ -1,4 +1,4 @@
-# sketch: the Sketch screen inside Shilpi
+# sketch: the Sketch screen inside Design Studio
 
 Branch `sketch` (433ee5b) on main fa8d0a1. Fetch: `git fetch sketch.bundle sketch`, then merge.
 
@@ -31,5 +31,5 @@ onefile_app.cpp (changeScreen), app/CMakeLists.txt, cmake/AkritiInstall.cmake, k
 2. Pen pressure and tilt, two-finger pan and zoom, colour wheel spin.
 3. Sketch on view from a 3D view and from a 2D drawing.
 4. Copy picture, then paste into WhatsApp. Export PNG lands in Downloads.
-5. Draw, close Shilpi at once, reopen: the last strokes are there.
+5. Draw, close Design Studio at once, reopen: the last strokes are there.
 6. Importing a PDF needs the internet (its reader is loaded from a website).

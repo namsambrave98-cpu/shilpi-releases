@@ -19,6 +19,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
 
 #include <cmath>
 #include <functional>
@@ -30,6 +31,10 @@
 namespace ak::cmdutil {
 
 constexpr double kPi = 3.14159265358979323846;
+
+// A flat face of an open polysurface pushed by a vector, walls following round its border
+// (solid_edit_commands.cpp; PushPull and the Push Pull mode).
+TopoDS_Shape pushedOpenFace(const TopoDS_Shape& shape, const TopoDS_Face& face, const Vec3& by, double tol);
 
 inline bool isCurve(const Object& o) { return o.kind() == GeomKind::Curve; }
 inline bool hasFaces(const Object& o) {

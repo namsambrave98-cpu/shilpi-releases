@@ -77,7 +77,7 @@ TEST_CASE("shape fonts: broken files and shapes do no harm") {
   auto font = shxFont(shapes({{'A', {0x60, 0}}, {'b', {7, 'b'}}}));
   REQUIRE(font);
   CHECK(font->advance('A') == doctest::Approx(1));
-  CHECK(font->advance('b') == doctest::Approx(strokeFont().advance('b')));   // broken: drawn with Shilpi's own
+  CHECK(font->advance('b') == doctest::Approx(strokeFont().advance('b')));   // broken: drawn with Design Studio's own
   CHECK(font->advance('Q') == doctest::Approx(strokeFont().advance('Q')));   // not in it
 }
 
