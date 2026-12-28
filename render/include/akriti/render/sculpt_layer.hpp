@@ -36,9 +36,9 @@ class SculptLayer final : public LiveLayer {
 
  private:
   struct Buffers {
-    WGPUBuffer verts = nullptr, faces = nullptr, lines = nullptr;
-    std::uint64_t version = 0, vertRoom = 0, faceRoom = 0, lineRoom = 0;
-    std::uint32_t faceCount = 0, lineCount = 0;
+    WGPUBuffer verts = nullptr, faces = nullptr, lines = nullptr, creases = nullptr;
+    std::uint64_t version = 0, vertRoom = 0, faceRoom = 0, lineRoom = 0, creaseRoom = 0;
+    std::uint32_t faceCount = 0, lineCount = 0, creaseCount = 0;
     bool wired = false;
   };
   void release();
@@ -52,7 +52,7 @@ class SculptLayer final : public LiveLayer {
   WGPUBindGroupLayout own_ = nullptr;
   WGPUBindGroup group_ = nullptr;
   WGPUBuffer uniform_ = nullptr;
-  WGPURenderPipeline solid_ = nullptr, lines_ = nullptr;
+  WGPURenderPipeline solid_ = nullptr, lines_ = nullptr, creases_ = nullptr;
   int msaa_ = 0;
   WGPUDevice device_ = nullptr;
 };

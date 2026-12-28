@@ -39,14 +39,21 @@ struct Out {
   @location(0) normal : vec3<f32>,
   @location(1) mask : f32,
   @location(2) rel : vec3<f32>,
+  @location(3) group : f32,
 };
+
+// The third number of a point is its polygroup * 4 + 1 + how much it is held.
+fn unpack(o : ptr<function, Out>, packed : f32) {
+  (*o).group = floor(packed / 4.0);
+  (*o).mask = packed - 4.0 * (*o).group - 1.0;
+}
 
 @vertex fn vs(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) mask : f32) -> Out {
   var o : Out;
   o.rel = p + live.offset.xyz;
   o.pos = frame.viewProj * vec4<f32>(o.rel, 1.0);
   o.normal = n;
-  o.mask = mask;
+  unpack(&o, mask);
   return o;
 }
 
@@ -70,16 +77,25 @@ fn cut(rel : vec3<f32>) -> bool {
   var v = vec3<f32>(dot(n, live.right.xyz), dot(n, live.up.xyz), dot(n, live.back.xyz));
   var shade = 1.0;
   if (v.z < 0.0) { v = -v; shade = 0.55; }   // the inside, seen through a hole
+  var tint = vec3<f32>(1.0);
+  var tinted = 0.0;
+  if (live.back.w > 0.5 && i.group > 0.5) {   // PolyFrame on: each polygroup in a soft colour of its own
+    let hue = fract(round(i.group) * 0.618034);
+    tint = clamp(abs(fract(vec3<f32>(hue) + vec3<f32>(0.0, 0.333, 0.667)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
+    tint = mix(vec3<f32>(0.75), tint, 0.65);
+    tinted = 0.75;
+  }
   let held = mix(1.0, 0.38, clamp(i.mask, 0.0, 1.0));
   if (live.params.z > 1.5) { return vec4<f32>((v * 0.5 + vec3<f32>(0.5)) * held, 1.0); }
-  if (live.params.z > 0.5) { return vec4<f32>(live.base.rgb * held, 1.0); }
+  if (live.params.z > 0.5) { return vec4<f32>(mix(live.base.rgb, tint, tinted) * held, 1.0); }
   let key = normalize(vec3<f32>(-0.45, 0.6, 0.66));
   let fill = normalize(vec3<f32>(0.7, -0.15, 0.5));
   let wrap = max(0.0, (dot(v, key) + 0.35) / 1.35);
-  var c = live.base.rgb * (0.16 + 0.80 * wrap + 0.16 * max(0.0, dot(v, fill)));
+  let base = mix(live.base.rgb, tint, tinted);
+  var c = base * (0.16 + 0.80 * wrap + 0.16 * max(0.0, dot(v, fill)));
   let h = normalize(key + vec3<f32>(0.0, 0.0, 1.0));
   c = c + live.spec.rgb * pow(max(0.0, dot(v, h)), live.spec.w);
-  c = c + live.base.rgb * 0.25 * pow(1.0 - clamp(v.z, 0.0, 1.0), 3.0);
+  c = c + base * 0.25 * pow(1.0 - clamp(v.z, 0.0, 1.0), 3.0);
   if (live.params.w > 0.0) {
     // Speckle fixed to the surface, so that it stays put while the view turns.
     let q = floor((i.rel - live.offset.xyz) * live.right.w);
@@ -90,14 +106,31 @@ fn cut(rel : vec3<f32>) -> bool {
   return vec4<f32>(c, 1.0);
 }
 
-@vertex fn vs_line(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) mask : f32) -> Out {
+fn lifted(p : vec3<f32>, n : vec3<f32>, mask : f32) -> Out {
   var o : Out;
   o.rel = p + live.offset.xyz;
   o.pos = frame.viewProj * vec4<f32>(o.rel, 1.0);
   o.pos.z = o.pos.z * 1.0015;   // a hair towards the eye (depth runs backwards), at any distance
   o.normal = n;
-  o.mask = mask;
+  unpack(&o, mask);
   return o;
+}
+
+@vertex fn vs_line(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) mask : f32) -> Out {
+  return lifted(p, n, mask);
+}
+
+// Creases: the line drawn five times, a pixel apart, so that it reads as heavier than the faces' lines.
+@vertex fn vs_crease(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) mask : f32, @builtin(instance_index) copy : u32) -> Out {
+  var o = lifted(p, n, mask);
+  var step = array<vec2<f32>, 5>(vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(-1.0, 0.0), vec2<f32>(0.0, 1.0), vec2<f32>(0.0, -1.0));
+  o.pos = vec4<f32>(o.pos.xy + step[copy] * 2.0 / max(frame.screen.xy, vec2<f32>(1.0)) * o.pos.w, o.pos.z, o.pos.w);
+  return o;
+}
+
+@fragment fn fs_crease(i : Out) -> @location(0) vec4<f32> {
+  if (cut(i.rel)) { discard; }
+  return vec4<f32>(0.04, 0.02, 0.01, 0.95);
 }
 
 @fragment fn fs_line(i : Out) -> @location(0) vec4<f32> {
@@ -165,12 +198,14 @@ void SculptLayer::release() {
     drop(b.verts, wgpuBufferRelease);
     drop(b.faces, wgpuBufferRelease);
     drop(b.lines, wgpuBufferRelease);
+    drop(b.creases, wgpuBufferRelease);
   }
   buffers_.clear();
   drop(group_, wgpuBindGroupRelease);
   drop(uniform_, wgpuBufferRelease);
   drop(solid_, wgpuRenderPipelineRelease);
   drop(lines_, wgpuRenderPipelineRelease);
+  drop(creases_, wgpuRenderPipelineRelease);
   drop(own_, wgpuBindGroupLayoutRelease);
   drop(module_, wgpuShaderModuleRelease);
 }
@@ -211,6 +246,7 @@ void SculptLayer::pipelines(WGPUDevice d, WGPUBindGroupLayout frameLayout, int m
   msaa_ = msaa;
   drop(solid_, wgpuRenderPipelineRelease);
   drop(lines_, wgpuRenderPipelineRelease);
+  drop(creases_, wgpuRenderPipelineRelease);
   WGPUBindGroupLayout layouts[2] = {frameLayout, own_};
   WGPUPipelineLayoutDescriptor pl = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
   pl.bindGroupLayoutCount = 2, pl.bindGroupLayouts = layouts;
@@ -245,6 +281,7 @@ void SculptLayer::pipelines(WGPUDevice d, WGPUBindGroupLayout frameLayout, int m
   };
   solid_ = make("vs", "fs", WGPUPrimitiveTopology_TriangleList, false);
   lines_ = make("vs_line", "fs_line", WGPUPrimitiveTopology_LineList, true);
+  creases_ = make("vs_crease", "fs_crease", WGPUPrimitiveTopology_LineList, true);
   wgpuPipelineLayoutRelease(layout);
 }
 
@@ -255,6 +292,7 @@ void SculptLayer::draw(Gpu& gpu, WGPURenderPassEncoder pass, WGPUBindGroupLayout
   const Vec3 off = origin_ - anchor, r = cam.right(), up = cam.up(), back = -cam.forward();
   auto put = [](float* to, const Vec3& v) { to[0] = float(v.x), to[1] = float(v.y), to[2] = float(v.z); };
   put(u.offset, off), put(u.right, r), put(u.up, up), put(u.back, back);
+  u.back[3] = wire ? 1.0f : 0.0f;
   const ClayLook& look = clayLook(clay);
   std::copy_n(look.base, 3, u.base), std::copy_n(look.spec, 3, u.spec);
   u.spec[3] = look.sharp;
@@ -273,7 +311,7 @@ void SculptLayer::draw(Gpu& gpu, WGPURenderPassEncoder pass, WGPUBindGroupLayout
   const std::size_t n = session_.pieces();
   while (buffers_.size() > n) {
     Buffers& b = buffers_.back();
-    drop(b.verts, wgpuBufferRelease), drop(b.faces, wgpuBufferRelease), drop(b.lines, wgpuBufferRelease);
+    drop(b.verts, wgpuBufferRelease), drop(b.faces, wgpuBufferRelease), drop(b.lines, wgpuBufferRelease), drop(b.creases, wgpuBufferRelease);
     buffers_.pop_back();
   }
   buffers_.resize(n);
@@ -285,6 +323,8 @@ void SculptLayer::draw(Gpu& gpu, WGPURenderPassEncoder pass, WGPUBindGroupLayout
     send(gpu.device(), gpu.queue(), b.verts, b.vertRoom, piece.verts.data(), piece.verts.size() * 4, WGPUBufferUsage_Vertex);
     send(gpu.device(), gpu.queue(), b.faces, b.faceRoom, piece.faces.data(), piece.faces.size() * 4, WGPUBufferUsage_Index);
     send(gpu.device(), gpu.queue(), b.lines, b.lineRoom, piece.lines.data(), piece.lines.size() * 4, WGPUBufferUsage_Index);
+    send(gpu.device(), gpu.queue(), b.creases, b.creaseRoom, piece.creases.data(), piece.creases.size() * 4, WGPUBufferUsage_Index);
+    b.creaseCount = std::uint32_t(piece.creases.size());
     b.faceCount = std::uint32_t(piece.faces.size()), b.lineCount = std::uint32_t(piece.lines.size());
     b.version = session_.pieceVersion(i), b.wired = wire;
   }
@@ -297,6 +337,13 @@ void SculptLayer::draw(Gpu& gpu, WGPURenderPassEncoder pass, WGPUBindGroupLayout
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.verts, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderSetIndexBuffer(pass, b.faces, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderDrawIndexed(pass, b.faceCount, 1, 0, 0, 0);
+  }
+  wgpuRenderPassEncoderSetPipeline(pass, creases_);
+  for (auto& b : buffers_) {
+    if (!b.creaseCount) continue;
+    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.verts, 0, WGPU_WHOLE_SIZE);
+    wgpuRenderPassEncoderSetIndexBuffer(pass, b.creases, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+    wgpuRenderPassEncoderDrawIndexed(pass, b.creaseCount, 5, 0, 0, 0);
   }
   if (!wire) return;
   wgpuRenderPassEncoderSetPipeline(pass, lines_);

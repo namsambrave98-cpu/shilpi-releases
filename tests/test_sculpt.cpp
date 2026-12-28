@@ -9,6 +9,9 @@
 #include <doctest.h>
 
 #include <cmath>
+#include <map>
+#include <memory>
+#include <utility>
 
 using namespace ak;
 namespace sc = ak::sculpt;
@@ -63,7 +66,10 @@ TEST_CASE("sculpt: every brush changes the mesh, keeps it closed and can be undo
     stroke(s, sc::Brush(k));
     const auto out = s.mesh();
     CHECK(sc::report(out).closed());
-    if (sc::Brush(k) == sc::Brush::Mask) {
+    if (sc::Brush(k) == sc::Brush::PaintGroup) {
+      CHECK(!out.group.empty());
+      CHECK(furthest(out, m) == 0);
+    } else if (sc::Brush(k) == sc::Brush::Mask) {
       CHECK(!out.mask.empty());
       CHECK(furthest(out, m) == 0);
     } else {
@@ -441,4 +447,230 @@ TEST_CASE("sculpt: thickness, offset, cut, cap and triangle count") {
     const auto px = brushPicture(Brush(b), 32);
     CHECK(px.size() == 32 * 32 * 4);
   }
+}
+
+// A cube of side 2 about the origin, n squares along each side: 12 n n triangles in quads.
+namespace {
+sc::TriMesh cube(int n) {
+  sc::TriMesh m;
+  std::map<std::array<int, 3>, int> at;
+  auto point = [&](int x, int y, int z) {
+    const auto [it, made] = at.try_emplace({x, y, z}, int(m.v.size()));
+    if (made) m.v.push_back(sc::V3{float(x), float(y), float(z)} * (2.0f / float(n)) - sc::V3{1, 1, 1});
+    return it->second;
+  };
+  for (int axis = 0; axis < 3; ++axis)
+    for (int side = 0; side < 2; ++side)
+      for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) {
+          auto c = [&](int a, int b) {
+            int p[3];
+            p[axis] = side * n, p[(axis + 1) % 3] = a, p[(axis + 2) % 3] = b;
+            return point(p[0], p[1], p[2]);
+          };
+          int a = c(i, j), b = c(i + 1, j), d = c(i, j + 1), e = c(i + 1, j + 1);
+          if (!side) std::swap(b, d);
+          const int f = int(m.t.size());
+          m.t.push_back({a, b, e}), m.t.push_back({a, e, d});
+          m.mate.push_back(f + 1), m.mate.push_back(f);
+        }
+  return m;
+}
+// Seen from far along +x (axis 0), +z (2): the screen is the two other axes.
+sc::ScreenArea boxArea(int axis, float u0, float v0, float u1, float v1) {
+  sc::ScreenArea a;
+  a.shape = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+  a.project = [axis](const sc::V3& p, float& x, float& y) {
+    x = p[(axis + 1) % 3], y = p[(axis + 2) % 3];
+    return true;
+  };
+  a.view = {}, a.view[axis] = 1;
+  return a;
+}
+std::size_t held(const sc::TriMesh& m) {
+  std::size_t n = 0;
+  for (float x : m.mask) n += x > 0.5f;
+  return n;
+}
+std::size_t creasedSides(const sc::TriMesh& m) {
+  std::size_t n = 0;
+  for (auto c : m.crease) n += std::size_t((c & 1) + ((c >> 1) & 1) + ((c >> 2) & 1));
+  return n;
+}
+}  // namespace
+
+TEST_CASE("sculpt: hiding takes faces out of sight and brushes, and keeps them in the mesh") {
+  const int n = 8;
+  sc::Session s(cube(n));
+  const std::size_t all = 12 * n * n;
+  CHECK(s.triangles() == all);
+  // The half with x > 0, seen along z: all of one side, half of four sides.
+  REQUIRE(s.hideArea(boxArea(2, 0, -2, 2, 2), true));
+  CHECK(s.hiddenTriangles() == all / 2);
+  CHECK(s.mesh().t.size() == all);
+  CHECK(s.sameTopology());
+  CHECK(s.box().hi.x <= 0.0f);
+  sc::Hit h;
+  CHECK(!s.raycast({0.5f, 0.1f, 5}, {0, 0, -1}, h));
+  CHECK(s.raycast({-0.5f, 0.1f, 5}, {0, 0, -1}, h));
+  // A brush does not reach what is hidden, and a whole fill of the mask passes it by.
+  s.fillMask(1);
+  CHECK(held(s.mesh()) < s.mesh().v.size() * 2 / 3);
+  REQUIRE(s.undo());
+  std::size_t shown = 0;
+  for (std::size_t i = 0; i < s.pieces(); ++i) {
+    sc::Session::Piece p;
+    s.fillPiece(i, p, false);
+    shown += p.faces.size() / 3;
+  }
+  CHECK(shown == all / 2);
+  REQUIRE(s.invertVisible());
+  CHECK(s.box().lo.x >= 0.0f);
+  REQUIRE(s.undo());
+  CHECK(s.box().hi.x <= 0.0f);
+  REQUIRE(s.growVisible());
+  CHECK(s.hiddenTriangles() < all / 2);
+  REQUIRE(s.shrinkVisible());
+  CHECK(s.hiddenTriangles() == all / 2);
+  REQUIRE(s.showAll());
+  CHECK(s.hiddenTriangles() == 0);
+  CHECK(!s.showAll());
+  // Show only what is in a lasso.
+  REQUIRE(s.hideArea(boxArea(2, 0, -2, 2, 2), false));
+  CHECK(s.box().lo.x >= 0.0f);
+  REQUIRE(s.undo());
+  // Front only: of the two sides across z, only the one towards the eye is taken.
+  auto front = boxArea(2, -0.9f, -0.9f, 0.9f, 0.9f);
+  front.frontOnly = true;
+  REQUIRE(s.hideArea(front, true));
+  CHECK(s.raycast({0.1f, 0.1f, 5}, {0, 0, -1}, h));
+  CHECK(h.point.z == doctest::Approx(-1));
+}
+
+TEST_CASE("sculpt: hidden faces can be deleted, and stay hidden up and down the levels") {
+  const int n = 4;
+  sc::Session s(cube(n));
+  REQUIRE(s.hideArea(boxArea(2, 0, -2, 2, 2), true));
+  REQUIRE(s.divide());
+  CHECK(s.hiddenTriangles() == s.triangles() / 2);
+  REQUIRE(s.goTo(1));
+  CHECK(s.hiddenTriangles() == 12 * n * n / 2);
+  REQUIRE(s.undo());
+  CHECK(s.hiddenTriangles() == s.triangles() / 2);
+  CHECK(s.deleteHidden() == 0);
+  REQUIRE(s.deleteLower());
+  const std::size_t was = s.triangles();
+  CHECK(s.deleteHidden() == was / 2);
+  CHECK(s.triangles() == was / 2);
+  CHECK(sc::report(s.mesh()).holes == 1);
+  REQUIRE(s.undo());
+  CHECK(s.triangles() == was);
+  CHECK(s.hiddenTriangles() == was / 2);
+}
+
+TEST_CASE("sculpt: polygroups from shape, mask and sight, and painted on") {
+  const int n = 8;
+  sc::Session s(cube(n));
+  CHECK(s.groupsByNormals(45) == 6);
+  auto counts = [&] {
+    std::map<int, std::size_t> c;
+    const auto m = s.mesh();
+    for (std::size_t i = 0; i < m.t.size(); ++i) ++c[m.groupAt(i)];
+    return c;
+  };
+  CHECK(counts().size() == 6);
+  CHECK(counts().begin()->second == std::size_t(2 * n * n));
+  // Hiding one group hides its side; keeping one shows only that.
+  const int g = s.mesh().groupAt(0);
+  REQUIRE(s.hideGroup(g, true));
+  CHECK(s.hiddenTriangles() == std::size_t(10 * n * n));
+  CHECK(s.groupVisible() > 0);
+  REQUIRE(s.showAll());
+  s.maskArea(boxArea(2, -2, -2, 2, 2), 1);
+  CHECK(held(s.mesh()) == s.mesh().v.size());
+  const int made = s.groupMasked();
+  CHECK(made > 0);
+  CHECK(counts().size() == 1);
+  CHECK(held(s.mesh()) == 0);
+  CHECK(s.groupsByNormals(100) == 1);
+
+  const sc::TriMesh big = ball(2, 10);
+  sc::TriMesh small = ball(2, 5);
+  for (auto& p : small.v) p += sc::V3{40, 0, 0};
+  sc::Session parts(sc::join({&big, &small}));
+  CHECK(parts.autoGroups() == 2);
+
+  // Painting with the brush: a new group where the stroke goes, undone in one step.
+  sc::Session paint(ball(4, 100));
+  stroke(paint, sc::Brush::PaintGroup);
+  auto m = paint.mesh();
+  std::size_t painted = 0;
+  for (std::size_t i = 0; i < m.t.size(); ++i) painted += m.groupAt(i) == 1;
+  CHECK(painted > 100);
+  CHECK(painted < m.t.size() / 2);
+  REQUIRE(paint.undo());
+  CHECK(paint.mesh().group.empty());
+}
+
+TEST_CASE("sculpt: creases by angle and group, held by smoothing and division") {
+  const int n = 8;
+  sc::Session s(cube(n));
+  // Twelve edges of n sides, marked on the two faces of each.
+  CHECK(s.creaseByAngle(30) == std::size_t(24 * n));
+  CHECK(creasedSides(s.mesh()) == std::size_t(24 * n));
+  CHECK(s.groupsByCreases() == 6);
+  CHECK(s.uncreaseAll() == std::size_t(24 * n));
+  CHECK(creasedSides(s.mesh()) == 0);
+  CHECK(s.creaseGroupBorders() == std::size_t(24 * n));
+  // Smoothing with the brush leaves the creased edge where it was.
+  const auto before = s.mesh();
+  sc::BrushSettings b;
+  b.brush = sc::Brush::Smooth, b.radius = 3, b.intensity = 1;
+  s.beginStroke(b, {}, {});
+  sc::Dab d;
+  d.centre = {1, 1, 1}, d.view = sc::V3{1, 1, 1}.normalized();
+  s.dab(d);
+  s.endStroke();
+  const auto after = s.mesh();
+  for (std::size_t i = 0; i < before.v.size(); ++i) {
+    const auto p = before.v[i];
+    if ((std::abs(p.x) == 1) + (std::abs(p.y) == 1) + (std::abs(p.z) == 1) == 3) CHECK((after.v[i] - p).length() == 0);
+  }
+  REQUIRE(s.divide());
+  sc::Box3 box = s.box();
+  CHECK(box.hi.x == doctest::Approx(1));
+}
+
+TEST_CASE("sculpt: the mask grows, shrinks and is made from the shape") {
+  const int n = 8;
+  sc::Session s(cube(n));
+  const std::size_t points = s.mesh().v.size();
+  s.maskByLines(false, false, true);
+  CHECK(held(s.mesh()) == 0);
+  s.creaseByAngle(30);
+  s.maskByLines(false, false, true);
+  CHECK(held(s.mesh()) == std::size_t(12 * (n - 1) + 8));
+  s.fillMask(0);
+  // One face of the box, then a ring more and a ring less.
+  auto top = boxArea(2, -0.99f, -0.99f, 0.99f, 0.99f);
+  top.frontOnly = true;
+  s.maskArea(top, 1);
+  CHECK(held(s.mesh()) == std::size_t((n - 1) * (n - 1)));
+  s.growMask();
+  CHECK(held(s.mesh()) > std::size_t((n - 1) * (n - 1)));
+  s.shrinkMask();
+  CHECK(held(s.mesh()) == std::size_t((n - 1) * (n - 1)));
+  s.maskBySmoothness();
+  CHECK(held(s.mesh()) > points / 2);
+  CHECK(held(s.mesh()) < points);
+  // Hollows: none on a box, the whole inside of an open cup of it.
+  s.maskByCavity();
+  CHECK(held(s.mesh()) == 0);
+  sc::TriMesh dented = cube(n);
+  for (auto& p : dented.v)
+    if (p.z == 1 && std::abs(p.x) < 0.3f && std::abs(p.y) < 0.3f) p.z = 0.6f;
+  sc::Session d(dented);
+  d.maskByCavity();
+  CHECK(held(d.mesh()) > 0);
+  CHECK(held(d.mesh()) < points / 4);
 }

@@ -6,6 +6,8 @@
 
 #include <akriti/sculpt/trimesh.hpp>
 
+#include <functional>
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -14,7 +16,7 @@ namespace ak::sculpt {
 
 enum class Brush {
   Standard, Clay, ClayBuildup, Move, SnakeHook, Inflate, Pinch, Crease, DamStandard,
-  Flatten, HPolish, TrimDynamic, Layer, Nudge, Smooth, Mask,
+  Flatten, HPolish, TrimDynamic, Layer, Nudge, Smooth, Mask, PaintGroup,
   Count
 };
 const char* brushName(Brush b);
@@ -42,6 +44,18 @@ struct BrushSettings {
   bool subtract = false;       // ZSub
   bool frontOnly = true;       // leave the far side of thin parts alone
   const Alpha* alpha = nullptr;
+  int group = 0;               // PaintGroup: the group to paint; 0: a new one for each stroke
+};
+
+// What a box or a lasso drawn on the screen takes. `project` gives a point's place on the screen in the
+// units of `shape`, and false for a point behind the eye.
+struct ScreenArea {
+  std::vector<std::array<float, 2>> shape;     // the corners in order; a box has four
+  std::function<bool(const V3&, float&, float&)> project;
+  V3 eye, view;                                // view: towards the eye, used when not in perspective
+  bool perspective = false;
+  bool frontOnly = false;                      // only what is turned towards the eye
+  bool contains(float x, float y) const;
 };
 
 struct Symmetry {
@@ -125,11 +139,44 @@ class Session {
   void fillMask(float value);
   void invertMask();
   void blurTheMask(bool sharpen);
+  void maskArea(const ScreenArea& area, float value);    // box or lasso
+  void growMask();
+  void shrinkMask();
+  void maskByCavity();                                   // hollows held, the deeper the more
+  void maskBySmoothness();                               // flat places held, edges and bumps free
+  void maskByLines(bool border, bool groups, bool creases);  // added to what is held already
+
+  // ---- hiding. Hidden faces are not drawn, hit by rays or touched by brushes; they are still part of
+  // the mesh, and a whole-mesh tool (replace) shows everything again. Each is an undo step, and false
+  // or 0 means nothing changed. Nothing hides the whole mesh: what would do so does nothing.
+  std::size_t hiddenTriangles() const;
+  bool hideArea(const ScreenArea& area, bool inside);    // inside: hide what is in it; else show only that
+  bool showAll();
+  bool invertVisible();
+  bool growVisible();
+  bool shrinkVisible();
+  bool hideGroup(int group, bool keepOnly);
+  std::size_t shownInArea(const ScreenArea& area) const; // shown faces the area takes              // hide the group, or everything else
+  std::size_t deleteHidden();                            // not while there are levels
+
+  // ---- polygroups, on the visible faces
+  int groupOf(int face) const;
+  int groupMasked();                                     // the held faces become a group, and are freed
+  int groupVisible();                                    // all that is shown becomes one group
+  int autoGroups();                                      // one for each loose part; how many
+  int groupsByNormals(float angle);                      // faces that run on within `angle` degrees
+  int groupsByCreases();                                 // the areas that creases and open edges bound
+
+  // ---- creases, on the visible faces; how many sides of faces changed
+  std::size_t creaseByAngle(float angle);
+  std::size_t creaseGroupBorders();
+  std::size_t uncreaseAll();
 
   // ---- drawing: the surface in pieces
   struct Piece {
-    std::vector<float> verts;                  // position, normal, mask: 7 floats a point
-    std::vector<std::uint32_t> faces, lines;
+    // position, normal, and group * 4 + 1 + mask: 7 floats a point
+    std::vector<float> verts;
+    std::vector<std::uint32_t> faces, lines, creases;
   };
   std::size_t pieces() const;
   std::uint64_t pieceVersion(std::size_t i) const;   // goes up when the piece looks different

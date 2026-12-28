@@ -55,6 +55,9 @@ struct SculptSettings {
   float weldDistance = 0.01f;
   render::Clay clay = render::Clay::RedWax;
   bool polyframe = false, faceted = false;
+  bool lasso = false;                // hiding and box masks are drawn freehand
+  bool selectFront = false;          // they take only what is turned towards the eye
+  float groupAngle = 45, creaseAngle = 30;
   SculptSettings();
 };
 
@@ -68,6 +71,8 @@ struct SculptStroke {
   sculpt::V3 anchor, previous, planeNormal;
   bool applied = false;              // DragRect: a stamp is in place to be taken back
   int dabs = 0;
+  int area = 0;                      // a box or lasso being drawn: 1 for the mask, 2 for what is shown
+  std::vector<ImVec2> path;          // its corners as drawn, in the view's pixels
 };
 
 struct SculptState {

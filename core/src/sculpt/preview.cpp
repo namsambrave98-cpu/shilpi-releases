@@ -120,6 +120,7 @@ std::vector<std::uint8_t> brushPicture(Brush b, int size) {
         V3 col = V3{0.62f, 0.20f, 0.13f} * (0.14f + 0.82f * wrap + 0.16f * std::max(0.0f, n.dot(fill)));
         col += V3{0.42f, 0.30f, 0.24f} * std::pow(std::max(0.0f, n.dot(half)), 24.0f);
         const float held = w[0] * m.maskAt(std::size_t(f[0])) + w[1] * m.maskAt(std::size_t(f[1])) + w[2] * m.maskAt(std::size_t(f[2]));
+        if (m.groupAt(std::size_t(&f - m.t.data()))) col = col * 0.35f + V3{0.20f, 0.55f, 0.75f} * (0.3f + 0.6f * wrap);
         colour[i] = col * (1 - 0.75f * std::clamp(held, 0.0f, 1.0f));
       }
   }

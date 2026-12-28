@@ -3,6 +3,7 @@
 #include "app.hpp"
 
 #include "file_dialog.hpp"
+#include "pick_box.hpp"
 #include "pen_touch.hpp"
 #include "sculpt_state.hpp"
 
@@ -195,7 +196,7 @@ bool App::sculptIntercept(const std::string& line) {
         sculptStart();
         return true;
       }
-    print("SculptBrush: Standard, Clay, ClayBuildup, Move, SnakeHook, Inflate, Pinch, Crease, DamStandard, Flatten, hPolish, TrimDynamic, Layer, Nudge, Smooth or Mask");
+    print("SculptBrush: Standard, Clay, ClayBuildup, Move, SnakeHook, Inflate, Pinch, Crease, DamStandard, Flatten, hPolish, TrimDynamic, Layer, Nudge, Smooth, Mask or PaintGroup");
     return true;
   }
   if (same(head, "SculptSize")) return sculptState().set.size = std::clamp(number(60), 1.0f, 1000.0f), true;
@@ -261,6 +262,42 @@ bool App::sculptIntercept(const std::string& line) {
     print(s.note);
     return true;
   };
+  // ---- what is shown, held, grouped and creased
+  sculpt::Session& ss = *s.session;
+  auto hid = [&](bool did) {
+    return say(!did ? "Nothing to change" : ss.hiddenTriangles() ? thousands(ss.hiddenTriangles()) + " triangles are hidden" : "Everything is shown");
+  };
+  if (same(head, "ShowAll") || same(head, "VisShowAll")) return hid(ss.showAll());
+  if (same(head, "VisInvert")) return hid(ss.invertVisible());
+  if (same(head, "VisGrow")) return hid(ss.growVisible());
+  if (same(head, "VisShrink")) return hid(ss.shrinkVisible());
+  if (same(head, "DeleteHidden")) {
+    if (ss.levels() > 1) return say("Delete the other levels first: faces cannot be taken away under levels");
+    const std::size_t n = ss.deleteHidden();
+    return say(n ? "Deleted " + thousands(n) + " hidden triangles" : "Nothing is hidden");
+  }
+  auto groups = [&](int n) { return say(n > 0 ? std::to_string(n) + (n == 1 ? " polygroup" : " polygroups") + ". PolyFrame (Shift+F) shows them." : "Nothing to group"); };
+  if (same(head, "GroupVisible")) return groups(ss.groupVisible() > 0 ? 1 : 0);
+  if (same(head, "GroupMasked")) return say(ss.groupMasked() ? "The masked faces are a polygroup now" : "Nothing is masked");
+  if (same(head, "AutoGroups")) return groups(ss.autoGroups());
+  if (same(head, "GroupsByNormals")) return groups(ss.groupsByNormals(number(s.set.groupAngle)));
+  if (same(head, "GroupsByCreases")) return groups(ss.groupsByCreases());
+  auto creases = [&](std::size_t n) { return say(n ? "Creases changed on " + thousands(n) + " sides of faces" : "No creases to change"); };
+  if (same(head, "CreaseByAngle")) return creases(ss.creaseByAngle(number(s.set.creaseAngle)));
+  if (same(head, "CreasePG")) return creases(ss.creaseGroupBorders());
+  if (same(head, "UnCreaseAll")) return creases(ss.uncreaseAll());
+  if (same(head, "MaskClear")) return ss.fillMask(0), true;
+  if (same(head, "MaskAll")) return ss.fillMask(1), true;
+  if (same(head, "MaskInvert")) return ss.invertMask(), true;
+  if (same(head, "MaskBlur")) return ss.blurTheMask(false), true;
+  if (same(head, "MaskSharpen")) return ss.blurTheMask(true), true;
+  if (same(head, "MaskGrow")) return ss.growMask(), true;
+  if (same(head, "MaskShrink")) return ss.shrinkMask(), true;
+  if (same(head, "MaskByCavity")) return ss.maskByCavity(), true;
+  if (same(head, "MaskBySmoothness")) return ss.maskBySmoothness(), true;
+  if (same(head, "MaskBorders")) return ss.maskByLines(true, false, false), true;
+  if (same(head, "MaskGroupBorders")) return ss.maskByLines(false, true, false), true;
+  if (same(head, "MaskCreases")) return ss.maskByLines(false, false, true), true;
   auto levelNow = [&] {
     return "Level " + std::to_string(s.session->level()) + " of " + std::to_string(s.session->levels()) + ", " + thousands(s.session->triangles()) + " triangles";
   };
@@ -363,6 +400,26 @@ float unitsPerPixel(const ViewPanel& v, const Vec3& origin, const V3& at, std::u
   }
   return float(s);
 }
+// A box (two corners) or a drawn loop, as the session asks for it.
+sculpt::ScreenArea areaOf(const ViewPanel& v, const Vec3& origin, const std::vector<ImVec2>& path, bool lasso, bool front, std::uint32_t pw, std::uint32_t ph) {
+  sculpt::ScreenArea a;
+  if (lasso)
+    for (auto& p : path) a.shape.push_back({p.x, p.y});
+  else if (!path.empty()) {
+    const ImVec2 p = path.front(), q = path.back();
+    a.shape = {{p.x, p.y}, {q.x, p.y}, {q.x, q.y}, {p.x, q.y}};
+  }
+  const render::Camera cam = v.cam;
+  a.project = [cam, origin, pw, ph](const V3& q, float& x, float& y) {
+    double sx = 0, sy = 0;
+    if (!cam.project(origin + Vec3{q.x, q.y, q.z}, pw, ph, sx, sy)) return false;
+    x = float(sx), y = float(sy);
+    return true;
+  };
+  a.eye = asV3(cam.eye() - origin), a.view = asV3(-cam.forward()), a.perspective = cam.perspective();
+  a.frontOnly = front;
+  return a;
+}
 bool onPlane(const Ray3& r, const V3& point, const V3& normal, V3& hit) {
   const float d = r.d.dot(normal);
   if (std::abs(d) < 1e-6f) return false;
@@ -434,6 +491,37 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
     if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) s.set.size = std::min(1000.0f, s.set.size * 1.2f);
   }
   const float screenRadius = s.set.size * uiPx() * scale;
+
+  if (k.on && k.view == index && k.area) {
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      if (m.x != k.last.x || m.y != k.last.y) {
+        k.last = m;
+        if (s.set.lasso && (k.path.size() < 2 || std::hypot(m.x - k.path.back().x, m.y - k.path.back().y) > 4)) k.path.push_back(m);
+        else if (!s.set.lasso) k.path.resize(1), k.path.push_back(m);
+      }
+      return true;
+    }
+    float far = 0;
+    for (auto& p : k.path) far = std::max(far, std::hypot(p.x - k.start.x, p.y - k.start.y));
+    const bool drawn = far > 4 && k.path.size() > (s.set.lasso ? 2u : 1u);
+    const sculpt::ScreenArea area = areaOf(v, s.origin, k.path, s.set.lasso, s.set.selectFront, pw, ph);
+    if (k.area == 1) {
+      if (drawn) s.session->maskArea(area, io.KeyAlt ? 0.0f : 1.0f);
+      else s.session->fillMask(0);
+    } else if (drawn) {
+      // Round nothing at all: what is shown and what is hidden change places.
+      if (!s.session->shownInArea(area)) s.session->invertVisible();
+      else s.session->hideArea(area, io.KeyAlt);
+    } else {
+      // A click: on a face, only its polygroup stays (again: the others come back without it); beside, all.
+      const Ray3 ray = rayAt(v, s.origin, m, pw, ph);
+      sculpt::Hit h;
+      if (!s.session->raycast(ray.o, ray.d, h)) s.session->showAll();
+      else if (!s.session->hideGroup(s.session->groupOf(h.face), !io.KeyAlt)) s.session->invertVisible();
+    }
+    k = {};
+    return true;
+  }
 
   if (k.on && k.view == index) {
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -518,9 +606,13 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   const bool hit = s.session->raycast(ray.o, ray.d, h);
   k = {};
   k.on = true, k.view = index, k.start = k.last = k.lazy = m;
-  if (pen.touch || !hit) {
-    // A finger turns the view; so does a drag that starts beside the mesh. Ctrl clears the mask.
-    if (io.KeyCtrl && !pen.touch) s.session->fillMask(0);
+  // Ctrl+Shift draws round what is to be shown (Alt: hidden); Ctrl from beside the mesh, round what is to be masked.
+  if (!pen.touch && io.KeyCtrl && (io.KeyShift || !hit)) {
+    k.area = io.KeyShift ? 2 : 1;
+    k.path = {m};
+    return true;
+  }
+  if (pen.touch || !hit) {  // a finger turns the view; so does a drag that starts beside the mesh
     k.orbit = true;
     return true;
   }
@@ -630,6 +722,14 @@ void App::sculptOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVe
       ImVec2 a, b;
       if (seen(s.rims[i].first, a) && seen(s.rims[i].second, b)) dl->AddLine(a, b, IM_COL32(40, 230, 90, 255), 2.5f * u);
     }
+  }
+  if (s.stroke.on && s.stroke.area && s.stroke.view == index && s.stroke.path.size() > 1) {
+    auto at = [&](ImVec2 p) { return ImVec2{p0.x + p.x / scale, p0.y + p.y / scale}; };
+    const bool away = s.stroke.area == 2 && io.KeyAlt;
+    if (!set.lasso) drawPickBox(dl, at(s.stroke.path.front()), at(s.stroke.path.back()), away, u);
+    else
+      for (std::size_t i = 0; i < s.stroke.path.size(); ++i)
+        dl->AddLine(at(s.stroke.path[i]), at(s.stroke.path[(i + 1) % s.stroke.path.size()]), away ? IM_COL32(20, 150, 50, 255) : IM_COL32(40, 100, 235, 255), 1.5f * u);
   }
   if (index == activeView_) sculptTray(v, p0, size);
 }
@@ -833,15 +933,46 @@ void App::sculptPanel() {
     if (ImGui::Button("Repair all", {width, 0})) run("MeshRepair");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Doubled faces, pinched points, normals, parts under 20 triangles, holes");
   }
+  auto pair = [&](const char* one, const char* first, const char* tip1, const char* two, const char* second, const char* tip2) {
+    if (ImGui::Button(one, {half, 0})) run(first);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip1);
+    if (!two) return;
+    ImGui::SameLine();
+    if (ImGui::Button(two, {half, 0})) run(second);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip2);
+  };
+  if (ImGui::CollapsingHeader("Polygroups")) {
+    pair("Group visible", "GroupVisible", "All that is shown becomes one polygroup", "Group masked", "GroupMasked", "The masked faces become a polygroup");
+    pair("Auto groups", "AutoGroups", "One polygroup for each loose part", "By creases", "GroupsByCreases", "The areas that creases bound");
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderFloat("##groupangle", &set.groupAngle, 1, 90, "Within %.0f degrees");
+    if (ImGui::Button("Group by normals", {width, 0})) run("GroupsByNormals");
+    ImGui::TextDisabled("The PaintGroup brush paints them.\nPolyFrame (Shift+F) shows them.");
+  }
+  if (ImGui::CollapsingHeader("Creases")) {
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderFloat("##creaseangle", &set.creaseAngle, 1, 90, "Sharper than %.0f degrees");
+    pair("Crease edges", "CreaseByAngle", "Keep these edges sharp", "Crease PG", "CreasePG", "Keep the borders of polygroups sharp");
+    if (ImGui::Button("UnCrease all", {width, 0})) run("UnCreaseAll");
+  }
+  if (ImGui::CollapsingHeader("Visibility")) {
+    ImGui::TextDisabled("Ctrl+Shift+drag: show only that\nwith Alt: hide it");
+    ImGui::Checkbox("Lasso", &set.lasso);
+    ImGui::SameLine();
+    ImGui::Checkbox("Front only", &set.selectFront);
+    pair("Show all", "VisShowAll", "Ctrl+Shift+click beside the mesh", "Invert", "VisInvert", "Ctrl+Shift+drag beside the mesh");
+    pair("Grow", "VisGrow", "One ring of faces more", "Shrink", "VisShrink", "One ring of faces less");
+    if (ImGui::Button("Delete hidden", {width, 0})) run("DeleteHidden");
+    if (const std::size_t n = s.session->hiddenTriangles()) ImGui::TextDisabled("%s triangles hidden", thousands(n).c_str());
+  }
   if (ImGui::CollapsingHeader("Masking")) {
-    ImGui::TextDisabled("Ctrl paints it, Ctrl+Alt takes it off");
-    if (ImGui::Button("Clear", {half, 0})) s.session->fillMask(0);
-    ImGui::SameLine();
-    if (ImGui::Button("Mask all", {half, 0})) s.session->fillMask(1);
-    if (ImGui::Button("Invert", {half, 0})) s.session->invertMask();
-    ImGui::SameLine();
-    if (ImGui::Button("Blur", {half, 0})) s.session->blurTheMask(false);
-    if (ImGui::Button("Sharpen", {half, 0})) s.session->blurTheMask(true);
+    ImGui::TextDisabled("Ctrl paints it, Ctrl+Alt takes it off.\nCtrl+drag from beside the mesh: a box");
+    pair("Clear", "MaskClear", "Ctrl+click beside the mesh", "Mask all", "MaskAll", "Hold everything");
+    pair("Invert", "MaskInvert", "Hold what is free", "Blur", "MaskBlur", "A soft edge");
+    pair("Sharpen", "MaskSharpen", "A hard edge", "Grow", "MaskGrow", "One ring more");
+    pair("Shrink", "MaskShrink", "One ring less", "By cavity", "MaskByCavity", "Hold the hollows");
+    pair("By smoothness", "MaskBySmoothness", "Hold the flat places", "Borders", "MaskBorders", "Hold the open edges");
+    pair("Group borders", "MaskGroupBorders", "Hold where polygroups meet", "Creases", "MaskCreases", "Hold the creased edges");
   }
   if (ImGui::CollapsingHeader("Material and look", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Text("%s", render::clayName(set.clay));

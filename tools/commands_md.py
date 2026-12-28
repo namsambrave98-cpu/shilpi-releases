@@ -13,5 +13,15 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | Command | Aliases | Persona | What it does |
 |---|---|---|---|
 '''
-open(root + '/docs/COMMANDS.md', 'w').write(head + ''.join('| `%s` | %s | %s | %s |\n' % r for r in rows))
+# Typed while a mesh is being sculpted: the Sculpt screen takes these itself, so they are not in the table.
+sculpting = [
+    ('ShowAll, VisInvert, VisGrow, VisShrink', 'Show everything; swap shown and hidden; one ring of faces more or less'),
+    ('DeleteHidden', 'Take the hidden faces away'),
+    ('GroupVisible, GroupMasked, AutoGroups, GroupsByNormals [degrees], GroupsByCreases', 'Make polygroups'),
+    ('CreaseByAngle [degrees], CreasePG, UnCreaseAll', 'Mark edges that stay sharp: by angle, by polygroup borders, or none'),
+    ('MaskClear, MaskAll, MaskInvert, MaskBlur, MaskSharpen, MaskGrow, MaskShrink', 'Change the mask'),
+    ('MaskByCavity, MaskBySmoothness, MaskBorders, MaskGroupBorders, MaskCreases', 'Make a mask from the shape'),
+]
+tail = '\n## Typed while sculpting\n\n| Command | What it does |\n|---|---|\n' + ''.join('| `%s` | %s |\n' % r for r in sculpting)
+open(root + '/docs/COMMANDS.md', 'w').write(head + ''.join('| `%s` | %s | %s | %s |\n' % r for r in rows) + tail)
 print(len(rows), 'commands')

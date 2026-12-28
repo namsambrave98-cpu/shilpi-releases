@@ -22,7 +22,7 @@ namespace {
 constexpr int kPicture = 128;
 const ImU32 kOrange = IM_COL32(235, 130, 30, 255);
 // Two letters for each brush, as ZBrush has: B, then the letters.
-const char* kCodes[] = {"ST", "CL", "CB", "MV", "SK", "IN", "PI", "CR", "DS", "FL", "HP", "TD", "LA", "NU", "SM", "MA"};
+const char* kCodes[] = {"ST", "CL", "CB", "MV", "SK", "IN", "PI", "CR", "DS", "FL", "HP", "TD", "LA", "NU", "SM", "MA", "PG"};
 static_assert(sizeof kCodes / sizeof *kCodes == std::size_t(Brush::Count));
 
 // The slider handles are drawn faint so that the value written over them stays readable.

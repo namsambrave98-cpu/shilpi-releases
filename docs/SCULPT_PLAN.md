@@ -7,7 +7,7 @@ merge without the owner's yes).
 
 ## Working on it
 
-- State: stages 1 and 2 are finished and on the branch. Next: stage 3. Stage 8 is not to be started by whoever builds 3 to 7.
+- State: stages 1 to 3 are finished and on the branch. Next: stage 4. Stage 8 is not to be started by whoever builds 3 to 7.
 - Branch: `claude/sculpt-quality`, from `main` 8707d62. One builder at a time on this branch. Never push to
   `main`; the owner decides on the merge.
 - Build and test (Ubuntu 24.04, packages in `.github/workflows/ci.yml`, job `linux-x64`):
@@ -91,7 +91,7 @@ in place: a tool that does goes through `finest()` and `replace()` or `replaceAn
 groups and creases in place is fine at any level, and is carried up and down. A new list per point or per face (hidden
 faces, layers, morph target) needs a rule for going up and down in `Levels`, and a place in `Session::take` and `give`.
 
-## Stage 3. Hiding, polygroups, creases, masks
+## Stage 3. Hiding, polygroups, creases, masks  (done)
 
 - Hidden faces: a bit per face in the session. They leave their leaf, so drawing, rays and brushes skip them.
   `hide(faces)`, `showAll`, `invertVisible`, `growVisible`, `shrinkVisible`, `deleteHidden`.
@@ -104,6 +104,19 @@ faces, layers, morph target) needs a rule for going up and down in `Levels`, and
 - Masks: grow, shrink, by cavity (point normal against the ring's middle, percentile scaled), by smoothness, by border,
   groups or creases, box and lasso.
 Passes when: each has a test on a ball or box with known counts; hiding half of 5 M triangles takes under 0.3 s.
+
+Done: all of the list above. `select.cpp` (hiding, masks, groups, creases) over `session_impl.hpp`; the PaintGroup brush
+(from stage 5's list) is here already. Panel sections Polygroups, Creases, Visibility, Masking; typed commands are in
+`docs/COMMANDS.md`. Ctrl+Shift+drag and Ctrl+drag as above; a Ctrl+Shift click on a face keeps only its group.
+Hiding half of 5.2 M triangles: 0.04 s. A dab at 5.2 M: 16 ms at most.
+
+Not done, or different:
+- A whole-mesh tool (DynaMesh, ZRemesher, offset and the rest) shows everything again. So does SDiv when the faces
+  have gaps. DeleteHidden waits until the other levels are deleted.
+- "Front only" takes what is turned towards the eye, also when something else stands in front of it.
+- Polygroups and creases are not saved with the mesh when the sculpt is finished (the model's meshes have no place
+  for them yet).
+- Not tried: the Ctrl and Ctrl+Shift drags with a real mouse or pen (the screen here has none), Windows.
 
 ## Stage 4. Mesh tools
 

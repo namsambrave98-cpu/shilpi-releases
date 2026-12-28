@@ -1,6 +1,6 @@
 // The figures the sculpt tools are judged by. Needs only the sculpt sources:
 //   g++ -std=c++20 -O2 -Icore/include tools/sculpt_bench/bench.cpp $(ls core/src/sculpt/*.cpp | grep -v bridge) -lpthread -o sculpt_bench
-//   ./sculpt_bench [remesh|repeat|offset|other|levels|brush] [levels of the ball, 8]
+//   ./sculpt_bench [remesh|repeat|offset|other|levels|brush|hide] [levels of the ball, 8]
 #include "shapes.hpp"
 
 #include <akriti/sculpt/session.hpp>
@@ -109,5 +109,17 @@ int main(int argc, char** argv) {
       s.endStroke();
       std::printf("  a dab %.0f wide: %.1f ms, worst %.1f ms\n", radius * 2, sum / 12 * 1000, worst * 1000);
     }
+  }
+  if (wanted("hide")) {
+    Session s(ball);
+    ScreenArea a;
+    a.shape = {{0, -1e4f}, {1e4f, -1e4f}, {1e4f, 1e4f}, {0, 1e4f}};
+    a.project = [](const V3& p, float& x, float& y) { x = p.x, y = p.y; return true; };
+    double t = now();
+    s.hideArea(a, true);
+    std::printf("hide half of %zu triangles: %.3f s", s.triangles(), now() - t);
+    t = now();
+    s.showAll();
+    std::printf(", show all: %.3f s\n", now() - t);
   }
 }
