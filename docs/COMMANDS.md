@@ -18,7 +18,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `AddNgonsToMesh` |  | All | Show flat groups of mesh faces as one face each |
 | `AddObjectsToBlock` |  | All | Move objects into a block; every use of it gets them |
 | `AddTitleBlock` |  | All | A border and a title block on a layout, filled in from the layout's text, the file and the page |
-| `AddToGroup` |  | All | Add objects to the group of another object |
+| `AddToGroup` |  | All | Add objects to the group of another object, or to the group of a Name |
 | `Align` |  | All | Line objects up by their edges or centres, or onto a curve, a line or a plane |
 | `AlignProfiles` |  | Model | Move and stretch a curve so that it is as long as another one in a direction |
 | `AlignVertices` |  | Model | Bring mesh vertices that nearly meet to one place, within one mesh or between several |
@@ -601,7 +601,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RemoveCrease` |  | Model | Make sharp edges of a SubD or a mesh smooth again |
 | `RemoveDecal` |  | All | Take decals off objects (0 = all of them) |
 | `RemoveFaceMaterials` |  | All | Take away the materials given to single faces |
-| `RemoveFromGroup` |  | All | Take objects out of their outermost group, leaving the rest of it |
+| `RemoveFromGroup` |  | All | Take objects out of their outermost group, leaving the rest of it (Copy leaves them in and takes copies out) |
 | `RemoveGuide` |  | All | Take away guide lines |
 | `RemoveKnot` |  | All | Remove the knot of a curve or surface nearest a point |
 | `RemoveMappingChannel` |  | All | Take a mapping channel off objects (0 = all of them) |

@@ -379,7 +379,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Low
 
-- SelNone and Invert family details, control point selection, groups (names, AddToGroup by name, RemoveFromGroup Copy), Layers panel (copy path, F5), layer states import, Purge (pictures), Clash (next, previous), CutVolume, Undo list, CheckNewObjects, SelBadObjects
+- SelNone and Invert family details, control point selection, Layers panel (copy path, F5), layer states import, Purge (pictures), Clash (next, previous), CutVolume, Undo list, CheckNewObjects, SelBadObjects
 
 ## Gumball, CPlane and snaps
 

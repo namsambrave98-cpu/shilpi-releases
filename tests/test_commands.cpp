@@ -411,3 +411,22 @@ TEST_CASE("Stretch takes the new length") {
   CommandSession::runLine(d, "Stretch #" + std::to_string(box) + " enter 0,0,0 10,0,0 Length=Yes 25");
   CHECK(geom::boundingBox(d.get(box)->shape).max.x == doctest::Approx(25).epsilon(1e-3));
 }
+
+TEST_CASE("Groups: add by name, and take a copy out") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId a = run("Line 0,0 10,0").at(0), b = run("Line 0,5 10,5").at(0), c = run("Line 0,9 10,9").at(0);
+  run("Group #" + std::to_string(a) + " #" + std::to_string(b) + " enter");
+  REQUIRE(!d.get(a)->groups.empty());
+  const std::string name = d.get(a)->groups.back();
+  run("AddToGroup #" + std::to_string(c) + " enter Name \"" + name + "\"");
+  REQUIRE(!d.get(c)->groups.empty());
+  CHECK(d.get(c)->groups.back() == name);
+  const auto before = d.objectCount();
+  run("RemoveFromGroup Copy=Yes #" + std::to_string(c) + " enter");
+  CHECK(d.objectCount() == before + 1);
+  CHECK(!d.get(c)->groups.empty());
+}
