@@ -260,3 +260,87 @@ TEST_CASE("AutoSurface goes to STEP and back as one solid") {
   CHECK(count(s, TopAbs_FACE) == faces);
   CHECK(BRepCheck_Analyzer(s).IsValid());
 }
+
+namespace {
+
+// A ball with an eye in it: two lids round a narrow slit, and a ball behind it.
+Mesh eyed() {
+  Mesh m = ball(60, 64);
+  for (auto& p : m.v) {
+    if (p.x <= 0) continue;
+    const double across = std::max(0.0, 1 - (p.y / 34) * (p.y / 34)), z = p.z - 5 * across;
+    const double lid = 5 * across * std::exp(-(z * z) / 130), slit = 7 * across * std::exp(-(z * z) / 9);
+    p = p * ((60 + lid - slit) / 60);
+  }
+  return m;
+}
+
+// A sheet with a sharp crease that comes to an end in the middle of it.
+Mesh creased() {
+  Mesh m;
+  const int n = 90;
+  for (int j = 0; j <= n; ++j)
+    for (int i = 0; i <= n; ++i) {
+      const double x = 200.0 * i / n - 100, y = 200.0 * j / n - 100, deep = std::max(0.0, -x) * 0.5;
+      m.v.push_back({x, y, 0.002 * x * x + deep * std::exp(-std::abs(y) / 30)});
+    }
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) {
+      const int a = j * (n + 1) + i;
+      m.f.push_back({a, a + 1, a + n + 2}), m.f.push_back({a, a + n + 2, a + n + 1});
+    }
+  return m;
+}
+
+}  // namespace
+
+TEST_CASE("An eye with its lids becomes a solid that cuts cleanly") {
+  const Mesh m = eyed();
+  reverse::AutoOptions o;
+  o.fit.tolerance = 0.1;
+  const auto r = reverse::autoSurface(m, o);
+  REQUIRE(r.solid);
+  CHECK(r.valid);
+  CHECK(r.folded == 0);
+  CHECK(r.crossing == 0);
+  CHECK(r.worstKink < 3);
+  double over = 0;
+  const auto d = reverse::deviation(m, r.shape, 0.1, nullptr, &over);
+  CHECK(d.within > 0.98);
+  CHECK(over < 1);
+  // cut through the slit, along it and across it
+  const double whole = geom::volume(r.shape);
+  for (const Vec3& across : {Vec3{0, 0, 1}, Vec3{0, 1, 0}, Vec3{0.3, 0.8, 0.52}}) {
+    const Vec3 up = across.normalized(), x = up.cross({1, 0.2, 0}).normalized();
+    const Plane cut{{0, 1, 5}, x, up.cross(x)};
+    const NamedShape two = geom::splitByPlane({r.shape, {}}, cut);
+    CHECK(count(two.shape, TopAbs_SOLID) == 2);
+    CHECK(BRepCheck_Analyzer(two.shape).IsValid());
+    CHECK(geom::volume(two.shape) == doctest::Approx(whole).epsilon(1e-5));
+  }
+}
+
+TEST_CASE("Where a fold comes to an end the surfaces stay whole") {
+  const Mesh m = creased();
+  reverse::AutoOptions o;
+  o.fit.tolerance = 0.1;
+  const auto r = reverse::autoSurface(m, o);
+  CHECK(r.valid);
+  CHECK(r.folded == 0);
+  CHECK(r.crossing == 0);
+  CHECK(reverse::deviation(m, r.shape, 0.1).within > 0.98);
+}
+
+TEST_CASE("Points beside a narrow wall stay off it, however few the patches") {
+  const Mesh m = sheet(12);
+  for (int patches : {45, 70, 120}) {
+    reverse::LayoutOptions lay;
+    lay.patches = patches;
+    reverse::FitOptions fit;
+    fit.tolerance = 0.1;
+    const auto r = reverse::fit(m, reverse::layout(m, lay), fit);
+    CHECK(r.solid);
+    CHECK(r.folded == 0);
+    CHECK(reverse::deviation(m, r.shape, 0.1).within > 0.99);
+  }
+}

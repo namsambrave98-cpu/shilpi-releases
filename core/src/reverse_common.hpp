@@ -192,6 +192,8 @@ inline std::vector<std::vector<int>> facesAt(const Soup& s) {
   return out;
 }
 
+// Faces that pass through a face they share no point with.
+std::vector<char> crossingFaces(const Soup& s);
 inline std::vector<Vec3> vertexNormals(const Soup& s) {
   std::vector<Vec3> n(s.v.size());
   for (int f = 0; f < int(s.t.size()); ++f) {
@@ -199,6 +201,19 @@ inline std::vector<Vec3> vertexNormals(const Soup& s) {
     for (int k : s.t[size_t(f)]) n[size_t(k)] += r;
   }
   for (auto& x : n) x = x.normalized();
+  return n;
+}
+
+// The same, but nothing at points on an edge, where the form is not round.
+inline std::vector<Vec3> roundNormals(const Soup& s) {
+  std::vector<Vec3> n = vertexNormals(s);
+  std::vector<char> edge(n.size(), 0);
+  for (int f = 0; f < int(s.t.size()); ++f) {
+    const Vec3 r = triNormal(s, f);
+    for (int k : s.t[size_t(f)]) edge[size_t(k)] |= r.dot(n[size_t(k)]) < 0.8;
+  }
+  for (size_t i = 0; i < n.size(); ++i)
+    if (edge[i]) n[i] = {};
   return n;
 }
 

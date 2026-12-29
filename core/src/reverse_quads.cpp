@@ -14,6 +14,7 @@
 
 #include <queue>
 #include <functional>
+#include <map>
 #include <set>
 #include <unordered_set>
 #include <random>
@@ -32,6 +33,32 @@ Skin::Skin(const Soup& in) : s(in) {
   for (auto& p : s.v) b.add(p);
   size = b.diagonal();
   for (size_t f = 0; f < s.t.size(); ++f) area += triArea(s, int(f));
+  vn = roundNormals(s);
+}
+
+std::array<float, 3> shares(const std::vector<Vec3>& p, const Tri& t, const Vec3& at) {
+  const Vec3 a = p[size_t(t[0])], u = p[size_t(t[1])] - a, v = p[size_t(t[2])] - a, x = at - a;
+  const double uu = u.dot(u), uv = u.dot(v), vv = v.dot(v), h = uu * vv - uv * uv;
+  double b1 = h > 0 ? (vv * x.dot(u) - uv * x.dot(v)) / h : 0, b2 = h > 0 ? (uu * x.dot(v) - uv * x.dot(u)) / h : 0;
+  b1 = std::clamp(b1, 0.0, 1.0), b2 = std::clamp(b2, 0.0, 1 - b1);
+  return {float(1 - b1 - b2), float(b1), float(b2)};
+}
+
+Vec3 raised(const std::vector<Vec3>& p, const std::vector<Vec3>& normal, const Tri& t, const std::array<float, 3>& share, const Vec3& at) {
+  const Vec3 up = (p[size_t(t[1])] - p[size_t(t[0])]).cross(p[size_t(t[2])] - p[size_t(t[0])]).normalized();
+  Vec3 to = at;
+  for (size_t j = 0; j < 3; ++j) {
+    const Vec3& n = normal[size_t(t[j])];
+    const double round = std::clamp((n.dot(up) - 0.75) * 5, 0.0, 1.0);
+    to += n * (0.5 * round * double(share[j]) * n.dot(p[size_t(t[j])] - at));
+  }
+  return to;
+}
+
+Vec3 Skin::raised(int tri, const Vec3& q) const {
+  if (tri < 0) return q;
+  const Tri& t = s.t[size_t(tri)];
+  return reverse::raised(s.v, vn, t, shares(s.v, t, q), q);
 }
 
 Vec3 Skin::nearest(const Vec3& p, const Vec3& like, int* face) const {
@@ -91,10 +118,10 @@ std::vector<std::pair<int, int>> crests(const Soup& s, const Edges& e, double fo
   const size_t count = s.v.size();
   std::vector<int> start(count + 1, 0), next, triAt(count + 1, 0), tris;
   std::vector<float> turn;       // of each entry of `next`: how far the ground turns over that side, + outward
-  std::vector<float> h(count, 0), ground(count, 0);
+  std::vector<float> h(count, 0), ground(count, 0), long_;  // `long_`: how long that side is
   for (auto& [key, use] : e.at) ++start[size_t(key >> 32) + 1], ++start[size_t(key & 0xffffffffu) + 1];
   for (size_t i = 0; i < count; ++i) start[i + 1] += start[i];
-  next.resize(size_t(start[count])), turn.resize(next.size());
+  next.resize(size_t(start[count])), turn.resize(next.size()), long_.resize(next.size());
   {
     std::vector<int> fill(start.begin(), start.end() - 1);
     for (auto& [key, use] : e.at) {
@@ -117,7 +144,7 @@ std::vector<std::pair<int, int>> crests(const Soup& s, const Edges& e, double fo
     for (int i = 0; i < int(s.t.size()); ++i)
       for (int v : s.t[size_t(i)]) tris[size_t(fill[size_t(v)]++)] = i, ground[size_t(v)] += float(triArea(s, i) / 3);
     for (size_t v = 0; v < count; ++v) {
-      for (int k = start[v]; k < start[v + 1]; ++k) h[v] += float((s.v[size_t(next[size_t(k)])] - s.v[v]).length());
+      for (int k = start[v]; k < start[v + 1]; ++k) h[v] += long_[size_t(k)] = float((s.v[size_t(next[size_t(k)])] - s.v[v]).length());
       h[v] /= float(std::max(1, start[v + 1] - start[v]));
     }
   }
@@ -133,14 +160,35 @@ std::vector<std::pair<int, int>> crests(const Soup& s, const Edges& e, double fo
   std::vector<float> hard(count, 0);
   std::vector<char> band(count, 0);
   inParallel(count, [&](size_t from, size_t to) {
-    std::vector<int> seen(count, -1), todo;
+    std::vector<int> seen(count, 0), todo;
     std::vector<float> far;
+    int round = 0;
     for (size_t v = from; v < to; ++v) {
       if (near[v] || h[v] <= 0 || 2.5 * h[v] > 0.3 * side) continue;
       const double r = std::clamp(0.1 * side, 2.5 * double(h[v]), 6 * double(h[v]));
       std::array<double, 6> m[2]{};
       double area[2] = {0, 0};
-      todo.assign(1, int(v)), far.assign(1, 0.f), seen[v] = int(v);
+      // on most of the ground hardly anything turns, and the small circle alone tells as much
+      auto turns = [&] {
+        double all = 0, wide = 0;
+        ++round;
+        todo.assign(1, int(v)), seen[v] = round;
+        for (size_t i = 0; i < todo.size() && i < 3000; ++i) {
+          const int a = todo[i];
+          wide += ground[size_t(a)];
+          for (int k = start[size_t(a)]; k < start[size_t(a) + 1]; ++k) {
+            const int b = next[size_t(k)];
+            all += std::abs(double(turn[size_t(k)])) * long_[size_t(k)] / 2;
+            if (seen[size_t(b)] == round) continue;
+            seen[size_t(b)] = round;
+            if ((s.v[size_t(b)] - s.v[v]).length() < r) todo.push_back(b);
+          }
+        }
+        return wide > 0 && all / std::sqrt(wide * 4 / kPi) > 0.6 * foldAngle;
+      };
+      if (!turns()) continue;
+      ++round;
+      todo.assign(1, int(v)), far.assign(1, 0.f), seen[v] = round;
       for (size_t i = 0; i < todo.size() && i < 3000; ++i) {
         const int a = todo[i];
         const bool in = far[i] < r;
@@ -149,8 +197,8 @@ std::vector<std::pair<int, int>> crests(const Soup& s, const Edges& e, double fo
         for (int k = start[size_t(a)]; k < start[size_t(a) + 1]; ++k) {
           const int b = next[size_t(k)];
           const double d = (s.v[size_t(b)] - s.v[v]).length();
-          if (seen[size_t(b)] != int(v)) {
-            seen[size_t(b)] = int(v);
+          if (seen[size_t(b)] != round) {
+            seen[size_t(b)] = round;
             if (d < 2 * r) todo.push_back(b), far.push_back(float(d));
           }
           const Vec3 x = s.v[size_t(b)] - s.v[size_t(a)];
@@ -539,14 +587,81 @@ Folds Folds::sharp() const {
   return out;
 }
 
+namespace {
+
+// A corner of two patches only is straight in both of them, and no surface has a direction across there.
+// Where the two could not become one, five take their place: one in the middle and one along each side.
+void open(Quads& q) {
+  std::vector<std::vector<int>> at(q.v.size());
+  for (int f = 0; f < int(q.f.size()); ++f)
+    for (int v : q.f[size_t(f)]) at[size_t(v)].push_back(f);
+  std::vector<char> onFold(q.corner.begin(), q.corner.end());
+  for (auto& [key, line] : q.fold) onFold[size_t(key >> 32)] = onFold[size_t(key & 0xffffffffu)] = 1;
+  std::vector<std::pair<int, std::array<int, 4>>> pairs;  // the point, and the corners round it in order
+  std::vector<int> of(q.f.size(), -1);
+  for (size_t v = 0; v < at.size(); ++v) {
+    if (onFold[v] || at[v].size() != 2 || of[size_t(at[v][0])] >= 0 || of[size_t(at[v][1])] >= 0) continue;
+    const auto &f = q.f[size_t(at[v][0])], &g = q.f[size_t(at[v][1])];
+    const size_t i = size_t(std::find(f.begin(), f.end(), int(v)) - f.begin()), j = size_t(std::find(g.begin(), g.end(), int(v)) - g.begin());
+    const std::array<int, 4> ring{f[(i + 1) % 4], f[(i + 2) % 4], f[(i + 3) % 4], g[(j + 2) % 4]};
+    if (ring[1] == ring[3] || g[(j + 1) % 4] != ring[2] || g[(j + 3) % 4] != ring[0]) continue;
+    of[size_t(at[v][0])] = of[size_t(at[v][1])] = int(pairs.size());
+    pairs.push_back({int(v), ring});
+  }
+  if (pairs.empty()) return;
+  // where the points lie in the square that the two make up, and from there in the five
+  std::vector<int> more(pairs.size());
+  for (size_t i = 0; i < pairs.size(); ++i) more[i] = int(q.f.size() + 3 * i);
+  for (auto& s : q.spot) {
+    if (s.face < 0 || of[size_t(s.face)] < 0) continue;
+    const size_t i = size_t(of[size_t(s.face)]);
+    const auto& [v, ring] = pairs[i];
+    const double w[4] = {(1.0 - s.u) * (1 - s.v), s.u * (1.0 - s.v), double(s.u) * s.v, (1.0 - s.u) * s.v};
+    double x = 0, y = 0;
+    for (size_t k = 0; k < 4; ++k) {
+      const int c = q.f[size_t(s.face)][k];
+      const int z = int(std::find(ring.begin(), ring.end(), c) - ring.begin());
+      x += w[k] * (c == v ? 0.5 : z == 1 || z == 2), y += w[k] * (c == v ? 0.5 : z >= 2);
+    }
+    const double d = std::max(std::abs(x - 0.5), std::abs(y - 0.5));
+    const std::array<int, 5> five{at[size_t(v)][0], at[size_t(v)][1], more[i], more[i] + 1, more[i] + 2};
+    if (d <= 0.25) {
+      s = {five[0], float(2 * x - 0.5), float(2 * y - 0.5)};
+      continue;
+    }
+    const size_t side = 0.5 - y == d ? 0 : x - 0.5 == d ? 1 : y - 0.5 == d ? 2 : 3;
+    for (size_t k = 0; k < side; ++k) std::tie(x, y) = std::pair{y, 1 - x};
+    s = {five[1 + side], float(std::clamp((x - 0.5 + d) / (2 * d), 0.0, 1.0)), float(std::clamp((0.5 - d) * 4, 0.0, 1.0))};
+  }
+  for (auto& [v, ring] : pairs) {
+    const Vec3 middle = q.v[size_t(v)];
+    std::array<int, 4> in{v, 0, 0, 0};
+    for (size_t k = 0; k < 4; ++k) {
+      const Vec3 where = (middle + q.v[size_t(ring[k])]) * 0.5;
+      if (k == 0) q.v[size_t(v)] = where;
+      else in[k] = int(q.v.size()), q.v.push_back(where), q.corner.push_back(0);
+    }
+    q.f[size_t(at[size_t(v)][0])] = in;
+    for (size_t k = 0; k < 4; ++k) {
+      const std::array<int, 4> side{ring[k], ring[(k + 1) % 4], in[(k + 1) % 4], in[k]};
+      if (k == 0) q.f[size_t(at[size_t(v)][1])] = side;
+      else q.f.push_back(side);
+    }
+  }
+}
+
+}  // namespace
+
 void Quads::release(const Folds& folds) {
   auto round = [&](int l) { return l >= 0 && l < folds.lines() && folds.round[size_t(l)]; };
   for (auto it = fold.begin(); it != fold.end();) it = round(it->second) ? fold.erase(it) : std::next(it);
-  for (int& l : line)
-    if (round(l)) l = -1;
+  for (auto* of : {&line, &fine.line})
+    for (int& l : *of)
+      if (round(l)) l = -1;
   std::vector<char> on(v.size(), 0);
   for (auto& [key, l] : fold) on[size_t(key >> 32)] = on[size_t(key & 0xffffffffu)] = 1;
   for (size_t i = 0; i < corner.size(); ++i) corner[i] = corner[i] && on[i];
+  open(*this);
 }
 
 FoldLines::FoldLines(const Soup& s, const Folds& f) {
@@ -586,7 +701,15 @@ namespace {
 
 // ---- a triangle mesh that can be changed ------------------------------------------------------------
 
+// The mesh itself, as it was before anything was folded: its points are what the triangles hold.
+struct Based {
+  std::vector<Vec3> p, normal;
+  std::vector<Tri> t;
+  std::vector<int> line;                           // of each point: the fold it is on, or -1
+};
+
 struct Work {
+  std::shared_ptr<const Based> base;
   std::vector<Vec3> p;
   std::vector<Tri> t;                              // t[0] < 0: gone
   std::vector<std::vector<int>> at;                // triangles round each point
@@ -900,6 +1023,7 @@ struct Work {
     int k[2], n;
     both(a, b, k, n);
     const int m = int(p.size()), line = foldAt(a, b);
+    const double la = (where - p[size_t(a)]).length(), lb = (where - p[size_t(b)]).length(), cut = la + lb > 0 ? la / (la + lb) : 0.5;  // from a
     p.push_back(where), at.push_back({}), corner.push_back(0), along.push_back({}), into.push_back(-1), mark.push_back(0), h.push_back((h[size_t(a)] + h[size_t(b)]) / 2);
     for (int i = 0; i < std::min(n, 2); ++i) {
       const int f = k[i], g = int(t.size());
@@ -909,6 +1033,24 @@ struct Work {
       for (int& q : half)
         if (q == a) q = m;
       t.push_back(half);
+      if (!held.empty()) {
+        held.push_back({});
+        std::vector<Held> stay;
+        for (Held& x : held[size_t(f)]) {
+          int ia = 0, ib = 0;
+          for (int j = 0; j < 3; ++j) ia = half[size_t(j)] == m ? j : ia, ib = t[size_t(f)][size_t(j)] == m ? j : ib;
+          // ia: where a was, ib: where b was
+          const double wa = x.b[ia], wb = x.b[ib], sum = wa + wb;
+          if (wb <= cut * sum) {  // on a's side
+            x.b[ib] = float(cut > 0 ? wb / cut : 0), x.b[ia] = float(std::max(0.0, sum - double(x.b[ib])));
+            stay.push_back(x);
+          } else {
+            x.b[ia] = float(cut < 1 ? wa / (1 - cut) : 0), x.b[ib] = float(std::max(0.0, sum - double(x.b[ia])));
+            held[size_t(g)].push_back(x);
+          }
+        }
+        held[size_t(f)].swap(stay);
+      }
       std::erase(at[size_t(b)], f);
       for (int q : half) at[size_t(q)].push_back(g);
       at[size_t(m)].push_back(f);
@@ -926,7 +1068,7 @@ struct Work {
   void pack(std::vector<int>* now = nullptr) {
     std::vector<int> to(p.size(), -1);
     Work w;
-    w.round_ = round_;
+    w.round_ = round_, w.base = base;
     for (size_t v = 0; v < p.size(); ++v)
       if (!at[v].empty()) to[v] = int(w.p.size()), w.p.push_back(p[v]), w.corner.push_back(corner[v]), w.h.push_back(h[v]);
     for (auto& f : t)
@@ -953,6 +1095,99 @@ struct Work {
 
 // ---- 2. even triangles ------------------------------------------------------------------------------
 
+// Which fold each point is on, or -1.
+std::vector<int> linesOf(const Work& w) {
+  std::vector<int> line(w.p.size(), -1);
+  for (size_t v = 0; v < w.p.size(); ++v)
+    if (w.onFold(int(v))) line[v] = w.along[v][0].second;
+  return line;
+}
+
+// From here on the triangles of `w`, which are still those of the mesh, carry the points of `cut` along: the
+// same mesh with its long sides cut.
+void carryAll(Work& w, const Work& cut, const Skin& on) {
+  auto base = std::make_shared<Based>(Based{cut.p, std::vector<Vec3>(cut.p.size()), cut.t, linesOf(cut)});
+  inParallel(cut.p.size(), [&](size_t from, size_t to) {
+    for (size_t v = from; v < to; ++v) base->normal[v] = cut.normalAt(int(v));
+  });
+  w.base = base;
+  w.follow();
+  const size_t had = w.p.size();
+  std::vector<std::pair<int, std::array<float, 3>>> in(cut.p.size() - had, {-1, {1, 0, 0}});
+  inParallel(in.size(), [&](size_t from, size_t to) {
+    for (size_t i = from; i < to; ++i) {
+      int k = -1;
+      const Vec3 q = on.nearest(cut.p[had + i], base->normal[had + i], &k);
+      if (k < 0) continue;
+      in[i] = {k, shares(w.p, w.t[size_t(k)], q)};
+      if (base->line[had + i] < 0) base->p[had + i] = on.raised(k, q);
+    }
+  });
+  for (size_t i = 0; i < in.size(); ++i)
+    if (in[i].first >= 0) w.held[size_t(in[i].first)].push_back({int(had + i), {in[i].second[0], in[i].second[1], in[i].second[2]}});
+}
+
+// Where they have come to by now; the triangles carry nothing any more.
+Quads::Fine carried(Work& w) {
+  const std::vector<Vec3>& normal = w.base->normal;
+  Quads::Fine f{w.base->p, w.base->t, w.base->line, std::vector<int>(w.base->p.size(), 0), std::vector<std::array<float, 3>>(w.base->p.size(), {1, 0, 0})};
+  for (int k = 0; k < int(w.held.size()); ++k)
+    for (auto& h : w.held[size_t(k)]) f.in[size_t(h.point)] = k, f.at[size_t(h.point)] = {h.b[0], h.b[1], h.b[2]};
+  // where long thin triangles went, points can have come to lie far from where they are: those start afresh
+  Soup now;
+  now.v = w.p, now.t = w.t;
+  const Skin even(now);
+  inParallel(f.p.size(), [&](size_t from, size_t to) {
+    for (size_t i = from; i < to; ++i) {
+      auto lies = [&](const Tri& t, const std::array<float, 3>& b) { return w.p[size_t(t[0])] * double(b[0]) + w.p[size_t(t[1])] * double(b[1]) + w.p[size_t(t[2])] * double(b[2]); };
+      const Tri& t = w.t[size_t(f.in[i])];
+      const double side = std::max((w.p[size_t(t[1])] - w.p[size_t(t[0])]).length(), (w.p[size_t(t[2])] - w.p[size_t(t[0])]).length()), off = (lies(t, f.at[i]) - f.p[i]).length();
+      if (off < side) continue;
+      int k = -1;
+      const Vec3 q = even.nearest(f.p[i], normal[i], &k);
+      if (k >= 0 && (q - f.p[i]).length() < 0.5 * off) f.in[i] = k, f.at[i] = shares(w.p, w.t[size_t(k)], q);
+    }
+  });
+  w.held.clear(), w.base.reset();
+  return f;
+}
+
+// Sides longer than `part` of the patch side wanted there are cut in two; the form stays as it is.
+void cutLong(Work& w, double part) {
+  for (int k = 0; k < int(w.t.size()); ++k) {
+    const Tri f = w.t[size_t(k)];
+    double most = 1;
+    int s = -1;
+    for (int i = 0; i < 3; ++i) {
+      const size_t a = size_t(f[size_t(i)]), b = size_t(f[size_t((i + 1) % 3)]);
+      if (const double l = (w.p[a] - w.p[b]).length() / (part * std::min(w.h[a], w.h[b])); l > most) most = l, s = i;
+    }
+    if (s < 0) continue;
+    const int a = f[size_t(s)], b = f[size_t((s + 1) % 3)];
+    w.split(a, b, (w.p[size_t(a)] + w.p[size_t(b)]) * 0.5);
+    --k;
+  }
+  w.pack();
+}
+
+// The patch side wanted at each point, from another mesh of the same form that knows it.
+void sized(Work& w, const Skin& map, const std::vector<float>& sizes) {
+  inParallel(w.p.size(), [&](size_t from, size_t to) {
+    for (size_t v = from; v < to; ++v) {
+      if (w.at[v].empty()) continue;
+      int k = -1;
+      const Vec3 q = map.nearest(w.p[v], w.normalAt(int(v)), &k);
+      if (k < 0) continue;
+      double all = 0, sum = 0;
+      for (int i : map.s.t[size_t(k)]) {
+        const double x = 1 / ((map.s.v[size_t(i)] - q).length() + 1e-9 * map.size);
+        all += x, sum += x * sizes[size_t(i)];
+      }
+      w.h[v] = float(sum / all);
+    }
+  });
+}
+
 // Triangles whose sides are `part` of the patch side wanted where they are.
 // `sizes`: a mesh with the side wanted at each of its points. The points slide while the triangles are
 // evened out, and must not carry their own sizes along with them.
@@ -975,10 +1210,18 @@ void even(Work& w, const Skin& on, const FoldLines& lines, double part, int pass
   for (int pass = 0; pass < passes; ++pass) {
     if (progress) progress("evening out the triangles, pass " + std::to_string(pass + 1) + " of " + std::to_string(passes));
     // short sides go
-    for (int sweep = 0; sweep < (pass == 0 ? 12 : 2); ++sweep) {
+    // On a mesh much finer than what is wanted each point takes in one other a sweep: were a few to take
+    // in all there is round them at once, what they carry along would be moved over and over.
+    double small = 0, count = 0;
+    if (pass == 0)
+      for (size_t k = 0; k < w.t.size(); ++k)
+        if (const Tri& f = w.t[k]; f[0] >= 0) small += w.raw(int(k)).length() / 2 / (0.433 * want(f[0], f[0]) * want(f[0], f[0])), ++count;
+    const bool dense = small < 0.1 * count;
+    std::vector<int> took(dense ? w.p.size() : 0, -1);
+    for (int sweep = 0; sweep < (dense ? 24 : pass == 0 ? 12 : 2); ++sweep) {
       int done = 0;
       for (int v = 0; v < int(w.p.size()); ++v) {
-        if (w.gone(v) || (w.corner[size_t(v)] && !w.loose(v))) continue;
+        if (w.gone(v) || (w.corner[size_t(v)] && !w.loose(v)) || (dense && took[size_t(v)] == sweep)) continue;
         std::pair<double, int> near[24];
         int n = 0;
         w.round(v, [&](int q) {
@@ -988,7 +1231,7 @@ void even(Work& w, const Skin& on, const FoldLines& lines, double part, int pass
         std::sort(near, near + n);
         for (int i = 0; i < n; ++i) {
           const int q = near[i].second;
-          if (!w.mayFold(v, q)) continue;
+          if ((dense && took[size_t(q)] == sweep) || !w.mayFold(v, q)) continue;
           const bool stay = w.corner[size_t(q)] || (w.onFold(q) && !w.onFold(v));
           const Vec3 where = stay ? w.p[size_t(q)] : (w.p[size_t(q)] + w.p[size_t(v)]) * 0.5;
           if (!okay(v, q, where) || (!stay && !okay(q, v, where))) continue;
@@ -998,6 +1241,7 @@ void even(Work& w, const Skin& on, const FoldLines& lines, double part, int pass
           if (far) continue;
           w.fold(v, q);
           w.p[size_t(q)] = where;
+          if (dense) took[size_t(q)] = sweep;
           ++done;
           break;
         }
@@ -1066,22 +1310,7 @@ void even(Work& w, const Skin& on, const FoldLines& lines, double part, int pass
       }
     });
     w.p.swap(next);
-    if (map)
-      inParallel(w.p.size(), [&](size_t from, size_t to) {
-        for (size_t v = from; v < to; ++v) {
-          if (w.at[v].empty()) continue;
-          int k = -1;
-          const Vec3 q = map->nearest(w.p[v], w.normalAt(int(v)), &k);
-          if (k < 0) continue;
-          const Tri& t = map->s.t[size_t(k)];
-          double all = 0, sum = 0;
-          for (int i : t) {
-            const double x = 1 / ((map->s.v[size_t(i)] - q).length() + 1e-9 * map->size);
-            all += x, sum += x * (*sizes)[size_t(i)];
-          }
-          w.h[v] = float(sum / all);
-        }
-      });
+    if (map) sized(w, *map, *sizes);
   }
   w.pack();
 }
@@ -1568,6 +1797,9 @@ void tidy(Quads& q, std::vector<Vec3>& facing) {
     along[size_t(x)].push_back({y, line}), along[size_t(y)].push_back({x, line});
   }
   std::vector<char> gone(q.f.size(), 0);
+  std::vector<std::vector<int>> lies(q.f.size());  // the points on each patch
+  for (int i = 0; i < int(q.spot.size()); ++i)
+    if (q.spot[size_t(i)].face >= 0) lies[size_t(q.spot[size_t(i)].face)].push_back(i);
   auto onFold = [&](int v) { return !along[size_t(v)].empty() || q.corner[size_t(v)]; };
   auto off = [&](int v, int more) {  // how far a corner is from four patches; beside a fold any number will do, if not many
     const int c = int(at[size_t(v)].size()) + more;
@@ -1617,8 +1849,10 @@ void tidy(Quads& q, std::vector<Vec3>& facing) {
         if (far == p[size_t((k + 2) % 4)]) continue;
         if (needs(p[size_t((k + 1) % 4)], f) || needs(p[size_t((k + 3) % 4)], f)) continue;
         // both halves of the new patch: each old one with its corner v drawn to the middle
-        for (auto& s : q.spot) {
-          if (s.face != f && s.face != g) continue;
+        lies[size_t(f)].insert(lies[size_t(f)].end(), lies[size_t(g)].begin(), lies[size_t(g)].end());
+        lies[size_t(g)].clear();
+        for (int point : lies[size_t(f)]) {
+          Quads::Spot& s = q.spot[size_t(point)];
           const int c = s.face == f ? k : j;     // where v is in the old patch
           // from the corner opposite v: that corner stays, v goes to the middle
           double a = s.u, b = s.v;
@@ -1675,8 +1909,9 @@ void tidy(Quads& q, std::vector<Vec3>& facing) {
         };
         if (turns(a) || turns(c)) continue;
         // what lay on the patch goes to the side of a neighbour
-        for (auto& s : q.spot) {
-          if (s.face != f) continue;
+        const std::vector<int> mine = std::move(lies[size_t(f)]);
+        for (int point : mine) {
+          Quads::Spot& s = q.spot[size_t(point)];
           const double away[4] = {s.v, 1 - s.u, 1 - s.v, s.u};
           int order[4] = {0, 1, 2, 3};
           std::sort(order, order + 4, [&](int x, int y) { return away[x] < away[y]; });
@@ -1690,6 +1925,7 @@ void tidy(Quads& q, std::vector<Vec3>& facing) {
             if (g < 0 || q.fold.count(edgeKey(x, y))) continue;
             const double t = 1 - (side == 0 ? s.u : side == 1 ? s.v : side == 2 ? 1 - s.u : 1 - s.v);
             s = {g, float(j == 0 ? t : j == 1 ? 1 : j == 2 ? 1 - t : 0), float(j == 0 ? 0 : j == 1 ? t : j == 2 ? 1 : 1 - t)};
+            lies[size_t(g)].push_back(point);
             break;
           }
         }
@@ -1832,6 +2068,45 @@ void thin(Quads& q, std::vector<Vec3>& facing) {
     if (s.face >= 0) s.face = number[size_t(s.face)];
 }
 
+// Where folds part the form, a point and its patch must be on the same side of them. While patches on a
+// narrow wall are made fewer, points beside it can end up on the wall: those lose their patch again.
+// `folds`: the sides of the even mesh that are on folds.
+void keepSides(Quads& q, const std::unordered_set<std::uint64_t>& folds) {
+  if (folds.empty()) return;
+  Sets sides(int(q.even.size())), parts(int(q.f.size()));
+  auto join = [](Sets& to, const auto& faces, auto&& fold) {
+    std::unordered_map<std::uint64_t, int> seen;
+    for (size_t i = 0; i < faces.size(); ++i)
+      for (size_t k = 0; k < faces[i].size(); ++k) {
+        const auto key = edgeKey(faces[i][k], faces[i][(k + 1) % faces[i].size()]);
+        if (fold(key)) continue;
+        if (const auto [it, fresh] = seen.try_emplace(key, int(i)); !fresh) to.join(it->second, int(i));
+      }
+  };
+  join(sides, q.even, [&](std::uint64_t k) { return folds.count(k) > 0; });
+  join(parts, q.f, [&](std::uint64_t k) { return q.fold.count(k) > 0; });
+  std::vector<int> side(q.place.size(), -1);
+  for (size_t t = 0; t < q.even.size(); ++t)
+    for (int v : q.even[t])
+      if (q.line[size_t(v)] < 0) side[size_t(v)] = sides.find(int(t));
+  std::map<std::pair<int, int>, int> votes;
+  for (size_t v = 0; v < side.size(); ++v)
+    if (side[v] >= 0 && q.spot[v].face >= 0) ++votes[{side[v], parts.find(q.spot[v].face)}];
+  // where a side has more than one part, for two ends of a fold came to meet, each has its fair share of points
+  std::unordered_map<int, int> faces;
+  for (size_t f = 0; f < q.f.size(); ++f) ++faces[parts.find(int(f))];
+  std::unordered_map<int, double> most;  // points for each patch
+  std::unordered_map<int, int> of;
+  for (auto& [k, n] : votes) of[k.first] = std::max(of[k.first], n);
+  for (auto& [k, n] : votes)
+    if (n == of[k.first]) most[k.first] = double(n) / faces[k.second];
+  for (size_t v = 0; v < side.size(); ++v) {
+    if (side[v] < 0 || q.spot[v].face < 0) continue;
+    const int part = parts.find(q.spot[v].face), n = votes[{side[v], part}];
+    if (n < of[side[v]] && n < 0.25 * most[side[v]] * faces[part]) q.spot[v].face = -1;
+  }
+}
+
 // Points of the even mesh that have no patch yet take the nearest place on one that faces their way.
 void seat(Quads& q, const std::vector<Vec3>& normal) {
   size_t left = 0;
@@ -1844,7 +2119,7 @@ void seat(Quads& q, const std::vector<Vec3>& normal) {
     for (auto& t : q.even)
       for (int i = 0; i < 3; ++i)
         for (int j = 1; j < 3; ++j)
-          if (q.spot[size_t(t[size_t(i)])].face < 0) beside[size_t(t[size_t(i)])].push_back(t[size_t((i + j) % 3)]);
+          if (const int o = t[size_t((i + j) % 3)]; q.spot[size_t(t[size_t(i)])].face < 0 && q.line[size_t(o)] < 0) beside[size_t(t[size_t(i)])].push_back(o);
     while (left) {
       std::vector<std::pair<int, Quads::Spot>> found;
       for (size_t v = 0; v < q.spot.size(); ++v) {
@@ -1953,7 +2228,13 @@ Quads quadsFrom(const Skin& on, const Folds& folds, const Mesh& network, const P
   // the even mesh, and the nearest patch to each of its points
   Work w(on.s, folds);
   w.h.assign(w.p.size(), float(mean * 2));
+  {
+    Work cut = w;
+    cutLong(cut, 0.12);
+    carryAll(w, cut, on);
+  }
   even(w, on, lines, 1 / 5., 6, progress);
+  out.fine = carried(w);
   out.place = w.p, out.even = w.t;
   out.line.assign(w.p.size(), -1), out.spot.resize(w.p.size());
   std::vector<Vec3> normal(w.p.size());
@@ -1967,17 +2248,37 @@ Quads quadsFrom(const Skin& on, const Folds& folds, const Mesh& network, const P
 
 Quads quadLayout(const Skin& on, const Folds& folds, const QuadOptions& how, const Progress& progress) {
   const FoldLines lines(on.s, folds);
-  std::shared_ptr<Work> first;
-  if (how.ready) first = std::static_pointer_cast<Work>(*how.ready);
-  if (!first) {
-    first = std::make_shared<Work>(on.s, folds);
-    double area = 0;
-    for (size_t k = 0; k < first->t.size(); ++k) area += first->raw(int(k)).length() / 2;
-    first->h.assign(first->p.size(), float(2 * std::sqrt(area / how.patches)));
-    even(*first, on, lines, 1 / 7., 3, progress);
-    if (how.ready) *how.ready = first;
+  // the start of every layout; `light` carries no points along, else they are the same
+  struct Start {
+    std::shared_ptr<Work> full, light;
+  };
+  std::shared_ptr<Start> start;
+  if (how.ready) start = std::static_pointer_cast<Start>(*how.ready);
+  if (!start) {
+    const float same = float(2 * std::sqrt(on.area / how.patches));
+    // how large the patches will be, so that no triangle is larger than a good part of one
+    Work rough(on.s, folds);
+    rough.h.assign(rough.p.size(), same);
+    even(rough, on, lines, 1 / 7., 3, progress);
+    sizes(rough, how.patches, std::clamp(how.follow, 0.0, 1.0), how.tight);
+    Work cut(on.s, folds);
+    {
+      Soup now;
+      now.v = rough.p, now.t = rough.t;
+      const Skin map(now);
+      sized(cut, map, rough.h);
+    }
+    cutLong(cut, 0.12);
+    start = std::make_shared<Start>();
+    start->full = std::make_shared<Work>(on.s, folds), start->light = std::make_shared<Work>(on.s, folds);
+    carryAll(*start->full, cut, on);
+    for (Work* w : {start->full.get(), start->light.get()}) {
+      w->h.assign(w->p.size(), same);
+      even(*w, on, lines, 1 / 7., 3, progress);
+    }
+    if (how.ready) *how.ready = start;
   }
-  Work w = *first;
+  Work w = how.light ? *start->light : *start->full;
   sizes(w, how.patches, std::clamp(how.follow, 0.0, 1.0), how.tight);
   {
     Soup now;
@@ -1994,12 +2295,13 @@ Quads quadLayout(const Skin& on, const Folds& folds, const QuadOptions& how, con
   const Level& a = field.l[0];
   const size_t n = w.p.size();
   const std::vector<float> wanted = w.h;
-  const std::vector<Vec3> place = w.p;  // where the points of the even mesh lie
   Quads out;
-  out.even = w.t;
-  out.line.assign(n, -1);
+  if (!how.light) out.fine = carried(w);
+  const std::vector<Vec3> place = w.p;  // where the points of the even mesh lie
+  out.even = w.t, out.line = linesOf(w);
+  std::unordered_set<std::uint64_t> evenFolds;
   for (size_t v = 0; v < n; ++v)
-    if (w.onFold(int(v))) out.line[v] = w.along[v][0].second;
+    for (auto& [o, l] : w.along[v]) evenFolds.insert(edgeKey(int(v), o));
   w.follow();
 
   // ---- 4. points of one lattice place become one
@@ -2422,6 +2724,7 @@ Quads quadLayout(const Skin& on, const Folds& folds, const QuadOptions& how, con
     });
     out.v.swap(next);
   }
+  keepSides(out, evenFolds);
   seat(out, a.n);
   return out;
 }

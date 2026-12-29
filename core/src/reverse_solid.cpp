@@ -182,6 +182,16 @@ std::vector<SplineSkin::Block> SplineSkin::blocks(double grow) const {
         const int x = p.edge[size_t(((k % 2 ? 0 : 3) + turn.front()) % 4)], y = q.edge[size_t(((k % 2 ? 2 : 1) + turn.back()) % 4)];
         fine = x != y;
       }
+      if (fine) {  // nor may it come back to itself at a corner: such a surface can't be cut there
+        std::vector<int> outer;
+        for (int i = 0; i < n; ++i)
+          for (int j : {k, k + 1}) outer.push_back(f[size_t(face[size_t(i)])].corner[size_t((j + turn[size_t(i)]) % 4)]);
+        std::sort(outer.begin(), outer.end());
+        outer.erase(std::unique(outer.begin(), outer.end()), outer.end());
+        fine = int(outer.size()) == n + 1;
+        for (int g : b.face)
+          for (int c : f[size_t(g)].corner) fine = fine && !std::binary_search(outer.begin(), outer.end(), c);
+      }
       if (fine && b.cols * b.rows + n > 1) {
         const double u = k % 2 ? total(ku) + fine_ : total(along), w = k % 2 ? total(along) : total(kv) + fine_;
         fine = (u + 3) * (w + 3) <= grow * (alone + more) + 40;

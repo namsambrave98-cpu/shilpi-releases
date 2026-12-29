@@ -125,6 +125,7 @@ struct Result {
   double worstKink = 0;                // degrees: largest angle between neighbouring patches across a smooth border
   double kinked = 0;                   // share of the smooth borders with more than one degree
   int folded = 0;                      // patches that turn back on themselves somewhere
+  int crossing = 0;                    // patches where the surface runs through itself
   int planes = 0, cylinders = 0, cones = 0, spheres = 0, tori = 0, freeform = 0;
   std::vector<std::string> notes;      // what did not go well, in plain words
   std::string summary(double tolerance) const;

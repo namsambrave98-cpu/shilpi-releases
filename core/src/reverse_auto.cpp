@@ -146,22 +146,27 @@ Made finished(const Skin& on, Try& t, const FitOptions& how, const Progress& pro
   const auto seen = skin.look(on, o.asked);
   poor.insert(poor.end(), seen.folded.begin(), seen.folded.end());
   poor.insert(poor.end(), seen.off.begin(), seen.off.end());
+  const std::vector<int> through = skin.crossing();
+  const std::vector<int> bent = skin.buckled();
+  poor.insert(poor.end(), through.begin(), through.end());
+  poor.insert(poor.end(), bent.begin(), bent.end());
   std::sort(poor.begin(), poor.end());
   poor.erase(std::unique(poor.begin(), poor.end()), poor.end());
   for (int p : poor) t.spots.push_back(skin.spot(p));
-  r.folded = int(seen.folded.size()), r.overshoot = seen.farthest;
+  r.folded = int(seen.folded.size()), r.overshoot = seen.farthest, r.crossing = int(through.size());
   if (progress) progress("joining patches into surfaces");
   SplineSkin::Joined made;
   r.shape = skin.build(how.join, &made);
   r.solid = r.shape.ShapeType() == TopAbs_SOLID;
   r.faces = made.surfaces, r.controlPoints = made.control;
   const double missing = std::max(0.0, 1 - o.stray - rep.within);
-  out.score = 100 * (missing + std::max(0.0, seen.away - o.stray)) + 50.0 * r.folded / std::max(r.patches, 1) + 0.25 * std::min(r.folded, 8);
+  out.score = 100 * (missing + std::max(0.0, seen.away - o.stray)) + 50.0 * r.folded / std::max(r.patches, 1) + 0.25 * std::min(r.folded, 8) + 0.15 * std::min(r.crossing, 20) + 0.15 * std::min(int(bent.size()), 20);
   // one place that is far off spoils the whole, however little of it there is
   if (o.asked > 0) out.score += 0.4 * std::clamp(std::log2(std::max({rep.max, rep.rimMax, seen.farthest}) / (4 * o.asked)), 0.0, 4.0);
   if (o.tangent) out.score += std::clamp(r.worstKink / 5 - 1, 0.0, 2.0);
   if (r.folded) r.notes.push_back(std::to_string(r.folded) + " of " + std::to_string(r.patches) + " patches fold over in tight spots; more patches usually help there");
-  out.full = rep.outOfMemory || (rep.meshLimit && seen.folded.empty() && r.worstKink < 5);
+  if (r.crossing) r.notes.push_back("the surface runs through itself on " + std::to_string(r.crossing) + " patches; more patches usually help there, unless the mesh does so too");
+  out.full = rep.outOfMemory || (rep.meshLimit && seen.folded.empty() && through.empty() && r.worstKink < 5);
   if (rep.outOfMemory) r.notes.push_back("refining stopped at the memory it may use; a larger tolerance or fewer patches need less");
   if (missing > 0)
     r.notes.push_back(rep.meshLimit ? "some places are as close as the mesh's own triangles allow; a denser mesh would let the surface follow them closer"
@@ -173,12 +178,14 @@ Made finished(const Skin& on, Try& t, const FitOptions& how, const Progress& pro
 // in no time. So several are laid beside each other, with slightly other sizes, and the best one is taken.
 struct Draw {
   Quads q;
+  double size = 1, other = 0;
   double poor = 1e300;  // about how many patches do not sit well
 };
 
 // `vary`: there may be somewhat more patches than asked for. `ready` is kept from one call to the next.
+// `like`: the sizes that did best before, tried first; what sits as well as that did will do.
 Draw bestLayout(const Skin& on, const Folds& folds, double patches, double follow, const std::vector<std::vector<std::pair<Vec3, double>>>& tight, bool vary, std::shared_ptr<void>& ready,
-                const SkinOptions& o, const Progress& progress) {
+                const SkinOptions& o, const Progress& progress, const Draw& like = {{}, 1, 0, 0}) {
   std::mutex voice;
   const Progress tell = [&](const std::string& what) {
     std::lock_guard<std::mutex> g(voice);
@@ -186,9 +193,11 @@ Draw bestLayout(const Skin& on, const Folds& folds, double patches, double follo
   };
   SkinOptions first = o;
   first.draft = true, first.knots = 0;
+  // to choose, part of the points will do; the best one is then laid once more with all of them
+  auto layout = [&](double size, double other, bool light) { return quadLayout(on, folds, {patches * size, std::clamp(follow + other, 0.0, 1.0), tight, &ready, light}, tell); };
   auto draw = [&](double size, double other) {
     Draw d;
-    d.q = quadLayout(on, folds, {patches * size, std::clamp(follow + other, 0.0, 1.0), tight, &ready}, tell);
+    d.q = layout(size, other, true), d.size = size, d.other = other;
     Quads q = d.q;
     q.release(folds);
     SplineSkin skin(q);
@@ -196,10 +205,10 @@ Draw bestLayout(const Skin& on, const Folds& folds, double patches, double follo
     d.poor = skin.bare + 0.1 * skin.knots;
     return d;
   };
-  Draw best = draw(1, 0);  // it makes what the others start from
+  Draw best = draw(like.size, like.other);  // it makes what the others start from
   const std::pair<double, double> ways[] = {{1.06, 0.05}, {1, -0.05}, {1.12, 0}, {1.06, 0.1}, {1.18, -0.05}, {1, 0.1}, {1.12, 0.05}, {1.25, 0}, {1.18, 0.1}, {1.06, -0.1}, {1.25, 0.05}, {1.12, 0.15}};
   const size_t beside = size_t(std::clamp(int(std::thread::hardware_concurrency()), 2, 4)), all = std::size(ways);
-  for (size_t at = 0; at < all && best.poor > (at >= 8 ? 1.5 : 0.5); at += beside) {
+  for (size_t at = 0; at < all && best.poor > std::max(at >= 8 ? 1.5 : 0.5, like.poor); at += beside) {
     const size_t end = std::min(at + beside, all);
     tell("trying " + std::to_string(end - at) + " other layouts, " + std::to_string(int(std::ceil(best.poor))) + " patches do not sit well yet");
     std::vector<std::future<Draw>> under;
@@ -214,6 +223,7 @@ Draw bestLayout(const Skin& on, const Folds& folds, double patches, double follo
     }
     if (ended) std::rethrow_exception(ended);
   }
+  if (!best.q.place.empty()) best.q = layout(best.size, best.other, false);
   tell(plain(best.q.f.size()) + " patches");
   return best;
 }
@@ -266,21 +276,28 @@ Repairs beforeSurfaces(const Mesh& m) {
   return how;
 }
 
+namespace {
+
+Estimate estimateOn(const Skin& on, double tolerance, double foldAngle) {
+  Estimate out;
+  BBox box;
+  for (auto& p : on.s.v) box.add(p);
+  out.size = box.diagonal();
+  out.triangles = on.s.t.size();
+  out.tolerance = tolerance > 0 ? tolerance : niceTolerance(out.size);
+  // a coarser tolerance asks for less detail, not for patches too large to lie well on the form
+  out.patches = patchesFor(on, findFolds(on.s, foldAngle, shortestFold(on.s, 400)), std::min(out.tolerance, niceTolerance(out.size)));
+  out.control = 7;
+  out.resolution = std::clamp(int(std::lround(std::sqrt(1.5 * double(on.s.t.size()) / out.patches))), 8, 32);
+  return out;
+}
+
+}  // namespace
+
 Estimate estimate(const Mesh& m, double tolerance, double foldAngle) {
   const Soup s = welded(m);
   if (s.t.size() < 4) throw GeometryError("the mesh has too few faces");
-  Estimate out;
-  BBox box;
-  for (auto& p : s.v) box.add(p);
-  out.size = box.diagonal();
-  out.triangles = s.t.size();
-  out.tolerance = tolerance > 0 ? tolerance : niceTolerance(out.size);
-  const Skin on(s);
-  // a coarser tolerance asks for less detail, not for patches too large to lie well on the form
-  out.patches = patchesFor(on, findFolds(s, foldAngle, shortestFold(s, 400)), std::min(out.tolerance, niceTolerance(out.size)));
-  out.control = 7;
-  out.resolution = std::clamp(int(std::lround(std::sqrt(1.5 * double(s.t.size()) / out.patches))), 8, 32);
-  return out;
+  return estimateOn(Skin(s), tolerance, foldAngle);
 }
 
 double memoryFor(size_t triangles, double patches, int control) {
@@ -295,7 +312,7 @@ Mesh layout(const Mesh& m, const LayoutOptions& how, const Progress& progress) {
   double patches = how.patches, tolerance = how.tolerance;
   if (patches <= 0) {
     if (progress) progress("estimating");
-    const Estimate e = estimate(m, how.tolerance, how.foldAngle);
+    const Estimate e = estimateOn(on, how.tolerance, how.foldAngle);
     patches = e.patches, tolerance = e.tolerance;
   }
   FitOptions fit;
@@ -521,10 +538,11 @@ Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progre
   const LayoutOptions& lay = how.layout;
   const auto start = std::chrono::steady_clock::now();
   if (progress) progress("estimating");
-  const Estimate e = estimate(m, fo.tolerance, lay.foldAngle);
-  fo.tolerance = e.tolerance;
   const Soup s = welded(m);
+  if (s.t.size() < 4) throw GeometryError("the mesh has too few faces");
   const Skin on(s);
+  const Estimate e = estimateOn(on, fo.tolerance, lay.foldAngle);
+  fo.tolerance = e.tolerance;
   double patches = lay.patches > 0 ? lay.patches : e.patches;
   if (how.maxPatches > 0) patches = std::min<double>(patches, how.maxPatches);
   if (progress) progress("tolerance " + shortNumber(e.tolerance) + " mm, starting with about " + plain(size_t(patches)) + " patches");
@@ -538,8 +556,10 @@ Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progre
   };
   const Folds folds = findFolds(s, lay.foldAngle, shortestFold(s, patches));
   std::shared_ptr<void> ready;
+  Draw like{{}, 1, 0, 0};
   auto lay_ = [&](const Progress& progress) {
-    Draw best = bestLayout(on, folds, patches, lay.follow, tight, how.maxPatches <= 0, ready, o, progress);
+    Draw best = bestLayout(on, folds, patches, lay.follow, tight, how.maxPatches <= 0, ready, o, progress, like);
+    like = {{}, best.size, best.other, best.poor};
     Try t = rough(on, folds, std::move(best.q), o, progress);
     t.poor = best.poor;
     return t;
@@ -549,7 +569,8 @@ Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progre
   auto price = [&](const Try& t) { return 50 * t.folded * double(t.q.f.size()) / first + 1.5 * std::log2(std::max(double(t.q.f.size()) / first, 1.0)); };
   double cost = price(pick);
   std::vector<std::pair<Vec3, double>> spots = pick.spots;
-  for (int tries = 1, idle = 0; tries < 6 && idle < 2 && !spots.empty(); ++tries) {
+  // A few among very many are smoothed out at the end: a new layout would only spoil others in their place.
+  for (int tries = 1, idle = 0; tries < 6 && idle < 2 && double(spots.size()) > 0.005 * double(pick.q.f.size()); ++tries) {
     if (!room(double(pick.q.f.size()) + 4.0 * double(spots.size()))) break;
     if (progress) progress(std::to_string(spots.size()) + " patches fold over: smaller ones there");
     tight.push_back(spots);
@@ -564,25 +585,27 @@ Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progre
   // much more time than the work has taken as it is.
   const auto taken = std::chrono::steady_clock::now() - start;
   const auto end = start + std::max<std::chrono::steady_clock::duration>(3 * taken, std::chrono::seconds(20));
-  const double asked = patches, few = std::max(best.r.faces, 1);
+  const double asked = patches, few = std::max(best.r.faces, 1), dearer = 1.5;  // to have twice the surfaces
   struct Settled {};
   const Progress tell = [&](const std::string& what) {
     if (how.enough && how.enough()) throw Settled{};
     if (progress) progress(what.empty() ? what : kBettering + what);  // an empty word only asks whether to go on
   };
   try {
-    for (int go = 0, idle = 0; go < 6 && idle < 2 && !best.full && best.score > 0.3 && !pick.spots.empty() && std::chrono::steady_clock::now() < end; ++go) {
+    for (int go = 0, idle = 0; go < 6 && idle < 2 && !best.full && best.score > (pick.spots.empty() ? 2 : 0.3) && std::chrono::steady_clock::now() < end; ++go) {
       // Mending just the bad places has been tried: what is laid round them must fit in with the rest, and
       // comes out worse than a fresh layout does. Patches a little smaller all over cost few surfaces.
+      // few surfaces count too, and once more of them would cost more than all that is still wrong, that's it
+      if (dearer * std::log2(std::pow(1.3, go + 1)) > best.score) break;
       patches = asked * std::pow(1.3, go + 1);
-      ready.reset();
+      ready.reset(), like = {{}, 1, 0, 0};
       if (!room(double(pick.q.f.size()) * 1.3)) break;
-      tell(std::to_string(pick.spots.size()) + " patches are not right yet, another go with smaller ones");
+      tell(pick.spots.empty() ? "not close enough yet, another go with smaller patches" : std::to_string(pick.spots.size()) + " patches are not right yet, another go with smaller ones");
       Try next = lay_(tell);
       ++idle;
       if (next.poor > 2 * pick.poor + 4) continue;  // no better will come of it
       Made now = finished(on, next, fo, tell);
-      now.score += 0.7 * std::max(0.0, std::log2(double(now.r.faces) / few));  // few surfaces count too
+      now.score += dearer * std::max(0.0, std::log2(double(now.r.faces) / few));
       if (now.score + 0.02 < best.score) idle = 0, best = std::move(now), pick = std::move(next);
     }
   } catch (const Settled&) {

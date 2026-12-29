@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Changed: mesh to STEP (Wrap) keeps far more of small shapes such as eyes and eyelids, without ripples on the smooth
+  parts round them. It looks for surfaces that fold over or run through each other and mends them, and no surface
+  comes back to itself at a corner any more, so that the solids can be split, trimmed and edited.
 - MeshSphere and SubDSphere can be drawn by 2Point or 3Point.
 - SubCrv and ExtractSubCrv have FromMidpoint and MarkEnds; CurveThroughPolyline has CurveType and Degree.
 - Helix and Spiral can wind round a curve (AroundCurve).

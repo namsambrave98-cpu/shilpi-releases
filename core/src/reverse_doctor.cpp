@@ -145,7 +145,8 @@ bool segmentHits(const Vec3& p, const Vec3& q, const Vec3& a, const Vec3& b, con
   return u > 1e-9 && v > 1e-9 && u + v < 1 - 1e-9 && t > 1e-9 && t < 1 - 1e-9;
 }
 
-// Faces that pass through a face they share no point with.
+}  // namespace
+
 std::vector<char> crossingFaces(const Soup& s) {
   std::vector<char> bad(s.t.size(), 0);
   if (s.t.empty()) return bad;
@@ -193,6 +194,8 @@ std::vector<char> crossingFaces(const Soup& s) {
   });
   return bad;
 }
+
+namespace {
 
 std::vector<std::vector<int>> holeLoops(const Mesh& m) {
   const mesh::Topology t(m);

@@ -14,6 +14,7 @@
 #include "reverse_skin.hpp"
 
 #include "reverse_spline.hpp"
+#include <set>
 namespace ak::reverse {
 
 using std::size_t;
@@ -443,8 +444,9 @@ void SplineSkin::walk(Sample& q, bool cross) const {
 }
 
 // A place on patch `other`, said in the measures of patch `face`, which it lies beside or one
-// further on; no way leads over a fold.
-bool SplineSkin::seenFrom(int face, int other, double& u, double& w) const {
+// further on; no way leads over a fold. Two patches can meet along more than one side: it is said the way
+// that brings it nearest to `to`.
+bool SplineSkin::seenFrom(int face, int other, double& u, double& w, const UV& to) const {
   if (face == other) return true;
   auto over = [&](int to, int k, double& a, double& b) {  // from the patch across side k of `to` into `to`
     const int x = f[size_t(to)].edge[size_t(k)];
@@ -466,21 +468,49 @@ bool SplineSkin::seenFrom(int face, int other, double& u, double& w) const {
     if (q.sharp) return -1;
     return q.face[0] == to && q.side[0] == k ? q.face[1] : q.face[0];
   };
+  double least = 1e300;
+  UV best{u, w};
+  auto say = [&](double a, double b) {
+    if (const double d = (a - to.u) * (a - to.u) + (b - to.v) * (b - to.v); d < least) least = d, best = {a, b};
+  };
+  int next[4];
   for (int k = 0; k < 4; ++k)
-    if (beside(face, k) == other) {
-      over(face, k, u, w);
-      return true;
+    if ((next[k] = beside(face, k)) == other) {
+      double a = u, b = w;
+      over(face, k, a, b), say(a, b);
     }
-  for (int k = 0; k < 4; ++k) {
-    const int g = beside(face, k);
-    if (g < 0) continue;
-    for (int l = 0; l < 4; ++l)
-      if (beside(g, l) == other) {
-        over(g, l, u, w), over(face, k, u, w);
-        return true;
-      }
+  if (least == 1e300)
+    for (int k = 0; k < 4; ++k)
+      for (int l = 0; l < 4 && next[k] >= 0; ++l)
+        if (beside(next[k], l) == other) {
+          double a = u, b = w;
+          over(next[k], l, a, b), over(face, k, a, b), say(a, b);
+        }
+  u = best.u, w = best.v;
+  return least < 1e300;
+}
+
+// The same for a point of the mesh, which on a fold has two places. A corner where folds meet belongs to more
+// patches than that, and is found by the corner itself.
+bool SplineSkin::sees(int face, const std::array<Quads::Spot, 2>& point, const UV& to, UV& at) const {
+  int corner = -1;
+  for (auto& s : point) {
+    if (s.face < 0) continue;
+    at = {s.u, s.v};
+    if (seenFrom(face, s.face, at.u, at.v, to)) return true;
+    const bool u0 = s.u < 1e-4f, u1 = s.u > 1 - 1e-4f, v0 = s.v < 1e-4f, v1 = s.v > 1 - 1e-4f;
+    if ((u0 || u1) && (v0 || v1)) corner = f[size_t(s.face)].corner[v0 ? (u0 ? 0 : 1) : (u0 ? 3 : 2)];
   }
-  return false;
+  if (corner < 0) return false;
+  double least = 1e300;
+  for (int g : facesAt_[size_t(corner)])
+    for (int k = 0; k < 4; ++k) {
+      if (f[size_t(g)].corner[size_t(k)] != corner) continue;
+      UV p{double(k == 1 || k == 2), double(k > 1)};
+      if (!seenFrom(face, g, p.u, p.v, to)) continue;
+      if (const double d = (p.u - to.u) * (p.u - to.u) + (p.v - to.v) * (p.v - to.v); d < least) least = d, at = p;
+    }
+  return least < 1e300;
 }
 
 // A place beyond a patch's sides goes to the patch it is on.
@@ -505,7 +535,7 @@ void SplineSkin::settle(int& face, double& u, double& w) const {
 // Every point of the even mesh to the middle of its neighbours, over and over: the places spread
 // evenly over the patches, and even a spike that one patch has to cover lies open on it, with no
 // two points in one place. Points on folds stay where they are, seen from either side.
-std::vector<std::array<Quads::Spot, 2>> SplineSkin::relax(const Quads& q, const std::vector<std::array<Quads::Spot, 2>>& onFold) {
+SplineSkin::Places SplineSkin::relax(const Quads& q, const Places& onFold) {
   const size_t n = q.place.size();
   std::vector<std::array<Quads::Spot, 2>> at = onFold;
   std::vector<std::vector<int>> near(n);
@@ -523,7 +553,7 @@ std::vector<std::array<Quads::Spot, 2>> SplineSkin::relax(const Quads& q, const 
   inParallel(n, [&](size_t from, size_t to) {
     for (size_t i = from; i < to; ++i) {
       if (q.line[i] >= 0) continue;
-      Sample s{q.spot[i].face, q.spot[i].u, q.spot[i].v, 1, -1, q.place[i], {0, 0, 0}};
+      Sample s{q.spot[i].face, q.spot[i].u, q.spot[i].v, 1, -1, -1, 1, q.place[i], {0, 0, 0}};
       walk(s, true);
       at[i][0] = {s.face, s.u, s.v};
     }
@@ -538,13 +568,7 @@ std::vector<std::array<Quads::Spot, 2>> SplineSkin::relax(const Quads& q, const 
           double u = 0, w = 0;
           int c = 0;
           for (int j : near[i])
-            for (auto& s : spots[size_t(j)]) {
-              if (s.face < 0) continue;
-              double a = s.u, b = s.v;
-              if (!seenFrom(me.face, s.face, a, b)) continue;
-              u += a, w += b, ++c;
-              break;
-            }
+            if (UV a; sees(me.face, spots[size_t(j)], {me.u, me.v}, a)) u += a.u, w += a.v, ++c;
           if (!c) continue;
           int face = me.face;
           u = 0.3 * me.u + 0.7 * u / c, w = 0.3 * me.v + 0.7 * w / c;
@@ -562,7 +586,7 @@ std::vector<std::array<Quads::Spot, 2>> SplineSkin::relax(const Quads& q, const 
       if (q.line[size_t(t[0])] >= 0 || q.line[size_t(t[1])] >= 0 || q.line[size_t(t[2])] >= 0) continue;
       const Quads::Spot &a = spots[size_t(t[0])][0], &b = spots[size_t(t[1])][0], &c = spots[size_t(t[2])][0];
       double bu = b.u, bv = b.v, cu = c.u, cv = c.v;
-      if (!seenFrom(a.face, b.face, bu, bv) || !seenFrom(a.face, c.face, cu, cv) || (bu - a.u) * (cv - a.v) - (bv - a.v) * (cu - a.u) <= 0) ++count[size_t(a.face)];
+      if (!seenFrom(a.face, b.face, bu, bv, {a.u, a.v}) || !seenFrom(a.face, c.face, cu, cv, {a.u, a.v}) || (bu - a.u) * (cv - a.v) - (bv - a.v) * (cu - a.u) <= 0) ++count[size_t(a.face)];
     }
     return count;
   };
@@ -627,41 +651,374 @@ std::vector<std::array<Quads::Spot, 2>> SplineSkin::relax(const Quads& q, const 
   return best;
 }
 
-// Points that got stuck on the wrong side of a fold's end, or in a dip, look for the nearest place
-// afresh, over all patches that face their way.
-void SplineSkin::reseat(double beyond) {
-  std::vector<int> lost;
-  for (int i = 0; i < int(s_.size()); ++i)
-    if (s_[size_t(i)].rim < 0 && (eval(s_[size_t(i)].face, s_[size_t(i)].u, s_[size_t(i)].v) - s_[size_t(i)].to).length() > beyond) lost.push_back(i);
-  if (lost.empty()) return;
-  constexpr int per = 5;
-  Soup grid;
-  grid.v.resize(f.size() * per * per);
-  inParallel(f.size(), [&](size_t from, size_t to) {
-    for (size_t p = from; p < to; ++p)
-      for (int j = 0; j < per; ++j)
-        for (int i = 0; i < per; ++i) grid.v[p * per * per + size_t(j * per + i)] = eval(int(p), i / double(per - 1), j / double(per - 1));
-  });
-  for (size_t p = 0; p < f.size(); ++p)
-    for (int j = 0; j + 1 < per; ++j)
-      for (int i = 0; i + 1 < per; ++i) {
-        const int a = int(p) * per * per + j * per + i;
-        grid.t.push_back({a, a + 1, a + per + 1}), grid.t.push_back({a, a + per + 1, a + per});
+// The corners of a triangle of the mesh as one of the patches it touches sees them: that patch, or -1.
+int SplineSkin::seen(const Places& at, int tri, UV (&c)[3], int only) const {
+  const Tri& t = even_[size_t(tri)];
+  int turned = -1;
+  UV there[3];
+  for (int i = 0; i < 3; ++i)
+    for (auto& a : at[size_t(t[size_t(i)])]) {
+      const int face = only >= 0 ? only : a.face;
+      if (face < 0) continue;
+      const UV from = a.face == face ? UV{a.u, a.v} : UV{0.5, 0.5};
+      bool all = true;
+      for (int j = 0; j < 3 && all; ++j) {
+        all = sees(face, at[size_t(t[size_t(j)])], from, c[j]);
       }
-  const Skin all(grid);
-  inParallel(lost.size(), [&](size_t from, size_t to) {
+      if (only >= 0) return all ? face : -1;
+      if (!all) continue;
+      // one with all its corners on folds can be seen from both sides, and lies the right way up on one
+      if ((c[1].u - c[0].u) * (c[2].v - c[0].v) - (c[1].v - c[0].v) * (c[2].u - c[0].u) > 0) return face;
+      if (turned < 0) turned = face, std::copy(c, c + 3, there);
+    }
+  if (turned >= 0) std::copy(there, there + 3, c);
+  return turned;
+}
+
+// How it lies there.
+int SplineSkin::lies(const Places& at, int tri) const {
+  UV c[3];
+  if (seen(at, tri, c) < 0) return 0;
+  const double l = (c[1].u - c[0].u) * (c[2].v - c[0].v) - (c[1].v - c[0].v) * (c[2].u - c[0].u);
+  return l > 0.03 * double(ground_[size_t(tri)]) ? 1 : -1;
+}
+
+// Lets points go only as far as no triangle that lies well is turned over by it.
+void SplineSkin::allow(const Places& was, Places& next) const {
+  std::vector<char> stop(place_.size(), 0);
+  for (int round = 0; round < 60; ++round) {
+    std::atomic<bool> any{false};
+    inParallel(even_.size(), [&](size_t from, size_t to) {
+      for (size_t t = from; t < to; ++t) {
+        if (lies(next, int(t)) >= 0 || lies(was, int(t)) < 0) continue;
+        for (int v : even_[t])
+          if (!still_[size_t(v)] && stop[size_t(v)] < 2) stop[size_t(v)] = 1, any = true;
+      }
+    });
+    if (!any) return;
+    inParallel(place_.size(), [&](size_t from, size_t to) {
+      for (size_t v = from; v < to; ++v) {
+        if (stop[v] != 1) continue;
+        const Quads::Spot& a = was[v][0];
+        Quads::Spot& b = next[v][0];
+        double u = b.u, w = b.v;
+        if (round < 3 && seenFrom(a.face, b.face, u, w, {a.u, a.v})) {
+          int face = a.face;
+          u = (a.u + u) / 2, w = (a.v + w) / 2;
+          settle(face, u, w);
+          b = {face, float(u), float(w)}, stop[v] = 0;
+        } else {
+          b = a, stop[v] = 2;
+        }
+      }
+    });
+  }
+}
+
+// Draws the points of turned over triangles, and those up to `rings` round them, towards the middle of
+// their neighbours. The others stay: over a whole form that would drain some patches of their points.
+void SplineSkin::mend(int passes, int rings) {
+  std::vector<char> part(place_.size(), 0);
+  std::vector<int> mine;
+  for (int t = 0; t < int(even_.size()); ++t)
+    if (lies(at_, t) < 0)
+      for (int v : even_[size_t(t)])
+        if (!part[size_t(v)]) part[size_t(v)] = 1, mine.push_back(v);
+  for (size_t from = 0; rings > 0; --rings) {
+    const size_t to = mine.size();
+    for (; from < to; ++from)
+      for (int k = nearFrom_[size_t(mine[from])]; k < nearFrom_[size_t(mine[from]) + 1]; ++k)
+        if (const int v = near_[size_t(k)]; !part[size_t(v)]) part[size_t(v)] = 1, mine.push_back(v);
+  }
+  std::erase_if(mine, [&](int v) { return still_[size_t(v)] || at_[size_t(v)][0].face < 0; });
+  for (int it = 0; it < passes; ++it) {
+    Places next = at_;
+    inParallel(mine.size(), [&](size_t from, size_t to) {
+      for (size_t i = from; i < to; ++i) {
+        const size_t p = size_t(mine[i]);
+        const Quads::Spot& me = at_[p][0];
+        double u = 0, w = 0, all = 0;
+        for (int k = nearFrom_[p]; k < nearFrom_[p + 1]; ++k)
+          if (UV a; sees(me.face, at_[size_t(near_[size_t(k)])], {me.u, me.v}, a)) {
+            const double g = weight_[size_t(k)];
+            u += a.u * g, w += a.v * g, all += g;
+          }
+        if (all <= 0) continue;
+        int face = me.face;
+        u = 0.25 * me.u + 0.75 * u / all, w = 0.25 * me.v + 0.75 * w / all;
+        settle(face, u, w);
+        next[p][0] = {face, float(u), float(w)};
+      }
+    });
+    allow(at_, next);
+    at_.swap(next);
+  }
+}
+
+// The same all at once: every point is where its neighbours pull it to, over all the patches together.
+// The patches are squares laid side by side, so from one to the next a place is only turned and moved.
+void SplineSkin::level(int most, const Places& home, const std::vector<float>& trust, double reach) {
+  const size_t n = place_.size();
+  struct Way {
+    float x = 0, y = 0;
+    signed char turn = -1;  // quarter turns; -1 = not to be seen, 4 = drawn to a place that stays, at x, y
+  };
+  std::vector<Way> way(near_.size());
+  auto turned = [](int k, double x, double y) { return k == 0 ? UV{x, y} : k == 1 ? UV{-y, x} : k == 2 ? UV{-x, -y} : UV{y, -x}; };
+  auto between = [&](const Quads::Spot& me, const Quads::Spot& other) {
+    Way w;
+    const UV from{me.u, me.v};
+    UV p{other.u, other.v};
+    if (!seenFrom(me.face, other.face, p.u, p.v, from)) {
+      // far round an odd corner from each other: both are drawn to that
+      const auto &c = f[size_t(me.face)].corner, &d = f[size_t(other.face)].corner;
+      for (int k = 0; k < 4; ++k)
+        if (std::find(d.begin(), d.end(), c[size_t(k)]) != d.end()) w.x = float(k == 1 || k == 2), w.y = float(k > 1), w.turn = 4;
+      return w;
+    }
+    // which turn it was shows from a second place close by
+    double a = other.u + 1e-3, b = other.v;
+    seenFrom(me.face, other.face, a, b, from);
+    a -= p.u, b -= p.v;
+    w.turn = (signed char)(a > 5e-4 ? 0 : b > 5e-4 ? 1 : a < -5e-4 ? 2 : 3);
+    const UV t = turned(w.turn, other.u, other.v);
+    w.x = float(p.u - t.u), w.y = float(p.v - t.v);
+    return w;
+  };
+  std::vector<double> diag(n, 0);
+  std::vector<UV> x(n, UV{0, 0}), r(n, UV{0, 0}), back(n, UV{0, 0}), z(n), p(n), q(n);
+  inParallel(n, [&](size_t from, size_t to) {
     for (size_t i = from; i < to; ++i) {
-      Sample& q = s_[size_t(lost[i])];
-      int t = -1;
-      all.nearest(q.to, {}, &t);
-      if (t < 0) continue;
-      const int cell = t / 2, p = cell / ((per - 1) * (per - 1)), in = cell % ((per - 1) * (per - 1));
-      Sample other = q;
-      other.face = p, other.u = float((in % (per - 1) + 0.5) / (per - 1)), other.v = float((in / (per - 1) + 0.5) / (per - 1));
-      walk(other, true);
-      if ((eval(other.face, other.u, other.v) - q.to).length() < 0.8 * (eval(q.face, q.u, q.v) - q.to).length()) q = other;
+      if (still_[i]) continue;
+      const Quads::Spot& me = at_[i][0];
+      x[i] = {me.u, me.v};
+      for (int k = nearFrom_[i]; k < nearFrom_[i + 1]; ++k) {
+        const size_t j = size_t(near_[size_t(k)]);
+        if (still_[j]) {
+          if (UV a; sees(me.face, at_[j], {me.u, me.v}, a)) way[size_t(k)] = {float(a.u), float(a.v), 4};
+        } else if (i < j) {
+          way[size_t(k)] = between(me, at_[j][0]);
+        } else if (Way w = between(at_[j][0], me); w.turn == 4) {
+          way[size_t(k)] = between(me, at_[j][0]);
+        } else if (w.turn >= 0) {
+          // the same way back, so that both ends agree
+          const int back = (4 - w.turn) % 4;
+          const UV t = turned(back, w.x, w.y);
+          way[size_t(k)] = {float(-t.u), float(-t.v), (signed char)back};
+        }
+        if (way[size_t(k)].turn >= 0) diag[i] += weight_[size_t(k)];
+      }
+      double a = home[i][0].u, b = home[i][0].v;
+      if (diag[i] > 0 && reach > 0 && seenFrom(me.face, home[i][0].face, a, b, {me.u, me.v})) {
+        // it is drawn back to where it was, over lengths greater than `reach`
+        const double g = 2 * part_[i] * trust[i] / (reach * reach);
+        diag[i] += g, back[i] = {g * a, g * b};
+      }
     }
   });
+  // what pulls at a point: `whole` with the ways themselves, else only with their turns
+  auto pull = [&](const std::vector<UV>& in, std::vector<UV>& out, bool whole) {
+    inParallel(n, [&](size_t from, size_t to) {
+      for (size_t i = from; i < to; ++i) {
+        out[i] = {0, 0};
+        if (still_[i] || diag[i] <= 0) continue;
+        double u = in[i].u * diag[i], w = in[i].v * diag[i];
+        for (int k = nearFrom_[i]; k < nearFrom_[i + 1]; ++k) {
+          const Way& t = way[size_t(k)];
+          if (t.turn < 0) continue;
+          const double g = weight_[size_t(k)];
+          if (t.turn < 4) {
+            const UV a = turned(t.turn, in[size_t(near_[size_t(k)])].u, in[size_t(near_[size_t(k)])].v);
+            u -= g * a.u, w -= g * a.v;
+          }
+          if (whole) u -= g * t.x, w -= g * t.y;
+        }
+        if (whole) u -= back[i].u, w -= back[i].v;
+        out[i] = {u, w};
+      }
+    });
+  };
+  pull(x, r, true);
+  auto dot = [&](const std::vector<UV>& a, const std::vector<UV>& b) {
+    constexpr size_t block = 1 << 14;  // added up block by block, so that it comes out the same on any computer
+    std::vector<double> part(n / block + 1, 0);
+    inParallel(n > 8 * block ? part.size() + 499 : part.size(), [&](size_t from, size_t to) {
+      for (size_t k = from; k < std::min(to, part.size()); ++k)
+        for (size_t i = k * block; i < std::min(n, (k + 1) * block); ++i) part[k] += a[i].u * b[i].u + a[i].v * b[i].v;
+    });
+    double t = 0;
+    for (double x : part) t += x;
+    return t;
+  };
+  for (size_t i = 0; i < n; ++i) {
+    r[i] = {-r[i].u, -r[i].v};
+    z[i] = diag[i] > 0 ? UV{r[i].u / diag[i], r[i].v / diag[i]} : UV{0, 0};
+    p[i] = z[i];
+  }
+  double gamma = dot(r, z);
+  const double first = gamma;
+  for (int it = 0; it < most && gamma > 1e-8 * first && gamma > 0; ++it) {
+    pull(p, q, false);
+    const double h = dot(p, q);
+    if (h <= 0) break;
+    const double al = gamma / h;
+    inParallel(n, [&](size_t from, size_t to) {
+      for (size_t i = from; i < to; ++i) {
+        if (diag[i] <= 0) continue;
+        x[i].u += al * p[i].u, x[i].v += al * p[i].v, r[i].u -= al * q[i].u, r[i].v -= al * q[i].v;
+        z[i] = {r[i].u / diag[i], r[i].v / diag[i]};
+      }
+    });
+    const double next = dot(r, z), be = next / gamma;
+    gamma = next;
+    inParallel(n, [&](size_t from, size_t to) {
+      for (size_t i = from; i < to; ++i) p[i] = {z[i].u + be * p[i].u, z[i].v + be * p[i].v};
+    });
+  }
+  for (size_t i = 0; i < n; ++i) {
+    if (still_[i] || diag[i] <= 0) continue;
+    int face = at_[i][0].face;
+    double u = x[i].u, w = x[i].v;
+    settle(face, u, w);
+    at_[i][0] = {face, float(u), float(w)};
+  }
+}
+
+// Takes the mesh over from the layout, in the order it was left in there, and evens it out.
+// `onFold`: the places of the points on folds, those of the even mesh first and then those of the mesh itself.
+void SplineSkin::layOut(const Quads& q, const Places& onFold) {
+  const Quads::Fine& m = q.fine;
+  const bool fine = !m.p.empty();
+  const Places broad = relax(q, {onFold.begin(), onFold.begin() + std::ptrdiff_t(q.place.size())});
+  const size_t n = fine ? m.p.size() : q.place.size();
+  place_ = fine ? m.p : q.place, even_ = fine ? m.t : q.even;
+  at_ = fine ? Places(onFold.begin() + std::ptrdiff_t(q.place.size()), onFold.end()) : broad;
+  still_.assign(n, 0);
+  for (size_t i = 0; i < n; ++i) still_[i] = (fine ? m.line[i] : q.line[i]) >= 0;
+  if (fine)  // each point where the triangle of the even mesh it lies in came to be
+    inParallel(n, [&](size_t from, size_t to) {
+      for (size_t i = from; i < to; ++i) {
+        if (still_[i]) continue;
+        const Tri& t = q.even[size_t(m.in[i])];
+        // seen from the corner that sees the most of it, the right way up if there is a choice
+        double best = -1;
+        for (size_t a = 0; a < 3; ++a)
+          for (auto& o : broad[size_t(t[a])]) {
+            if (o.face < 0) continue;
+            UV c[3];
+            double u = 0, w = 0, all = 0;
+            int got = 0;
+            for (size_t j = 0; j < 3; ++j)
+              if (sees(o.face, broad[size_t(t[j])], {o.u, o.v}, c[j])) ++got, u += c[j].u * m.at[i][j], w += c[j].v * m.at[i][j], all += m.at[i][j];
+            const bool well = got == 3 && (c[1].u - c[0].u) * (c[2].v - c[0].v) - (c[1].v - c[0].v) * (c[2].u - c[0].u) > 0;
+            const double score = got + (well ? 1 : 0) + 0.5 * m.at[i][a];
+            if (all <= 0 || score <= best) continue;
+            best = score;
+            int face = o.face;
+            u /= all, w /= all;
+            settle(face, u, w);
+            at_[i][0] = {face, float(u), float(w)};
+          }
+      }
+    });
+  Soup s;
+  s.v = place_, s.t = even_;
+  // each side weighed by the angles beside it: positive whatever the triangles are like
+  std::vector<int> count(n + 1, 0), tris(n + 1, 0);
+  for (auto& t : even_)
+    for (int v : t) count[size_t(v) + 1] += 2, ++tris[size_t(v) + 1];
+  for (size_t i = 0; i < n; ++i) count[i + 1] += count[i], tris[i + 1] += tris[i];
+  nearFrom_ = count, near_.resize(size_t(count[n])), weight_.resize(near_.size());
+  ground_.assign(even_.size(), 0);
+  part_.assign(n, 0);
+  double all = 0;
+  for (int t = 0; t < int(even_.size()); ++t) {
+    all += triArea(s, t);
+    for (int i = 0; i < 3; ++i) {
+      const int a = even_[size_t(t)][size_t(i)], b = even_[size_t(t)][size_t((i + 1) % 3)], c = even_[size_t(t)][size_t((i + 2) % 3)];
+      const Vec3 x = place_[size_t(b)] - place_[size_t(a)], y = place_[size_t(c)] - place_[size_t(a)];
+      // a side counts by the angle opposite to it, the same for both its ends
+      auto held = [&](const Vec3& p0, const Vec3& p1) { return float(1 / std::tan(std::clamp(angleBetween(p0, p1), 4.0, 85.0) * kPi / 180)); };
+      const Vec3 w = place_[size_t(c)] - place_[size_t(b)];
+      near_[size_t(count[size_t(a)])] = b, weight_[size_t(count[size_t(a)]++)] = held(y, w);
+      near_[size_t(count[size_t(a)])] = c, weight_[size_t(count[size_t(a)]++)] = held(x, -w);
+    }
+  }
+  // the share of a patch each triangle would take if all were even, twice over
+  for (int t = 0; t < int(even_.size()); ++t) {
+    ground_[size_t(t)] = float(2 * triArea(s, t) * double(f.size()) / all);
+    for (int v : even_[size_t(t)]) part_[size_t(v)] += ground_[size_t(t)] / 6;
+  }
+  auto turnedOver = [&] {
+    int bad = 0;
+    for (int t = 0; t < int(even_.size()); ++t) bad += lies(at_, t) < 0;
+    return bad;
+  };
+  if (fine) {
+    // what is finer than the even mesh may still lie in folds there; over lengths that small it is drawn smooth
+    const Places home = at_;
+    const std::vector<float> trust(n, 1);
+    level(400, home, trust, 0.3);
+  }
+  // where some are still turned over, their neighbours are asked again and again
+  knots = turnedOver();
+  for (int go = 0; go < 8 && knots; ++go) mend(10, 1 + go), knots = turnedOver();
+}
+
+// The middle of a triangle of the mesh, on the patches.
+// Across an odd corner that depends on which patch is asked; then there is none.
+bool SplineSkin::middleOf(int tri, Sample& q) const {
+  const Tri& t = even_[size_t(tri)];
+  int was = -1;
+  UV first{0, 0};
+  for (int i = 0; i < 3; ++i) {
+    // a point on a fold has two places, and only one is on the triangle's side
+    const bool all = still_[size_t(t[0])] && still_[size_t(t[1])] && still_[size_t(t[2])];
+    if (all ? i > 0 : still_[size_t(t[size_t(i)])] != 0) continue;
+    UV c[3];
+    int face = all ? -1 : at_[size_t(t[size_t(i)])][0].face;
+    if (face == was && !all) continue;
+    if ((!all && face < 0) || (face = seen(at_, tri, c, face)) < 0) return false;
+    double x = (c[0].u + c[1].u + c[2].u) / 3, y = (c[0].v + c[1].v + c[2].v) / 3;
+    settle(face, x, y);
+    if (was < 0) {
+      was = face, first = {x, y};
+    } else if (!seenFrom(was, face, x, y, first) || std::abs(x - first.u) + std::abs(y - first.v) > 0.01) {
+      return false;
+    }
+  }
+  if (was < 0) return false;
+  q.face = was, q.u = float(first.u), q.v = float(first.v);
+  return true;
+}
+
+// The samples afresh: every `step`th point of the mesh, the middles of its triangles where there are few
+// points, and what lies along the folds.
+void SplineSkin::sample(size_t step, const std::vector<Sample>& rims) {
+  s_.clear();
+  std::vector<float> part(place_.size(), 0);
+  Soup s;
+  s.v = place_, s.t = even_;
+  double all = 0;
+  for (int t = 0; t < int(even_.size()); ++t) {
+    const double a = triArea(s, t);
+    all += a;
+    for (int v : even_[size_t(t)]) part[size_t(v)] += float(a / 3);
+  }
+  const double mean = all / double(std::max<size_t>(place_.size(), 1));
+  const std::vector<Vec3> normal = vertexNormals(s), bent = roundNormals(s);
+  for (size_t i = 0; i < place_.size(); i += step)
+    if (!still_[i] && at_[i][0].face >= 0) s_.push_back({at_[i][0].face, at_[i][0].u, at_[i][0].v, 1, -1, int(i), float(std::clamp(part[i] / mean, 0.05, 20.0)), place_[i], small(normal[i])});
+  if (step == 1 && place_.size() < f.size() * 400) {
+    middle_.resize(even_.size());
+    for (int t = 0; t < int(even_.size()); ++t) {
+      Sample q{0, 0, 0, 1, -1, -2 - t, float(std::clamp(triArea(s, t) / mean, 0.05, 20.0)), {}, small(triNormal(s, t))};
+      const Tri& u = even_[size_t(t)];
+      q.to = middle_[size_t(t)] = raised(place_, bent, u, {1 / 3.f, 1 / 3.f, 1 / 3.f}, (place_[size_t(u[0])] + place_[size_t(u[1])] + place_[size_t(u[2])]) / 3);
+      if (middleOf(t, q)) s_.push_back(q);
+    }
+  }
+  s_.insert(s_.end(), rims.begin(), rims.end());
   sort();
 }
 
@@ -720,18 +1077,57 @@ void SplineSkin::findOdd() {
 }
 
 void SplineSkin::walkAll(bool cross) {
+  const bool mesh = cross && !at_.empty();
   inParallel(s_.size(), [&](size_t from, size_t to) {
-    for (size_t i = from; i < to; ++i) {
-      Sample& q = s_[i];
-      walk(q, cross);
-      if (q.rim >= 0) continue;
-      // a point that ended up on a patch facing the other way is not that patch's to follow
-      Vec3 du, dv;
-      eval(q.face, q.u, q.v, &du, &dv);
-      const Vec3 n = du.cross(dv);
-      q.w = n.dot({q.facing[0], q.facing[1], q.facing[2]}) >= -0.1 * n.length() ? 1.f : 0.f;
-    }
+    for (size_t i = from; i < to; ++i)
+      if (!mesh || s_[i].id == -1) walk(s_[i], cross);
   });
+  if (mesh) {
+    // each point of the mesh to the place nearest to it, as far as the order of the points allows
+    Places next = at_;
+    inParallel(place_.size(), [&](size_t from, size_t to) {
+      for (size_t i = from; i < to; ++i) {
+        if (still_[i] || at_[i][0].face < 0) continue;
+        Sample q{at_[i][0].face, at_[i][0].u, at_[i][0].v, 1, -1, int(i), 1, place_[i], {0, 0, 0}};
+        walk(q, true);
+        next[i][0] = {q.face, q.u, q.v};
+      }
+    });
+    allow(at_, next);
+    at_.swap(next);
+    inParallel(s_.size(), [&](size_t from, size_t to) {
+      for (size_t i = from; i < to; ++i) {
+        Sample& q = s_[i];
+        if (q.id == -1) continue;
+        q.w = 1;
+        if (q.id >= 0) {
+          const Quads::Spot& o = at_[size_t(q.id)][0];
+          q.face = o.face, q.u = o.u, q.v = o.v, q.to = place_[size_t(q.id)];
+        } else {
+          q.to = middle_[size_t(-2 - q.id)];
+          if (!middleOf(-2 - q.id, q)) q.w = 0;
+        }
+        // one that cannot get to where it belongs, for others in the way, must not pull there
+        Vec3 du, dv;
+        const Vec3 away = q.to - eval(q.face, q.u, q.v, &du, &dv);
+        const double off = away.length();
+        if (q.w <= 0 || off == 0) continue;
+        if (off > doubt_) {
+          Sample free = q;
+          walk(free, true);
+          const double there = (eval(free.face, free.u, free.v) - q.to).length();
+          if (there < std::min(0.25 * off, doubt_)) q.w = 0;
+          continue;
+        }
+        if (!slides_) continue;
+        // nor along the skin, where it only would draw the lines on it out of shape
+        const Vec3 up = du.cross(dv);
+        const double l = up.dot(up), big = du.dot(du) * dv.dot(dv);
+        if (l < 1e-3 * big || l <= 0) continue;
+        q.to = q.to - away + up * (away.dot(up) / l);
+      }
+    });
+  }
   if (cross) sort();
 }
 
@@ -753,18 +1149,21 @@ void SplineSkin::solve(Stage& g, double fair, int most, bool whole, const Progre
   std::vector<int> every(nf, 1);  // of very many points in a cell, only so many count
   for (size_t i = 0; i < nf; ++i) {
     const int from = from_[size_t(g.faces[i])], to = from_[size_t(g.faces[i]) + 1];
-    int inside = 0, rim = 0;
-    for (int q = from; q < to; ++q) (s_[size_t(q)].rim >= 0 ? rim : inside) += 1;
-    every[i] = std::max(1, inside / (24 * k * k));
-    if (every[i] > 1) {
-      inside = 0;
-      for (int q = from; q < to; ++q) inside += s_[size_t(q)].rim < 0 && q % every[i] == 0;
-    }
-    share[i] = {std::min(inside ? double(k) * k / inside : 0, 4.0), std::min(rim ? 6.0 * k / rim : 0, 12.0)};
+    double inside = 0;
+    int rim = 0;
+    for (int q = from; q < to; ++q) (s_[size_t(q)].rim >= 0 ? rim : every[i]) += 1;
+    every[i] = std::max(1, every[i] / (24 * k * k));
+    for (int q = from; q < to; ++q)
+      if (s_[size_t(q)].rim < 0 && q % every[i] == 0) inside += s_[size_t(q)].m;
+    // cells finer than the mesh's own points have little to go by, and are held all the smoother
+    int real = 0;
+    for (int q = from; q < to; ++q) real += s_[size_t(q)].id >= 0 && s_[size_t(q)].w > 0;
+    thin_[size_t(g.faces[i])] = whole ? 1.f : float(std::clamp(2.0 * k * k / std::max(real, 1), 1.0, 30.0));
+    share[i] = {inside > 0 ? std::min(double(k) * k / inside, 40.0) : 0, std::min(rim ? 6.0 * k / rim : 0, 12.0)};
   }
   auto pull = [&](size_t i, int q) {
     const Sample& p = s_[size_t(q)];
-    return p.rim >= 0 ? p.w * share[i].second : every[i] > 1 && q % every[i] ? 0 : p.w * share[i].first;
+    return p.rim >= 0 ? p.w * share[i].second : every[i] > 1 && q % every[i] ? 0 : p.w * p.m * share[i].first;
   };
 
   // y = (data + fairness) c for one patch, all in its own n x n points
@@ -772,7 +1171,7 @@ void SplineSkin::solve(Stage& g, double fair, int most, bool whole, const Progre
   // plate, the way across is held straight and the way along may follow the form.
   // A line on a fold or border is well known from its own points, and hardly held at all.
   auto fairOn = [&](const Vec3* c, Vec3* y, double sign, int face) {
-    const double w = sign * fair * stiff_[size_t(face)], wide = wide_[size_t(face)];
+    const double w = sign * fair * stiff_[size_t(face)] * thin_[size_t(face)], wide = wide_[size_t(face)];
     const Face& own = f[size_t(face)];
     auto sharp = [&](int side) { return e[size_t(own.edge[size_t(side)])].sharp; };
     const bool rim[4] = {sharp(0), sharp(1), sharp(2), sharp(3)};
@@ -913,7 +1312,7 @@ void SplineSkin::solve(Stage& g, double fair, int most, bool whole, const Progre
     for (size_t i = from; i < to; ++i) {
       Vec3* z = &local[i * cells];
       for (int j = 0; j < n; ++j)
-        for (int a = 0; a < n; ++a) z[j * n + a] = {fair * stiff_[size_t(g.faces[i])] * (6 * (wide_[size_t(g.faces[i])] + 1 / wide_[size_t(g.faces[i])]) + 2), 0, 0};
+        for (int a = 0; a < n; ++a) z[j * n + a] = {fair * stiff_[size_t(g.faces[i])] * thin_[size_t(g.faces[i])] * (6 * (wide_[size_t(g.faces[i])] + 1 / wide_[size_t(g.faces[i])]) + 2), 0, 0};
       const int face = g.faces[i];
       for (int q = from_[size_t(face)]; q < from_[size_t(face) + 1]; ++q) {
         const Sample& p = s_[size_t(q)];
@@ -1033,6 +1432,41 @@ Fade fade(int k, int reach) {
 
 }  // namespace
 
+// Between two folds the patches at a corner share the room there evenly: how much the sides beside side `edge`
+// sum up to on it. That way they agree with each other and with the folds. Taken from the sides as they
+// happen to run they would not, and then only sides all in one line would do.
+double SplineSkin::fan(int corner, int edge) const {
+  double sum = 0;
+  int count = 0;
+  Vec3 ends[2];
+  for (int way = 0; way < 2; ++way) {
+    int x = edge, face = e[size_t(edge)].face[way];
+    for (int hop = 0; face >= 0 && hop < 64; ++hop) {
+      const Face& p = f[size_t(face)];
+      int k = 0;
+      while (k < 4 && !(p.corner[size_t(k)] == corner && (p.edge[size_t(k)] == x || p.edge[size_t((k + 3) % 4)] == x))) ++k;
+      if (k == 4) return 0;
+      const Vec3 o = v[size_t(corner)], a = v[size_t(p.corner[size_t((k + 1) % 4)])] - o, b = v[size_t(p.corner[size_t((k + 3) % 4)])] - o;
+      sum += angleBetween(a, b), ++count;
+      const bool first = p.edge[size_t(k)] == x;
+      x = first ? p.edge[size_t((k + 3) % 4)] : p.edge[size_t(k)];
+      const Edge& y = e[size_t(x)];
+      if (y.sharp) {
+        // which way the fold leaves the corner
+        Vec3 du, dv;
+        eval(face, k == 1 || k == 2, k > 1, &du, &dv);
+        const Vec3 along[4] = {du, dv, du * -1.0, dv * -1.0};  // away from the corner, along side k
+        ends[way] = first ? along[(k + 1) % 4] : along[k];
+        break;
+      }
+      face = y.face[0] == face ? y.face[1] : y.face[0];
+    }
+  }
+  if (count < 2 || ends[0].length() <= 0 || ends[1].length() <= 0) return 0;
+  const double between = angleBetween(ends[0], ends[1]), all = std::abs(sum - between) < std::abs(sum - (360 - between)) ? between : 360 - between;
+  return std::clamp(2 * std::cos(all / count * kPi / 180), -1.9, 1.9);
+}
+
 void SplineSkin::smooth(int k) {
   std::vector<int> which;
   for (int i = 0; i < int(f.size()); ++i)
@@ -1069,19 +1503,16 @@ void SplineSkin::smooth(int k) {
     for (int end = 0; end < 2; ++end) {
       const int vert = end ? x.b : x.a;
       if (!odd_[size_t(vert)]) continue;
-      bool folds = false;
-      for (int q : edgesAt_[size_t(vert)]) folds |= e[size_t(q)].sharp;
-      if (!folds) {
+      int folds = 0;
+      for (int q : edgesAt_[size_t(vert)]) folds += e[size_t(q)].sharp;
+      // Where a single fold runs out the form is smooth all round. The patches go all the way round there too,
+      // and what their sides happen to say would hardly ever close: only sides all in one line would.
+      if (folds < 2) {
         const int m = int(facesAt_[size_t(vert)].size());
-        factor[end] = m == 4 ? 0 : 2 * std::cos(2 * kPi / m);
+        factor[end] = m == 4 ? (folds ? 1e-9 : 0) : 2 * std::cos(2 * kPi / m);  // not 0: across a fold nothing else sees to it
         if (m == 3) factor[end] = -1;
       } else {
-        // beside a fold: whatever the sides there say
-        const int t0 = end ? n - 1 : 0, t1 = end ? n - 2 : 1;
-        const Vec3 o = c[size_t(g.edgePoint(es, t0))], d = c[size_t(g.edgePoint(es, t1))] - o;
-        const Vec3 a = c[size_t(g.beside(es, 0, t0))] + c[size_t(g.beside(es, 1, t0))] - o * 2;
-        const double l = d.dot(d);
-        factor[end] = l > 0 ? std::clamp(a.dot(d) / l, -1.9, 1.9) : 0;
+        factor[end] = fan(vert, g.edges[size_t(es)]);
         if (std::abs(factor[end]) < 1e-3) factor[end] = 0;
       }
     }
@@ -1120,6 +1551,8 @@ void SplineSkin::smooth(int k) {
         crow[size_t(at)] = int(i), cval[size_t(at)] = val[size_t(q)];
       }
   }
+  // where the conditions beside a fold all but contradict each other, a hair's breadth of kink is better than a wild move
+  constexpr double soft = 1e-3;
   std::vector<Vec3> r(rows), z(rows), p(rows), q(rows), move(size_t(g.points));
   std::vector<double> pre(rows);
   auto times = [&](const std::vector<Vec3>& in, std::vector<Vec3>& out) {
@@ -1160,7 +1593,7 @@ void SplineSkin::smooth(int k) {
     for (int it = 0; it < 400 && first > 0; ++it) {
       if (gamma.x + gamma.y + gamma.z <= first * 1e-18) break;
       spread(p, move), times(move, q);
-      for (size_t i = 0; i < rows; ++i) q[i] += p[i] * 1e-9;
+      for (size_t i = 0; i < rows; ++i) q[i] += p[i] * soft;
       const Vec3 h = dot3(p, q);
       const Vec3 al{h.x > 0 ? gamma.x / h.x : 0, h.y > 0 ? gamma.y / h.y : 0, h.z > 0 ? gamma.z / h.z : 0};
       for (size_t i = 0; i < rows; ++i) {
@@ -1182,11 +1615,10 @@ void SplineSkin::smooth(int k) {
 }
 
 SplineSkin::Report SplineSkin::fit(const Skin& on, const Folds& folds, const Quads& q, const SkinOptions& how, const Progress& progress) {
-  const double tol = how.tolerance;
   const int k0 = std::max(2, how.cells);
   for (auto& x : e) x.sharp = x.sharp || !how.tangent;
   findOdd();
-  stiff_.assign(f.size(), 1), wide_.assign(f.size(), 1);
+  thin_.assign(f.size(), 1), stiff_.assign(f.size(), 1), wide_.assign(f.size(), 1);
   for (size_t p = 0; p < f.size(); ++p) {
     const auto& c = f[p].corner;
     auto len = [&](int a, int b) { return (v[size_t(c[size_t(a)])] - v[size_t(c[size_t(b)])]).length(); };
@@ -1204,14 +1636,18 @@ SplineSkin::Report SplineSkin::fit(const Skin& on, const Folds& folds, const Qua
   }
   // ---- points along the folds and borders, on the side of the patch that ends there
   std::vector<Sample> rims;
-  std::vector<std::array<Quads::Spot, 2>> foldSpot(q.place.size());
+  // points on folds have their places on both sides of it
+  std::vector<Vec3> points = q.place;
+  std::vector<int> onLine = q.line;
+  points.insert(points.end(), q.fine.p.begin(), q.fine.p.end()), onLine.insert(onLine.end(), q.fine.line.begin(), q.fine.line.end());
+  Places foldSpot(points.size());
   {
     std::vector<std::vector<int>> of(size_t(folds.lines()));
     for (int i = 0; i < int(e.size()); ++i)
       if (e[size_t(i)].line >= 0) of[size_t(e[size_t(i)].line)].push_back(i);
     std::vector<std::vector<int>> lie(size_t(folds.lines()));
-    for (int i = 0; i < int(q.place.size()); ++i)
-      if (q.line[size_t(i)] >= 0) lie[size_t(q.line[size_t(i)])].push_back(i);
+    for (int i = 0; i < int(points.size()); ++i)
+      if (onLine[size_t(i)] >= 0) lie[size_t(onLine[size_t(i)])].push_back(i);
     size_t at = 0;
     while (at < folds.piece.size()) {
       const int line = folds.piece[at].line;
@@ -1239,7 +1675,7 @@ SplineSkin::Report SplineSkin::fit(const Skin& on, const Folds& folds, const Qua
         return on.s.v[size_t(run[i - 1])] * (1 - t) + on.s.v[size_t(run[i])] * t;
       };
       std::vector<double> lieAt;
-      for (int i : lie[size_t(line)]) lieAt.push_back(place(q.place[size_t(i)]));
+      for (int i : lie[size_t(line)]) lieAt.push_back(place(points[size_t(i)]));
       for (int i : of[size_t(line)]) {
         const Edge& x = e[size_t(i)];
         double a = place(v[size_t(x.a)]), b = place(v[size_t(x.b)]);
@@ -1269,10 +1705,21 @@ SplineSkin::Report SplineSkin::fit(const Skin& on, const Folds& folds, const Qua
           double t = hi > lo ? (y - a) / (b - a) : 0;
           const int k = x.side[0];
           const UV p = onSide(k, f[size_t(x.face[0])].forward[size_t(k)] ? t : 1 - t);
-          rims.push_back({x.face[0], float(p.u), float(p.v), 1, (signed char)k, point(y), {0, 0, 0}});
+          rims.push_back({x.face[0], float(p.u), float(p.v), 1, (signed char)k, -1, 1, point(y), {0, 0, 0}});
         }
       }
     }
+  }
+  // Where folds meet or end, the corner of the patches has its own place. The points of a fold slide along
+  // it, and could not keep the corner from running on past them.
+  for (size_t c = 0; c < v.size(); ++c) {
+    if (!corner_[c]) continue;
+    int face = -1, k = 0;
+    for (int x : edgesAt_[c])
+      if (e[size_t(x)].line >= 0) face = e[size_t(x)].face[0];
+    if (face < 0) continue;
+    while (k < 3 && f[size_t(face)].corner[size_t(k)] != int(c)) ++k;
+    rims.push_back({face, k == 1 || k == 2 ? 1.f : 0.f, k >= 2 ? 1.f : 0.f, 30, 4, -1, 1, v[c], {0, 0, 0}});
   }
   std::vector<int> all(f.size());
   std::iota(all.begin(), all.end(), 0);
@@ -1282,57 +1729,15 @@ SplineSkin::Report SplineSkin::fit(const Skin& on, const Folds& folds, const Qua
     g.bind();
     // ---- where the points of the even mesh lie on the patches
     if (progress) progress("spreading the form over " + std::to_string(f.size()) + " patches");
-    const auto spot = relax(q, foldSpot);
+    layOut(q, foldSpot);
+    doubt_ = 4 * how.tolerance;
     if (how.knots > 0 && knots > how.knots) return {};
     Vec3 centre;
     for (auto& p : v) centre += p / double(v.size());
     for (auto& p : f) p.c.assign(p.c.size(), centre);  // all in one place, which is as smooth as can be
-    Soup even;
-    even.v = q.place, even.t = q.even;
-    // a place in a triangle of the even mesh, on the patches
-    auto within = [&](int t, double b0, double b1, double b2) {
-      const Tri& u = even.t[size_t(t)];
-      const double b[3] = {b0, b1, b2};
-      Quads::Spot out;
-      double best = -1;
-      for (int i = 0; i < 3; ++i)
-        for (auto& s : spot[size_t(u[size_t(i)])]) {
-          if (s.face < 0) continue;
-          double x = 0, y = 0;
-          bool all = true;
-          for (int j = 0; j < 3 && all; ++j) {
-            bool got = false;
-            for (auto& o : spot[size_t(u[size_t(j)])]) {
-              if (o.face < 0) continue;
-              double a = o.u, c = o.v;
-              if (!seenFrom(s.face, o.face, a, c)) continue;
-              x += a * b[j], y += c * b[j], got = true;
-              break;
-            }
-            all = got;
-          }
-          const double good = b[i] + (all ? 10 : 0) + (q.line[size_t(u[size_t(i)])] < 0 ? 5 : 0);
-          if (good <= best) continue;
-          best = good;
-          int face = s.face;
-          if (!all) x = s.u, y = s.v;
-          settle(face, x, y);
-          out = {face, float(x), float(y)};
-        }
-      return out;
-    };
-    s_.clear();
-    for (int t = 0; t < int(even.t.size()); ++t) {
-      const Tri& u = even.t[size_t(t)];
-      const Vec3 n = triNormal(even, t);
-      for (int i = 0; i < 4; ++i) {  // the middle, and beside each corner
-        const double b[3] = {i == 0 ? 0.7 : i == 3 ? 1 / 3. : 0.15, i == 1 ? 0.7 : i == 3 ? 1 / 3. : 0.15, i == 2 ? 0.7 : i == 3 ? 1 / 3. : 0.15};
-        const Quads::Spot z = within(t, b[0], b[1], b[2]);
-        if (z.face >= 0) s_.push_back({z.face, z.u, z.v, 1, -1, even.v[size_t(u[0])] * b[0] + even.v[size_t(u[1])] * b[1] + even.v[size_t(u[2])] * b[2], small(n)});
-      }
-    }
-    s_.insert(s_.end(), rims.begin(), rims.end());
-    sort();
+    // a few dozen points a cell are plenty for the broad strokes; the rest come in at the end
+    const size_t every = std::max<size_t>(1, place_.size() / (f.size() * size_t(k0 * k0) * 24));
+    sample(every, rims);
     if (progress) progress("smoothing " + std::to_string(f.size()) + " patches");
     solve(g, 0.05 * how.fairness, 120, true, progress);
     // Where a patch stands far off the form now, the patches run slantwise over a rim or a strip of one has
@@ -1351,144 +1756,77 @@ SplineSkin::Report SplineSkin::fit(const Skin& on, const Folds& folds, const Qua
     });
     bare = int(std::count(off.begin(), off.end(), 1));
     if (how.draft) return {};
-    // ---- then every point of the mesh
-    if (progress) progress("placing " + std::to_string(on.s.v.size()) + " points on the patches");
-    const Skin near(even);
-    std::vector<char> lies(on.s.v.size(), 0);
-    for (auto& x : folds.piece) lies[size_t(x.a)] = lies[size_t(x.b)] = 1;
-    // large triangles get points of their own inside
-    double area = 0;
-    for (int i = 0; i < int(on.s.t.size()); ++i) area += triArea(on.s, i);
-    const double cell = std::sqrt(area / double(std::max<size_t>(f.size(), 1))) / k0;
-    std::vector<Vec3> to, facing;
-    const std::vector<Vec3> normal = vertexNormals(on.s);
-    for (size_t i = 0; i < on.s.v.size(); ++i)
-      if (!lies[i]) to.push_back(on.s.v[i]), facing.push_back(normal[i]);
-    for (int i = 0; i < int(on.s.t.size()); ++i) {
-      const Tri& t = on.s.t[size_t(i)];
-      const Vec3 &a = on.s.v[size_t(t[0])], &b = on.s.v[size_t(t[1])], &c = on.s.v[size_t(t[2])];
-      const double longest = std::max({(a - b).length(), (b - c).length(), (c - a).length()});
-      const int m = std::min(200, int(longest / (cell * 0.6)));
-      if (m < 1) {
-        if (on.s.t.size() < f.size() * size_t(k0 * k0) * 4) to.push_back((a + b + c) / 3), facing.push_back(on.n[size_t(i)]);
-        continue;
-      }
-      for (int j = 0; j <= m; ++j)
-        for (int l = 0; l <= m - j; ++l) {
-          const double y = (j + 1 / 3.) / (m + 1), z = (l + 1 / 3.) / (m + 1);
-          to.push_back(a * (1 - y - z) + b * y + c * z), facing.push_back(on.n[size_t(i)]);
-        }
-    }
-    // a few dozen points a cell are plenty for the broad strokes; the rest come in at the end
-    const size_t every = std::max<size_t>(1, to.size() / (f.size() * size_t(k0 * k0) * 24));
-    auto seat = [&](size_t step) {
-      s_.assign((to.size() + step - 1) / step, {});
-      inParallel(s_.size(), [&](size_t from, size_t until) {
-        for (size_t j = from; j < until; ++j) {
-          const size_t i = j * step;
-          int t = -1;
-          const Vec3 h = near.nearest(to[i], facing[i], &t);
-          t = std::max(t, 0);
-          const Vec3 a = even.v[size_t(even.t[size_t(t)][0])], e1 = even.v[size_t(even.t[size_t(t)][1])] - a, e2 = even.v[size_t(even.t[size_t(t)][2])] - a, r = h - a;
-          const double g11 = e1.dot(e1), g12 = e1.dot(e2), g22 = e2.dot(e2), det = g11 * g22 - g12 * g12;
-          const double y = det > 0 ? std::clamp((g22 * r.dot(e1) - g12 * r.dot(e2)) / det, 0.0, 1.0) : 1 / 3., z = det > 0 ? std::clamp((g11 * r.dot(e2) - g12 * r.dot(e1)) / det, 0.0, 1.0 - y) : 1 / 3.;
-          const Quads::Spot p = within(t, 1 - y - z, y, z);
-          s_[j] = {std::max(p.face, 0), p.u, p.v, p.face < 0 ? 0.f : 1.f, -1, to[i], small(facing[i])};
-        }
-      });
-      s_.insert(s_.end(), rims.begin(), rims.end());
-      sort();
-    };
-    seat(every);
     const double fair[] = {0.02, 0.01, 0.005, 0.003, 0.002};
     for (int it = 0; it < passes; ++it) {
       if (progress) progress("fitting " + std::to_string(f.size()) + " patches, pass " + std::to_string(it + 1) + " of " + std::to_string(passes));
       if (it) walkAll(true);
-      if (it == 2 || it == passes - 1) reseat(std::max(4 * tol, 0.1 * cell));
       if (it) stiffen();
       solve(g, fair[it] * how.fairness, 50, true, progress);
       if (it >= passes - 2 && how.tangent) smooth(k0);
     }
+    slides_ = true;
     if (every > 1) {
-      if (progress) progress("placing all the points");
-      seat(1);
-      for (int it = 0; it < 3; ++it) walkAll(true);
-      reseat(std::max(4 * tol, 0.1 * cell));
+      sample(1, rims);
+      walkAll(true);
     }
   }
   return finer(on, how, progress, false);
 }
 
 // Finer cells where the mesh is still too far; without `go` it only says how things stand.
-// A point of the mesh finds its place by walking over the patches, and may get stuck where it set out
-// wrong. What still lies far off is given the nearest place of all that faces its way.
-void SplineSkin::seatStray(double far) {
-  std::vector<int> stray;
-  for (int i = 0; i < int(s_.size()); ++i)
-    if (const Sample& q = s_[size_t(i)]; q.rim == -1 && (eval(q.face, q.u, q.v) - q.to).length() > far) stray.push_back(i);
-  if (stray.empty()) return;
-  Soup all;
-  std::vector<int> base(f.size() + 1, 0), per(f.size());
-  for (size_t p = 0; p < f.size(); ++p) per[p] = std::min(2 * f[p].k, 48), base[p + 1] = base[p] + (per[p] + 1) * (per[p] + 1);
-  all.v.resize(size_t(base.back()));
-  inParallel(f.size() + 499, [&](size_t from, size_t to) {
-    for (size_t p = from; p < std::min(to, f.size()); ++p)
-      for (int b = 0, n = per[p]; b <= n; ++b)
-        for (int a = 0; a <= n; ++a) all.v[size_t(base[p] + b * (n + 1) + a)] = eval(int(p), a / double(n), b / double(n));
-  });
-  std::vector<std::array<int, 3>> cell;
-  for (int p = 0; p < int(f.size()); ++p)
-    for (int b = 0, n = per[size_t(p)]; b < n; ++b)
-      for (int a = 0; a < n; ++a) {
-        const int q = base[size_t(p)] + b * (n + 1) + a;
-        all.t.push_back({q, q + 1, q + n + 2}), all.t.push_back({q, q + n + 2, q + n + 1});
-        cell.push_back({p, a, b});
-      }
-  const Skin near(all);
-  inParallel(stray.size() + 199, [&](size_t from, size_t to) {
-    for (size_t i = from; i < std::min(to, stray.size()); ++i) {
-      Sample& q = s_[size_t(stray[i])];
-      const Vec3 facing{q.facing[0], q.facing[1], q.facing[2]};
-      int t = -1;
-      const Vec3 at = near.nearest(q.to, facing, &t);
-      if (t < 0 || near.n[size_t(t)].dot(facing) <= 0) continue;
-      const double now = q.w <= 0 ? 1e300 : (eval(q.face, q.u, q.v) - q.to).length();
-      if ((at - q.to).length() > 0.7 * now) continue;
-      const auto& [p, a, b] = cell[size_t(t / 2)];
-      Sample go = q;
-      go.face = p, go.u = float((a + 0.5) / per[size_t(p)]), go.v = float((b + 0.5) / per[size_t(p)]), go.w = 1;
-      walk(go, true);
-      if ((eval(go.face, go.u, go.v) - go.to).length() < now) q = go;
-    }
-  });
-  sort();
-}
-
 // Where no point of the mesh came to lie on a cell of a patch nothing would hold the surface there. It
-// gets one: the place of the mesh nearest to the surface as it is, on the same side of the form.
+// gets one: the place on the mesh's own triangle that covers the middle of the cell.
 void SplineSkin::fill(const Skin& on) {
   std::erase_if(s_, [](const Sample& q) { return q.rim == kFilled; });
   sort();
+  std::vector<std::vector<int>> bare(f.size());  // of each patch the number of its sample for the cell, -1 = needs none
   std::vector<std::vector<Sample>> more(f.size());
-  inParallel(f.size() + 499, [&](size_t from, size_t to) {
-    std::vector<char> has;
-    for (size_t p = from; p < std::min(to, f.size()); ++p) {
+  inParallel(f.size(), [&](size_t from, size_t to) {
+    for (size_t p = from; p < to; ++p) {
       const int k = f[p].k;
-      has.assign(size_t(k) * size_t(k), 0);
+      bare[p].assign(size_t(k) * size_t(k), 0);
       for (int i = from_[p]; i < from_[p + 1]; ++i)
-        if (const Sample& q = s_[size_t(i)]; q.w > 0) has[size_t(std::min(int(q.v * float(k)), k - 1) * k + std::min(int(q.u * float(k)), k - 1))] = 1;
-      for (int b = 0; b < k; ++b)
-        for (int a = 0; a < k; ++a) {
-          if (has[size_t(b * k + a)]) continue;
-          Vec3 du, dv;
-          Sample q;
-          q.face = int(p), q.u = float((a + 0.5) / k), q.v = float((b + 0.5) / k), q.rim = kFilled, q.w = 0.5f;
-          const Vec3 at = eval(int(p), q.u, q.v, &du, &dv), up = du.cross(dv).normalized();
-          q.to = on.nearest(at, up);
-          q.facing[0] = float(up.x), q.facing[1] = float(up.y), q.facing[2] = float(up.z);
-          more[p].push_back(q);
+        if (const Sample& q = s_[size_t(i)]; q.w > 0) bare[p][size_t(std::min(int(q.v * float(k)), k - 1) * k + std::min(int(q.u * float(k)), k - 1))] = -1;
+      if (std::find(bare[p].begin(), bare[p].end(), 0) == bare[p].end()) bare[p].clear();
+    }
+  });
+  for (int t = 0; t < int(even_.size()); ++t) {
+    const Tri& u = even_[size_t(t)];
+    int seen[6], n = 0;
+    for (int i : u)
+      for (auto& s : at_[size_t(i)])
+        if (s.face >= 0 && !bare[size_t(s.face)].empty() && std::find(seen, seen + n, s.face) == seen + n) seen[n++] = s.face;
+    for (int z = 0; z < n; ++z) {
+      const int p = seen[z], k = f[size_t(p)].k;
+      UV c[3];
+      if (this->seen(at_, t, c, p) < 0) continue;
+      const double x[3] = {c[0].u, c[1].u, c[2].u}, y[3] = {c[0].v, c[1].v, c[2].v};
+      const double whole = (x[1] - x[0]) * (y[2] - y[0]) - (y[1] - y[0]) * (x[2] - x[0]);
+      if (whole <= 0) continue;
+      const int a0 = std::max(0, int(std::ceil(std::min({x[0], x[1], x[2]}) * k - 0.5))), a1 = std::min(k - 1, int(std::floor(std::max({x[0], x[1], x[2]}) * k - 0.5)));
+      const int b0 = std::max(0, int(std::ceil(std::min({y[0], y[1], y[2]}) * k - 0.5))), b1 = std::min(k - 1, int(std::floor(std::max({y[0], y[1], y[2]}) * k - 0.5)));
+      for (int b = b0; b <= b1; ++b)
+        for (int a = a0; a <= a1; ++a) {
+          int& has = bare[size_t(p)][size_t(b * k + a)];
+          if (has) continue;
+          const double cu = (a + 0.5) / k, cv = (b + 0.5) / k;
+          const double w1 = ((cu - x[0]) * (y[2] - y[0]) - (cv - y[0]) * (x[2] - x[0])) / whole, w2 = ((x[1] - x[0]) * (cv - y[0]) - (y[1] - y[0]) * (cu - x[0])) / whole, w0 = 1 - w1 - w2;
+          if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
+          has = 1;
+          more[size_t(p)].push_back({p, float(cu), float(cv), 0.5f, kFilled, -1, 1, place_[size_t(u[0])] * w0 + place_[size_t(u[1])] * w1 + place_[size_t(u[2])] * w2, {0, 0, 0}});
         }
     }
+  }
+  // the nearest place on the mesh does as well when it is close to that, and leaves the lines on the skin as they are
+  inParallel(f.size(), [&](size_t from, size_t to) {
+    for (size_t p = from; p < to; ++p)
+      for (Sample& q : more[p]) {
+        Vec3 du, dv;
+        int t = -1;
+        const Vec3 at = eval(int(p), q.u, q.v, &du, &dv), flat = on.nearest(at, du.cross(dv), &t), near = on.raised(t, flat);
+        const double off = (at - q.to).length();
+        if ((near - q.to).length() < 0.25 * std::min(du.length(), dv.length()) || (off > doubt_ && (at - near).length() < std::min(0.25 * off, doubt_))) q.to = near;
+      }
   });
   for (auto& m : more) s_.insert(s_.end(), m.begin(), m.end());
   sort();
@@ -1501,7 +1839,6 @@ SplineSkin::Report SplineSkin::finer(const Skin& on, const SkinOptions& how, con
   std::vector<float> off(s_.size());
   auto check = [&] {
     walkAll(true);
-    seatStray(4 * tol);
     fill(on);
     off.resize(s_.size());
     inParallel(s_.size(), [&](size_t from, size_t to) {
@@ -1514,7 +1851,7 @@ SplineSkin::Report SplineSkin::finer(const Skin& on, const SkinOptions& how, con
         r.rimMax = std::max(r.rimMax, double(off[i])), rin += off[i] <= asked, ++rn;
         continue;
       }
-      if (s_[i].rim == kFilled) continue;
+      if (s_[i].rim == kFilled || s_[i].w <= 0) continue;
       r.max = std::max(r.max, double(off[i])), r.mean += off[i], r.rms += double(off[i]) * off[i], in += off[i] <= asked, ++r.points;
     }
     if (r.points) r.mean /= double(r.points), r.rms = std::sqrt(r.rms / double(r.points)), r.within = double(in) / double(r.points);
@@ -1529,7 +1866,7 @@ SplineSkin::Report SplineSkin::finer(const Skin& on, const SkinOptions& how, con
     int in = 0;
     for (int i = from_[p]; i < from_[p + 1]; ++i)
       if (const auto it = bad.find(cell(s_[size_t(i)])); it != bad.end()) ++it->second, ++in;
-    return in >= 4 * int(bad.size());
+    return in >= 1.5 * double(bad.size());
   };
   check();
   if (go)
@@ -1647,6 +1984,7 @@ SplineSkin::Report SplineSkin::finer(const Skin& on, const SkinOptions& how, con
     for (int p : together) was.push_back(f[size_t(p)].c);
     const std::vector<Sample> placed = s_;
     const std::vector<int> placedFrom = from_;
+    const Places before_ = at_;
     const std::vector<char> already = turned(on, together);
     // detail must not turn a patch back on itself: where it does, the patch is held stiffer and the
     // step is taken again, and if nothing helps not at all
@@ -1667,15 +2005,99 @@ SplineSkin::Report SplineSkin::finer(const Skin& on, const SkinOptions& how, con
       }
       if (!worse) break;
       for (size_t i = 0; i < together.size(); ++i) f[size_t(together[i])].c = was[i];
-      s_ = placed, from_ = placedFrom;
+      s_ = placed, from_ = placedFrom, at_ = before_;
       if (go == 3) break;
     }
     check();
   }
+  if (go && heal(on, how, progress)) check();
   for (auto& p : f) r.finest = std::max(r.finest, p.k), r.control += p.c.size();
   for (size_t p = 0; p < f.size(); ++p)
     if (std::any_of(off.begin() + from_[p], off.begin() + from_[p + 1], [&](float d) { return d > 4 * asked; })) r.far.push_back(int(p));
   return r;
+}
+
+// Patches that still turn back on themselves or run through each other are held stiffer, with those
+// round them, as long as that helps: a little farther from the mesh is better than a surface that can't be cut.
+bool SplineSkin::heal(const Skin& on, const SkinOptions& how, const Progress& progress) {
+  std::vector<int> all(f.size());
+  std::iota(all.begin(), all.end(), 0);
+  auto wrong = [&] {
+    std::vector<char> bad = turned(on, all);
+    for (int p : crossing()) bad[size_t(p)] = 1;
+    for (int p : buckled()) bad[size_t(p)] = 1;
+    return bad;
+  };
+  auto price = [&](const std::vector<char>& bad) {  // to lose the form on a patch is half as bad
+    std::vector<char> lost(f.size(), 0);
+    inParallel(f.size() + 499, [&](size_t from, size_t to) {
+      for (size_t p = from; p < std::min(to, f.size()); ++p)
+        for (int i = from_[p]; i < from_[p + 1] && !lost[p]; ++i) {
+          const Sample& q = s_[size_t(i)];
+          lost[p] = q.w > 0 && q.rim != kFilled && (eval(q.face, q.u, q.v) - q.to).length() > 8 * how.tolerance;
+        }
+    });
+    return double(std::count(bad.begin(), bad.end(), 1)) + 0.5 * double(std::count(lost.begin(), lost.end(), 1));
+  };
+  std::vector<char> bad = wrong();
+  int many = int(std::count(bad.begin(), bad.end(), 1));
+  double cost = price(bad);
+  bool changed = false;
+  for (int go = 0, idle = 0; many && go < 8 && idle < 3; ++go) {
+    if (progress) progress("smoothing " + std::to_string(many) + " patches that fold or cross");
+    std::vector<char> in = bad;
+    for (size_t p = 0; p < f.size(); ++p) stiff_[p] = std::min(stiff_[p], 1e5f);
+    for (size_t p = 0; p < f.size(); ++p)
+      if (bad[p]) {
+        stiff_[p] *= 8;
+        for (int c : f[p].corner)
+          for (int h : facesAt_[size_t(c)])
+            if (!bad[size_t(h)]) in[size_t(h)] = 1, stiff_[size_t(h)] *= 2;
+      }
+    std::set<int> sizes;
+    for (size_t p = 0; p < f.size(); ++p)
+      if (in[p]) sizes.insert(f[p].k);
+    std::vector<std::vector<Vec3>> was(f.size());
+    for (size_t p = 0; p < f.size(); ++p)
+      if (sizes.count(f[p].k)) was[p] = f[p].c;
+    const std::vector<Sample> placed = s_;
+    const std::vector<int> placedFrom = from_;
+    const Places before = at_;
+    for (int k : sizes) {
+      std::vector<int> some;
+      for (int p : all)
+        if (in[size_t(p)] && f[size_t(p)].k == k) some.push_back(p);
+      Stage g(*this, some, k);
+      g.bind();
+      for (int it = 0; it < 3; ++it) {
+        if (it) walkAll(true);
+        solve(g, 0.004 * how.fairness, 100, true, progress);
+        if (how.tangent) smooth(k);
+      }
+    }
+    std::vector<char> now = wrong();
+    const int left = int(std::count(now.begin(), now.end(), 1));
+    walkAll(true);
+    const double c = price(now);
+    if (c < cost) {
+      cost = c, many = left, bad = std::move(now), idle = 0, changed = true;
+    } else {
+      for (size_t p = 0; p < f.size(); ++p)
+        if (!was[p].empty()) f[p].c = std::move(was[p]);
+      s_ = placed, from_ = placedFrom, at_ = before;
+      ++idle;
+    }
+  }
+  if (changed && how.tangent) {
+    std::set<int> sizes;
+    for (auto& p : f) sizes.insert(p.k);
+    std::vector<std::vector<Vec3>> was(f.size());
+    for (size_t p = 0; p < f.size(); ++p) was[p] = f[p].c;
+    for (int k : sizes) smooth(k);
+    if (price(wrong()) > cost)
+      for (size_t p = 0; p < f.size(); ++p) f[p].c = std::move(was[p]);
+  }
+  return changed;
 }
 
 // ---- checks -------------------------------------------------------------------------------------------
@@ -1739,6 +2161,68 @@ SplineSkin::Look SplineSkin::look(const Skin& on, double limit) const {
   }
   r.away /= std::max(area, 1e-300);
   return r;
+}
+
+std::vector<int> SplineSkin::buckled() const {
+  std::vector<char> bad(f.size(), 0);
+  inParallel(f.size() + 499, [&](size_t from, size_t to) {
+    std::vector<Vec3> n;
+    // a part of a patch, looked at in `per` x `per` places
+    auto turns = [&](int p, double u, double v, double wide, int per) {
+      n.assign(size_t(per), {});
+      for (int j = 0; j < per; ++j) {
+        Vec3 last;
+        for (int i = 0; i < per; ++i) {
+          Vec3 du, dv;
+          eval(p, u + wide * (i + 0.5) / per, v + wide * (j + 0.5) / per, &du, &dv);
+          const Vec3 now = du.cross(dv);
+          if ((i && now.dot(last) < 0) || (j && now.dot(n[size_t(i)]) < 0)) return true;
+          last = n[size_t(i)] = now;
+        }
+      }
+      return false;
+    };
+    for (size_t p = from; p < std::min(to, f.size()); ++p) {
+      const int k = f[p].k;
+      const double wide = std::min(1.0, 2.0 / k);
+      bad[p] = turns(int(p), 0, 0, 1, k * (k > 48 ? 2 : 4));
+      // it happens most at the corners, and in very little room there
+      for (int c = 0; c < 4 && !bad[p]; ++c) bad[p] = turns(int(p), c == 1 || c == 2 ? 1 - wide : 0, c >= 2 ? 1 - wide : 0, wide, 40);
+    }
+  });
+  std::vector<int> out;
+  for (size_t p = 0; p < bad.size(); ++p)
+    if (bad[p]) out.push_back(int(p));
+  return out;
+}
+
+std::vector<int> SplineSkin::crossing() const {
+  // as triangles, the points on borders shared
+  const int per = f.size() > 8000 ? 8 : 16;
+  Soup s;
+  const int inner = int(v.size() + e.size() * size_t(per - 1)), own = (per - 1) * (per - 1);
+  s.v.resize(size_t(inner) + f.size() * size_t(own));
+  s.t.resize(f.size() * size_t(2 * per * per));
+  auto id = [&](size_t p, int i, int j) {
+    const bool u0 = i == 0, u1 = i == per, v0 = j == 0, v1 = j == per;
+    if ((u0 || u1) && (v0 || v1)) return f[p].corner[v0 ? (u0 ? 0 : 1) : (u0 ? 3 : 2)];
+    if (!(u0 || u1 || v0 || v1)) return inner + int(p) * own + (j - 1) * (per - 1) + i - 1;
+    const int k = v0 ? 0 : u1 ? 1 : v1 ? 2 : 3, t = k == 0 ? i : k == 1 ? j : k == 2 ? per - i : per - j;
+    return int(v.size()) + f[p].edge[size_t(k)] * (per - 1) + (f[p].forward[size_t(k)] ? t : per - t) - 1;
+  };
+  for (size_t p = 0; p < f.size(); ++p)
+    for (int j = 0; j <= per; ++j)
+      for (int i = 0; i <= per; ++i) {
+        s.v[size_t(id(p, i, j))] = eval(int(p), double(i) / per, double(j) / per);
+        if (i == per || j == per) continue;
+        const size_t t = p * size_t(2 * per * per) + size_t(2 * (j * per + i));
+        s.t[t] = {id(p, i, j), id(p, i + 1, j), id(p, i + 1, j + 1)}, s.t[t + 1] = {id(p, i, j), id(p, i + 1, j + 1), id(p, i, j + 1)};
+      }
+  const std::vector<char> bad = crossingFaces(s);
+  std::vector<int> out;
+  for (size_t t = 0; t < bad.size(); ++t)
+    if (const int p = int(t / size_t(2 * per * per)); bad[t] && (out.empty() || out.back() != p)) out.push_back(p);
+  return out;
 }
 
 double SplineSkin::worstKink(double* share, std::vector<int>* where) const {
