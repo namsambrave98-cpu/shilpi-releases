@@ -1099,17 +1099,10 @@ std::optional<CommandPreview> CommandSession::preview(const std::optional<Vec3>&
 std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<InputValue>& next) const {
   std::vector<std::string> keys = keys_;
   std::vector<InputValue> values = values_;
-  // At a number that Enter would answer, what Enter would make is shown before anything is typed.
-  std::optional<InputValue> shown = next;
-  if (const InputSpec* in = currentInput(); !shown && in && !in->review && !in->defaultValue.empty() &&
-                                            (in->kind == InputKind::Number || in->kind == InputKind::Integer)) {
-    double d;
-    if (parseDouble(usual(*in), d)) shown = d;
-  }
-  if (shown) {
+  if (next) {
     // A fixed list of prompts has a place for each answer already; the one being asked is filled in.
     if (!def_->next && index_ < values.size()) {
-      values[index_] = *shown;
+      values[index_] = *next;
       for (std::size_t i = index_ + 1; i < values.size() && i < def_->inputs.size(); ++i) {   // the rest as Enter would answer
         const InputSpec& in = def_->inputs[i];
         double d;
@@ -1118,7 +1111,7 @@ std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<I
         else if (in.kind == InputKind::Choice) values[i] = in.defaultValue;
       }
     }
-    else keys.push_back(step_ ? step_->key : ""), values.push_back(*shown);
+    else keys.push_back(step_ ? step_->key : ""), values.push_back(*next);
   }
   CommandContext ctx(doc_, workPlane(), std::move(values), {});
   ctx.setFlow(std::move(keys), options_, startCPlane_, view);
