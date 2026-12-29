@@ -362,6 +362,7 @@ struct BlockDef {
   int id = 0;
   std::string name, description, url;
   std::string file;                   // read from this file and brought up to date from it; empty = the document's own
+  bool reference = false;             // a linked file whose layers are kept locked under one of its own (LayerStyle=Reference)
   std::vector<ObjectPtr> objects;
 };
 using BlockPtr = std::shared_ptr<const BlockDef>;

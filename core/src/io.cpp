@@ -581,7 +581,7 @@ std::string toAkrString(const Document& doc, const std::map<std::string, std::st
   plotjson::writeState(j, st);
   texjson::writeState(j, st);
   for (auto& b : st.blocks) {
-    json jb = {{"id", b->id}, {"name", b->name}, {"description", b->description}, {"url", b->url}, {"file", b->file}, {"objects", json::array()}};
+    json jb = {{"id", b->id}, {"name", b->name}, {"description", b->description}, {"url", b->url}, {"file", b->file}, {"reference", b->reference}, {"objects", json::array()}};
     for (auto& m : b->objects) jb["objects"].push_back(objectJson(m));
     j["blocks"].push_back(std::move(jb));
   }
@@ -619,7 +619,7 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
     for (auto& jb : j["blocks"]) {
       auto b = std::make_shared<BlockDef>();
       b->id = jb.value("id", 0), b->name = jb.value("name", ""), b->description = jb.value("description", "");
-      b->url = jb.value("url", ""), b->file = jb.value("file", "");
+      b->url = jb.value("url", ""), b->file = jb.value("file", ""), b->reference = jb.value("reference", false);
       for (auto& jo : jb.value("objects", json::array())) b->objects.push_back(std::make_shared<const Object>(objectFrom(doc, jo)));
       all.push_back(b);
     }

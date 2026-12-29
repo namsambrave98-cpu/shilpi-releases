@@ -388,3 +388,18 @@ TEST_CASE("Sweep1 runs along a rail of two pieces and keeps to a surface") {
   run(s, "Sweep1 " + part(s, 1, 'e', {-50, 0, 100}) + " #2 enter AlignWithSurface=Yes");
   CHECK(s.objectCount() == 3);
 }
+
+TEST_CASE("Insert LayerStyle=Reference keeps a file's layers locked under one of its own") {
+  Document from;
+  run(from, "Box 0,0,0 10,10,0 10");
+  const std::string path = "/tmp/ak_reference_part.akr";
+  io::exportFile(from, path);
+  Document d;
+  run(d, "Insert LinkFile=Yes LayerStyle=Reference " + path + " 0,0,0");
+  const Layer* top = d.layerAt("ak_reference_part");
+  REQUIRE(top);
+  CHECK(top->locked);
+  run(d, "UpdateLinkedBlocks");
+  CHECK(d.layerAt("ak_reference_part")->locked);
+  std::remove(path.c_str());
+}
