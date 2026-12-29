@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- FindText takes a regular expression (Regex); curves through points pass over repeated points.
 - ExtrudeSrf has Direction, SetBasePoint and Solid=No; ArrayHole can turn its grid (Angle).
 - OneLayerOn, OneLayerOff and ChangeLayer can take the layer of a clicked object (FromObject).
 - UntrimAll, UntrimHoles and UntrimBorder can keep the trim curves (KeepTrimObjects).

@@ -64,7 +64,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Spiral: Pitch and ReverseTwist work; Vertical, AroundCurve, Diameter, Flat and the start point are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Catenary: only by sag; through a point, Length, Parameter, Apex height, axis direction are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Points: nothing is made until Enter, and Esc loses them [Medium] - core/src/modelling_commands.cpp
-- CurveThroughPt and CurveThroughPolyline: DeleteInput and OutputLayer work; Degree, CurveType and Knots are missing; repeated points are not removed [Medium] - core/src/everyday_commands.cpp
+- CurveThroughPt and CurveThroughPolyline: DeleteInput and OutputLayer work; Degree, CurveType and Knots are missing; repeated points are passed over now [Medium] - core/src/everyday_commands.cpp
 - TweenCurves: Refit and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
 - AroundCurve on helices and spirals (winding along a curve) is missing [Low] - core/src/modelling_commands.cpp
 - Numbers go back to fixed defaults each run in the older commands; Circle offers none [Medium] - core/src/commands.cpp
@@ -443,7 +443,7 @@ a real Windows PC, printed on a printer, or opened in Rhino itself.
   fields worked out; RevCloud Divide; FindText whole words, With=; MatchAnnotation keeps what belongs to one kind; leader text at
   the first or last line; a dimension across two details says it measures the paper; Hatch gradients, outline, MatchHatch,
   pattern rename, delete, choice on import; all missing fields; styles from a file button, style to match, new from note.
-- Not done: FindText next one by one, regular expressions, zoom to the hit; Text Match option; list of layers in SetDimensionLayer;
+- Not done: FindText next one by one, zoom to the hit (regular expressions work); Text Match option; list of layers in SetDimensionLayer;
   picking kinks of DimOrdinate; letter spacing and small caps; merged cells in Table; picture fills and angle picking for hatches;
   hatch patterns from a .3dm by command (they come with the file).
 - HatchScale keeps its meaning (scale of chosen hatches); a document scale for hatch objects is NOT done, it belongs with C2.
