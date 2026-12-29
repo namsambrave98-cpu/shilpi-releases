@@ -137,9 +137,9 @@ void registerHoleCommands(CommandRegistry& r) {
   {
     InputSpec depth = num("Depth (0 goes right through)", "0");
     depth.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false, false),
-                     OptionSpec::list("Direction", {"Curve", "CPlane"}, "Curve")};
+                     OptionSpec::list("Direction", {"Curve", "CPlane", "Points"}, "Curve")};
     CommandDef d{"MakeHole", {}, "Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput, "
-                 "Direction=Curve or CPlane)",
+                 "Direction=Curve, CPlane or two Points)",
                  "Solid tools", Persona::Model,
                  {objs("Closed curves for the holes", isClosedCurveObj), obj1("Object to cut", hasFaces), depth}, {}};
     auto make = [](CommandContext& c) {
@@ -156,6 +156,11 @@ void registerHoleCommands(CommandRegistry& r) {
       if (fs.Found() && c.a().opt("Direction") != "CPlane")   // CPlane: straight along it, however the curve leans
         if (auto pl = Handle(Geom_Plane)::DownCast(fs.Surface())) n = occ::toVec(pl->Axis().Direction());
       if ((centreOf(body) - cc).dot(n) < 0) n = n * -1.0;
+      if (c.a().opt("Direction") == "Points") {   // the way the two points go, as given
+        n = c.a().point("to") - c.a().point("from");
+        if (n.length() < 1e-9) throw GeometryError("the direction needs two different points");
+        n = n.normalized();
+      }
       const double depth = c.number(2);
       const bool both = c.a().on("BothSides") && depth > 0;
       // The depth is counted from the curve: one that stops short of the object makes no hole.
@@ -176,6 +181,24 @@ void registerHoleCommands(CommandRegistry& r) {
           if (!isSubRef(curve) && c.doc().get(curve)) c.doc().remove(curve);
     };
     d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).second); };
+    // The two points of Direction=Points are asked for last, so the answers before them keep their places.
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i)
+        if (const std::string key = std::to_string(i); !a.has(key)) {
+          InputSpec s = in[i];
+          s.key = key;
+          return s;
+        }
+      if (a.opt("Direction") == "Points") {
+        for (const auto& [prompt, key] : {std::pair{"Start of the direction", "from"}, std::pair{"End of the direction", "to"}})
+          if (!a.has(key)) {
+            InputSpec s = pt(prompt);
+            s.key = key, s.options = in.back().options;
+            return s;
+          }
+      }
+      return std::nullopt;
+    };
     add(r, std::move(d));
   }
   add(r, {"PlaceHole", {}, "Place a closed curve on a surface as a hole, by its base point", "Solid tools",

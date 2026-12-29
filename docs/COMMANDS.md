@@ -422,7 +422,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Loft` |  | Model | Surface over curves in the order picked: Style Normal, Loose, Tight, Straight or Uniform; Closed comes back to the first curve, CapEnds fills flat ends |
 | `Maelstrom` |  | All | Swirl objects in a spiral about a centre |
 | `Make2D` | M2D | Draft | Flat line drawing of objects as seen in a view, with hidden lines, on its own layers |
-| `MakeHole` |  | Model | Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput, Direction=Curve or CPlane) |
+| `MakeHole` |  | Model | Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput, Direction=Curve, CPlane or two Points) |
 | `MakeNonPeriodic` |  | All | Give closed smooth curves and surfaces a fixed start that can be kinked (the shape stays) |
 | `MakePeriodic` |  | All | Make closed curves and surfaces smooth all the way round |
 | `MakeSubDFriendly` |  | Model | Rebuild curves as SubD edges run, for lofts and sweeps that fit exactly |

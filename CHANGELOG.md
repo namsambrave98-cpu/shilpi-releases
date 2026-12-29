@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- ExtrudeMesh and MakeHole can go the way two points do (Direction=Points).
 - Convert has MaxLength, OffsetCrvOnSrf has Number, Match has Merge.
 - Typing Midpoint, Center, Intersection and the other long snap names works too.
 - Drape has Spacing, SamplesV and Objects=Selected.

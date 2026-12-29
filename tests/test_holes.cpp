@@ -160,3 +160,14 @@ TEST_CASE("ProjectToCPlane leaves a block as flat loose lines") {
   CHECK(!o->block);
   CHECK(geom::boundingBox(o->shape).max.z == doctest::Approx(0).epsilon(1e-6));
 }
+
+TEST_CASE("MakeHole can go the way two points do") {
+  Document d;
+  auto b = run(d, "Box 0,0,0 100,60,20 20")[0];
+  run(d, "Rectangle 40,20,40 50,30,40");
+  d.clearSelection();
+  run(d, "MakeHole #2 enter #1 Direction=Points 0 0,0,0 1,0,-1");   // leaning: 45 degrees towards +X
+  CHECK(solidAt(d, b, {45, 25, 1}));      // straight below the rectangle, at the bottom, there is still material
+  CHECK(!solidAt(d, b, {75, 25, 10}));    // 30 further along where the cut has leant to
+  CHECK(solidAt(d, b, {30, 25, 10}));
+}
