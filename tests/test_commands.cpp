@@ -773,3 +773,18 @@ TEST_CASE("CurveThroughPolyline as control points") {
   const auto ctrl = CommandSession::runLine(d, "CurveThroughPolyline CurveType=ControlPoint #" + std::to_string(poly) + " enter").at(0);
   CHECK(geom::length(d.get(ctrl)->shape) < geom::length(d.get(through)->shape) - 1);
 }
+
+TEST_CASE("Mesh and SubD spheres by two and three points") {
+  Document d;
+  const auto two = CommandSession::runLine(d, "MeshSphere 2Point 0,0,0 40,0,0").at(0);
+  BBox b = geom::boundingBox(d.get(two)->shape);
+  CHECK(b.min.x == doctest::Approx(0).epsilon(0.01));
+  CHECK(b.max.x == doctest::Approx(40).epsilon(0.02));
+  d.clearSelection();
+  const auto three = CommandSession::runLine(d, "MeshSphere 3Point 110,0,0 90,0,0 100,10,0").at(0);
+  b = geom::boundingBox(d.get(three)->shape);
+  CHECK(b.min.x == doctest::Approx(90).epsilon(0.01));
+  CHECK(b.max.x == doctest::Approx(110).epsilon(0.01));
+  d.clearSelection();
+  CHECK(CommandSession::runLine(d, "SubDSphere 2Point 0,0,0 40,0,0").size() == 1);
+}

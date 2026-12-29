@@ -57,6 +57,23 @@ double lengthOf(const Answers& a, const std::string& key, const std::string& fro
 double ballRadius(const Answers& a) {
   return (a.isNumber("radius") ? a.number("radius") : (a.point("radius") - a.point("base")).length()) * (a.on("Diameter") ? 0.5 : 1);
 }
+// A sphere by its centre and radius, the two ends of a diameter (2Point), or three points around it (3Point).
+std::pair<Plane, double> ballOf(const Answers& a) {
+  if (a.on("2Point")) {
+    Plane p = a.cplane;
+    p.origin = (a.point("p1") + a.point("p2")) * 0.5;
+    return {p, (a.point("p2") - a.point("p1")).length() * 0.5};
+  }
+  if (a.on("3Point")) {
+    const Vec3 p1 = a.point("p1"), u = a.point("p2") - p1, v = a.point("p3") - p1, w = u.cross(v);
+    if (w.length() <= 1e-9 * u.length() * v.length()) throw GeometryError("the three points are in a line");
+    const Vec3 mid = p1 + (v.cross(w) * u.dot(u) + w.cross(u) * v.dot(v)) * (1.0 / (2 * w.dot(w)));
+    Plane p;
+    p.origin = mid, p.xAxis = (p1 - mid).normalized(), p.yAxis = w.normalized().cross(p.xAxis);
+    return {p, (p1 - mid).length()};
+  }
+  return {at(a.cplane, a.point("base")), ballRadius(a)};
+}
 double heightOf(const Answers& a, const std::string& key, const std::string& from) {
   if (a.isNumber(key)) return a.number(key);
   const double h = up(a.cplane, a.point(from), a.point(key));
@@ -83,6 +100,27 @@ void primitive(CommandRegistry& r, const std::string& name, const std::string& h
       if (s && s->key == "height" && a.on("Cube")) return std::optional<InputSpec>{};   // a cube's height is its side
       if (s && s->key == liftKey && a.isPoint(liftFrom)) s->alongLine = std::pair{a.point(liftFrom), a.cplane.normal()}, s->from = a.point(liftFrom);
       return s;
+    };
+  }
+  if (name == "SubDSphere" || name == "MeshSphere") {
+    auto next = d.next;
+    d.next = [next](const Answers& a) -> std::optional<InputSpec> {
+      auto s = next(a);
+      const bool two = a.on("2Point"), three = a.on("3Point");
+      if (!two && !three) {
+        if (s && s->key == "base") s->options.push_back(OptionSpec::action("2Point")), s->options.push_back(OptionSpec::action("3Point"));
+        return s;
+      }
+      const char* prompts[] = {two ? "Start of diameter" : "First point on the sphere", two ? "End of diameter" : "Second point", "Third point"};
+      for (int i = 0; i < (two ? 2 : 3); ++i) {
+        const std::string key = "p" + std::to_string(i + 1);
+        if (a.has(key)) continue;
+        InputSpec p = pt(prompts[i]);
+        p.key = key;
+        if (s) p.options = s->options;
+        return p;
+      }
+      return std::nullopt;
     };
   }
   if (name.rfind("SubD", 0) == 0) {
@@ -144,9 +182,9 @@ void registerShapes(CommandRegistry& r) {
             },
             "other", "height");
   primitive(r, "SubDSphere", "Sphere as a SubD", {keyed(pt("Centre of sphere"), "base"), orNum(keyed(pt("Radius"), "radius"))}, {n("QuadFaces", 2), Opt::toggle("Diameter", false)}, [](const Answers& a) {
-    const double q = ballRadius(a);
+    const auto [p, q] = ballOf(a);
     if (q <= 1e-9) throw GeometryError("the radius must not be zero");
-    return mesh::quadBall(at(a.cplane, a.point("base")), {q, q, q}, whole(a, "QuadFaces", 1));
+    return mesh::quadBall(p, {q, q, q}, whole(a, "QuadFaces", 1));
   });
   primitive(r, "SubDEllipsoid", "Ellipsoid as a SubD, by its centre and three radii",
             {keyed(pt("Centre of ellipsoid"), "base"), orNum(keyed(pt("First radius"), "x")), orNum(keyed(pt("Second radius"), "y")), orNum(keyed(pt("Third radius"), "z"))}, {n("QuadFaces", 2)},
@@ -212,9 +250,8 @@ void registerShapes(CommandRegistry& r) {
   primitive(r, "MeshSphere", "Sphere as a mesh, by rings or by even quads",
             {keyed(pt("Centre of sphere"), "base"), orNum(keyed(pt("Radius"), "radius"))},
             {Opt::list("Style", {"UV", "Quad"}, "UV"), n("VerticalFaces", 16), n("AroundFaces", 32), n("QuadFaces", 8), Opt::toggle("Diameter", false)}, [](const Answers& a) {
-              const double q = ballRadius(a);
+              const auto [p, q] = ballOf(a);
               if (q <= 1e-9) throw GeometryError("the radius must not be zero");
-              const Plane p = at(a.cplane, a.point("base"));
               return a.opt("Style") == "Quad" ? mesh::quadBall(p, {q, q, q}, whole(a, "QuadFaces", 1))
                                               : mesh::ellipsoid(p, {q, q, q}, whole(a, "AroundFaces", 3), whole(a, "VerticalFaces", 2));
             });
