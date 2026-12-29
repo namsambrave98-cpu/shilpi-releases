@@ -31,6 +31,7 @@
   commands give a combined value.
 - BooleanUnion has MergeCoplanarFaces, BoundingBox has Output, Shell has DeleteInput, and InsertEdge says
   when its row stops short.
+- RoundHole can drill straight down the construction plane (Direction=CPlane) into a slanted face.
 - SelSrf now selects balls and rings (one surface), and SelClosedPolysrf no longer does, as in Rhino.
 - Added: `ExtractAnalysisMesh` with `Colours=Gaussian`, `Mean`, `MaxRadius` or `MinRadius` makes a copy painted by curvature.
 - Added: `Mesh` has `Density` (0 coarse to 1 fine); Properties has a Hyperlink field.
