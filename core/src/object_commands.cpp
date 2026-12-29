@@ -215,7 +215,7 @@ void registerObjectCommands(CommandRegistry& r) {
     const std::string f = c.text(0);
     selectIf(c, [&](const Object& o) { return o.annotation && layers::matches(annotation::value(*o.annotation, "Font"), f); });
   });
-  sel("SelVolumePipe", "Select objects inside a pipe round a curve, or touching it", {obj1("Curve", isCurve), num("Radius"), choice("Select", {"Inside", "Crossing", "Outside"}, "Inside")}, [](CommandContext& c) {
+  sel("SelVolumePipe", "Select objects inside a pipe round a curve, or touching it", {obj1("Curve", isCurve), num("Radius"), choice("Select", {"Inside", "Crossing", "Outside", "InvertInside"}, "Inside")}, [](CommandContext& c) {
     const TopoDS_Shape rail = shapeOfRef(c.doc(), c.object(0));
     const ObjectId self = refObject(c.object(0));
     const double rad = c.number(1);
@@ -225,14 +225,15 @@ void registerObjectCommands(CommandRegistry& r) {
       const bool touches = geom::distance(o.shape, rail) <= rad + 1e-9;
       if (how == "Crossing") return touches;
       if (how == "Outside") return !touches;
-      if (!touches) return false;
+      const bool other = how == "InvertInside";   // everything that is not wholly inside
+      if (!touches) return other;
       const DisplayMesh m = tessellate(o.shape);
       for (std::size_t i = 0; i + 2 < m.positions.size(); i += 3)
-        if (geom::distance(geom::point(m.origin + Vec3{m.positions[i], m.positions[i + 1], m.positions[i + 2]}).shape, rail) > rad + 1e-6) return false;
+        if (geom::distance(geom::point(m.origin + Vec3{m.positions[i], m.positions[i + 1], m.positions[i + 2]}).shape, rail) > rad + 1e-6) return other;
       for (auto& l : m.edgePolylines)
         for (auto& p : l)
-          if (geom::distance(geom::point(p).shape, rail) > rad + 1e-6) return false;
-      return true;
+          if (geom::distance(geom::point(p).shape, rail) > rad + 1e-6) return other;
+      return !other;
     });
   });
 

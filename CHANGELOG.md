@@ -5,6 +5,9 @@
   are set. Move, Elastic Move, Move Topological and Twist follow it too, and Snake Hook pulls a thinner horn with a lighter
   press. Pressure changes evenly along a fast stroke. New under Brush: *Pen softness*, and a bar that shows the pressure.
 - An alpha picked in Sculpt is used by every brush. *One alpha for every brush* off gives each brush its own again.
+- SelBoundary and SelVolumePipe can select what is not inside.
+- SimplifyCrv joins pieces that carry straight on or follow one circle; UntrimAll keeps meeting faces joined.
+- OffsetMultiple takes several curves; Rebuild, RebuildUV and FitSrf have OutputLayer.
 - Bending commands (Twist, Bend, Taper, Flow ...) carry blocks along instead of stopping.
 - Dimensions can be in yards or miles; degrees-minutes-seconds shows decimals of a second.
 - QuadRemesh runs its faces along the form (Method=Even gives the old even ones).
