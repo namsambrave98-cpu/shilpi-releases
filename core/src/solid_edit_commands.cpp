@@ -707,16 +707,16 @@ void registerSolidEditCommands(CommandRegistry& r) {
               }
               if (join) put(c, id, body, "boss");
             }});
-    add(r, {"Rib", {}, "Thicken a flat curve into a rib that runs into a solid", "Solid tools", Persona::Model,
-            {obj1("Flat curve", isCurve), num("Thickness", "2"), obj1("Object it runs into", hasFaces), choice("Thicken", {"InCurvePlane", "AcrossCurvePlane"}, "InCurvePlane")}, [](CommandContext& c) {
-              const TopoDS_Shape s = c.shapes(0)[0];
+    add(r, {"Rib", {}, "Thicken flat curves into ribs that run into a solid", "Solid tools", Persona::Model,
+            {objs("Flat curves", isCurve), num("Thickness", "2"), obj1("Object it runs into", hasFaces), choice("Thicken", {"InCurvePlane", "AcrossCurvePlane"}, "InCurvePlane")}, [](CommandContext& c) {
               const double t = c.number(1);
               if (t <= 0) throw GeometryError("the thickness must be more than zero");
               const ObjectId id = refObject(c.object(2));
-              const TopoDS_Shape body = c.doc().get(id)->shape;
+              TopoDS_Shape body = c.doc().get(id)->shape;
+              const bool join = isSolid(*c.doc().get(id));
+              for (const TopoDS_Shape& s : c.shapes(0)) {   // each rib runs into what the ones before made
               const Chain k(s);
               const Plane pl = curvePlane(s, c.cplane());
-              const bool join = isSolid(*c.doc().get(id));
               TopoDS_Shape made;
               if (c.text(3) == "InCurvePlane") {
                 const auto pts = k.polyline(1e-3 * std::max(1.0, k.length() / 100));
@@ -757,8 +757,10 @@ void registerSolidEditCommands(CommandRegistry& r) {
                   break;
                 }
               }
-              if (join) put(c, id, made, "rib");
+              if (join) body = made;
               else c.addResult(freshShape(made, "rib"));
+              }
+              if (join) put(c, id, body, "rib");
             }});
     // What the object becomes.
     auto pushed = [](CommandContext& c) -> TopoDS_Shape {

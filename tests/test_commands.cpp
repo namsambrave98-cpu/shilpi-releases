@@ -655,3 +655,17 @@ TEST_CASE("RemoveFromBlock takes an object out of the block being edited") {
     CHECK(d.state().objects.size() == (keep == "Save" ? 2 : 1));
   }
 }
+
+TEST_CASE("Rib takes several curves") {
+  Document r;   // an L of two plates, with two ribs between them
+  CommandSession::runLine(r, "Box 0,0,0 100,60,0 5");
+  CommandSession::runLine(r, "Box 0,0,5 5,60,5 95");
+  CommandSession::runLine(r, "BooleanUnion all enter");
+  const ObjectId l = r.objectIds()[0];
+  const auto a = CommandSession::runLine(r, "Line 5,15,60 60,15,5").at(0);
+  const auto b = CommandSession::runLine(r, "Line 5,45,60 60,45,5").at(0);
+  const double was = geom::volume(r.get(l)->shape);
+  r.clearSelection();
+  CommandSession::runLine(r, "Rib #" + std::to_string(a) + " #" + std::to_string(b) + " enter 4 #" + std::to_string(l) + " AcrossCurvePlane");
+  CHECK(geom::volume(r.get(l)->shape) == doctest::Approx(was + 55.0 * 55 * 4).epsilon(1e-6));
+}
