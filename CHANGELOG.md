@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- SketchUp files: flat faces come in whole (no more lines across them from hidden edges or triangles), section planes
+  go on a layer that is off, faces that reach a hole along a slit are rebuilt, and a window asks what to bring in.
 - Rendered shows edges, black or in any colour and width, or each object's own. Smooth edges, seams, isocurves, mesh wires
   and naked (open) edges can each be shown or hidden, naked ones in a colour of their own, and round forms can have an
   outline. The controls are in the Display panel and under Options > Display modes, for every display mode.
