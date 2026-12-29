@@ -12,6 +12,15 @@
   them in order, play them one after another. Named views and the scenes of SketchUp files are listed there too.
   Typed: `Scene Save`, `Restore`, `Update`, `Next`, `Previous`, `Play`, `Rename`, `Delete`.
 - `ToolbarReset` and `Reset` put the panels on the right back as they were too, as they said they did.
+- CopyToLayer can take the layer of a clicked object; SubCrv has Copy; CurveBoolean can make surfaces.
+- FitCrv with tolerance 0 uses the file's; MakeHole has Direction=CPlane; Smooth can go by the construction plane's axes.
+- FindText takes a regular expression (Regex); curves through points pass over repeated points.
+- ExtrudeSrf has Direction, SetBasePoint and Solid=No; ArrayHole can turn its grid (Angle).
+- OneLayerOn, OneLayerOff and ChangeLayer can take the layer of a clicked object (FromObject).
+- UntrimAll, UntrimHoles and UntrimBorder can keep the trim curves (KeepTrimObjects).
+- Round solids take a Circumference or an Area for their base; Torus takes TubeDiameter and FixInnerDimension.
+- Ellipse and Ellipsoid can mark their foci (MarkFoci); Parabola has Half and MarkFocus.
+- Hyperbola has BothBranches and MarkFoci; Spiral has Pitch and ReverseTwist.
 - SplitFace takes a cut drawn on a face (Draw), and side walls can be split.
 - Patch can start from a surface (StartingSurface) and take more samples; Sweep2 says how far section ends were moved.
 - Inset works on flat faces of solids and surfaces.

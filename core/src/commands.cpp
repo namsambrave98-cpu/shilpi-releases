@@ -1149,7 +1149,7 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
   auto toks = splitArgs(text);
   // A line typed where words are wanted is the words, spaces and all.
   if (auto* in = currentInput(); in && in->kind == InputKind::Text && toks.size() > 1 && wantOption_.empty() &&
-                                 text.find('"') == std::string::npos) {
+                                 text.find('"') == std::string::npos && !namesOption(in->options, toks[0])) {
     store(text);
     return advance();
   }
@@ -1194,7 +1194,8 @@ void CommandSession::feedTokens(const std::vector<std::string>& given, std::size
       }
     }
     // The last answer may be several words: AssignMaterial #1 enter White marble.
-    if (index_ + 1 == def_->inputs.size() && def_->inputs[index_].kind == InputKind::Text && lower(toks[i]) != "enter") {
+    if (index_ + 1 == def_->inputs.size() && def_->inputs[index_].kind == InputKind::Text && lower(toks[i]) != "enter" &&
+        !(currentInput() && namesOption(currentInput()->options, toks[i]))) {
       std::string rest = toks[i];
       while (++i < toks.size()) rest += " " + toks[i];
       feedToken(rest);

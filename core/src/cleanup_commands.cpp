@@ -189,14 +189,21 @@ void registerCleanupCommands(CommandRegistry& r) {
               c.created.push_back(id);
             }
           }});
-  add(r, {"CopyToLayer", {}, "Copy objects onto another layer (made if needed)", "General", Persona::All,
-          {objs("Objects to copy"), text("Layer name")},
+  CommandDef copyTo{"CopyToLayer", {}, "Copy objects onto another layer, named (made if needed) or that of another object (FromObject)",
+                    "General", Persona::All, {objs("Objects to copy"), text("Layer name")},
           [](CommandContext& c) {
-            auto* l = c.doc().layerByName(c.text(1));
-            LayerId lid = l ? l->id : c.doc().addLayer(c.text(1), Color{30, 110, 200, 255});
-            if (!l) c.resultMessage = "There was no layer called " + c.text(1) + ", so a new one was made (Undo takes it back)";
+            const Answers a = c.a();
+            LayerId lid;
+            if (a.on("FromObject"))
+              lid = c.doc().get(refObject(a.object("like")))->layer;
+            else {
+              const std::string wanted = a.text("layer");
+              auto* l = c.doc().layerByName(wanted);
+              lid = l ? l->id : c.doc().addLayer(wanted, Color{30, 110, 200, 255});
+              if (!l) c.resultMessage = "There was no layer called " + wanted + ", so a new one was made (Undo takes it back)";
+            }
             xf::Regroup regroup(c.doc());   // the copies are grouped among themselves
-            for (auto id : c.objects(0)) {
+            for (auto id : a.objects("objs")) {
               Object o = *c.doc().get(id);
               o.id = kNoObject;
               o.layer = lid;
@@ -204,7 +211,25 @@ void registerCleanupCommands(CommandRegistry& r) {
               c.created.push_back(c.doc().add(o));
               regroup(c.created.back());
             }
-          }});
+          }};
+  copyTo.next = [](const Answers& a) -> std::optional<InputSpec> {
+    if (!a.has("objs")) {
+      InputSpec s = objs("Objects to copy");
+      s.key = "objs";
+      return s;
+    }
+    if (a.on("FromObject")) {
+      if (a.has("like")) return std::nullopt;
+      InputSpec s = obj1("Object on the layer");
+      s.key = "like";
+      return s;
+    }
+    if (a.has("layer")) return std::nullopt;
+    InputSpec s = text("Layer name");
+    s.key = "layer", s.options = {OptionSpec::action("FromObject")};
+    return s;
+  };
+  add(r, std::move(copyTo));
   add(r, {"SetLayerToObject", {}, "Make the layer of an object the current layer", "General", Persona::All,
           {obj1("Object")},
           [](CommandContext& c) {
@@ -212,18 +237,36 @@ void registerCleanupCommands(CommandRegistry& r) {
             c.doc().setCurrentLayer(l);
             c.resultMessage = "Current layer: " + c.doc().layer(l)->name;
           }});
-  add(r, {"OneLayerOn", {}, "Show only one layer and hide every other", "General", Persona::All, {text("Layer name")},
-          [](CommandContext& c) {
-            auto* l = c.doc().layerByName(c.text(0));
-            if (!l) throw GeometryError("there is no layer called " + c.text(0));
-            layers::oneLayerOn(c.doc(), l->id);
-          }});
-  add(r, {"OneLayerOff", {}, "Hide one layer", "General", Persona::All, {text("Layer name")},
-          [](CommandContext& c) {
-            auto* l = c.doc().layerByName(c.text(0));
-            if (!l) throw GeometryError("there is no layer called " + c.text(0));
-            layers::setVisible(c.doc(), {l->id}, false);
-          }});
+  // A layer is named, or shown by an object that is on it (FromObject).
+  auto oneLayer = [&](const char* name, const char* help, std::function<void(CommandContext&, LayerId)> act) {
+    CommandDef d{name, {}, help, "General", Persona::All, {text("Layer name")}, [act](CommandContext& c) {
+                   const Answers a = c.a();
+                   if (a.on("FromObject")) {
+                     act(c, c.doc().get(refObject(a.object("like")))->layer);
+                     return;
+                   }
+                   auto* l = c.doc().layerByName(a.text("layer"));
+                   if (!l) throw GeometryError("there is no layer called " + a.text("layer"));
+                   act(c, l->id);
+                 }};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      if (a.on("FromObject")) {
+        if (a.has("like")) return std::nullopt;
+        InputSpec s = obj1("Object on the layer");
+        s.key = "like";
+        return s;
+      }
+      if (a.has("layer")) return std::nullopt;
+      InputSpec s = text("Layer name");
+      s.key = "layer", s.options = {OptionSpec::action("FromObject")};
+      return s;
+    };
+    add(r, std::move(d));
+  };
+  oneLayer("OneLayerOn", "Show only one layer and hide every other; FromObject picks the layer by an object",
+           [](CommandContext& c, LayerId l) { layers::oneLayerOn(c.doc(), l); });
+  oneLayer("OneLayerOff", "Hide one layer; FromObject picks the layer by an object",
+           [](CommandContext& c, LayerId l) { layers::setVisible(c.doc(), {l}, false); });
   add(r, {"DupLayer", {}, "Make a copy of a layer, with or without its objects", "General", Persona::All,
           {text("Layer to copy"), text("Name of the copy"), choice("Copy its objects", {"No", "Yes"}, "No")},
           [](CommandContext& c) {

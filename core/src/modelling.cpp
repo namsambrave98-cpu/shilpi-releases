@@ -262,13 +262,14 @@ TopoDS_Shape helix(const Vec3& a, const Vec3& b, double radius, double turns, bo
 }
 
 TopoDS_Shape spiral(const Vec3& a, const Vec3& b, double r1, double r2, double turns, const Vec3& normal,
-                    const Vec3& startDir) {
+                    const Vec3& startDir, bool clockwise) {
   require(r1 >= 0 && r2 >= 0 && (r1 > 0 || r2 > 0), "the radii must be zero or more, and not both zero");
   require(turns > 0, "the number of turns must be more than zero");
   Vec3 axis = b - a;
   double h = axis.length();
   Vec3 z = h > 1e-9 ? axis / h : normal.normalized();
   Vec3 x = perpendicularTo(z, startDir), y = z.cross(x);
+  if (clockwise) y = -y;
   int n = std::max(64, int(std::ceil(turns * 48)));
   std::vector<Vec3> pts;
   for (int i = 0; i <= n; ++i) {

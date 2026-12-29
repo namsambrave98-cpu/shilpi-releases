@@ -225,12 +225,23 @@ Next askBase(const Answers& a, const std::string& centre, const std::string& rad
     return s;
   }
   if (a.has("r")) return std::nullopt;
-  const bool across = a.on("Diameter");
-  const std::vector<Opt> here = across ? more : with({Opt::action("Diameter")});
-  InputSpec s = number(across ? "Diameter" : radius, "r", "", here);
-  if (upright) s = either((across ? std::string("Diameter") : radius) + ": a point, or type it", "r", here);
-  s.clickScale = across ? 2 : 1;
-  return moreThanZero(s, across ? "diameter" : "radius");
+  const bool across = a.on("Diameter"), round = a.on("Circumference"), area = a.on("Area");
+  const std::string what = across ? "Diameter" : round ? "Circumference" : area ? "Area" : radius;
+  const std::vector<Opt> here = across || round || area
+                                    ? more
+                                    : with({Opt::action("Diameter"), Opt::action("Circumference"), Opt::action("Area")});
+  InputSpec s = number(what, "r", "", here);
+  if (upright && !area) s = either(what + ": a point, or type it", "r", here);
+  s.clickScale = across ? 2 : round ? 2 * kPi : 1;
+  return moreThanZero(s, across ? "diameter" : round ? "circumference" : area ? "area" : "radius");
+}
+
+// The radius a typed size stands for.
+double radiusFrom(const Answers& a, double v) {
+  if (a.on("Diameter")) return v / 2;
+  if (a.on("Circumference")) return v / (2 * kPi);
+  if (a.on("Area")) return std::sqrt(v / kPi);
+  return v;
 }
 
 Base baseOf(const Answers& a) {
@@ -267,10 +278,10 @@ Base baseOf(const Answers& a) {
       if (flat(cp, off).length() > 1e-9) pl.xAxis = along(cp, off);
       r = off.length();
     } else
-      r = a.on("Diameter") ? a.number("r") / 2 : a.number("r");
+      r = radiusFrom(a, a.number("r"));
     return {pl, r};
   }
-  const double r = a.number("r"), radius = a.on("Diameter") ? r / 2 : r;
+  const double radius = radiusFrom(a, a.number("r"));
   if (!a.on("AroundCurve")) return {planeAt(cp, c), radius};
   ObjectId id = a.pointObject("centre");
   if (id == kNoObject) {   // a typed point: the curve nearest to it
@@ -712,7 +723,8 @@ Next askEllipse(const Answers& a) {
     return second((a.point("a") + a.point("b")) * 0.5);
   }
   if (!a.has("centre"))
-    return point("Centre of ellipse", "centre", {Opt::action("Diameter"), Opt::action("Corner"), Opt::action("FromFoci")});
+    return point("Centre of ellipse", "centre",
+                 {Opt::action("Diameter"), Opt::action("Corner"), Opt::action("FromFoci"), Opt::toggle("MarkFoci", false, false)});
   if (!a.has("r1")) {
     InputSpec s = either("First radius, or end of first axis", "r1");
     s.from = a.point("centre");
@@ -765,6 +777,18 @@ Next askEllipsoid(const Answers& a) {
   if (a.on("FromFoci") || a.has("r3")) return std::nullopt;
   const Oval o = ovalOf(a);
   return askRise(a, "Third radius", "r3", o.centre);
+}
+
+// Points at the two foci of the ellipse just drawn (MarkFoci=Yes).
+void markFoci(CommandContext& c) {
+  const Answers a = c.a();
+  if (!a.on("MarkFoci")) return;
+  const Oval o = ovalOf(a);
+  const Plane pl = planeThrough(a.cplane, o.centre, o.x);
+  const double far = std::sqrt(std::abs(o.r1 * o.r1 - o.r2 * o.r2));
+  const Vec3 way = o.r1 >= o.r2 ? pl.xAxis : pl.yAxis;
+  c.addResult(geom::point(o.centre - way * far));
+  c.addResult(geom::point(o.centre + way * far));
 }
 
 NamedShape ellipsoidOf(const Answers& a) {
@@ -1286,7 +1310,10 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           {}, {Opt::number("NumSides", "6")});
   command(r, "Ellipse", {"El"}, "Ellipse by centre and radii, or by Diameter, Corner or FromFoci", "Curves", Persona::All,
           {pt("Centre of ellipse"), num("First radius"), num("Second radius")}, askEllipse,
-          [](CommandContext& c) { return std::vector<NamedShape>{ellipseOf(c.a())}; });
+          [](CommandContext& c) {
+            markFoci(c);
+            return std::vector<NamedShape>{ellipseOf(c.a())};
+          });
   orientable(r, "Polygon", true);
   orientable(r, "Ellipse", true);
   orientable(r, "Rectangle", false);
@@ -1301,7 +1328,10 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           [](CommandContext& c) { return std::vector<NamedShape>{sphereOf(c)}; });
   command(r, "Ellipsoid", {}, "Ellipsoid by centre and three radii, or by Diameter, Corner or FromFoci", "Solids", Persona::Model,
           {pt("Centre"), num("Radius along x", "20"), num("Radius along y", "10"), num("Radius along z", "5")}, askEllipsoid,
-          [](CommandContext& c) { return std::vector<NamedShape>{ellipsoidOf(c.a())}; }, {}, {},
+          [](CommandContext& c) {
+            markFoci(c);
+            return std::vector<NamedShape>{ellipsoidOf(c.a())};
+          }, {}, {},
           [](CommandContext& c) -> std::optional<TopoDS_Shape> {
             const Answers a = c.a();
             if (a.on("FromFoci") || a.has("r3")) return std::nullopt;
@@ -1430,17 +1460,25 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           [](const Answers& a) -> Next {
             if (Next s = askBase(a, "Centre of torus", "Ring radius", {}, true)) return s;
             if (!a.has("tube")) {
-              InputSpec s = number("Tube radius", "tube");
-              s.check = [ring = baseOf(a).radius](double v) {
-                return v > 1e-9 && v < ring ? std::string() : std::string("The tube radius must be between zero and the ring radius");
+              const bool across = a.on("TubeDiameter"), inside = a.on("FixInnerDimension");
+              std::vector<Opt> here{Opt::toggle("FixInnerDimension", false, false)};
+              if (!across) here.push_back(Opt::action("TubeDiameter"));
+              InputSpec s = number(across ? "Tube diameter" : "Tube radius", "tube", "", here);
+              s.check = [ring = baseOf(a).radius, across, inside](double v) {
+                const double r = across ? v / 2 : v;
+                return r > 1e-9 && (inside || r < ring) ? std::string()
+                                                        : std::string("The tube radius must be between zero and the ring radius");
               };
               return s;
             }
             return std::nullopt;
           },
           [](CommandContext& c) {
-            const Base b = baseOf(c.a());
-            return std::vector<NamedShape>{geom::torus(b.plane, b.radius, c.a().number("tube"))};
+            const Answers a = c.a();
+            const Base b = baseOf(a);
+            const double tube = a.on("TubeDiameter") ? a.number("tube") / 2 : a.number("tube");
+            // With the inner size fixed, the radius given is the hole's, not the middle of the tube.
+            return std::vector<NamedShape>{geom::torus(b.plane, a.on("FixInnerDimension") ? b.radius + tube : b.radius, tube)};
           }, {}, {}, baseCircle("tube"));
 }
 

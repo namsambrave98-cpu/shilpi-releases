@@ -6,6 +6,10 @@
 
 #include "command_helpers.hpp"
 
+#include <BRepTools.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Wire.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
@@ -132,8 +136,10 @@ void registerHoleCommands(CommandRegistry& r) {
   }
   {
     InputSpec depth = num("Depth (0 goes right through)", "0");
-    depth.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false, false)};
-    CommandDef d{"MakeHole", {}, "Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput)",
+    depth.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false, false),
+                     OptionSpec::list("Direction", {"Curve", "CPlane"}, "Curve")};
+    CommandDef d{"MakeHole", {}, "Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput, "
+                 "Direction=Curve or CPlane)",
                  "Solid tools", Persona::Model,
                  {objs("Closed curves for the holes", isClosedCurveObj), obj1("Object to cut", hasFaces), depth}, {}};
     auto make = [](CommandContext& c) {
@@ -147,7 +153,7 @@ void registerHoleCommands(CommandRegistry& r) {
       const Vec3 cc = occ::toVec(g.CentreOfMass());
       Vec3 n = c.cplane().normal();
       BRepLib_FindSurface fs(curves[0], 1e-4, true);
-      if (fs.Found())
+      if (fs.Found() && c.a().opt("Direction") != "CPlane")   // CPlane: straight along it, however the curve leans
         if (auto pl = Handle(Geom_Plane)::DownCast(fs.Surface())) n = occ::toVec(pl->Axis().Direction());
       if ((centreOf(body) - cc).dot(n) < 0) n = n * -1.0;
       const double depth = c.number(2);
@@ -235,8 +241,10 @@ void registerHoleCommands(CommandRegistry& r) {
             t.SetMirror(gp_Ax2(occ::P(a), occ::D(n.normalized())));
             finish(c, p.id, cutOrRefuse(c.doc().get(p.id)->shape, moved(p.parts.hole, t)), "hole");
           }});
-  add(r, {"ArrayHole", {}, "Copy a hole in rows and columns", "Solid tools", Persona::Model,
-          {rimEdge(), num("Number in the first direction", "3"), num("Number in the second direction", "1"),
+  InputSpec grid = rimEdge();
+  grid.options = {OptionSpec::number("Angle", "0", false)};   // turns the rows and columns about the hole's axis
+  add(r, {"ArrayHole", {}, "Copy a hole in rows and columns (Angle turns them)", "Solid tools", Persona::Model,
+          {grid, num("Number in the first direction", "3"), num("Number in the second direction", "1"),
            num("Spacing in the first direction", "20"), num("Spacing in the second direction", "20")},
           [](CommandContext& c) {
             auto p = pickHole(c, 0);
@@ -249,6 +257,11 @@ void registerHoleCommands(CommandRegistry& r) {
             xa = xa.normalized();
             Vec3 ya = d.cross(xa).normalized();
             if (ya.dot(c.cplane().yAxis) < 0) ya = ya * -1.0;
+            if (const double turn = c.a().num("Angle", 0) * kPi / 180; turn != 0) {
+              const Vec3 x = xa;
+              xa = x * std::cos(turn) + ya * std::sin(turn);
+              ya = ya * std::cos(turn) - x * std::sin(turn);
+            }
             TopoDS_Shape s = c.doc().get(p.id)->shape;
             int off = 0;
             for (int i = 0; i < na; ++i)
@@ -283,12 +296,27 @@ void registerHoleCommands(CommandRegistry& r) {
             if (off) c.print(std::to_string(off) + (off == 1 ? " hole falls" : " holes fall") + " off the part and cut nothing");
             finish(c, p.id, s, "hole");
           }});
-  add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries)", "Surfaces", Persona::Model,
-          {objs("Surfaces or open polysurfaces", [](const Object& o) {
-            return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface;
-          })},
+  InputSpec holed = objs("Surfaces or open polysurfaces", [](const Object& o) {
+    return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface;
+  });
+  holed.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
+  add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects", "Surfaces", Persona::Model,
+          {holed},
           [](CommandContext& c) {
-            for (auto id : c.objects(0)) finish(c, refObject(id), mdl::untrimHoles(c.doc().get(refObject(id))->shape), "untrim");
+            const bool keep = c.a().opt("KeepTrimObjects") == "Yes";
+            for (auto id : c.objects(0)) {
+              const TopoDS_Shape s = c.doc().get(refObject(id))->shape;
+              std::vector<TopoDS_Shape> loops;
+              if (keep)
+                for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next()) {
+                  const TopoDS_Face face = TopoDS::Face(f.Current());
+                  const TopoDS_Wire outer = BRepTools::OuterWire(face);
+                  for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
+                    if (!w.Current().IsSame(outer)) loops.push_back(w.Current());
+                }
+              finish(c, refObject(id), mdl::untrimHoles(s), "untrim");
+              for (auto& w : loops) c.addResult({w, {}});
+            }
           }});
 }
 

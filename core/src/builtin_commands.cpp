@@ -1406,7 +1406,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
     {
       CommandDef d;
       d.name = "ExtrudeSrf", d.group = "Surface", d.persona = Persona::All;
-      d.help = "Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput";
+      d.help = "Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput, Direction, SetBasePoint, "
+               "Solid=No for the sides alone";
       d.inputs = {srfIn("Surfaces to extrude"), num("Extrusion distance", "100")};
       d.next = [srfIn](const Answers& a) -> std::optional<InputSpec> {
         if (!a.has("obj")) {
@@ -1415,30 +1416,52 @@ void registerBuiltinCommands(CommandRegistry& r) {
           return s;
         }
         if (a.has("distance")) return std::nullopt;
-        // Shown by a drag along the normal from the middle of the surfaces, or typed.
+        auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+        if (a.on("Direction")) {
+          if (!a.has("d1")) return point("Start of the direction", "d1");
+          if (!a.has("d2")) return point("End of the direction", "d2");
+        }
+        if (a.on("SetBasePoint") && !a.has("base")) return point("Base point the distance is measured from", "base");
+        // Shown by a drag along the way from the middle of the surfaces (or the base point), or typed.
         BBox b;
         for (auto id : a.objects("obj")) b.add(geom::boundingBox(shapeOfRef(a.doc, id)));
+        const Vec3 from = a.has("base") ? a.point("base") : b.center();
+        const Vec3 way = a.has("d2") ? (a.point("d2") - a.point("d1")).normalized() : a.cplane.normal();
         InputSpec s = pt("Extrusion distance", "100");
-        s.key = "distance", s.orNumber = true, s.from = b.center();
-        s.alongLine = std::pair<Vec3, Vec3>{b.center(), a.cplane.normal()};
-        s.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false)};
+        s.key = "distance", s.orNumber = true, s.from = from;
+        s.alongLine = std::pair<Vec3, Vec3>{from, way};
+        s.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false),
+                     OptionSpec::toggle("Solid", true, false)};
+        if (!a.on("Direction")) s.options.push_back(OptionSpec::action("Direction"));
+        if (!a.on("SetBasePoint")) s.options.push_back(OptionSpec::action("SetBasePoint"));
         return s;
       };
       auto make = [fresh](CommandContext& c) {
         const Answers a = c.a();
-        const Vec3 n = c.cplane().normal();
+        Vec3 n = c.cplane().normal();
+        if (a.has("d2")) {
+          const Vec3 v = a.point("d2") - a.point("d1");
+          if (v.length() < 1e-9) throw GeometryError("the direction needs two different points");
+          n = v.normalized();
+        }
         double h = 0;
         if (a.isNumber("distance")) h = a.number("distance");
         else {
           BBox b;
           for (auto id : a.objects("obj")) b.add(geom::boundingBox(shapeOfRef(c.doc(), id)));
-          h = (a.point("distance") - b.center()).dot(n);
+          h = (a.point("distance") - (a.has("base") ? a.point("base") : b.center())).dot(n);
         }
         std::vector<NamedShape> out;
         for (auto id : a.objects("obj")) {
           TopoDS_Shape s = shapeOfRef(c.doc(), id);
           if (a.on("BothSides")) s = geom::move({s, {}}, n * -h).shape;
-          out.push_back(fresh(srf::extrudeSrf(s, n * (a.on("BothSides") ? 2 * h : h)), "extrudesrf"));
+          const Vec3 by = n * (a.on("BothSides") ? 2 * h : h);
+          if (a.opt("Solid") == "No") {   // the walls alone, standing on the border
+            const auto border = srf::dupBorder(s);
+            if (border.empty()) throw GeometryError("a closed surface has no border to stand walls on");
+            for (auto& w : border) out.push_back(fresh(geom::extrude({w, {}}, by, false).shape, "extrudesrf"));
+          } else
+            out.push_back(fresh(srf::extrudeSrf(s, by), "extrudesrf"));
         }
         return out;
       };
@@ -2149,9 +2172,20 @@ void registerBuiltinCommands(CommandRegistry& r) {
         c.created.push_back(id);
       }
     };
-    add(r, {"UntrimAll", {}, "Remove every trim from every face of surfaces and polysurfaces", "Surfaces", Persona::All,
-            {srfIn("Surfaces or polysurfaces")},
-            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::untrimAll, "untrim"); }});
+    {
+      InputSpec in = srfIn("Surfaces or polysurfaces");
+      in.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
+      add(r, {"UntrimAll", {}, "Remove every trim from every face of surfaces and polysurfaces (KeepTrimObjects)", "Surfaces",
+              Persona::All, {in},
+              [replaceEach](CommandContext& c) {
+                std::vector<TopoDS_Shape> loops;
+                if (c.a().opt("KeepTrimObjects") == "Yes")
+                  for (auto id : c.objects(0))
+                    for (TopExp_Explorer w(c.doc().get(id)->shape, TopAbs_WIRE); w.More(); w.Next()) loops.push_back(w.Current());
+                replaceEach(c, 0, srf::untrimAll, "untrim");
+                for (auto& w : loops) c.addResult({w, {}});
+              }});
+    }
     InputSpec degree = num("Degree", "3");
     degree.options = {OptionSpec::toggle("DeleteInput", true)};
     add(r, {"RebuildUV", {}, "Rebuild a surface with its own point count in each direction; DeleteInput=No keeps the old one", "Surfaces", Persona::All,
@@ -2854,21 +2888,46 @@ void registerBuiltinCommands(CommandRegistry& r) {
             LayerId id = c.doc().addLayer(c.text(0), Color::fromHex(c.text(1)));
             c.doc().setCurrentLayer(id);
           }});
-  add(r, {"ChangeLayer", {}, "Move objects to a layer", "General", Persona::All,
+  CommandDef change{"ChangeLayer", {}, "Move objects to a layer, named or that of another object (FromObject)", "General", Persona::All,
           {objs("Objects to move to a layer"), text("Layer name")},
           [](CommandContext& c) {
             // A new layer gets a clear colour of its own; the default light grey vanishes on the grey viewport.
             static const Color palette[] = {{200, 40, 40}, {30, 110, 200}, {30, 150, 60}, {200, 120, 20},
                                             {130, 60, 170}, {20, 150, 150}, {160, 100, 60}, {200, 50, 140}};
-            const Layer* found = c.doc().layerByName(c.text(1));
-            const LayerId lid = found ? found->id : c.doc().addLayer(c.text(1), palette[c.doc().state().layers.size() % 8]);
-            if (!found) c.resultMessage = "There was no layer called " + c.text(1) + ", so a new one was made (Undo takes it back)";
-            for (auto id : c.objects(0)) {
+            const Answers a = c.a();
+            LayerId lid;
+            if (a.on("FromObject"))
+              lid = c.doc().get(refObject(a.object("like")))->layer;
+            else {
+              const std::string wanted = a.text("layer");
+              const Layer* found = c.doc().layerByName(wanted);
+              lid = found ? found->id : c.doc().addLayer(wanted, palette[c.doc().state().layers.size() % 8]);
+              if (!found) c.resultMessage = "There was no layer called " + wanted + ", so a new one was made (Undo takes it back)";
+            }
+            for (auto id : a.objects("objs")) {
               Object o = *c.doc().get(id);
               o.layer = lid;
               c.doc().replace(id, o);
             }
-          }});
+          }};
+  change.next = [](const Answers& a) -> std::optional<InputSpec> {
+    if (!a.has("objs")) {
+      InputSpec s = objs("Objects to move to a layer");
+      s.key = "objs";
+      return s;
+    }
+    if (a.on("FromObject")) {
+      if (a.has("like")) return std::nullopt;
+      InputSpec s = obj1("Object on the layer");
+      s.key = "like";
+      return s;
+    }
+    if (a.has("layer")) return std::nullopt;
+    InputSpec s = text("Layer name");
+    s.key = "layer", s.options = {OptionSpec::action("FromObject")};
+    return s;
+  };
+  add(r, std::move(change));
   add(r, {"SetName", {"Name"}, "Name an object", "General", Persona::All, {obj1("Object to name"), text("Name")},
           [](CommandContext& c) {
             Object o = *c.doc().get(c.object(0));

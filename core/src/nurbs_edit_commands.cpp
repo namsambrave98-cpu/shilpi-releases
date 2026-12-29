@@ -1,5 +1,8 @@
 // Commands that edit curves and surfaces as NURBS: knots, control points, weights, degree, seams,
 // matching, blending, merging and joining. The geometry is in nurbs_*.cpp.
+#include <gp_Ax3.hxx>
+#include <gp_Trsf.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
@@ -644,19 +647,33 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             for (auto& p : c.points(1)) which.push_back(nurbs::nearestControlPoint(shapeOf(c, 0), p));
             put(c, c.object(0), nurbs::moveUVN(shapeOf(c, 0), which, c.number(2), c.number(3), c.number(4)), "uvn");
           }});
-  add(r, with({OptionSpec::toggle("X", true), OptionSpec::toggle("Y", true), OptionSpec::toggle("Z", true)}, {"Smooth", {}, "Even out curves, surfaces, meshes and SubD (each control point or vertex moves towards its neighbours)", group, Persona::All,
+  add(r, with({OptionSpec::toggle("X", true), OptionSpec::toggle("Y", true), OptionSpec::toggle("Z", true), OptionSpec::list("Axes", {"World", "CPlane"}, "World")}, {"Smooth", {}, "Even out curves, surfaces, meshes and SubD (each control point or vertex moves towards its neighbours)", group, Persona::All,
           {objs("Curves, surfaces, meshes or SubD", [](const Object& o) { return curveOrSurface(o) || o.subd || o.kind() == GeomKind::Mesh; }),
            num("Smoothing factor (0 to 1)", "0.5"), num("Steps", "1")},
           [](CommandContext& c) {
             const double f = std::clamp(c.number(1), 0.0, 1.0);
             const int steps = std::clamp(c.integer(2), 1, 100);
             const bool x = c.a().opt("X") != "No", y = c.a().opt("Y") != "No", z = c.a().opt("Z") != "No";
+            // Axes=CPlane: X, Y and Z are the construction plane's, so the shape is turned to lie with it and back.
+            const bool turned = c.a().opt("Axes") == "CPlane";
+            const Plane cp = c.cplane();
+            const Vec3 up = cp.normal();
+            auto toLocal = [&](std::vector<Vec3>& v) {
+              if (turned)
+                for (Vec3& p : v) p = {p.dot(cp.xAxis), p.dot(cp.yAxis), p.dot(up)};
+            };
+            auto toWorld = [&](std::vector<Vec3>& v) {
+              if (turned)
+                for (Vec3& p : v) p = cp.xAxis * p.x + cp.yAxis * p.y + up * p.z;
+            };
             for (auto id : c.objects(0)) {
               const Object o = *c.doc().get(id);
               if (o.subd) {
                 SubD s = o.subd->cage;
                 std::vector<std::vector<int>> faces = s.f;
+                toLocal(s.v);
                 smoothNet(s.v, faces, f, steps, x, y, z);
+                toWorld(s.v);
                 Object made = o;
                 subd::reshape(made, std::move(s));
                 c.doc().replace(id, made);
@@ -670,14 +687,22 @@ void registerNurbsEditCommands(CommandRegistry& r) {
                   faces.emplace_back();
                   for (int k = 0; k < face.size(); ++k) faces.back().push_back(t->at[std::size_t(face[k])]);
                 }
+                toLocal(at);
                 smoothNet(at, faces, f, steps, x, y, z);
+                toWorld(at);
                 Mesh made = *m;
                 for (std::size_t i = 0; i < made.v.size(); ++i) made.v[i] = at[std::size_t(t->at[i])];
                 made.n.clear();
                 c.doc().replaceShape(id, mesh::toShape(std::move(made)), o.names);
                 c.created.push_back(id);
               } else {
-                put(c, id, nurbs::smooth(o.shape, f, steps, x, y, z), "smooth");
+                if (turned) {
+                  gp_Trsf into;
+                  into.SetTransformation(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(up.x, up.y, up.z), gp_Dir(cp.xAxis.x, cp.xAxis.y, cp.xAxis.z)));
+                  const TopoDS_Shape local = BRepBuilderAPI_Transform(o.shape, into, true).Shape();
+                  put(c, id, BRepBuilderAPI_Transform(nurbs::smooth(local, f, steps, x, y, z), into.Inverted(), true).Shape(), "smooth");
+                } else
+                  put(c, id, nurbs::smooth(o.shape, f, steps, x, y, z), "smooth");
               }
             }
           }}));
