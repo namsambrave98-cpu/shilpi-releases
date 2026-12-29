@@ -713,3 +713,12 @@ TEST_CASE("UnrollSrf lays curves and points on the surface flat with it") {
   CHECK(points == 1);
   CHECK(said.find("stayed behind") != std::string::npos);
 }
+
+TEST_CASE("Patch starts from a surface and takes more samples") {
+  Document d;
+  CommandSession::runLine(d, "Circle 0,0,0 10");
+  CommandSession::runLine(d, "SrfPt -10,-10,2 10,-10,2 10,10,2 -10,10,2");
+  const auto made = CommandSession::runLine(d, "Patch #1 enter 10 Yes StartingSurface=Yes Samples=30 #2");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::area(d.get(made.at(0))->shape) == doctest::Approx(3.14159265358979 * 100).epsilon(1e-2));
+}

@@ -31,7 +31,8 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves, std::string* no
 // `tangentTo`: surface edges among the curves, each with its face; a patch filled inside them leaves them tangent.
 // Meshes count by their points.
 TopoDS_Shape patch(const std::vector<TopoDS_Shape>& curvesAndPoints, int spans = 10, bool trim = true, std::string* note = nullptr,
-                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo = {});
+                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo = {},
+                   const TopoDS_Shape& start = {}, int samples = 12);   // a surface to begin from; points taken along each curve
 // Surface from 3 or 4 corner points.
 TopoDS_Shape srfPt(const std::vector<Vec3>& corners);
 // Extrude surfaces into solids (or open polysurfaces when the surface is open on its own).

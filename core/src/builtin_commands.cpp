@@ -1283,7 +1283,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       in.acceptEdges = true;
       InputSpec spans = num("Spans", "10");
       spans.options = {OptionSpec::toggle("Tangent", false, false)};
-      add(r, {"Patch", {}, "Surface fitted through curves, points and meshes; with Tangent=Yes it leaves the surface edges picked tangent to their faces",
+      CommandDef patching{"Patch", {}, "Surface fitted through curves, points and meshes; with Tangent=Yes it leaves the surface edges picked tangent to their faces",
               "Surfaces", Persona::All, {in, spans, choice("Trim", {"Yes", "No"}, "Yes")},
               [fresh](CommandContext& c) {
                 std::string note;
@@ -1293,9 +1293,26 @@ void registerBuiltinCommands(CommandRegistry& r) {
                   tangentTo = surfaceEdgesOf(c.doc(), c.objects(0));
                   if (tangentTo.empty()) note = "Tangent needs surface edges among the curves; none was picked";
                 }
-                c.addResult(fresh(srf::patch(shapes, c.integer(1), c.text(2) == "Yes", &note, tangentTo), "patch"));
+                TopoDS_Shape start;
+                if (c.a().on("StartingSurface") && c.a().has("start")) start = shapeOfRef(c.doc(), c.a().object("start"));
+                c.addResult(fresh(srf::patch(shapes, c.integer(1), c.text(2) == "Yes", &note, tangentTo, start, int(std::lround(c.a().num("Samples", 12)))), "patch"));
                 if (!note.empty()) c.print(note);
-              }});
+              }};
+      patching.next = [first = in, second = spans](const Answers& a) -> std::optional<InputSpec> {
+        const std::vector<OptionSpec> more{OptionSpec::toggle("StartingSurface", false, false), OptionSpec::number("Samples", "12", false)};
+        InputSpec s;
+        if (!a.has("0")) s = first, s.key = "0";
+        else if (!a.has("1")) s = second, s.key = "1";
+        else if (!a.has("2")) s = choice("Trim", {"Yes", "No"}, "Yes"), s.key = "2";
+        else if (a.on("StartingSurface") && !a.has("start")) {
+          s = objs("Surface to start from", [](const Object& o) { return o.kind() == GeomKind::Surface; }, 1, false);
+          s.key = "start", s.fresh = true;
+        } else
+          return std::nullopt;
+        s.options.insert(s.options.end(), more.begin(), more.end());
+        return s;
+      };
+      add(r, std::move(patching));
     }
     {
       InputSpec corners = pts("Corner of surface", 3);

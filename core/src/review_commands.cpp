@@ -391,6 +391,19 @@ void registerReviewCommands(CommandRegistry& r) {
       for (auto id : a.objects("obj")) s.push_back(prepared(shapeOfRef(c.doc(), id), a));
       std::vector<ObjectId> picked = a.objects("obj");
       picked.push_back(a.object("rail")), picked.push_back(a.object("rail2"));
+      // A section that does not reach a rail is moved onto it: say how far, so that a slip is seen.
+      double moved = 0;
+      const TopoDS_Shape one = shapeOfRef(c.doc(), a.object("rail")), two = shapeOfRef(c.doc(), a.object("rail2"));
+      for (auto& section : s) {
+        const Chain k(section);
+        if (k.closed()) continue;
+        for (const Vec3& end : {k.point(0), k.point(k.end())}) {
+          const auto at = geom::point(end).shape;
+          moved = std::max(moved, std::min(geom::distance(one, at), geom::distance(two, at)));
+        }
+      }
+      if (moved > std::max(1e-3, c.doc().state().absoluteTolerance))
+        c.print("Section ends did not reach the rails and were moved onto them, by up to " + fmt(moved, 3) + " " + unitName(c.doc().state().units));
       return matchedToEdges(c, srf::sweep2(shapeOfRef(c.doc(), a.object("rail")), shapeOfRef(c.doc(), a.object("rail2")), s, a.on("MaintainHeight")), picked);
     }, "sweep2");
   }

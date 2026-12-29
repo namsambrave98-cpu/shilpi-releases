@@ -131,9 +131,9 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Loft: styles, Closed, Rebuild, Refit, edges, point ends, a preview and tangency or curvature to the surfaces at its ends (Match) exist now; seam editing on screen and Split at tangents are missing [Medium] - core/src/review_commands.cpp
 - Sweep1: several sections, Freeform, Roadlike, closed and mitred now; Align with surface, chain edges, seam, global shape blending are missing; a point end exists now (Point=Yes) [High] - core/src/review_commands.cpp
-- Sweep2: preview and MaintainHeight now; tangency or curvature for each rail, closed sweep, slash lines, preserve ends, points, seam and chain edges are missing; it moves section ends to the rails without saying how far [High] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
+- Sweep2: preview, MaintainHeight and tangency or curvature to surface-edge rails (Match) work now, and it says how far section ends were moved; closed sweep, slash lines, preserve ends, points, seam and chain edges are missing [Medium] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
 - NetworkSrf: tangency or curvature to surface edges exists now (Match); tolerances, manual sorting and a preview are missing [Medium] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
-- Patch: Stiffness, separate U and V, starting surface and sample spacing are missing; meshes and tangency to picked surface edges (Tangent=Yes) work now [High] - core/src/surfaces.cpp
+- Patch: a starting surface, samples along the curves, meshes and tangency to picked surface edges work now; Stiffness and separate U and V are missing [Medium] - core/src/surfaces.cpp
 - ExtrudeCrv: Direction and SetBasePoint work now; ToBoundary and SplitAtTangents are missing [Medium] - core/src/builtin_commands.cpp
 - ExtrudeCrvTapered and ExtrudeSrfTapered: open curves and FlipAngle work for curves now; corner styles and dragging the distance are missing [High] - core/src/builtin_commands.cpp
 - RailRevolve: Enter for the axis and a preview now; ScaleHeight is missing [Medium] - core/src/builtin_commands.cpp
