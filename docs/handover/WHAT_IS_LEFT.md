@@ -84,7 +84,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Rebuild: DeleteInput, PointCountV, OutputLayer, a preview and the largest deviation work now; no window with the present counts, separate V degree or master curve [Low] - core/src/builtin_commands.cpp
 - CrvSeam: several selected curves and Flip now; no arrows or seam points to drag, no Automatic or Natural. Needed before Loft and Sweep [Medium] - core/src/nurbs_edit_commands.cpp
 - Project and Pull: points, Loose, DeleteInput and OutputLayer work now, and Project goes onto meshes; Project has Direction; SubD targets and a preview are missing [Medium] - core/src/builtin_commands.cpp
-- Section: ExtendSection, OutputLayer and GroupOutput work; several lines a run and output as hatches are missing; curves give points now [Medium] - core/src/builtin_commands.cpp
+- Section: ExtendSection, OutputLayer, GroupOutput and Several work; output as hatches is missing; curves give points now [Medium] - core/src/builtin_commands.cpp
 - ExtractIsocurve: the pick stays on the surface, ExtractAll, IgnoreTrims and Several now; no moving preview or Toggle [Medium] - core/src/builtin_commands.cpp
 - PointsOn, SolidPtOn and EditPtOn: joined curves work and the commands ask for objects now; the control polygon cannot be clicked or double-clicked [Medium] - app/src/points_edit.cpp
 
@@ -109,7 +109,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Intersect and IntersectTwoSets: OutputLayer works and pieces join within the file's tolerance; the cut itself takes no tolerance [Low] - core/src/surfaces.cpp
 - Contour: OutputLayer, GroupOutput, Range and curves as input (points) work; output as hatches is missing [Medium] - core/src/builtin_commands.cpp
 - Surface edges are not taken as curves in OffsetMultiple, Fillet, Chamfer, Connect and Extend (Offset and Trim cutters take them now) [Medium] - core/src/curve_commands.cpp
-- Commands stop after one action where Rhino goes on: Extend, Fillet, InsertKnot, CSec, ExtractIsocurve [Medium] - core/src/curve_commands.cpp
+- Commands stop after one action where Rhino goes on: Fillet (Extend, InsertKnot, CSec and ExtractIsocurve take Several) [Medium] - core/src/curve_commands.cpp
 - Split, Trim and Intersect use a fixed 1e-6 and FitCrv, Fair, SimplifyCrv and Convert fixed defaults, not the file's tolerance [Medium] - core/src/drafting.cpp
 
 ### Low

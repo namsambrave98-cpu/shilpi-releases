@@ -726,9 +726,15 @@ void registerCurveCommands(CommandRegistry& r) {
             Handle(Geom_BezierCurve) z = new Geom_BezierCurve(p);
             c.addResult({BRepBuilderAPI_MakeEdge(z).Edge(), {}});
           }});
-  add(r, {"CSec", {}, "Cross-section curves through profile curves, where a line cuts across them", "Curves", Persona::Model,
+  {
+    CommandDef d{"CSec", {}, "Cross-section curves through profile curves, where a line cuts across them (Several: line after line)", "Curves", Persona::Model,
           {objs("Profile curves, in order", isCrv, 3), pt("Start of section line"), pt("End of section line"), choice("Closed", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {
-            const Vec3 a = c.point(1), along = (c.point(2) - a).normalized(), n = along.cross(c.cplane().normal());
+            const Answers in = c.a();
+            const bool several = in.on("Several");
+            const std::vector<Vec3> ends = several ? in.points("ends") : std::vector<Vec3>{c.point(1), c.point(2)};
+            if (ends.size() < 2 || ends.size() % 2) throw GeometryError("each section line needs two points");
+            for (std::size_t line = 0; line < ends.size(); line += 2) {
+            const Vec3 a = ends[line], along = (ends[line + 1] - a).normalized(), n = along.cross(c.cplane().normal());
             if (n.length() < 1e-9) throw GeometryError("the section line needs two different points");
             std::vector<Vec3> at;
             for (auto id : c.objects(0)) {
@@ -748,8 +754,27 @@ void registerCurveCommands(CommandRegistry& r) {
               }
             }
             if (at.size() < 3) throw GeometryError("the line has to cross at least three of the profile curves");
-            c.addResult(geom::interpCurve(at, c.text(3) == "Yes"));
-          }});
+            c.addResult(geom::interpCurve(at, c.text(several ? 2 : 3) == "Yes"));
+            }
+          }};
+    d.inputs[0].options = {OptionSpec::toggle("Several", false, false)};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i) {
+        if ((i == 1 || i == 2) && a.on("Several")) {
+          if (a.has("ends")) continue;
+          InputSpec s = pts("Ends of the section lines, two for each", 2);
+          s.key = "ends", s.rubberBand = false;
+          return s;
+        }
+        if (a.has(std::to_string(i))) continue;
+        InputSpec s = in[i];
+        s.key = std::to_string(i);
+        return s;
+      }
+      return std::nullopt;
+    };
+    add(r, std::move(d));
+  }
   {
     CommandDef d;
     d.name = "TweenCurves", d.group = "Curves", d.help = "Curves in between two curves", d.inputs = {obj1("First curve", isCrv), obj1("Second curve", isCrv), num("Number of curves", "1")};
