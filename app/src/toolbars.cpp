@@ -43,7 +43,7 @@ const std::vector<ToolTab>& modelTabs() {
        {{"Pan"}, {"RotateView"}, {"Zoom Window"}, {"Zoom Extents"}, {"Zoom Selected"}, {"UndoView", "RedoView"}, {"|"},
         {"SetView Top"}, {"SetView Bottom"}, {"SetView Front"}, {"SetView Back"}, {"SetView Left"}, {"SetView Right"},
         {"SetView Perspective"}, {"Isometric"}, {"Plan"}, {"|"}, {"Parallel", "Perspective"}, {"ZoomLens"}, {"Camera"},
-        {"NamedView"}, {"MoveTargetToObjects"}}},
+        {"NamedView"}, {"MoveTargetToObjects"}, {"|"}, {"Scenes"}, {"Scene Save"}, {"Scene Previous"}, {"Scene Next"}, {"Scene Play"}}},
       {"Display",
        {{"SetDisplayMode Wireframe"}, {"SetDisplayMode Shaded"}, {"SetDisplayMode Rendered"}, {"SetDisplayMode Ghosted"},
         {"SetDisplayMode XRay"}, {"|"}, {"Grid"}, {"Crosshair"}, {"ShowDir", "ShowDirOff"}, {"ShowEnds", "ShowEndsOff"},

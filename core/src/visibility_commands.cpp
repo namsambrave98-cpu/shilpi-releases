@@ -158,6 +158,8 @@ void registerVisibilityCommands(CommandRegistry& r) {
       {"Isometric", "A parallel isometric view from SW, SE, NE or NW"},
       {"Parallel", "Draw the active perspective view without perspective"},
       {"Perspective", "Draw the active view in perspective"},
+      {"Scene", "Save, Update, Restore, Next, Previous, Play, Rename, Delete or List scenes: the camera, hidden objects, layers, clipping planes, display mode and sun under one name"},
+      {"Scenes", "Show the Scenes panel"},
       {"NamedView", "Save, Restore, Delete or List named views (kept in the file)"},
       {"UndoView", "Go back to the previous view"},
       {"RedoView", "Go forward to the next view"},

@@ -30,6 +30,7 @@
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
 #include "reverse_panel.hpp"
+#include "scenes_panel.hpp"
 #include "materials_panel.hpp"
 #include "properties_panel.hpp"
 #include "render_tools.hpp"
@@ -133,6 +134,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   at("layers and materials");
   layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
   render_ = std::make_unique<RenderTools>();
+  scenes_ = std::make_unique<ScenesState>();
   materialsUi_ = std::make_unique<MaterialsPanel>(doc_, gpu_, cache_, MaterialsPanel::Host{[this](const std::string& m) { print(m); },
                                                                                             [this](const std::string& c) { runCommandLine(c); },
                                                                                             [this] { views_[activeView_].opt.rendered = true, views_[activeView_].opt.shaded = true; },
@@ -307,8 +309,9 @@ void App::noticeActivity() {
   bool on = io.MouseDelta.x != 0 || io.MouseDelta.y != 0 || io.MouseWheel != 0 || io.MouseWheelH != 0 || io.InputQueueCharacters.Size > 0 ||
             ImGui::IsAnyMouseDown() || io.KeyCtrl || io.KeyShift || io.KeyAlt;
   for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !on; ++k) on = ImGui::IsKeyDown(ImGuiKey(k)) || ImGui::IsKeyReleased(ImGuiKey(k));
+  if (on) lastInput_ = ImGui::GetTime();
   const std::uint64_t seen = doc_.changeCounter() + log_.size();
-  on = on || seen != lastSeen_ || cache_.materials().busy() || reverse_->moving();
+  on = on || seen != lastSeen_ || cache_.materials().busy() || reverse_->moving() || scenes_->moving() || ImGui::GetFrameCount() - refiningAt_ <= 1;
   for (auto& v : views_) on = on || (v.vr && v.vr->warming());
   if (on) lastActive_ = ImGui::GetTime(), lastSeen_ = seen;
 }
@@ -798,6 +801,7 @@ void App::frame() {
   sculptFrame();
   ppFrame();
   materialsUi_->newFrame();
+  sceneFrame();
   noticeActivity();
   if (session_.status() == CommandSession::Status::Done && !matchPairs().empty()) matchPerspective();
   // A new control shows its points straight away.
@@ -1450,7 +1454,17 @@ void App::viewport(ViewPanel& v, int index) {
   const bool laid = overlay.size() <= kMostLaidOver;
   v.opt.sharpness = smooth_.sharpness(v, ImGui::GetTime());
   sculptShow(v, index);
-  if (!redrawOff_ && v.vr->render(shownDoc(), v.cam, styled(v), laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
+  render::DisplayOptions shown = styled(v);
+  // A still view is evened out while nothing is asked of the program: on a slow graphics card typing would drag.
+  if (ImGui::GetFrameCount() - evenedAt_ == 1 && ImGui::GetIO().DeltaTime > 0.1f) slowToEven_ = true;
+  if (smooth_.level || slowToEven_) shown.refine = std::min(shown.refine, 4);
+  const int evened = shown.refine;
+  const bool asked = ImGui::GetTime() - lastInput_ < 0.25;
+  if (asked) shown.refine = 0;
+  if (shown.sharpness < 1) shown.fine = 0;                       // and it moves
+  if (!redrawOff_ && v.vr->render(shownDoc(), v.cam, shown, laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
+  if (v.vr->refining() || (asked && shown.rendered && v.vr->samples() < evened)) refiningAt_ = ImGui::GetFrameCount();
+  if (v.vr->refining() && v.vr->samples() > 0) evenedAt_ = ImGui::GetFrameCount();
   v.opt.sharpness = 1;
   t1.emplace("view: drawing over it");
   ImDrawList* dl = ImGui::GetWindowDrawList();

@@ -28,7 +28,7 @@ add_executable(akriti_tests
   test_cleanup.cpp
   test_visibility.cpp
   test_holes.cpp
-  test_clipping.cpp
+  test_clipping.cpp test_scenes.cpp test_edges.cpp
   test_history.cpp
   test_nurbs.cpp
   test_materials.cpp test_looks.cpp
@@ -73,7 +73,7 @@ target_include_directories(akriti_link_tests PRIVATE ${doctest_SOURCE_DIR}/docte
 target_link_libraries(akriti_link_tests PRIVATE akriti::link nlohmann_json::nlohmann_json)
 add_test(NAME link COMMAND akriti_link_tests)
 if(TARGET akriti_render)
-  add_executable(akriti_render_tests test_render.cpp test_main.cpp)
+  add_executable(akriti_render_tests test_render.cpp test_rendered_view.cpp ../app/src/scene_path.cpp test_main.cpp)
   target_include_directories(akriti_render_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
   target_link_libraries(akriti_render_tests PRIVATE akriti::core akriti::render)
   # Needs a GPU or a software Vulkan driver (lavapipe); CI runs it on Linux only.
