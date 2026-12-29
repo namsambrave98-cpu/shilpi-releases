@@ -231,7 +231,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DraftAngleAnalysis` |  | All | Colour faces by their draft angle to the construction plane (give the angles, or Direction=X) |
 | `DraftAngleAnalysisOff` |  | All | Turn draft angle colours off |
 | `DraftAnglePoint` |  | All | The draft angle of a surface at a point, against the construction plane |
-| `Drape` |  | All | Lay a surface over the objects below a rectangle, like a sheet dropped on them |
+| `Drape` |  | All | Lay a surface over the objects below a rectangle, like a sheet dropped on them (SamplesV, Spacing, Objects=Selected) |
 | `DrapePt` |  | Model | Points of a grid dropped onto objects |
 | `DupAnnotationStyle` | DupDimStyle | All | Copy an annotation style under a new name |
 | `DupBorder` |  | All | Copy the open border of surfaces and polysurfaces as curves |

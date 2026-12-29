@@ -2360,15 +2360,28 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 c.created.push_back(id);
               }});
     }
-    add(r, {"Drape", {}, "Lay a surface over the objects below a rectangle, like a sheet dropped on them", "Surfaces",
-            Persona::All, {pt("First corner"), pt("Other corner"), num("Samples each way", "40")},
+    InputSpec fineness = num("Samples each way", "40");
+    fineness.options = {OptionSpec::number("SamplesV", "0", false), OptionSpec::number("Spacing", "0", false),
+                        OptionSpec::list("Objects", {"Visible", "Selected"}, "Visible")};
+    add(r, {"Drape", {}, "Lay a surface over the objects below a rectangle, like a sheet dropped on them (SamplesV, Spacing, Objects=Selected)", "Surfaces",
+            Persona::All, {pt("First corner"), pt("Other corner"), fineness},
             [fresh](CommandContext& c) {
+              const bool picked = c.a().opt("Objects") == "Selected";
+              const auto& chosen = c.doc().selection();
               std::vector<TopoDS_Shape> targets;
               for (auto id : c.doc().objectIds())
-                if (auto o = c.doc().get(id); o && c.doc().isVisible(*o) && TopExp_Explorer(o->shape, TopAbs_FACE).More())
+                if (auto o = c.doc().get(id); o && c.doc().isVisible(*o) && TopExp_Explorer(o->shape, TopAbs_FACE).More() &&
+                                              (!picked || std::find(chosen.begin(), chosen.end(), id) != chosen.end()))
                   targets.push_back(o->shape);
-              int n = c.integer(2);
-              c.addResult(fresh(srf::drape(targets, c.point(0), c.point(1), c.cplane().normal() * -1.0, n, n), "drape"));
+              int nu = c.integer(2), nv = c.a().num("SamplesV", 0) > 0 ? int(std::lround(c.a().num("SamplesV", 0))) : nu;
+              // Spacing: the counts follow from the size of the rectangle on the construction plane.
+              if (const double gap = c.a().num("Spacing", 0); gap > 0) {
+                const Vec3 across = c.point(1) - c.point(0);
+                const Plane cp = c.cplane();
+                nu = int(std::clamp(std::ceil(std::abs(across.dot(cp.xAxis)) / gap) + 1, 2.0, 300.0));
+                nv = int(std::clamp(std::ceil(std::abs(across.dot(cp.yAxis)) / gap) + 1, 2.0, 300.0));
+              }
+              c.addResult(fresh(srf::drape(targets, c.point(0), c.point(1), c.cplane().normal() * -1.0, nu, nv), "drape"));
             }});
     InputSpec fitTolerance = sized(num("Fitting tolerance", "0.01"));
     fitTolerance.options = {OptionSpec::toggle("DeleteInput", true)};

@@ -198,3 +198,15 @@ TEST_CASE("Curvature can draw the circle of a curve's bend") {
   REQUIRE(made.size() == 2);
   CHECK(geom::length(d.get(made[0])->shape) == doctest::Approx(2 * 3.14159265358979 * 10));
 }
+
+TEST_CASE("Drape takes a spacing, and can drape over the selected objects alone") {
+  Document d;
+  const ObjectId low = CommandSession::runLine(d, "Box 0,0,0 10,10,0 5").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "Box 0,0,0 10,10,0 9");
+  d.clearSelection();
+  d.select(low, true);
+  const auto made = CommandSession::runLine(d, "Drape 2,2 8,8 Spacing=2 Objects=Selected 40");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::boundingBox(d.get(made[0])->shape).max.z == doctest::Approx(5).epsilon(1e-3));
+}
