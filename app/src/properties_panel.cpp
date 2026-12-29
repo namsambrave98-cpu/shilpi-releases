@@ -469,6 +469,16 @@ void PropertiesUi::attributes(const Picked& p) {
     ImGui::EndCombo();
   }
 
+  if (std::any_of(objs.begin(), objs.end(), [](const ObjectPtr& o) { return !o->block && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid); })) {
+    props::row("Display quality");
+    const auto fine = shared(objs, [](const Object& o) { return o.displayQuality; });
+    if (ImGui::BeginCombo("##fine", !fine ? "Varies" : fine->empty() ? "As the file" : fine->c_str())) {
+      for (const char* q : {"", "Jagged", "Normal", "Smooth"})
+        if (ImGui::Selectable(*q ? q : "As the file", fine && *fine == q)) change(p.ids, "Display quality", [q](Object& o) { o.displayQuality = q; });
+      ImGui::EndCombo();
+    }
+  }
+
   // Which of flat things that lie on each other is seen.
   if (std::any_of(objs.begin(), objs.end(), [](const ObjectPtr& o) { return o->kind() == GeomKind::Curve || o->annotation || hatching::isHatch(*o); })) {
     props::row("Draw order");

@@ -8,6 +8,7 @@
 #include <TopoDS_Shape.hxx>
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace ak {
@@ -40,6 +41,12 @@ struct TessellationOptions {
   double relativeQuality = 0.002;  // automatic deflection as a share of the box diagonal
   int isocurves = 0;               // lines along faces, added to the edge lines with segmentEdge 0
 };
+
+// How finely curved surfaces are drawn: "Jagged", "Normal" (also ""), "Smooth", or "Custom <degrees> <distance>"
+// with the largest turn between two triangles and the farthest they may lie from the surface (0 = by size).
+// `base` keeps what else it holds. Triangles already in a shape are kept when fine enough, so for a
+// rougher setting throw them away first (BRepTools::Clean).
+TessellationOptions displayQuality(const std::string& setting, TessellationOptions base = {});
 
 DisplayMesh together(const std::vector<DisplayMesh>& parts);  // as one; faces and edges are numbered on
 DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt = {});

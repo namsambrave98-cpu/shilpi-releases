@@ -130,6 +130,7 @@ class SceneCache {
     std::uint32_t seat = 0, vertex0 = 0, index0 = 0, edge0 = 0;
     ObjectId id = 0;
     std::uint64_t revision = 0;
+    std::string quality;             // the display quality it was meshed with
     std::shared_ptr<const DisplayMesh> mesh;
     ObjectPtr part;                  // a member of a block, drawn for the use of the block `id` belongs to
     bool taken = false;              // a use of a block: its members are drawn instead
@@ -202,6 +203,7 @@ class SceneCache {
   std::map<ObjectId, Entry> entries_;
   ObjectMap synced_;                      // the objects the entries are of
   const Document* syncedWith_ = nullptr;  // and at which change of it: the same again needs no look
+  std::string quality_;   // the file's display quality the meshes were made with
   std::uint64_t syncedAt_ = 0;
   std::map<std::pair<const void*, const void*>, Entry> capEntries_;  // by the region's and outline's own data
   std::vector<TopoDS_Shape> capShapes_;

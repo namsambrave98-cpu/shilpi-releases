@@ -154,7 +154,7 @@ void registerCleanupCommands(CommandRegistry& r) {
                     o.drafting = d;
                   }
                 }
-                if (copy("Display")) o.isocurves = src->isocurves, o.castsShadows = src->castsShadows, o.receivesShadows = src->receivesShadows;
+                if (copy("Display")) o.isocurves = src->isocurves, o.displayQuality = src->displayQuality, o.castsShadows = src->castsShadows, o.receivesShadows = src->receivesShadows;
                 if (copy("Material")) o.material = src->material, o.faceMaterials.clear();
                 if (copy("Mapping") && src->mapping) o.mapping = src->mapping;
                 if (copy("Hatch") && src->drafting && !src->drafting->hatch.empty()) {

@@ -6,6 +6,7 @@
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
 #include <cmath>
+#include <cstdio>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/tessellate.hpp>
@@ -208,6 +209,19 @@ double deflectionFor(const BBox& box, const TessellationOptions& opt) {
 }
 }  // namespace
 
+TessellationOptions displayQuality(const std::string& setting, TessellationOptions base) {
+  if (setting.empty()) return base;
+  if (setting == "Jagged") base.angularDeflectionDeg = 35, base.relativeQuality = 0.012;
+  else if (setting == "Smooth") base.angularDeflectionDeg = 4, base.relativeQuality = 0.0002;
+  else if (setting.rfind("Custom", 0) == 0) {
+    double angle = 15, distance = 0;
+    std::sscanf(setting.c_str(), "Custom %lf %lf", &angle, &distance);
+    base.angularDeflectionDeg = std::clamp(angle, 1.0, 90.0);
+    if (distance > 0) base.linearDeflection = distance;
+  }
+  return base;
+}
+
 void meshForDisplay(const TopoDS_Shape& shape, const TessellationOptions& opt) {
   if (shape.IsNull() || mesh::of(shape)) return;
   if (auto parts = mesh::mixed(shape); !parts.empty()) {
@@ -238,6 +252,10 @@ DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt
   TopExp::MapShapes(shape, TopAbs_VERTEX, verts);
 
   if (faces.Extent() > 0) meshFaces(shape, lin, ang);
+  // Edges are what is picked and snapped to: never coarser than usual, however rough the faces are.
+  const TessellationOptions usual;
+  const double edgeLin = std::min(lin, deflectionFor(m.box, usual));
+  const double edgeAng = std::min(ang, usual.angularDeflectionDeg * 3.14159265358979323846 / 180.0);
 
   // ---- faces
   for (int fi = 1; fi <= faces.Extent(); ++fi) {
@@ -277,7 +295,7 @@ DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt
     std::vector<Vec3> poly;
     try {
       BRepAdaptor_Curve c(e);
-      GCPnts_TangentialDeflection d(c, ang * 0.5, lin * 0.5, 2);
+      GCPnts_TangentialDeflection d(c, edgeAng * 0.5, edgeLin * 0.5, 2);
       for (int i = 1; i <= d.NbPoints(); ++i) {
         gp_Pnt p = d.Value(i);
         poly.push_back({p.X(), p.Y(), p.Z()});

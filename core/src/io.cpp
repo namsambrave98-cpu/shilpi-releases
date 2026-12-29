@@ -377,6 +377,7 @@ json objectJson(const ObjectPtr& o) {
   }
   plotjson::writeObject(jo, *o);
   if (o->isocurves > 0) jo["isocurves"] = o->isocurves;
+  if (!o->displayQuality.empty()) jo["displayQuality"] = o->displayQuality;
   if (!o->castsShadows) jo["castsShadows"] = false;
   if (!o->receivesShadows) jo["receivesShadows"] = false;
   jo["faceNames"] = o->names.faces;
@@ -455,6 +456,7 @@ Object objectFrom(const Document& doc, const json& jo) {
   }
   plotjson::readObject(jo, o);
   o.isocurves = std::clamp(jo.value("isocurves", 0), 0, 50);
+  o.displayQuality = jo.value("displayQuality", "");
   o.castsShadows = jo.value("castsShadows", true);
   o.receivesShadows = jo.value("receivesShadows", true);
   o.names.faces = jo.value("faceNames", std::vector<std::string>{});

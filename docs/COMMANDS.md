@@ -218,6 +218,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DirectionalLight` |  | Model | Light from one direction everywhere, like a second sun |
 | `DisableClippingPlane` |  | Model | Stop clipping planes cutting the view being worked in, or every view (they stay in the model) |
 | `DisableOsnap` |  | All | Turn object snaps on or off |
+| `DisplayQuality` |  | All | How finely curved surfaces are drawn in this file: Jagged (faster), Normal, Smooth (slower) or Custom with Angle and Distance |
 | `Distance` | Dist | All | Distance and angles between two points, in the file's unit or another (Units) |
 | `Distribute` |  | All | Space three or more objects evenly between the outer two, or a set distance apart |
 | `Divide` |  | All | Mark points that split curves into equal lengths, by number of segments or by Length: Split, MarkEnds, GroupOutput |
@@ -502,6 +503,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `NewMaterial` | RenderAddMaterial | All | Make a new render material |
 | `NextViewport` |  | All | Make the next view active |
 | `NonmanifoldMerge` |  | All | Join surfaces so that more than two may share an edge |
+| `ObjectDisplayQuality` | ApplyMeshSettings | All | How finely the picked surfaces are drawn; File follows the file's DisplayQuality |
 | `Offset` | O | All | Offset a flat curve: click the side, with Distance, Loose, Corner, Trim, ThroughPoint, Tolerance, BothSides, Cap and OutputLayer (a typed negative distance goes the other way) |
 | `OffsetCrvOnSrf` |  | All | Offset a curve that lies on a surface, across the surface |
 | `OffsetMesh` |  | All | Copy meshes at a distance, or thicken them into closed ones |
