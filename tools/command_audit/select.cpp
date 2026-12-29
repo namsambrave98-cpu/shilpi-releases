@@ -11,9 +11,9 @@ void selectCases() {
   C("SelText", S, "SelText", "sel=$7");
   C("SelDim", S, "SelDim", "sel=$8");
   C("SelAnnotation", S, "SelAnnotation", "sel=$7,$8");
-  C("SelSrf", S, "SelSrf", "sel=$2");
+  C("SelSrf", S, "SelSrf", "sel=$2,$10");  // a sphere is one surface, as in Rhino
   C("SelPolysrf", S, "SelPolysrf", "sel=$1");
-  C("SelClosedPolysrf", S, "SelClosedPolysrf", "sel=$1,$10");  // every closed solid, a sphere too
+  C("SelClosedPolysrf", S, "SelClosedPolysrf", "sel=$1");  // solids of several faces
   C("SelClosedSrf", S, "SelClosedSrf", "sel=$10");
   C("SelOpenSrf", S, "SelOpenSrf", "sel=$2");
   C("SelClosedCrv", S, "SelClosedCrv", "sel=$4");
