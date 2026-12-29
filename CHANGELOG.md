@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Added: `Trim` shows what each click will take away, and has `ApparentIntersections` for curves that only look as if they
+  cross. `Extend` has `Several` (one length, many ends) and `Center` (grow an arc about a centre). `Fillet` and `Chamfer`
+  have `ExtendOtherCurvesBy`.
 - Added: soft creases on SubD objects: `Crease` has **Sharpness** (100 is a full crease, less is softer). A `.3dm` with
   soft creases is written as a Rhino 8 file, so older Rhino cannot open it.
 - Added: `Loft`, `Sweep1`, `Sweep2` and `NetworkSrf` have **Match** (Tangency or Curvature): where a curve picked is the

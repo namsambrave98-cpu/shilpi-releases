@@ -82,11 +82,11 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Trim: acts on what you click now; nothing is cut on screen until the last Enter, and ApparentIntersections and Shift to extend are missing; a drawn cutting line works (Line). Curves always cut along the construction plane normal [High] - core/src/builtin_commands.cpp
+- Trim: what each click takes away is drawn over the curve before Enter (curves only), ApparentIntersections and a drawn line work; Shift to extend is missing [Medium] - core/src/builtin_commands.cpp
 - Split: ApparentIntersections, Isocurve and Shrink are missing [Medium] - core/src/builtin_commands.cpp
-- Fillet: ExtendOtherCurvesBy, a preview, surface edges and going on to the next pair are missing [High] - core/src/curve_commands.cpp
+- Fillet: a preview, surface edges and going on to the next pair are missing [Medium] - core/src/curve_commands.cpp
 - BlendCrv: takes the ends you click, G0 to G3 for each end and Join now; G4, draggable handles, Trim, Flip and Edit are missing. `Blend` is only another name for it [Medium] - core/src/modelling_commands.cpp
-- Extend: acts on the curve under the cursor now, grows an arc to a point and has Join=No; several ends a run by length, Arc by Center, Undo and edges are missing [High] - core/src/curve_commands.cpp
+- Extend: several ends a run (Several) and arcs about a centre (Center) work now; Undo and surface edges are missing [Medium] - core/src/curve_commands.cpp
 - Rebuild: DeleteInput, PointCountV and the largest deviation work now; no window with the present counts, preview, separate V degree, layer or master curve [Medium] - core/src/builtin_commands.cpp
 - CrvSeam: several selected curves and Flip now; no arrows or seam points to drag, no Automatic or Natural. Needed before Loft and Sweep [Medium] - core/src/nurbs_edit_commands.cpp
 - Project and Pull: points, Loose, DeleteInput and OutputLayer work now, and Project goes onto meshes; SubD targets, Pull onto meshes, Direction and a preview are missing [Medium] - core/src/builtin_commands.cpp

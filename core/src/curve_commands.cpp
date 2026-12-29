@@ -93,13 +93,16 @@ struct Corner {
 };
 
 // The two curves brought to the point where they meet, longer or shorter, keeping the picked sides.
-Corner meet(const Chain& A, const Vec3& pickA, const Chain& B, const Vec3& pickB, double tol, Chain::By by, bool extend = true) {
+Corner meet(const Chain& A, const Vec3& pickA, const Chain& B, const Vec3& pickB, double tol, Chain::By by, bool extend = true,
+            std::optional<Chain::By> others = std::nullopt) {   // for ends that are neither straight nor round
   auto variants = [&](const Chain& c, double len) {
     std::vector<Chain> v{c};
     if (!extend || c.closed()) return v;
     for (bool atEnd : {true, false}) {
       Chain x = c;
-      x.extend(atEnd, len, by);
+      const auto& end = (atEnd ? c.segs.back() : c.segs.front()).c;
+      const bool plain = !Handle(Geom_Line)::DownCast(end).IsNull() || !Handle(Geom_Circle)::DownCast(end).IsNull();
+      x.extend(atEnd, len, plain ? by : others.value_or(by));
       v.push_back(x);
     }
     return v;
@@ -273,6 +276,7 @@ void cornerCommand(CommandRegistry& r, const std::string& name, const std::strin
     o.push_back(Opt::toggle("Join", false));
     if (what != "connect") o.push_back(Opt::toggle("Trim", true));
     o.push_back(Opt::list("ExtendArcsBy", {"Arc", "Line"}, "Arc"));
+    o.push_back(Opt::list("ExtendOtherCurvesBy", {"Arc", "Line", "Smooth"}, "Arc"));
     if (a.has("one") && a.has("two")) return std::nullopt;
     InputSpec s = !a.has("one") ? curvePick("First curve to " + what + ", near the corner", "one", o) : curvePick("Second curve", "two", o);
     if (what == "fillet") s.numberOption = "Radius";  // a number typed at either pick is the radius
@@ -299,7 +303,7 @@ void cornerCommand(CommandRegistry& r, const std::string& name, const std::strin
       k = {ca.part(0, kink), ca.part(kink, ca.end())};
     } else {
       const Vec3 pa = a.picked(i).value_or(ca.point(ca.end() / 2)), pb = a.picked(j).value_or(cb.point(cb.end() / 2));
-      k = meet(ca, pa, cb, pb, tol, byOf(a.opt("ExtendArcsBy")));
+      k = meet(ca, pa, cb, pb, tol, byOf(a.opt("ExtendArcsBy")), true, byOf(a.opt("ExtendOtherCurvesBy")));
     }
     const Plane pl = planeFor({k.a.shape(), k.b.shape()}, c.cplane());
     Chain bridge;
@@ -526,17 +530,19 @@ void registerCurveCommands(CommandRegistry& r) {
     d.name = "Extend", d.aliases = {"Ex", "ExtendDynamic"}, d.group = "Curves", d.help = "Make a curve longer: by a length, to a point, or to other objects";
     d.inputs = {ptOf("Click a curve near the end to extend", curveToPick), num("Length to add")};
     d.next = [](const Answers& a) -> Next {
-      const std::vector<Opt> o{Opt::list("Type", {"Natural", "Line", "Arc", "Smooth"}, "Natural"), Opt::toggle("ToObjects", false, false),
-                               Opt::toggle("Join", true)};
+      std::vector<Opt> o{Opt::list("Type", {"Natural", "Line", "Arc", "Smooth"}, "Natural"), Opt::toggle("ToObjects", false, false),
+                         Opt::toggle("Join", true), Opt::toggle("Several", false, false), Opt::toggle("Center", false, false)};
       if (a.on("ToObjects") && !a.has("to")) return keyed(objs("Objects to extend to"), "to");
       if (!a.has("at")) return keyed(ptOf("Click a curve near the end to extend", curveToPick), "at", o);
+      if (!a.on("ToObjects") && a.on("Center") && a.opt("Type") == "Arc" && !a.has("centre"))
+        return keyed(pt("Centre of the arc to add"), "centre", {o[0], o[4]});
       if (!a.on("ToObjects") && !a.has("len")) {
-        auto s = keyed(pt("Length to add, or a point to extend to"), "len", {o[0], o[2]});
+        auto s = keyed(pt("Length to add, or a point to extend to"), "len", {o[0], o[2], o[3], o[4]});
         s.orNumber = true;
         return s;
       }
-      // To objects: end after end, as they are clicked, until Enter.
-      for (int k = 1; a.on("ToObjects") && k < 1000; ++k) {
+      // To objects, or the same length again: end after end, as they are clicked, until Enter.
+      for (int k = 1; (a.on("ToObjects") || (a.on("Several") && a.isNumber("len"))) && k < 1000; ++k) {
         const std::string key = "at" + std::to_string(k), last = k == 1 ? "at" : "at" + std::to_string(k - 1);
         if (!a.isPoint(last)) break;
         if (!a.has(key)) {
@@ -581,6 +587,28 @@ void registerCurveCommands(CommandRegistry& r) {
       if (a.isNumber("len")) len = a.number("len");
       else {
         const Vec3 p = cursor ? *cursor : a.point("len");
+        if (type == "Arc" && a.on("Center") && a.isPoint("centre")) {
+          // The centre is set square to the end, so that the arc leaves it smoothly; the point says how far round.
+          const Vec3 from = atEnd ? k.point(k.end()) : k.point(0);
+          const Vec3 out = atEnd ? k.tangent(k.end(), true) : -k.tangent(0);
+          Vec3 centre = a.point("centre");
+          centre = centre - out * (centre - from).dot(out);
+          const double radius = (from - centre).length();
+          if (radius < 1e-6) throw GeometryError("that centre lies straight ahead of the end or on it");
+          const Vec3 x = (from - centre) / radius;
+          const Vec3 q = p - centre;
+          double turn = std::atan2(q.dot(out), q.dot(x));
+          if (turn <= 1e-6) turn += 2 * 3.14159265358979323846;
+          Handle(Geom_Circle) full = new Geom_Circle(gp_Ax2(occ::P(centre), occ::D(x.cross(out)), occ::D(x)), radius);
+          Chain added(BRepBuilderAPI_MakeEdge(full, 0, turn).Edge());
+          Chain grown = atEnd ? k : added;
+          if (atEnd) grown.append(added);
+          else {
+            grown.reverse();
+            grown.append(k);
+          }
+          return grown.shape();
+        }
         if (type == "Arc") {  // an arc that leaves the end smoothly and ends on the point
           const Vec3 from = atEnd ? k.point(k.end()) : k.point(0);
           const Vec3 out = atEnd ? k.tangent(k.end(), true) : -k.tangent(0);
@@ -633,7 +661,7 @@ void registerCurveCommands(CommandRegistry& r) {
       };
       const ObjectId id = clicked(c);
       put(id, longer(a, c.doc(), id, nullptr), "at");
-      for (int k = 1; a.on("ToObjects") && a.isPoint("at" + std::to_string(k)); ++k) {
+      for (int k = 1; (a.on("ToObjects") || a.on("Several")) && a.isPoint("at" + std::to_string(k)); ++k) {
         const std::string key = "at" + std::to_string(k);
         const ObjectId named = a.pointObject(key);
         const ObjectId next = named != kNoObject ? named : nearestCurve(c.doc(), a.point(key));
