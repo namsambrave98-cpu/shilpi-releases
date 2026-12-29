@@ -1384,9 +1384,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
         auto make = [fresh, curves](CommandContext& c, double angle) {
           const Answers a = c.a();
           const Vec3 n = c.cplane().normal();
-          double h = 0;
+          double h = 100;   // shown before there is an answer
           if (a.isNumber("1")) h = a.number("1");
-          else {
+          else if (a.has("1")) {
             BBox b;
             for (auto id : a.objects("0")) b.add(geom::boundingBox(shapeOfRef(c.doc(), id)));
             h = (a.point("1") - b.center()).dot(n);
@@ -1426,7 +1426,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
         };
         if (curves) d.trailing = {OptionSpec::toggle("FlipAngle", false, false)};   // may be typed after the angle too
         d.preview = [make, angleOf](CommandContext& c, CommandPreview& out) {
-          if (!c.a().has("1")) return;
+          if (!c.a().has("0")) return;
           for (auto& s : make(c, angleOf(c.a()))) out.shapes.push_back(s.shape);
         };
         add(r, std::move(d));
