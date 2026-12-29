@@ -1685,13 +1685,36 @@ void registerBuiltinCommands(CommandRegistry& r) {
     }
     InputSpec way = choice("Direction", {"U", "V", "Both"}, "U");
     way.options = {OptionSpec::toggle("ExtractAll", false), OptionSpec::toggle("IgnoreTrims", false)};
-    add(r, {"ExtractIsocurve", {"Isocurve"}, "Copy the U or V isocurve of a surface through a point; ExtractAll=Yes takes every knot line", "Surface",
-            Persona::All, {srfIn("Surface", false), onPicked(pt("Isocurve location")), way},
-            [](CommandContext& c) {
-              const TopoDS_Shape on = c.shapes(0)[0];
-              for (auto& s : srf::extractIsocurve(on, c.point(1), c.text(2), c.a().on("ExtractAll"), c.a().on("IgnoreTrims")))
-                c.addResult({s, {}});
-            }});
+    {
+      InputSpec surface = srfIn("Surface", false);
+      surface.options = {OptionSpec::toggle("Several", false, false)};
+      CommandDef d{"ExtractIsocurve", {"Isocurve"}, "Copy the U or V isocurve of a surface through a point; ExtractAll=Yes takes every knot line, Several takes more places",
+                   "Surface", Persona::All, {surface, onPicked(pt("Isocurve location")), way},
+                   [](CommandContext& c) {
+                     const TopoDS_Shape on = c.shapes(0)[0];
+                     std::vector<Vec3> at{c.point(1)};
+                     if (c.has(3))
+                       for (auto& p : c.points(3)) at.push_back(p);
+                     for (auto& p : at)
+                       for (auto& s : srf::extractIsocurve(on, p, c.text(2), c.a().on("ExtractAll"), c.a().on("IgnoreTrims")))
+                         c.addResult({s, {}});
+                   }};
+      d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+        for (std::size_t i = 0; i < in.size(); ++i)
+          if (const std::string key = std::to_string(i); !a.has(key)) {
+            InputSpec s = in[i];
+            s.key = key;
+            return s;
+          }
+        if (a.on("Several") && !a.has("3")) {
+          InputSpec s = pts("More isocurve locations (Enter: done)", 0);
+          s.key = "3", s.onObject = 0;
+          return s;
+        }
+        return std::nullopt;
+      };
+      add(r, std::move(d));
+    }
     {
       InputSpec in = objs("Edges or objects whose edges to copy", notEmpty);
       in.acceptEdges = true;

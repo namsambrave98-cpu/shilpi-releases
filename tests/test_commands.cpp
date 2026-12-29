@@ -615,3 +615,11 @@ TEST_CASE("Split where curves only seem to cross") {
   CommandSession::runLine(d, "Split #" + std::to_string(flat) + " enter ApparentIntersections=Yes #" + std::to_string(above) + " enter");
   CHECK(d.state().objects.size() == 3);
 }
+
+TEST_CASE("ExtractIsocurve takes several places") {
+  Document d;
+  const auto plane = CommandSession::runLine(d, "Plane 0,0 10,10").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "ExtractIsocurve Several=Yes #" + std::to_string(plane) + " 2,2 U 5,5 8,8 enter");
+  CHECK(made.size() == 3);
+}
