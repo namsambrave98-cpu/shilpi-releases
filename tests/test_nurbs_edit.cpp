@@ -1171,3 +1171,25 @@ TEST_CASE("RemoveMicroEdges takes a sliver of a face out of a solid and leaves i
   CHECK(nurbs::countEdges(s).naked == 0);
   CHECK(geom::volume(s) == doctest::Approx(240000).epsilon(1e-4));
 }
+
+TEST_CASE("MatchSrf shows the matched surface before it is made") {
+  Document d;
+  CommandSession::runLine(d, "SrfPt 0,0,0 10,0,0 10,10,5 0,10,5");
+  CommandSession::runLine(d, "SrfPt 0,20,0 10,20,0 10,30,0 0,30,0");
+  CommandSession s(d);
+  s.start("MatchSrf");
+  int shown = 0;
+  for (int i = 1; i <= 4; ++i) {   // the near edge of the flat one, and the far edge of the sloped one
+    CommandSession t(d);
+    t.start("MatchSrf");
+    for (auto [ref, at] : {std::pair{ObjectId(2), Vec3{5, 20, 0}}, std::pair{ObjectId(1), Vec3{5, 10, 5}}}) {
+      int best = 0;
+      double near = 1e300;
+      for (int e = 1; e <= 4; ++e)
+        if (const double q = (geom::centroid(shapeOfRef(d, edgeRef(ref, e))) - at).length(); q < near) near = q, best = e;
+      t.feedText("#" + std::to_string(ref) + ".e" + std::to_string(best));
+    }
+    if (const auto p = t.preview(std::nullopt)) shown = int(p->shapes.size());
+  }
+  CHECK(shown == 1);
+}

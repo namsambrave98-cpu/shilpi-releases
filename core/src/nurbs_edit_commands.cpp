@@ -761,7 +761,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
   add(r, {"EndBulge", {}, "Make a curve leave its end faster or slower, keeping its direction and curvature there", "Curves", Persona::All,
           {objs("Open curve", isCurve, 1, false), ptOn("Point near the end to change"), num("Bulge (1 stays, 2 is twice as strong)", "1.5")},
           [](CommandContext& c) { put(c, c.object(0), nurbs::endBulge(shapeOf(c, 0), c.point(1), c.number(2)), "bulge"); }});
-  add(r, with({OptionSpec::list("PreserveOtherEnd", {"None", "Position", "Tangency", "Curvature"}, "Position"), OptionSpec::toggle("Average", false),
+  CommandDef matchSrf = with({OptionSpec::list("PreserveOtherEnd", {"None", "Position", "Tangency", "Curvature"}, "Position"), OptionSpec::toggle("Average", false),
                OptionSpec::toggle("ChainEdges", false), OptionSpec::toggle("ClosestPoints", false),
                OptionSpec::list("Isocurves", {"Automatic", "Preserve", "Perpendicular"}, "Automatic")},
               {"MatchSrf", {}, "Change a surface near an untrimmed edge so it meets another surface's edge, or a chain of edges", group, Persona::All,
@@ -786,7 +786,25 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             if (o.average) put(c, other, m.other, "match");
             c.resultMessage = target[0].face.IsNull() ? "Matched to the curve"
                               : (target.size() > 1 ? "Matched to " + std::to_string(target.size()) + " edges. " : o.average ? "Matched halfway. " : "Matched. ") + describe(c.doc(), m.reached);
-          }}));
+          }});
+  // While the continuity is asked for, the surface as it would be.
+  matchSrf.preview = [](CommandContext& c, CommandPreview& out) {
+    if (c.objects(0).empty() || c.objects(1).empty()) return;
+    const ObjectId id = refObject(c.object(0)), other = refObject(c.object(1));
+    if (!oneSurface(*c.doc().get(id))) return;
+    const EdgePick a = edgePick(c, 0);
+    nurbs::MatchOptions o;
+    o.continuity = matchOf(c.text(2).empty() ? std::string("Tangency") : c.text(2));
+    o.preserveOtherEnd = matchOf(opt(c, "PreserveOtherEnd").empty() ? std::string("Position") : opt(c, "PreserveOtherEnd"));
+    const std::string iso = opt(c, "Isocurves");
+    o.isocurves = iso == "Preserve" ? nurbs::Isocurves::Preserve : iso == "Perpendicular" ? nurbs::Isocurves::Perpendicular : nurbs::Isocurves::Automatic;
+    o.closestPoints = c.a().on("ClosestPoints"), o.average = c.a().on("Average");
+    if (o.average && (other == id || !oneSurface(*c.doc().get(other)))) return;
+    const nurbs::Matched m = nurbs::matchSurface(c.doc().get(id)->shape, a.edge, edgesFrom(c.doc(), c.object(1), c.a().on("ChainEdges"), id), o);
+    out.shapes.push_back(m.surface);
+    if (o.average) out.shapes.push_back(m.other);
+  };
+  add(r, std::move(matchSrf));
   {
     CommandDef d{"BlendSrf", {}, "Smooth surface joining two surface edges, with handles for its shape", group, Persona::All,
                  {edgeOrCurve("First edge"), edgeOrCurve("Second edge"), num("Bulge", "1")},
