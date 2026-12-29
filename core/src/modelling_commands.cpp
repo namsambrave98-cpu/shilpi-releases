@@ -577,15 +577,47 @@ void registerModellingCommands(CommandRegistry& r) {
           }});
 
   // ---------------------------------------------------------------- transforms
-  add(r, {"Angle", {}, "Measure the angle between two lines given by points", "Analyze", Persona::All,
-          {pt("Start of first line"), pt("End of first line"), pt("Start of second line"), pt("End of second line")},
-          [](CommandContext& c) {
-            Vec3 a = c.point(1) - c.point(0), b = c.point(3) - c.point(2);
-            if (a.length() < 1e-12 || b.length() < 1e-12) throw GeometryError("each line needs two different points");
-            double ang = std::atan2(a.cross(b).length(), a.dot(b)) * 180.0 / kPi;
-            c.resultMessage = "Angle = " + fmt(ang, 4) + " degrees (" + fmt(180 - ang, 4) + " the other way)";
-          },
-          false});
+  {
+    CommandDef d{"Angle", {}, "Measure the angle between two lines given by points, or two straight curves or edges (TwoObjects=Yes)", "Analyze", Persona::All,
+                 {pt("Start of first line"), pt("End of first line"), pt("Start of second line"), pt("End of second line")},
+                 [](CommandContext& c) {
+                   Vec3 a, b;
+                   if (c.a().on("TwoObjects")) {
+                     auto along = [&](const char* key) {
+                       Vec3 p, q, s, t;
+                       mdl::curveEnds(shapeOfRef(c.doc(), c.a().object(key)), p, q, s, t);
+                       return q - p;
+                     };
+                     a = along("one"), b = along("two");
+                   } else
+                     a = c.point(1) - c.point(0), b = c.point(3) - c.point(2);
+                   if (a.length() < 1e-12 || b.length() < 1e-12) throw GeometryError("each line needs two different points");
+                   double ang = std::atan2(a.cross(b).length(), a.dot(b)) * 180.0 / kPi;
+                   c.resultMessage = "Angle = " + fmt(ang, 4) + " degrees (" + fmt(180 - ang, 4) + " the other way)";
+                 },
+                 false};
+    d.next = [inputs = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      if (a.on("TwoObjects")) {
+        for (auto [key, prompt] : {std::pair{"one", "First line or straight edge"}, {"two", "Second line or straight edge"}})
+          if (!a.has(key)) {
+            InputSpec s = obj1(prompt, isCurve);
+            s.key = key, s.acceptEdges = true;
+            return s;
+          }
+        return std::nullopt;
+      }
+      for (std::size_t i = 0; i < inputs.size(); ++i) {
+        const std::string key = std::to_string(i);
+        if (a.has(key)) continue;
+        InputSpec s = inputs[i];
+        s.key = key;
+        if (i == 0) s.options = {OptionSpec::toggle("TwoObjects", false, false)};
+        return s;
+      }
+      return std::nullopt;
+    };
+    add(r, std::move(d));
+  }
 
   // ---------------------------------------------------------------- solids
   add(r, {"CreateSolid", {}, "Make closed solids from surfaces that meet or cross and enclose a space", "Solids",
@@ -601,10 +633,18 @@ void registerModellingCommands(CommandRegistry& r) {
           }});
   add(r, {"Boolean2Objects", {}, "Boolean of two objects, choosing which result to keep", "Solids", Persona::Model,
           {obj1("First object", hasFaces), obj1("Second object", hasFaces),
-           choice("Result", {"Union", "FirstMinusSecond", "SecondMinusFirst", "Intersection"}, "Union")},
+           choice("Result", {"Union", "FirstMinusSecond", "SecondMinusFirst", "Intersection", "InverseIntersection"}, "Union")},
           [](CommandContext& c) {
             NamedShape a = named(c.doc(), c.object(0)), b = named(c.doc(), c.object(1));
             std::string m = c.text(2);
+            if (m == "InverseIntersection") {   // what is in one but not in both
+              if (geom::sameExtent(a.shape, geom::booleanDifference(a, {b}).shape)) throw GeometryError("the objects do not overlap, so nothing was changed");
+              for (const NamedShape& part : {geom::booleanDifference(a, {b}), geom::booleanDifference(b, {a})})
+                if (TopExp_Explorer(part.shape, TopAbs_FACE).More()) c.addResult(part);
+              c.doc().remove(c.object(0));
+              c.doc().remove(c.object(1));
+              return;
+            }
             NamedShape res = m == "Union"              ? geom::booleanUnion({a, b})
                              : m == "FirstMinusSecond" ? geom::booleanDifference(a, {b})
                              : m == "SecondMinusFirst" ? geom::booleanDifference(b, {a})

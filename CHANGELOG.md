@@ -27,6 +27,8 @@
 - Ribbon has BothSides, Length has Units, Contour, Section and Intersect can group their output, Squish and
   Smash lay results side by side, Stitch can keep one side in place, and removing a knot or control point
   says how far the shape moved.
+- Angle can take two lines or edges (TwoObjects), Boolean2Objects has InverseIntersection, and the centroid
+  commands give a combined value.
 - SelSrf now selects balls and rings (one surface), and SelClosedPolysrf no longer does, as in Rhino.
 - Added: `ExtractAnalysisMesh` with `Colours=Gaussian`, `Mean`, `MaxRadius` or `MinRadius` makes a copy painted by curvature.
 - Added: `Mesh` has `Density` (0 coarse to 1 fine); Properties has a Hyperlink field.

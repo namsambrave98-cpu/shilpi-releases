@@ -208,7 +208,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Squish and Smash: one surface, one method; results lie side by side now; deformation modes, material, seams, marks and carried curves are missing [Medium] - core/src/surfaces.cpp
 - Shell: DeleteInput and EditThickness are missing [Medium] - core/src/solid_edit_commands.cpp
 - BooleanUnion: DeleteInput works; MergeCoplanarFaces=No is missing; when only some of the objects touch, the rest stay in the same object in pieces [Medium] - core/src/builtin_commands.cpp
-- Boolean2Objects: results are chosen by a word, not by clicking through them; InverseIntersection is missing [Medium] - core/src/modelling_commands.cpp
+- Boolean2Objects: InverseIntersection works; results are chosen by a word, not by clicking through them [Low] - core/src/modelling_commands.cpp
 - Many surface tools refuse a face of a polysurface: Rebuild, FilletSrf, Untrim, ExtendSrf [Medium] - core/src/builtin_commands.cpp
 
 ### Low
@@ -382,8 +382,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Hide, Show, Lock and Unlock: named sets are missing [Medium] - core/src/visibility_commands.cpp
 - BlockEdit: set base point, remove an object and By Parent colour, linetype and print settings are missing (By Parent material works) [Medium] - core/src/block_commands.cpp, core/src/blocks.cpp
 - Block manager: search, preview, nested tree, Duplicate, Export and changing a link are missing [Medium] - app/src/block_panel.cpp
-- Angle by two objects, live Radius and Diameter, and the curvature circle are missing [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
-- AreaCentroid, VolumeCentroid and the moments work one object at a time; combined values, Units and world axes are missing [Medium] - core/src/everyday_commands.cpp
+- Angle by two objects works (TwoObjects); live Radius and Diameter, and the curvature circle are missing [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
+- AreaCentroid and VolumeCentroid give a combined value now; the moments work one object at a time; Units and world axes are missing [Low] - core/src/everyday_commands.cpp
 - BoundingBox: CPlane and Cumulative=No work; a choice of output is missing [Low] - core/src/builtin_commands.cpp
 - What gives type and counts only; the Details window has the rest [Medium] - core/src/builtin_commands.cpp
 

@@ -22,7 +22,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Align` |  | All | Line objects up by their edges or centres, or onto a curve, a line or a plane |
 | `AlignProfiles` |  | Model | Move and stretch a curve so that it is as long as another one in a direction |
 | `AlignVertices` |  | Model | Bring mesh vertices that nearly meet to one place, within one mesh or between several |
-| `Angle` |  | All | Measure the angle between two lines given by points |
+| `Angle` |  | All | Measure the angle between two lines given by points, or two straight curves or edges (TwoObjects=Yes) |
 | `AnnotationOverride` | DimOverride | All | Change one setting of chosen text and dimensions, over their style |
 | `ApplyBoxMapping` |  | All | Lay a texture on objects from the six sides of a box |
 | `ApplyCrv` | ApplyCurves | All | Wrap curves drawn on the XY plane onto a surface, reading x and y as its (u, v) |

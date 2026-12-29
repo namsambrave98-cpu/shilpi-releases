@@ -547,3 +547,27 @@ TEST_CASE("Ribbon on both sides, Length in another unit, grouped contours and fl
   const auto ids = f.objectIds();
   CHECK(geom::boundingBox(f.get(ids[ids.size() - 1])->shape).min.x > geom::boundingBox(f.get(ids[ids.size() - 2])->shape).max.x);
 }
+
+TEST_CASE("Angle of two lines picked, InverseIntersection, and a combined centroid") {
+  Document d;
+  run(d, "Line 0,0 10,0");
+  run(d, "Line 0,0 10,10");
+  std::string said;
+  auto say = [&](const std::string& m) { said += m; };
+  d.clearSelection();
+  CommandSession::runLine(d, "Angle TwoObjects=Yes #1 #2", Plane::worldXY(), say);
+  CHECK(said.find("45") != std::string::npos);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  run(b, "Box 5,0,0 15,10,0 10");
+  b.clearSelection();
+  run(b, "Boolean2Objects #1 #2 InverseIntersection");
+  double v = 0;
+  for (auto id : b.objectIds()) v += geom::volume(b.get(id)->shape);
+  CHECK(v == doctest::Approx(1000));
+  said.clear();
+  b.clearSelection();
+  CommandSession::runLine(b, "SelAll", Plane::worldXY(), say);
+  CommandSession::runLine(b, "VolumeCentroid", Plane::worldXY(), say);
+  CHECK(said.find("All together: centroid = 7.5") != std::string::npos);
+}

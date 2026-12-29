@@ -183,6 +183,8 @@ void registerEverydayCommands(CommandRegistry& r) {
   add(r, {"AreaCentroid", {}, "Mark the area centroid of surfaces or closed flat curves with a point", "Analyze",
           Persona::All, {objs("Surfaces, polysurfaces or closed flat curves")},
           [](CommandContext& c) {
+            Vec3 sum;
+            double whole = 0;
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
               TopoDS_Shape s = o->shape;
@@ -192,17 +194,23 @@ void registerEverydayCommands(CommandRegistry& r) {
               Vec3 p = occ::toVec(g.CentreOfMass());
               c.addResult(geom::point(p));
               c.print("Area centroid = " + ptStr(p) + "  (area " + fmt(g.Mass(), 4) + ")");
+              sum = sum + p * g.Mass(), whole += g.Mass();
             }
+            if (c.objects(0).size() > 1) c.print("All together: centroid = " + ptStr(sum / whole) + "  (area " + fmt(whole, 4) + ")");
           }});
   add(r, {"VolumeCentroid", {}, "Mark the volume centroid of closed solids with a point", "Analyze", Persona::All,
           {objs("Closed solids or meshes", [](const Object& o) { return isSolid(o) || o.kind() == GeomKind::Mesh; })},
           [](CommandContext& c) {
+            Vec3 sum;
+            double whole = 0;
             for (auto id : c.objects(0)) {
               GProp_GProps g = geom::massProperties(c.doc().get(id)->shape, true);
               Vec3 p = occ::toVec(g.CentreOfMass());
               c.addResult(geom::point(p));
               c.print("Volume centroid = " + ptStr(p) + "  (volume " + fmt(g.Mass(), 4) + ")");
+              sum = sum + p * g.Mass(), whole += g.Mass();
             }
+            if (c.objects(0).size() > 1 && whole > 0) c.print("All together: centroid = " + ptStr(sum / whole) + "  (volume " + fmt(whole, 4) + ")");
           }});
   auto moments = [](CommandContext& c, bool volume) {
     for (auto id : c.objects(0)) {
