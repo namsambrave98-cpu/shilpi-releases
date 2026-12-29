@@ -14,6 +14,8 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
@@ -909,6 +911,7 @@ void registerModellingCommands(CommandRegistry& r) {
     InputSpec distance = num("Distance (negative: inwards)", "5");
     distance.alongFace = 0;
     distance.options = {OptionSpec::action("Points")};
+    face.options = {OptionSpec::toggle("Several", false, false)};
     // The distance typed, or how far one picked point is from another, square to the face.
     auto moved = [](CommandContext& c, const Object& o, const TopoDS_Shape& face) {
       const Answers a = c.a();
@@ -932,6 +935,43 @@ void registerModellingCommands(CommandRegistry& r) {
                   "Solids", Persona::Model, {face, distance}, [moved](CommandContext& c) {
                     ObjectId ref = c.object(0);
                     if (!isFaceRef(ref)) throw GeometryError("pick a face (click it, or type #object.fN)");
+                    if (c.objects(0).size() > 1) {   // each face along its own normal, by the same distance
+                      // A face is found again, after the ones before it have moved, by its middle and normal.
+                      auto middle = [](const TopoDS_Shape& f) {
+                        double u0, u1, v0, v1;
+                        BRepTools::UVBounds(TopoDS::Face(f), u0, u1, v0, v1);
+                        BRepGProp_Face at(TopoDS::Face(f));
+                        gp_Pnt p;
+                        gp_Vec n;
+                        at.Normal((u0 + u1) / 2, (v0 + v1) / 2, p, n);
+                        return std::pair{p, n.Magnitude() > 1e-12 ? n.Normalized() : n};
+                      };
+                      std::map<ObjectId, std::vector<std::pair<gp_Pnt, gp_Vec>>> faces;
+                      for (auto one : c.objects(0)) {
+                        if (!isFaceRef(one)) throw GeometryError("pick faces (click them, or type #object.fN)");
+                        faces[refObject(one)].push_back(middle(shapeOfRef(c.doc(), one)));
+                      }
+                      for (auto& [id, list] : faces) {
+                        Object o = *c.doc().get(id);
+                        for (auto& [p, n] : list) {
+                          TopoDS_Shape found;
+                          double best = 1e300;
+                          for (TopExp_Explorer f(o.shape, TopAbs_FACE); f.More(); f.Next()) {
+                            if (middle(f.Current()).second.Dot(n) < 0.999) continue;
+                            BRepExtrema_DistShapeShape d(BRepBuilderAPI_MakeVertex(p), f.Current());
+                            if (d.IsDone() && d.Value() < best) best = d.Value(), found = f.Current();
+                          }
+                          if (found.IsNull()) throw GeometryError("one of the faces was lost when another moved; move them one at a time");
+                          const Object before = o;
+                          const auto [shape, by] = moved(c, o, found);
+                          o.shape = shape;
+                          o.names = namesAfterMove(before, o.shape, found, by);
+                        }
+                        c.doc().replace(id, o);
+                        c.created.push_back(id);
+                      }
+                      return;
+                    }
                     ObjectId id = refObject(ref);
                     Object o = *c.doc().get(id);
                     const Object before = o;
@@ -946,6 +986,7 @@ void registerModellingCommands(CommandRegistry& r) {
       if (!a.has("0")) {
         InputSpec s = face;
         s.key = "0";
+        if (a.on("Several")) s.repeat = true, s.prompt = "Faces to move";
         return s;
       }
       if (a.on("Points")) {

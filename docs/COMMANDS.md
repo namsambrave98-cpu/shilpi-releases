@@ -171,7 +171,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Curve` | Crv | All | Control-point NURBS curve: Degree, AutoClose, PersistentClose, Close, Sharp, Undo |
 | `CurveBoolean` |  | All | Click the areas between crossing flat curves and their outlines are drawn; the curves stay unless DeleteInput says otherwise |
 | `CurveThroughPolyline` |  | All | Smooth curve through the corners of polylines |
-| `CurveThroughPt` |  | All | Smooth curve through point objects, in the order picked |
+| `CurveThroughPt` |  | All | Smooth curve through point objects, in the order picked; CurveType=ControlPoint takes them as control points (Degree) |
 | `CurveThroughSrfControlPt` |  | All | Interpolated curve through one row of a surface's control points |
 | `CutPlane` |  | Model | Flat surfaces through objects along a line, to cut with; 3Point for a tilted one, Level for one along the construction plane |
 | `CutVolume` |  | Model | The volume a closed solid shares with a box |
@@ -927,7 +927,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Untrim` |  | All | Remove the picked trim of a surface, or all of them (KeepTrimObjects, AllSimilar) |
 | `UntrimAll` |  | All | Remove every trim from every face of surfaces and polysurfaces (KeepTrimObjects) |
 | `UntrimBorder` |  | Model | Take away one trimmed border of a surface: a hole, or the outside |
-| `UntrimHoles` |  | Model | Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects |
+| `UntrimHoles` |  | Model | Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects, MaximumEdgeLength (0: any) |
 | `Unweld` |  | All | Make mesh edges sharper than an angle crisp, by giving each face its own vertices |
 | `UnweldEdge` |  | All | Make picked mesh edges crisp |
 | `UnweldVertex` |  | All | Give each face its own vertex at picked places |

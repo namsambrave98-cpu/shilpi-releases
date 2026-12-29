@@ -63,7 +63,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Spiral: Pitch and ReverseTwist work; Vertical, AroundCurve, Diameter, Flat and the start point are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Catenary: by sag, Length or ThroughPoint; Parameter and an axis direction are missing [Low] - core/src/modelling_commands.cpp
 - Points: nothing is made until Enter, and Esc loses them [Medium] - core/src/modelling_commands.cpp
-- CurveThroughPt and CurveThroughPolyline: DeleteInput and OutputLayer work; Degree, CurveType and Knots are missing; repeated points are passed over now [Medium] - core/src/everyday_commands.cpp
+- CurveThroughPt has CurveType and Degree now; Knots are missing, and CurveThroughPolyline has none of the three [Low] - core/src/everyday_commands.cpp
 - TweenCurves: Refit and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
 - AroundCurve on helices and spirals (winding along a curve) is missing [Low] - core/src/modelling_commands.cpp
 - Numbers go back to fixed defaults each run in the older commands; Circle offers none [Medium] - core/src/commands.cpp
@@ -193,7 +193,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - FitSrf: checked and trimmed now, DeleteInput and OutputLayer work; U and V degree and a report are missing [Low] - core/src/builtin_commands.cpp
 - InsertKnot, RemoveKnot, InsertControlPoint and RemoveControlPoint take many with Several; removing says how far the shape moved [Low] - core/src/nurbs_edit_commands.cpp
 - MoveUVN: typed distances and tangent directions only; no panel, Scale, symmetry or smoothing [Medium] - core/src/nurbs_edit_commands.cpp
-- Smooth: World or CPlane axes work; Object axes, free borders, factors outside 0 to 1 and picked points are missing [Medium] - core/src/nurbs_edit_commands.cpp
+- Smooth: World or CPlane axes work; Object axes, free borders and picked points are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge does not take surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - SoftEditSrf: separate U and V distance, FixEdges and a direction limit are missing [Medium] - core/src/curve_commands.cpp
 - JoinEdge asks for objects and a gap instead of two edges, and closes every gap up to that size [Medium] - core/src/nurbs_edit_commands.cpp
@@ -279,7 +279,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Ellipsoid: Diameter, Corner, FromFoci and a preview now; AroundCurve and typing its direction are missing [Low] - core/src/primitive_commands.cpp
 - Pyramid: Circumscribed, Edge, Star, Solid=No and a preview now; Vertical and AroundCurve are missing [Low] - core/src/primitive_commands.cpp
 - PushPull: a live preview while dragging or typing, and Direction by two points, work now; Extend mode, regions, curved faces and SetBasePoint are missing [Medium] - core/src/solid_edit_commands.cpp
-- MoveFace: Points and a preview now; several faces, ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
+- MoveFace: Points, Several and a preview now; ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
 - SplitFace: isocurves, a cut drawn on the face (Draw), Pull and curves lying on a side wall work now [Low] - core/src/builtin_commands.cpp
 - WireCut: Depth (closed curves), Line and keeping a picked piece work now; a second direction and AlongCurve are missing [Medium] - core/src/solid_edit_commands.cpp
 - MakeHole: BothSides, DeleteInput, Direction=CPlane or two Points and a preview now; a dragged depth is missing [Medium] - core/src/hole_commands.cpp
@@ -296,7 +296,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MoveEdge: a preview now; direction constraints and several edges are missing [Medium] - core/src/shaping_commands.cpp
 - FoldFace: a preview now; Symmetrical and picking the angle are missing [Medium] - core/src/shaping_commands.cpp
 - PlaceHole and RevolvedHole: Flip, Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
-- UntrimHoles: a picked edge takes one hole now; MaximumEdgeLength is missing [Medium] - core/src/hole_commands.cpp
 
 ### Low
 

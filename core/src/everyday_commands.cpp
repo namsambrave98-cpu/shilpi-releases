@@ -424,11 +424,21 @@ void registerEverydayCommands(CommandRegistry& r) {
           }});
 
   // ---------------------------------------------------------------- curves
-  add(r, {"CurveThroughPt", {}, "Smooth curve through point objects, in the order picked", "Curves", Persona::All,
-          {objs("Point objects, in order", isPointObject, 2), choice("Closed", {"No", "Yes"}, "No")},
-          [](CommandContext& c) {
-            c.addResult(geom::interpCurve(noRepeats(pointObjects(c, 0), c.doc().state().absoluteTolerance), c.text(1) == "Yes"));
-          }});
+  {
+    InputSpec through = objs("Point objects, in order", isPointObject, 2);
+    through.options = {OptionSpec::list("CurveType", {"Interpolated", "ControlPoint"}, "Interpolated"),
+                       OptionSpec::number("Degree", "3", false).as("Degree of a ControlPoint curve")};
+    add(r, {"CurveThroughPt", {}, "Smooth curve through point objects, in the order picked; CurveType=ControlPoint takes them as control points (Degree)",
+            "Curves", Persona::All, {through, choice("Closed", {"No", "Yes"}, "No")},
+            [](CommandContext& c) {
+              const auto pts = noRepeats(pointObjects(c, 0), c.doc().state().absoluteTolerance);
+              const bool closed = c.text(1) == "Yes";
+              if (c.a().opt("CurveType") == "ControlPoint")
+                c.addResult(geom::controlPointCurve(pts, std::clamp(int(c.a().num("Degree", 3)), 1, 11), closed));
+              else
+                c.addResult(geom::interpCurve(pts, closed));
+            }});
+  }
   add(r, {"CurveThroughPolyline", {}, "Smooth curve through the corners of polylines", "Curves", Persona::All,
           {objs("Polylines", isCurve)},
           [](CommandContext& c) {

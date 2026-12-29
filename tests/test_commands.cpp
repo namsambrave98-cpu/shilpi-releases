@@ -483,3 +483,30 @@ TEST_CASE("What gives the size of each object") {
   CHECK(said.find("volume 1000") != std::string::npos);
   CHECK(said.find("10") != std::string::npos);
 }
+
+TEST_CASE("Small holes only, a control-point curve through points, and several faces moved") {
+  Document d;
+  CommandSession::runLine(d, "Rectangle 0,0 50,50");
+  CommandSession::runLine(d, "Circle 15,15 3");
+  CommandSession::runLine(d, "Circle 35,35 8");
+  const auto s = CommandSession::runLine(d, "PlanarSrf #1 #2 #3 enter").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "UntrimHoles #" + std::to_string(s) + " MaximumEdgeLength=20 enter");
+  CHECK(geom::area(d.get(s)->shape) == doctest::Approx(2500 - 3.14159265358979 * 64).epsilon(1e-4));
+
+  Document e;
+  CommandSession::runLine(e, "Point 0,0");
+  CommandSession::runLine(e, "Point 10,10");
+  CommandSession::runLine(e, "Point 20,0");
+  e.clearSelection();
+  const auto c = CommandSession::runLine(e, "CurveThroughPt CurveType=ControlPoint Degree=2 #1 #2 #3 enter enter").at(0);
+  CHECK(geom::length(e.get(c)->shape) == doctest::Approx(22.956).epsilon(1e-4));   // the parabola, not through the middle point
+
+  Document f;
+  const auto box = CommandSession::runLine(f, "Box 0,0,0 10,10,0 10").at(0);
+  f.clearSelection();
+  const auto ref = "#" + std::to_string(box);
+  CommandSession::runLine(f, "MoveFace Several=Yes " + ref + ".f1 " + ref + ".f2 enter 5");
+  const BBox b = geom::boundingBox(f.get(box)->shape);
+  CHECK(b.size().x + b.size().y + b.size().z == doctest::Approx(40));
+}

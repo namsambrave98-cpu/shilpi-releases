@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- UntrimHoles can fill only small holes (MaximumEdgeLength); CurveThroughPt can take the points as control points; MoveFace can move several faces.
 - The Point snap takes shown control and edit points, and the places blocks were inserted.
 - The Circle, Ellipse, Rectangle and Polygon tools and menu entries list the ways to draw them; What gives each object's size.
 - CutPlane can go through three points, or lie level with the construction plane.
