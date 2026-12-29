@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Push Pull mode, closer to SketchUp: Ctrl works when held through the click; Move stretches a face, edge or corner;
+  Offset repeats on double-click; Rotate makes arrays; Ctrl draws rectangles and scales from the middle; the arrow
+  keys no longer turn the view while they lock a direction.
 - Rendered shows edges, black or in any colour and width, or each object's own. Smooth edges, seams, isocurves, mesh wires
   and naked (open) edges can each be shown or hidden, naked ones in a colour of their own, and round forms can have an
   outline. The controls are in the Display panel and under Options > Display modes, for every display mode.
