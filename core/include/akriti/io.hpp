@@ -37,7 +37,16 @@ struct ExportOptions {
 };
 
 // Pick the reader by extension. Adds to `doc` inside one undo step.
-ImportReport importFile(Document& doc, const std::string& path);
+struct SkpOptions {
+  bool joinFlatFaces = true;  // flat faces split by hidden or softened edges become one
+  bool joinTriangles = true;  // and flat faces split into triangles by lines SketchUp shows
+  bool looseLines = true;     // lines that bound no face
+  bool guides = true;
+  bool sectionPlanes = true;  // on their own layer, switched off
+  bool notes = true;          // text and dimensions
+  bool hidden = true;         // hidden things, kept hidden
+};
+ImportReport importFile(Document& doc, const std::string& path, const SkpOptions& skp = {});
 // Pick the writer by extension. Throws std::runtime_error on failure.
 void exportFile(const Document& doc, const std::string& path, const ExportOptions& opt = {});
 
@@ -54,7 +63,7 @@ using DrawingReader = std::function<bool(const std::string& path, draft::MemDb& 
 void setDrawingReader(DrawingReader reader);
 // The model space of a drawing as curves of the model, in mm, on layers of the same names.
 ImportReport importDrawing(Document& doc, const draft::MemDb& db);
-ImportReport importSkp(Document& doc, const std::string& path);
+ImportReport importSkp(Document& doc, const std::string& path, const SkpOptions& options = {});
 ImportReport importStep(Document& doc, const std::string& path);
 ImportReport importIges(Document& doc, const std::string& path);
 ImportReport import3dm(Document& doc, const std::string& path);
