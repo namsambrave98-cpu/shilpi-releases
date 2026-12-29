@@ -318,7 +318,7 @@ void creaseUnwelded(SubD& s, const Mesh& m) {
   auto same = [](const Vec3& a, const Vec3& b) { return (a - b).length() < 1e-7; };
   for (auto& e : n.edges)
     for (auto& [a, b] : apart)
-      if ((same(s.v[S(e[0])], a) && same(s.v[S(e[1])], b)) || (same(s.v[S(e[0])], b) && same(s.v[S(e[1])], a))) s.crease.insert({e[0], e[1]});
+      if ((same(s.v[S(e[0])], a) && same(s.v[S(e[1])], b)) || (same(s.v[S(e[0])], b) && same(s.v[S(e[1])], a))) s.crease[{e[0], e[1]}] = kSharp;
 }
 
 SubD anySubD(const Object& o, bool creases, bool corners, int faces) {
@@ -425,7 +425,7 @@ SubD softShape(const std::string& name, const Mesh& m, const Answers& a) {
     if (a.on("Cap"))
       for (auto& l : loops) {
         s = subd::filled(s, l);
-        for (size_t k = 0; k < l.size(); ++k) s.crease.insert(subd::key(l[k], l[(k + 1) % l.size()]));
+        for (size_t k = 0; k < l.size(); ++k) s.crease[subd::key(l[k], l[(k + 1) % l.size()])] = kSharp;
       }
     if (name == "SubDCone")
       for (size_t i = 0; i < s.v.size(); ++i)
@@ -807,7 +807,7 @@ void registerSubDCommands(CommandRegistry& r) {
                      for (int& k : f) k += off;
                      h.cage.f.push_back(f);
                    }
-                   for (auto [x, y] : two[0].cage.crease) h.cage.crease.insert({x + off, y + off});
+                   for (auto& [k, v] : two[0].cage.crease) h.cage.crease[{k.first + off, k.second + off}] = v;
                    for (int k : two[0].cage.corner) h.cage.corner.insert(k + off);
                    for (int& k : B) k += off;
                    h.cage.mirror.reset(), h.cage.around.reset(), h.cage.turns = 0;
@@ -831,7 +831,7 @@ void registerSubDCommands(CommandRegistry& r) {
                  for (auto* l : {&A, &B})
                    for (size_t k = 0; k + (ringA ? 0 : 1) < l->size(); ++k) {
                      const auto e = subd::key((*l)[k], (*l)[(k + 1) % l->size()]);
-                     if (a.on("Crease")) s.crease.insert(e);
+                     if (a.on("Crease")) s.crease[e] = kSharp;
                      else if (!ringA) s.crease.erase(e);
                    }
                  if (!ringA && !a.on("Crease"))   // what was a corner of a side is in the middle of one now
@@ -869,11 +869,13 @@ void registerSubDCommands(CommandRegistry& r) {
       if (h.mesh) throw GeometryError("creases are for SubD objects; Unweld makes a mesh look sharp");
       SubD s = h.cage;
       const Net n(s);
+      const double percent = on ? std::clamp(a.num("Sharpness", 100), 0.0, 100.0) : 0;
       for (int e : h.edges) {
         const subd::Key k{n.edges[S(e)][0], n.edges[S(e)][1]};
-        if (on) s.crease.insert(k);
+        if (percent >= 100) s.crease[k] = kSharp;
+        else if (percent > 0) s.crease[k] = percent / 100 * kSoftest;
         else s.crease.erase(k);
-        if (!on)
+        if (percent < 100)
           for (int v : {k.first, k.second}) s.corner.erase(v);
         else if (n.open(e) && a.on("Corners"))   // the ends of an open side become corners
           for (int v : {k.first, k.second})
@@ -885,6 +887,7 @@ void registerSubDCommands(CommandRegistry& r) {
   // On a mesh a crease is an edge that is not welded, so the faces either side are shaded apart.
   auto creaseBoth = [](CommandDef d, bool on) {
     d.run = [on, subd = d.run](CommandContext& c) {
+      const bool softly = on && c.a().num("Sharpness", 100) < 100;
       std::map<ObjectId, std::vector<int>> meshes;
       std::vector<ObjectId> others;
       for (auto ref : c.a().objects("a0")) {
@@ -902,6 +905,7 @@ void registerSubDCommands(CommandRegistry& r) {
         }
       }
       if (!meshes.empty() && !others.empty()) throw GeometryError("pick edges of SubD objects or of meshes, not both at once");
+      if (softly && !meshes.empty()) throw GeometryError("an edge of a mesh is sharp or smooth; soft creases are for SubD objects");
       for (auto& [id, edges] : meshes) {
         const auto m = mesh::of(c.doc().get(id)->shape);
         replaceMesh(c, id, on ? mesh::unweldEdges(*m, edges) : mesh::weldEdges(*m, edges));
@@ -917,7 +921,7 @@ void registerSubDCommands(CommandRegistry& r) {
     return d;
   };
   {
-    CommandDef sharp = change("Crease", "Make edges of a SubD or a mesh sharp", {edgesIn("Edges to make sharp")}, {Opt::toggle("Corners", true).as("Open corners too")}, creases(true));
+    CommandDef sharp = change("Crease", "Make edges of a SubD or a mesh sharp", {edgesIn("Edges to make sharp")}, {Opt::toggle("Corners", true).as("Open corners too"), Opt::number("Sharpness", "100", false).as("Per cent: 100 is a full crease, less is softer")}, creases(true));
     CommandDef smooth = change("RemoveCrease", "Make sharp edges of a SubD or a mesh smooth again", {edgesIn("Edges to make smooth")}, {}, creases(false));
     add(r, creaseBoth(std::move(sharp), true));
     add(r, creaseBoth(std::move(smooth), false));
@@ -927,7 +931,7 @@ void registerSubDCommands(CommandRegistry& r) {
         SubD s = h.cage;
         const Net n(s);
         for (int e : h.edges)
-          if (const subd::Key k{n.edges[S(e)][0], n.edges[S(e)][1]}; !s.crease.erase(k)) s.crease.insert(k);
+          if (const subd::Key k{n.edges[S(e)][0], n.edges[S(e)][1]}; !s.crease.erase(k)) s.crease[k] = kSharp;
         return s;
       }));
   add(r, change("Bevel", "Cut edges off by a strip of faces", {edgesIn("Edges to bevel"), num("Distance", "5")}, {n("Segments", 1)}, [](const Host& h, const Answers& a) {
@@ -998,7 +1002,7 @@ void registerSubDCommands(CommandRegistry& r) {
                      for (int& k : f) k += off;
                      h.cage.f.push_back(f);
                    }
-                   for (auto [p, q] : two[0].cage.crease) h.cage.crease.insert({p + off, q + off});
+                   for (auto& [k, v] : two[0].cage.crease) h.cage.crease[{k.first + off, k.second + off}] = v;
                    for (int k : two[0].cage.corner) h.cage.corner.insert(k + off);
                    for (int& k : y) k += off;
                    h.cage.mirror.reset(), h.cage.around.reset(), h.cage.turns = 0;

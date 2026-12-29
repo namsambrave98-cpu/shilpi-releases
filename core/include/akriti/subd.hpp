@@ -27,10 +27,26 @@ namespace ak {
 struct Object;
 struct Mesh;
 
+// How sharp each creased edge is, by its two points, lower number first. kSharp is a full crease;
+// a soft one is above 0 and at most 4, the scale Rhino's 0 to 100 % goes on: the edge is held sharp
+// for that many steps of subdivision and is smooth from then on.
+using Creases = std::map<std::pair<int, int>, double>;
+inline constexpr double kSharp = 5, kSoftest = 4;
+// 0 for a smooth edge.
+inline double sharpness(const Creases& c, const std::pair<int, int>& k) {
+  const auto it = c.find(k);
+  return it == c.end() ? 0 : it->second;
+}
+// Puts an edge's sharpness in; of two that fall on one edge the sharper stays.
+inline void sharpen(Creases& c, const std::pair<int, int>& k, double s) {
+  auto [it, fresh] = c.try_emplace(k, s);
+  if (!fresh && it->second < s) it->second = s;
+}
+
 struct SubD {
   std::vector<Vec3> v;
   std::vector<std::vector<int>> f;            // three corners or more, counter-clockwise from outside
-  std::set<std::pair<int, int>> crease;       // sharp edges, lower number first; open edges always are
+  Creases crease;                             // sharp and soft edges; open edges are always sharp
   std::set<int> corner;                       // points the surface goes to with a sharp corner
   std::optional<Plane> mirror;                // Reflect: both sides of this plane stay alike
   std::optional<Plane> around;                // Radiate: the same `turns` times round this plane's normal

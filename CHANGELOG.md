@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: soft creases on SubD objects: `Crease` has **Sharpness** (100 is a full crease, less is softer). A `.3dm` with
+  soft creases is written as a Rhino 8 file, so older Rhino cannot open it.
 - Added: `Loft`, `Sweep1`, `Sweep2` and `NetworkSrf` have **Match** (Tangency or Curvature): where a curve picked is the
   edge of a surface, the new surface blends into that surface.
 - Added: display quality for curved surfaces: **Jagged**, **Normal**, **Smooth** or your own numbers, for the whole file

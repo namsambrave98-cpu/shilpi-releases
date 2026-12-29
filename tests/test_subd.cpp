@@ -88,7 +88,7 @@ TEST_CASE("The surface of a SubD is closed, smooth and where subdividing leads t
   }
   SUBCASE("creased all over it is the cube itself") {
     SubD c = cube(100);
-    for (auto& e : subd::Net(c).edges) c.crease.insert({e[0], e[1]});
+    for (auto& e : subd::Net(c).edges) c.crease[{e[0], e[1]}] = kSharp;
     CHECK(geom::volume(subd::form(c)->shape) == doctest::Approx(1e6).epsilon(1e-6));
   }
   SUBCASE("regular parts are single cubic patches, exactly") {
@@ -481,6 +481,50 @@ TEST_CASE("SubD objects go through a Rhino file with their cages") {
     CHECK(o->subd->cage.corner.size() == (o->subd->cage.f.size() == 6 ? 4 : 8));
   }
   CHECK(geom::volume(d.get(d.objectIds()[0])->shape) + geom::volume(d.get(d.objectIds()[1])->shape) == doctest::Approx(1e6).epsilon(1e-5));
+}
+
+TEST_CASE("A crease can be partly sharp, and files keep how sharp") {
+  Bench b;
+  const auto x = b.run("SubDBox 0,0,0 100,100,0 100 Crease=No XFaces=2 YFaces=2 ZFaces=2");
+  auto volume = [&] { return geom::volume(b.doc.get(x)->shape); };
+  const double smooth = volume();
+  std::vector<double> at;
+  for (const char* p : {"25", "50", "80"}) {
+    b.run("Crease " + id(x) + " enter Sharpness=" + p + " enter");
+    at.push_back(volume());
+    CHECK(misfit(b.cage(x)) < 0.5);
+  }
+  CHECK(smooth < at[0]);
+  CHECK(at[0] < at[1]);
+  CHECK(at[1] < at[2]);
+  CHECK(subd::describe(b.cage(x)).find("soft crease") != std::string::npos);
+  CHECK(sharpness(b.cage(x).crease, b.cage(x).crease.begin()->first) == doctest::Approx(3.2));
+  b.run("Crease " + id(x) + " enter Sharpness=100 enter");
+  CHECK(volume() > at[2]);
+  CHECK(volume() == doctest::Approx(1e6).epsilon(1e-5));
+  b.run("RemoveCrease " + id(x) + " enter");
+  CHECK(volume() == doctest::Approx(smooth));
+  // Some edges only, so soft and smooth meet at points.
+  b.run("Crease " + id(x) + ".e1 " + id(x) + ".e2 " + id(x) + ".e3 enter Sharpness=40 enter");
+  CHECK(b.cage(x).crease.size() == 3);
+  CHECK(misfit(b.cage(x)) < 0.5);
+  const auto kept = b.cage(x).crease;
+  if (io::has3dmSupport()) {
+    const std::string f = tempFile("soft.3dm");
+    io::export3dm(b.doc, f, {});
+    Document d;
+    io::import3dm(d, f);
+    REQUIRE(d.objectCount() == 1);
+    const auto got = d.get(d.objectIds()[0])->subd->cage.crease;
+    REQUIRE(got.size() == kept.size());
+    for (auto& [k, h] : got) CHECK(h == doctest::Approx(1.6));
+  }
+  const std::string f = tempFile("soft.akr");
+  io::saveAkr(b.doc, f);
+  Document d;
+  io::loadAkr(d, f);
+  REQUIRE(d.objectCount() == 1);
+  CHECK(d.get(d.objectIds()[0])->subd->cage.crease == kept);
 }
 
 TEST_CASE("Rows of edges and faces of SubD objects are picked, and edges melt away") {
