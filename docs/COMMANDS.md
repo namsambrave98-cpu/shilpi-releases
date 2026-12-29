@@ -47,7 +47,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ArrayHolePolar` |  | Model | Copy a hole round a centre point |
 | `ArrayLinear` |  | All | Copies spaced along a line |
 | `ArrayPolar` | PolarArray | All | Copies turned around a centre or an axis |
-| `ArraySrf` |  | All | Copies of objects in rows and columns over a surface, following its normal |
+| `ArraySrf` |  | All | Copies of objects in rows and columns over a surface or one face of a solid, following its normal |
 | `Arrowhead` | Arrowheads | All | Arrowheads at the ends of curves |
 | `AssignBlankTexture` |  | All | Give objects a new empty picture as texture, to paint on in another program |
 | `AssignMaterialToFaces` |  | All | Give single faces of a part their own material |

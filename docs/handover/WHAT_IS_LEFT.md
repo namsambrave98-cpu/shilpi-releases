@@ -218,7 +218,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Flow: Copy, Stretch, Rigid, Reverse, Line, Up and a preview now; Local, TargetSurface and PreserveStructure are missing [Medium] - core/src/review_commands.cpp; core/src/flow.cpp
 - FlowAlongSrf: the corner clicked on the base goes to the corner clicked on the target; Rigid, the turning options, a drawn flat base, ConstrainNormal and a preview work; AutoAdjust and PreserveStructure are missing [Low] - core/src/review_commands.cpp
 - Taper: Flat and Infinite work now; no preview, Rigid or PreserveStructure, and still a fixed list of questions [Medium] - core/src/builtin_commands.cpp
-- ArraySrf: a preview now; the up direction, Mode=Isocurve and changing the numbers before accepting are missing; first face of a polysurface only [Medium] - core/src/builtin_commands.cpp
+- ArraySrf: a preview now; the up direction, Mode=Isocurve and changing the numbers before accepting are missing; a face of a polysurface can be picked now [Medium] - core/src/builtin_commands.cpp
 - Smooth: meshes, SubD, a preview and World or CPlane axes now; picked points only and Cage are missing [Medium] - core/src/nurbs_edit_commands.cpp
 
 ### Medium

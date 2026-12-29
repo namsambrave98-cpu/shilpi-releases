@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- ArraySrf can spread copies over any one face of a solid or polysurface.
 - MeshBox and SubDBox can make a cube (Cube).
 - InsertEdge puts a row in for each edge picked; PlaceHole can mirror the curve (Flip).
 - Rib can make ribs from several curves in one run.

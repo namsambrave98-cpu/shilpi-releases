@@ -2585,8 +2585,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 addBeside(c, src, srf::fitSrf(src.shape, d, t), "fit");
               }
             }});
-    add(r, {"ArraySrf", {}, "Copies of objects in rows and columns over a surface, following its normal", "Surfaces",
-            Persona::All, {objs("Objects to array"), pt("Base point"), srfIn("Surface", false), num("Number in U", "4"),
+    InputSpec over = srfIn("Surface, or one face", false);
+    over.acceptFaces = true;
+    add(r, {"ArraySrf", {}, "Copies of objects in rows and columns over a surface or one face of a solid, following its normal", "Surfaces",
+            Persona::All, {objs("Objects to array"), pt("Base point"), over, num("Number in U", "4"),
              num("Number in V", "3")},
             [](CommandContext& c) {
               Plane cp = c.cplane();
