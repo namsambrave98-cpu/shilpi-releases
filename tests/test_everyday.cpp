@@ -1,4 +1,5 @@
 // Everyday commands: measuring, extra solids, curves through points, curve pieces, Shear.
+#include <TopExp_Explorer.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 
@@ -135,4 +136,26 @@ TEST_CASE("Copy onto an object's layer, keep the whole curve, regions as surface
   const ObjectId bent = run("Polyline 40,0 45,5 50,0 enter").at(0);
   run("Smooth #" + std::to_string(bent) + " enter Axes=CPlane 1 1");
   CHECK(geom::boundingBox(d.get(bent)->shape).max.z == doctest::Approx(0));
+}
+
+TEST_CASE("SimplifyCrv joins pieces that carry straight on; OffsetMultiple takes several curves") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  auto edges = [&](ObjectId id) {
+    int n = 0;
+    for (TopExp_Explorer e(d.get(id)->shape, TopAbs_EDGE); e.More(); e.Next()) ++n;
+    return n;
+  };
+  const ObjectId line = run("Polyline 0,0 5,0 10,0 10,10 enter").at(0);
+  CHECK(edges(line) == 3);
+  run("SimplifyCrv #" + std::to_string(line) + " enter 0.001");
+  CHECK(edges(line) == 2);
+  CHECK(geom::length(d.get(line)->shape) == doctest::Approx(20));
+  const ObjectId a = run("Line 0,20 10,20").at(0), b = run("Line 0,40 10,40").at(0);
+  CHECK(run("OffsetMultiple #" + std::to_string(a) + " #" + std::to_string(b) + " enter 2 3").size() == 6);
+  d.clearSelection();
+  CHECK(run("OffsetMultiple #" + std::to_string(a) + " 2 2").size() == 2);
 }

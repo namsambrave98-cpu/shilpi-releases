@@ -2369,7 +2369,12 @@ TopoDS_Shape untrimAll(const TopoDS_Shape& s) {
   int n = 0;
   for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next(), ++n) b.Add(c, untrim(f.Current()));
   require(n > 0, "pick surfaces or polysurfaces");
-  return n == 1 ? untrim(TopExp_Explorer(s, TopAbs_FACE).Current()) : TopoDS_Shape(c);
+  if (n == 1) return untrim(TopExp_Explorer(s, TopAbs_FACE).Current());
+  // Faces that still meet are joined again.
+  BRepBuilderAPI_Sewing sew(1e-6);
+  for (TopExp_Explorer f(c, TopAbs_FACE); f.More(); f.Next()) sew.Add(f.Current());
+  sew.Perform();
+  return sew.SewedShape().IsNull() ? TopoDS_Shape(c) : sew.SewedShape();
 }
 
 TopoDS_Shape rebuildUV(const TopoDS_Shape& s, int uCount, int vCount, int degree) {

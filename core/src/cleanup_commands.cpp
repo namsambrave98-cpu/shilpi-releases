@@ -2,6 +2,8 @@
 // curve clean-up (SimplifyCrv, Fair, RebuildCrvNonUniform, ReducePolyline,
 // MakeUniform, ConvertToBeziers, OffsetMultiple) and flat curve booleans
 // (PlanarUnion, PlanarDifference, PlanarIntersection).
+#include <optional>
+#include <algorithm>
 #include <akriti/commands.hpp>
 #include <akriti/layers.hpp>
 #include <akriti/modelling.hpp>
@@ -57,6 +59,52 @@ std::vector<TopoDS_Edge> edgesInOrder(const TopoDS_Shape& s) {
     for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) out.push_back(TopoDS::Edge(e.Current()));
   }
   return out;
+}
+
+// Joins each run of lines that carry straight on, and of arcs of one circle, into a single piece. Returns how many went.
+int mergeNeighbours(std::vector<TopoDS_Edge>& edges, double tolerance) {
+  auto along = [](const TopoDS_Edge& e) {   // points in the direction of travel
+    BRepAdaptor_Curve c(e);
+    std::vector<Vec3> p;
+    for (int i = 0; i <= 32; ++i) p.push_back(occ::toVec(c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 32)));
+    if (e.Orientation() == TopAbs_REVERSED) std::reverse(p.begin(), p.end());
+    return p;
+  };
+  auto one = [&](const TopoDS_Edge& a, const TopoDS_Edge& b) -> std::optional<TopoDS_Edge> {
+    const GeomAbs_CurveType kind = BRepAdaptor_Curve(a).GetType();
+    if (kind != BRepAdaptor_Curve(b).GetType() || (kind != GeomAbs_Line && kind != GeomAbs_Circle)) return std::nullopt;
+    const std::vector<Vec3> first = along(a), second = along(b);
+    const Vec3 from = first.front(), joint = first.back(), to = second.back();
+    if ((joint - second.front()).length() > tolerance || (to - from).length() <= tolerance) return std::nullopt;
+    std::vector<Vec3> all = first;
+    all.insert(all.end(), second.begin(), second.end());
+    if (kind == GeomAbs_Line) {
+      const Vec3 way = (to - from).normalized();
+      if ((joint - from).dot(way) <= 0 || (to - joint).dot(way) <= 0) return std::nullopt;   // doubles back
+      for (const Vec3& p : all)
+        if ((p - from - way * (p - from).dot(way)).length() > tolerance) return std::nullopt;
+      return BRepBuilderAPI_MakeEdge(occ::P(from), occ::P(to)).Edge();
+    }
+    GC_MakeArcOfCircle arc(occ::P(from), occ::P(joint), occ::P(to));
+    if (!arc.IsDone()) return std::nullopt;
+    const TopoDS_Edge made = BRepBuilderAPI_MakeEdge(Handle(Geom_TrimmedCurve)(arc.Value())).Edge();
+    const TopoDS_Shape as = made;
+    for (const Vec3& p : all)
+      if ((geom::closestPoint(as, p) - p).length() > tolerance) return std::nullopt;
+    return made;
+  };
+  int gone = 0;
+  std::vector<TopoDS_Edge> out;
+  for (const TopoDS_Edge& e : edges) {
+    if (!out.empty())
+      if (const auto both = one(out.back(), e)) {
+        out.back() = *both, ++gone;
+        continue;
+      }
+    out.push_back(e);
+  }
+  edges = std::move(out);
+  return gone;
 }
 
 TopoDS_Shape joinEdges(const std::vector<TopoDS_Edge>& es) {
@@ -285,7 +333,7 @@ void registerCleanupCommands(CommandRegistry& r) {
           "Curves", Persona::All, {objs("Curves", isCurve), num("Tolerance", "0.001")},
           [](CommandContext& c) {
             double tol = c.number(1);
-            int lines = 0, arcs = 0;
+            int lines = 0, arcs = 0, merged = 0;
             for (auto id : c.objects(0)) {
               std::vector<TopoDS_Edge> out;
               for (auto& e : edgesInOrder(c.doc().get(id)->shape)) {
@@ -316,10 +364,12 @@ void registerCleanupCommands(CommandRegistry& r) {
                 }
                 out.push_back(e);
               }
+              merged += mergeNeighbours(out, tol);
               c.doc().replaceShape(id, joinEdges(out), {});
               c.created.push_back(id);
             }
             c.resultMessage = std::to_string(lines) + " pieces made straight lines, " + std::to_string(arcs) + " made arcs";
+            if (merged) c.resultMessage += ", " + std::to_string(merged) + " joined to the piece before";
           }});
   add(r, {"Fair", {}, "Smooth out wiggles in curves while staying within a tolerance", "Curves", Persona::All,
           {objs("Curves", isCurve), num("Tolerance", "0.01")},
@@ -449,12 +499,14 @@ void registerCleanupCommands(CommandRegistry& r) {
               c.print("#" + std::to_string(id) + ": " + std::to_string(before) + " points down to " + std::to_string(out.size()));
             }
           }});
-  add(r, {"OffsetMultiple", {}, "Several offsets of a flat curve, evenly spaced", "Curves", Persona::All,
-          {obj1("Curve to offset", isCurve), num("Distance between copies (negative: other side)", "2"),
+  add(r, {"OffsetMultiple", {}, "Several offsets of flat curves, evenly spaced", "Curves", Persona::All,
+          {objs("Curves to offset", isCurve), num("Distance between copies (negative: other side)", "2"),
            num("Number of copies", "3")},
           [](CommandContext& c) {
-            auto s = c.doc().get(c.object(0))->shape;
-            for (int i = 1; i <= c.integer(2); ++i) c.addResult(geom::offsetCurve(s, c.number(1) * i, c.cplane()));
+            for (auto id : c.objects(0)) {
+              const TopoDS_Shape s = c.doc().get(id)->shape;
+              for (int i = 1; i <= c.integer(2); ++i) c.addResult(geom::offsetCurve(s, c.number(1) * i, c.cplane()));
+            }
           }});
 
   // ---------------------------------------------------------------- flat curve booleans
