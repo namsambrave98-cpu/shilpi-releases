@@ -659,6 +659,13 @@ void registerBuiltinCommands(CommandRegistry& r) {
         if (!a.has("d1")) return point("Start of the direction", "d1");
         if (!a.has("d2")) return point("End of the direction", "d2");
       }
+      if (a.on("ToBoundary")) {
+        if (a.has("bound")) return std::nullopt;
+        auto s = objs("Surface to extrude to", hasFaces, 1, false);
+        s.key = "bound", s.fresh = true;
+        s.options = {OptionSpec::toggle("Solid", true), OptionSpec::toggle("DeleteInput", false)};
+        return s;
+      }
       if (a.on("SetBasePoint") && !a.has("base")) return point("Base point the distance is measured from", "base");
       auto s = pt("Extrusion distance");
       s.key = "distance", s.orNumber = true, s.defaultValue = "10";
@@ -668,6 +675,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       s.options = {OptionSpec::toggle("Solid", true), OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false)};
       if (!a.on("Direction")) s.options.push_back(OptionSpec::action("Direction"));
       if (!a.on("SetBasePoint")) s.options.push_back(OptionSpec::action("SetBasePoint"));
+      s.options.push_back(OptionSpec::action("ToBoundary"));
       return s;
     };
     auto make = [base, way](CommandContext& c) {
@@ -682,8 +690,18 @@ void registerBuiltinCommands(CommandRegistry& r) {
       }
       const Vec3 first = given ? *given : way(c.doc(), ids, up);
       const Vec3 origin = a.has("base") ? a.point("base") : base(c.doc(), ids);
-      const double distance = a.isNumber("distance") ? a.number("distance") : (a.point("distance") - origin).dot(first);
       const bool solid = a.opt("Solid") != "No", both = a.on("BothSides");
+      if (a.has("bound")) {
+        const TopoDS_Shape bound = shapeOfRef(c.doc(), a.objects("bound").at(0));
+        std::vector<NamedShape> met;
+        for (auto id : ids) {
+          const TopoDS_Shape out = srf::extrudeToBoundary(named(c.doc(), id).shape,
+                                                          given ? *given : srf::extrudeDirection(shapeOfRef(c.doc(), id), up), bound, solid);
+          met.push_back({out, nameFresh(out, nextTag("extrude"))});
+        }
+        return met;
+      }
+      const double distance = a.isNumber("distance") ? a.number("distance") : (a.point("distance") - origin).dot(first);
       // Both sides: the profile starts a distance behind where it was drawn.
       auto extruded = [&](const NamedShape& p, const Vec3& n, bool cap) {
         return geom::extrude(both ? geom::move(p, n * -distance) : p, n * (both ? 2 * distance : distance), cap);
@@ -716,7 +734,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
           if (c.doc().get(id)) c.doc().remove(id);  // a picked edge or face is left alone
     };
     d.preview = [make](CommandContext& c, CommandPreview& out) {
-      if (c.a().has("distance"))
+      if (c.a().has("distance") || c.a().has("bound"))
         for (auto& shape : make(c)) out.shapes.push_back(shape.shape);
     };
     add(r, std::move(d));
@@ -1474,6 +1492,13 @@ void registerBuiltinCommands(CommandRegistry& r) {
           if (!a.has("d1")) return point("Start of the direction", "d1");
           if (!a.has("d2")) return point("End of the direction", "d2");
         }
+        if (a.on("ToBoundary")) {
+          if (a.has("bound")) return std::nullopt;
+          InputSpec s = objs("Surface to extrude to", hasFaces, 1, false);
+          s.key = "bound", s.fresh = true;
+          s.options = {OptionSpec::toggle("DeleteInput", false)};
+          return s;
+        }
         if (a.on("SetBasePoint") && !a.has("base")) return point("Base point the distance is measured from", "base");
         // Shown by a drag along the way from the middle of the surfaces (or the base point), or typed.
         BBox b;
@@ -1487,6 +1512,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                      OptionSpec::toggle("Solid", true, false)};
         if (!a.on("Direction")) s.options.push_back(OptionSpec::action("Direction"));
         if (!a.on("SetBasePoint")) s.options.push_back(OptionSpec::action("SetBasePoint"));
+        s.options.push_back(OptionSpec::action("ToBoundary"));
         return s;
       };
       auto make = [fresh](CommandContext& c) {
@@ -1496,6 +1522,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
           const Vec3 v = a.point("d2") - a.point("d1");
           if (v.length() < 1e-9) throw GeometryError("the direction needs two different points");
           n = v.normalized();
+        }
+        if (a.has("bound")) {
+          std::vector<NamedShape> met;
+          const TopoDS_Shape bound = shapeOfRef(c.doc(), a.objects("bound").at(0));
+          for (auto id : a.objects("obj")) met.push_back(fresh(srf::extrudeToBoundary(shapeOfRef(c.doc(), id), n, bound, true), "extrudesrf"));
+          return met;
         }
         double h = 0;
         if (a.isNumber("distance")) h = a.number("distance");

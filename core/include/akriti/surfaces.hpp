@@ -37,6 +37,9 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& curvesAndPoints, int spans =
 TopoDS_Shape srfPt(const std::vector<Vec3>& corners);
 // Extrude surfaces into solids (or open polysurfaces when the surface is open on its own).
 TopoDS_Shape extrudeSrf(const TopoDS_Shape& surface, const Vec3& direction);
+// The profile (curve or surface) extruded until it meets the boundary surface; `cap` closes what closed
+// curves make into a solid. The direction is turned round when the boundary is the other way.
+TopoDS_Shape extrudeToBoundary(const TopoDS_Shape& profile, const Vec3& direction, const TopoDS_Shape& boundary, bool cap);
 // With cap a closed curve gives a solid; the apex must then lie outside the curve's plane.
 TopoDS_Shape extrudeCrvToPoint(const TopoDS_Shape& curve, const Vec3& apex, bool cap = true);
 // The way a curve is extruded, as a unit vector: square to its own plane when it is flat, on the side the

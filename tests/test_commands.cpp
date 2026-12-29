@@ -510,3 +510,21 @@ TEST_CASE("Small holes only, a control-point curve through points, and several f
   const BBox b = geom::boundingBox(f.get(box)->shape);
   CHECK(b.size().x + b.size().y + b.size().z == doctest::Approx(40));
 }
+
+TEST_CASE("ExtrudeCrv and ExtrudeSrf up to a surface") {
+  Document d;
+  const auto ring = CommandSession::runLine(d, "Circle 0,0 5").at(0);
+  // A plane standing 20 above, tilted from 20 to 30 across the circle.
+  const auto roof = CommandSession::runLine(d, "SrfPt -10,-10,20 10,-10,30 10,10,30 -10,10,20 enter").at(0);
+  d.clearSelection();
+  const auto tube = CommandSession::runLine(d, "ExtrudeCrv #" + std::to_string(ring) + " enter ToBoundary #" + std::to_string(roof)).at(0);
+  CHECK(geom::volume(d.get(tube)->shape) == doctest::Approx(3.14159265358979 * 25 * 25).epsilon(1e-4));
+  d.clearSelection();
+  const auto walls = CommandSession::runLine(d, "ExtrudeCrv #" + std::to_string(ring) + " enter ToBoundary Solid=No #" + std::to_string(roof)).at(0);
+  CHECK(geom::area(d.get(walls)->shape) == doctest::Approx(2 * 3.14159265358979 * 5 * 25).epsilon(1e-4));
+  d.clearSelection();
+  const auto disc = CommandSession::runLine(d, "PlanarSrf #" + std::to_string(ring) + " enter").at(0);
+  d.clearSelection();
+  const auto block = CommandSession::runLine(d, "ExtrudeSrf #" + std::to_string(disc) + " enter ToBoundary #" + std::to_string(roof)).at(0);
+  CHECK(geom::volume(d.get(block)->shape) == doctest::Approx(3.14159265358979 * 25 * 25).epsilon(1e-4));
+}

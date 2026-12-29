@@ -131,7 +131,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Sweep2: preview, MaintainHeight and tangency or curvature to surface-edge rails (Match) work now, and it says how far section ends were moved; closed sweep, slash lines, preserve ends, points, seam and chain edges are missing [Medium] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
 - NetworkSrf: tangency or curvature to surface edges exists now (Match); tolerances, manual sorting and a preview are missing [Medium] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
 - Patch: a starting surface, samples along the curves, meshes and tangency to picked surface edges work now; Stiffness and separate U and V are missing [Medium] - core/src/surfaces.cpp
-- ExtrudeCrv: Direction and SetBasePoint work now; ToBoundary and SplitAtTangents are missing [Medium] - core/src/builtin_commands.cpp
+- ExtrudeCrv: Direction, SetBasePoint and ToBoundary work now; SplitAtTangents is missing [Low] - core/src/builtin_commands.cpp
 - ExtrudeCrvTapered and ExtrudeSrfTapered: the distance can be dragged with a preview, open curves and FlipAngle work; corner styles are missing [Medium] - core/src/builtin_commands.cpp
 - RailRevolve: Enter for the axis and a preview now; ScaleHeight is missing [Medium] - core/src/builtin_commands.cpp
 - Revolve: Enter at the end of the axis and StartAngle work now; Deformable is missing [Low] - core/src/builtin_commands.cpp
@@ -145,7 +145,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - The file's tolerance is used by Loft and Sweep1 now; Sweep2, NetworkSrf and Patch still have fixed figures [Medium] - core/src/surfaces.cpp
 - EdgeSrf: curves must meet within 0.1 % of the first one's size, and everything becomes degree 3 [Medium] - core/src/surfaces.cpp
 - Plane: AroundCurve and EdgeMidpoint work; Deformable is missing [Low] - core/src/primitive_commands.cpp
-- ExtrudeSrf: shown while dragging, Direction, Solid=No and SetBasePoint work; ToBoundary is missing [Low] - core/src/builtin_commands.cpp
 - ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput works and the result is shown while the point is picked [Low] - core/src/builtin_commands.cpp
 - DevLoft: a preview now; ruling density, added rulings and untwist are missing [Medium] - core/src/surfaces.cpp
 - Fin: a preview now; heights at several places, Tangent direction and SetBasePoint are missing [Medium] - core/src/surfaces.cpp
