@@ -132,3 +132,31 @@ TEST_CASE("ArrayHole turns its rows by an angle") {
   CHECK(!solidAt(d, p, {10, 50, 5}));
   CHECK(solidAt(d, p, {50, 10, 5}));
 }
+
+TEST_CASE("UntrimHoles can take one hole, picked by its edge") {
+  Document d;
+  run(d, "Rectangle 0,0 50,50");
+  run(d, "Circle 15,15 5");
+  run(d, "Circle 35,35 5");
+  auto s = run(d, "PlanarSrf #1 #2 #3 enter")[0];
+  run(d, "UntrimHoles " + rim(d, s, {15, 15, 0}) + " enter");
+  GProp_GProps g;
+  BRepGProp::SurfaceProperties(d.get(s)->shape, g);
+  CHECK(g.Mass() == doctest::Approx(2500 - kPi * 25).epsilon(1e-4));
+}
+
+TEST_CASE("ProjectToCPlane leaves a block as flat loose lines") {
+  Document d;
+  run(d, "Line 0,0,5 10,0,5");
+  run(d, "Line 10,0,5 10,10,8");
+  d.clearSelection();
+  auto made = run(d, "Block #1 #2 enter 0,0,0 part");
+  REQUIRE(made.size() == 1);
+  REQUIRE(d.get(made[0])->block);
+  d.clearSelection();
+  run(d, "ProjectToCPlane #" + std::to_string(made[0]) + " enter Yes");
+  const auto o = d.get(made[0]);
+  REQUIRE(o);
+  CHECK(!o->block);
+  CHECK(geom::boundingBox(o->shape).max.z == doctest::Approx(0).epsilon(1e-6));
+}

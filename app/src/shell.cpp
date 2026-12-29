@@ -1007,6 +1007,8 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
         for (auto& g : fs)
           if (g.flag != f.flag) alone = alone && !(selFilter_.*(g.flag));
         for (auto& g : fs) selFilter_.*(g.flag) = alone || g.flag == f.flag;
+        // The kinds that have no button here (they are in the Filter button's own list) go along.
+        selFilter_.hatches = selFilter_.blocks = selFilter_.subds = selFilter_.clouds = selFilter_.lights = alone;
         changed = true;
       }
       ImGui::SameLine(0, 4 * u);

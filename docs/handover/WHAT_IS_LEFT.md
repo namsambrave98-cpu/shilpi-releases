@@ -234,7 +234,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Scale1D by 0 on a solid or polysurface is refused; Rhino flattens it [Medium] - core/src/xform.cpp
 - OrientOnSrf: Scale=Prompt and Rotation=Prompt are missing; Rigid=No is likely slow, as in Splop [Medium] - core/src/transform_commands.cpp
 - OrientCrvToEdge: goes by the clicked end now; a curve already on the edge should keep its own angle [Medium] - core/src/transform_commands.cpp
-- ProjectToCPlane turns a solid or polysurface into its edges only, and has no branch for blocks [Medium] - core/src/transform_commands.cpp
+- ProjectToCPlane turns a solid, polysurface or block into its edges only [Medium] - core/src/transform_commands.cpp
 - ArrayCrv: starts at the clicked end now; with Basepoint the first copy is turned too (compare with Rhino) [Medium] - core/src/array_commands.cpp
 - ArrayHole: directions are fixed to the construction plane [Medium] - core/src/hole_commands.cpp
 - Stretch: Rigid works; Length is missing; parts beside the cut lines can go slightly out of shape, as no knot is placed there [Medium] - core/src/transform_commands.cpp
@@ -267,7 +267,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Angle tolerance is missing [Medium] - core/include/akriti/document.hpp
 - Units: only mm, cm, m, inch and foot; no custom unit and no way to show fractions or feet and inches in 3D [Medium] - core/include/akriti/types.hpp
 - Edges cannot be picked with a box, nor curve segments or one object of a group with Ctrl+Shift+click; no double-click for chains, loops or point rows [Medium] - app/src/app.cpp, app/src/cursor_aids.cpp
-- The selection filter lacks blocks, hatches, lights, SubD, point clouds and control points, does not hold for SelAll, and F5 only switches it [Medium] - app/src/select_tools.cpp
+- The selection filter has no control points and F5 only switches it [Medium] - app/src/select_tools.cpp
 - Record History cannot be on for one command only, has no child locking or warning, and copies made by paste or gumball lose it [Medium] - core/src/history.cpp
 
 ### Low
@@ -300,7 +300,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MoveEdge: a preview now; direction constraints and several edges are missing [Medium] - core/src/shaping_commands.cpp
 - FoldFace: a preview now; Symmetrical and picking the angle are missing [Medium] - core/src/shaping_commands.cpp
 - PlaceHole and RevolvedHole: Flip, Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
-- UntrimHoles: picking single holes, MaximumEdgeLength and KeepTrimObjects are missing [Medium] - core/src/hole_commands.cpp
+- UntrimHoles: a picked edge takes one hole now; MaximumEdgeLength is missing [Medium] - core/src/hole_commands.cpp
 
 ### Low
 

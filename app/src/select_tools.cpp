@@ -5,6 +5,7 @@
 #include "scenes_panel.hpp"
 #include "settings.hpp"
 
+#include <akriti/hatching.hpp>
 #include <akriti/tessellate.hpp>
 
 #include <algorithm>
@@ -35,8 +36,13 @@ bool App::selectable(const Object& o) const {
   }
   const SelectionFilter& f = selFilter_;
   if (!f.on) return true;
+  if (hatching::isHatch(o)) return f.hatches;
   if (o.annotation) return f.annotations;
+  if (o.subd) return f.subds;
+  if (o.kind() == GeomKind::Point && o.shape.ShapeType() == TopAbs_COMPOUND) return f.clouds;
   switch (o.kind()) {
+    case GeomKind::Block: return f.blocks;
+    case GeomKind::Light: return f.lights;
     case GeomKind::Point: return f.points;
     case GeomKind::Curve: return f.curves;
     case GeomKind::Surface: return f.surfaces;
@@ -148,6 +154,11 @@ void App::selectionFilterPopup() {
     changed |= ImGui::Checkbox("Polysurfaces and solids", &selFilter_.polysurfaces);
     changed |= ImGui::Checkbox("Meshes", &selFilter_.meshes);
     changed |= ImGui::Checkbox("Annotations and text", &selFilter_.annotations);
+    changed |= ImGui::Checkbox("Hatches", &selFilter_.hatches);
+    changed |= ImGui::Checkbox("Blocks", &selFilter_.blocks);
+    changed |= ImGui::Checkbox("SubD", &selFilter_.subds);
+    changed |= ImGui::Checkbox("Point clouds", &selFilter_.clouds);
+    changed |= ImGui::Checkbox("Lights", &selFilter_.lights);
     ImGui::SeparatorText("Sub-objects (for commands that take them)");
     changed |= ImGui::Checkbox("Edges", &selFilter_.edges);
     changed |= ImGui::Checkbox("Faces", &selFilter_.faces);
@@ -162,6 +173,7 @@ void App::selectionFilterPopup() {
       selFilter_ = SelectionFilter{};
       selFilter_.points = selFilter_.curves = selFilter_.surfaces = selFilter_.polysurfaces = selFilter_.meshes =
           selFilter_.annotations = false;
+      selFilter_.hatches = selFilter_.blocks = selFilter_.subds = selFilter_.clouds = selFilter_.lights = false;
       changed = true;
     }
     ImGui::EndPopup();
@@ -397,6 +409,11 @@ void App::useValues(const std::map<std::string, std::string>& s) {
   b("filter.polysurfaces", selFilter_.polysurfaces);
   b("filter.meshes", selFilter_.meshes);
   b("filter.annotations", selFilter_.annotations);
+  b("filter.hatches", selFilter_.hatches);
+  b("filter.blocks", selFilter_.blocks);
+  b("filter.subds", selFilter_.subds);
+  b("filter.clouds", selFilter_.clouds);
+  b("filter.lights", selFilter_.lights);
   b("filter.edges", selFilter_.edges);
   b("filter.faces", selFilter_.faces);
   b("filter.vertices", selFilter_.vertices);
@@ -506,6 +523,11 @@ std::map<std::string, std::string> App::prefValues() const {
   b("filter.polysurfaces", selFilter_.polysurfaces);
   b("filter.meshes", selFilter_.meshes);
   b("filter.annotations", selFilter_.annotations);
+  b("filter.hatches", selFilter_.hatches);
+  b("filter.blocks", selFilter_.blocks);
+  b("filter.subds", selFilter_.subds);
+  b("filter.clouds", selFilter_.clouds);
+  b("filter.lights", selFilter_.lights);
   b("filter.edges", selFilter_.edges);
   b("filter.faces", selFilter_.faces);
   b("filter.vertices", selFilter_.vertices);
