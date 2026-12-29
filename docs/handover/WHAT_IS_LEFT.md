@@ -67,7 +67,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - TweenCurves: Refit and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
 - AroundCurve on helices and spirals (winding along a curve) is missing [Low] - core/src/modelling_commands.cpp
 - Numbers go back to fixed defaults each run in the older commands; Circle offers none [Medium] - core/src/commands.cpp
-- Menus and toolbar flyouts do not list the ways to draw: Circle, Ellipse, Rectangle and Polygon have empty flyouts [Medium] - app/src/toolbars.cpp, app/src/shell.cpp
 
 ### Low
 
@@ -373,7 +372,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Block manager: search, preview, nested tree, Duplicate, Export and changing a link are missing [Medium] - app/src/block_panel.cpp
 - Angle by two objects works (TwoObjects); live Radius and Diameter are missing (Curvature has MarkCurvature) [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
 - AreaCentroid and VolumeCentroid give a combined value now; the moments give a total and world-axis figures now; Units is missing [Low] - core/src/everyday_commands.cpp
-- What gives type and counts only; the Details window has the rest [Medium] - core/src/builtin_commands.cpp
 
 ### Low
 

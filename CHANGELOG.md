@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- The Circle, Ellipse, Rectangle and Polygon tools and menu entries list the ways to draw them; What gives each object's size.
 - CutPlane can go through three points, or lie level with the construction plane.
 - Rectangle and Plane can start from the middle of an edge; Catenary can go by chain length or through a point; Hyperbola can show its asymptotes.
 - Untrim AllSimilar takes every hole of the picked size; RoundHole can drill along two points; ArrayHole can slant its grid.
