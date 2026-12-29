@@ -172,7 +172,7 @@ TEST_CASE("Options of the NURBS commands: typed beside any prompt or after the l
   CHECK(direction() == "V");
   c.feedText("Direction Both");
   CHECK(direction() == "Both");
-  CHECK(c.options().size() == 3);
+  CHECK(c.options().size() == 4);   // Direction, Symmetrical, Midpoints, Several
   const auto was = nurbs::controlPoints(shape(d, s));
   c.feedText("50,30,20");
   CHECK(c.status() == CommandSession::Status::Done);  // nothing more is asked
