@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- LayerState can take the layer states of another file (Import).
 - ExtractIsocurve can take several places in one run (Several).
 - Split can cut curves where they only seem to cross (ApparentIntersections).
 - MoveEdge can move several edges and keep to one axis (Along).

@@ -4,6 +4,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/layers.hpp>
+#include <akriti/io.hpp>
 #include <akriti/materials.hpp>
 
 #include "command_helpers.hpp"
@@ -109,13 +110,29 @@ void registerLayerCommands(CommandRegistry& r) {
             else if (what == "Delete") layers::remove(d, {id});
           }});
   add(r, {"LayerState", {}, "Save the settings of every layer under a name, and bring them back", "General", Persona::All,
-          {choice("What to do", {"Save", "Restore", "Delete", "List"}, "List"), text("Name of the state", "-")},
+          {choice("What to do", {"Save", "Restore", "Delete", "List", "Import"}, "List"), text("Name of the state (Import: the file to take states from)", "-")},
           [](CommandContext& c) {
             auto& d = c.doc();
             std::string what = c.text(0), name = c.text(1);
             if (what == "List") {
               if (d.state().layerStates.empty()) c.print("No layer states are saved");
               for (auto& s : d.state().layerStates) c.print(s.name + ": " + std::to_string(s.layers.size()) + " layers");
+              return;
+            }
+            if (what == "Import") {   // the states another file has, but for names that are here already
+              if (name == "-") throw GeometryError("type the file to take layer states from");
+              Document other;
+              io::importFile(other, name);
+              int n = 0, had = 0;
+              d.editState("Import layer states", [&](Document::State& s) {
+                for (auto& st : other.state().layerStates) {
+                  if (std::any_of(s.layerStates.begin(), s.layerStates.end(), [&](const LayerState& x) { return x.name == st.name; })) ++had;
+                  else s.layerStates.push_back(st), ++n;
+                }
+              });
+              if (!n && !had) throw GeometryError("that file holds no layer states");
+              c.resultMessage = "Imported " + std::to_string(n) + (n == 1 ? " layer state" : " layer states") +
+                                (had ? "; " + std::to_string(had) + " with a name already here " + (had == 1 ? "was" : "were") + " left" : "");
               return;
             }
             if (name == "-") throw GeometryError("type the name of the layer state");
