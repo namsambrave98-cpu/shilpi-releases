@@ -606,3 +606,12 @@ TEST_CASE("MoveEdge moves several edges and can keep to one axis") {
   CHECK(b.max.z == doctest::Approx(15).epsilon(1e-6));
   CHECK(b.max.x == doctest::Approx(10).epsilon(1e-6));
 }
+
+TEST_CASE("Split where curves only seem to cross") {
+  Document d;
+  const auto flat = CommandSession::runLine(d, "Line 0,0,0 10,0,0").at(0);
+  const auto above = CommandSession::runLine(d, "Line 4,-5,3 4,5,3").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "Split #" + std::to_string(flat) + " enter ApparentIntersections=Yes #" + std::to_string(above) + " enter");
+  CHECK(d.state().objects.size() == 3);
+}

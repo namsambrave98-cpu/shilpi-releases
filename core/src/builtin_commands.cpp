@@ -1335,7 +1335,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
               for (const auto& t : cutters)
                 if (!t.IsSame(cur->shape)) tools.push_back(mesh::isMesh(t) ? mesh::toBrep(*mesh::of(t), true) : t);
               replaceByPieces(c, id, cur->kind() == GeomKind::Curve
-                                         ? drafting::splitCurve(cur->shape, tools, c.doc().state().absoluteTolerance)
+                                         ? drafting::splitCurve(cur->shape,
+                                                                c.a().on("ApparentIntersections") ? seenAlong(tools, cur->shape, c.cplane().normal()) : tools,
+                                                                c.doc().state().absoluteTolerance)
                                          : small(srf::splitSurface(cur->shape, tools, c.cplane().normal())));
               ++done;
             } catch (const GeometryError& e) {   // one object that is not crossed does not stop the others
@@ -1355,7 +1357,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
       InputSpec s = a.on("Point") ? pts("Points on the curves to split at", 1) : iso ? pts("Points on the surface to split through", 1) : objs("Cutting objects");
       s.key = "1";
       if (iso) s.options = {OptionSpec::list("Direction", {"U", "V", "Both"}, "U"), OptionSpec::toggle("Shrink", false)};
-      else if (!a.on("Point")) s.options = {OptionSpec::action("Point"), OptionSpec::action("Isocurve"), OptionSpec::toggle("Shrink", false)};
+      else if (!a.on("Point")) s.options = {OptionSpec::action("Point"), OptionSpec::action("Isocurve"), OptionSpec::toggle("Shrink", false),
+                                            OptionSpec::toggle("ApparentIntersections", false, false)};
       return s;
     };
     add(r, std::move(d));
