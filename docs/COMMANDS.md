@@ -132,7 +132,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ContinueCurve` |  | All | Go on drawing a curve with more control points |
 | `ContinueInterpCrv` |  | All | Go on drawing a curve through more points |
 | `Contour` |  | All | Section curves through objects at even spacing (curves give points); Range=Yes stops at the two points given |
-| `Convert` | ConvertCurves | All | Turn curves into lines, or into arcs and lines |
+| `Convert` | ConvertCurves | All | Turn curves into lines, or into arcs and lines (MaxLength: no new piece longer than that) |
 | `ConvertDots` |  | All | Turn dots into text or points |
 | `ConvertExtrusion` |  | All | Turn extrusions into polysurfaces |
 | `ConvertTextToBlockAttribute` |  | All | Turn a text into one that each use of a block fills in for itself, like the number on a door |
@@ -431,7 +431,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MappingWidget` |  | All | Show the handles of the selected objects' texture mapping |
 | `MappingWidgetOff` |  | All | Hide the texture mapping handles |
 | `MarkFoci` |  | All | Points at the foci of ellipses, parabolas and hyperbolas |
-| `Match` |  | All | Change the end of a curve so it carries on from another curve or edge |
+| `Match` |  | All | Change the end of a curve so it carries on from another curve or edge (Join, or Merge into one curve) |
 | `MatchAnnotation` |  | All | Give text and dimensions the style and settings of another |
 | `MatchCrvDir` |  | All | Make curves run the same way as a reference curve |
 | `MatchHatch` |  | All | Give hatches the pattern, scale, rotation and colours of another |
@@ -506,7 +506,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `NonmanifoldMerge` |  | All | Join surfaces so that more than two may share an edge |
 | `ObjectDisplayQuality` | ApplyMeshSettings | All | How finely the picked surfaces are drawn; File follows the file's DisplayQuality |
 | `Offset` | O | All | Offset a flat curve: click the side, with Distance, Loose, Corner, Trim, ThroughPoint, Tolerance, BothSides, Cap and OutputLayer (a typed negative distance goes the other way) |
-| `OffsetCrvOnSrf` |  | All | Offset a curve that lies on a surface, across the surface (Flip: the other side) |
+| `OffsetCrvOnSrf` |  | All | Offset a curve that lies on a surface, across the surface (Flip: the other side; Number: several, each as far again) |
 | `OffsetMesh` |  | All | Copy meshes at a distance, or thicken them into closed ones |
 | `OffsetMultiple` |  | All | Several offsets of flat curves, evenly spaced |
 | `OffsetNormal` |  | Model | Lift a curve off a surface by a distance |

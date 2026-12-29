@@ -228,3 +228,18 @@ TEST_CASE("Convert keeps new pieces under MaxLength, and OffsetCrvOnSrf makes se
   const auto made = run("OffsetCrvOnSrf #" + std::to_string(line) + " #" + std::to_string(plate) + " Number=3 5");
   CHECK(made.size() == 3);
 }
+
+TEST_CASE("Match can merge the two curves into one") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId a = run("Curve 0,0 5,5 10,0 enter").at(0);
+  const ObjectId b = run("Curve 12,0 17,-5 22,0 enter").at(0);
+  run("Match #" + std::to_string(a) + " #" + std::to_string(b) + " Merge=Yes Curvature");
+  CHECK(!d.get(b));
+  int edges = 0;
+  for (TopExp_Explorer e(d.get(a)->shape, TopAbs_EDGE); e.More(); e.Next()) ++edges;
+  CHECK(edges == 1);
+}

@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Convert has MaxLength, OffsetCrvOnSrf has Number, Match has Merge.
 - Typing Midpoint, Center, Intersection and the other long snap names works too.
 - Drape has Spacing, SamplesV and Objects=Selected.
 - BlockBasePoint sets a block's base point without moving its uses. Curvature has MarkCurvature.
