@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- CopyToLayer can take the layer of a clicked object; SubCrv has Copy; CurveBoolean can make surfaces.
+- FitCrv with tolerance 0 uses the file's; MakeHole has Direction=CPlane; Smooth can go by the construction plane's axes.
 - FindText takes a regular expression (Regex); curves through points pass over repeated points.
 - ExtrudeSrf has Direction, SetBasePoint and Solid=No; ArrayHole can turn its grid (Angle).
 - OneLayerOn, OneLayerOff and ChangeLayer can take the layer of a clicked object (FromObject).

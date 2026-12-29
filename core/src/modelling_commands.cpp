@@ -555,7 +555,9 @@ void registerModellingCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               int poles = 0;
-              auto res = mdl::fitCrv(c.doc().get(id)->shape, c.integer(1), c.number(2), &poles);
+              // A tolerance of 0 is the file's own.
+              const double within = c.number(2) > 0 ? c.number(2) : c.doc().state().absoluteTolerance;
+              auto res = mdl::fitCrv(c.doc().get(id)->shape, c.integer(1), within, &poles);
               if (c.text(3) == "Yes") {
                 c.doc().replaceShape(id, res, {});
                 c.created.push_back(id);
@@ -777,7 +779,8 @@ void registerModellingCommands(CommandRegistry& r) {
     d.inputs = {objs("Curves", isCurve), pts("Click inside a region to take or leave it", 1)};
     auto options = [] {
       return std::vector<OptionSpec>{OptionSpec::action("AllRegions"), OptionSpec::toggle("CombineRegions", true),
-                                     OptionSpec::list("DeleteInput", {"None", "All", "Used"}, "None")};
+                                     OptionSpec::list("DeleteInput", {"None", "All", "Used"}, "None"),
+                                     OptionSpec::list("Output", {"Curves", "Surfaces"}, "Curves")};
     };
     d.next = [options](const Answers& a) -> std::optional<InputSpec> {
       if (!a.has("obj")) {
@@ -808,7 +811,10 @@ void registerModellingCommands(CommandRegistry& r) {
         for (auto id : ids) curves.push_back(c.doc().get(id)->shape);
         left = mdl::curveLeftovers(curves, out);
       }
-      for (auto& w : out) c.addResult(freshShape(w, "crvbool"));
+      if (a.opt("Output") == "Surfaces")
+        for (auto& face : geom::planarRegions(out)) c.addResult(freshShape(face, "crvbool"));
+      else
+        for (auto& w : out) c.addResult(freshShape(w, "crvbool"));
       for (std::size_t i = 0; i < ids.size(); ++i) {
         if (take == "All" || (left[i] && left[i]->empty())) {
           c.doc().remove(ids[i]);

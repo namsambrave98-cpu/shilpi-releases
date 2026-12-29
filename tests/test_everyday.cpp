@@ -114,3 +114,25 @@ TEST_CASE("A curve through points passes over repeated ones, and FindText takes 
   run("FindText Regex=Yes Room.[0-9]+");
   CHECK(d.selection().size() == 1);
 }
+
+TEST_CASE("Copy onto an object's layer, keep the whole curve, regions as surfaces, smooth in the plane's axes") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId a = run("Line 0,0 10,0").at(0), b = run("Line 0,5 10,5").at(0);
+  run("ChangeLayer #" + std::to_string(a) + " enter Walls");
+  const auto copy = run("CopyToLayer #" + std::to_string(b) + " enter FromObject=Yes #" + std::to_string(a));
+  CHECK(d.get(copy.at(0))->layer == d.get(a)->layer);
+  CHECK(d.get(b)->layer != d.get(a)->layer);
+  const auto part = run("SubCrv #" + std::to_string(a) + " Copy=Yes 2,0 6,0");
+  CHECK(geom::length(d.get(part.at(0))->shape) == doctest::Approx(4));
+  CHECK(geom::length(d.get(a)->shape) == doctest::Approx(10));
+  const ObjectId loop = run("Rectangle 20,0 30,10").at(0);
+  const auto face = run("CurveBoolean #" + std::to_string(loop) + " enter Output=Surfaces AllRegions");
+  CHECK(geom::area(d.get(face.at(0))->shape) == doctest::Approx(100));
+  const ObjectId bent = run("Polyline 40,0 45,5 50,0 enter").at(0);
+  run("Smooth #" + std::to_string(bent) + " enter Axes=CPlane 1 1");
+  CHECK(geom::boundingBox(d.get(bent)->shape).max.z == doctest::Approx(0));
+}
