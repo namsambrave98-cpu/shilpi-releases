@@ -202,13 +202,13 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - EndBulge does not take surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - SoftEditSrf: separate U and V distance, FixEdges and a direction limit are missing [Medium] - core/src/curve_commands.cpp
 - JoinEdge asks for objects and a gap instead of two edges, and closes every gap up to that size [Medium] - core/src/nurbs_edit_commands.cpp
-- ExtractSrf: Copy and OutputLayer are missing [Medium] - core/src/builtin_commands.cpp
+- ExtractSrf: Copy works; OutputLayer is missing [Low] - core/src/builtin_commands.cpp
 - EMap: one built-in sky; choice of picture and blending are missing [Medium] - render/src/shaders.hpp
 - EdgeContinuity: a typed report; hair lines, colours, labels at the worst place and live update are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - Analysis displays apply to every object in every view; choosing objects, mesh density and a window are missing [Medium] - app/src/points_edit.cpp
 - Squish and Smash: one surface, one method; deformation modes, material, seams, marks and carried curves are missing, and results lie on top of each other at the origin [Medium] - core/src/surfaces.cpp
 - Shell: DeleteInput and EditThickness are missing [Medium] - core/src/solid_edit_commands.cpp
-- BooleanUnion: DeleteInput and MergeCoplanarFaces=No are missing; when only some of the objects touch, the rest stay in the same object in pieces [Medium] - core/src/builtin_commands.cpp
+- BooleanUnion: DeleteInput works; MergeCoplanarFaces=No is missing; when only some of the objects touch, the rest stay in the same object in pieces [Medium] - core/src/builtin_commands.cpp
 - Boolean2Objects: results are chosen by a word, not by clicking through them; InverseIntersection is missing [Medium] - core/src/modelling_commands.cpp
 - Many surface tools refuse a face of a polysurface: Rebuild, FilletSrf, Untrim, ExtendSrf [Medium] - core/src/builtin_commands.cpp
 
@@ -235,20 +235,20 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Twist and Bend: PreserveStructure is missing; Twist does not blend in and out at the ends of its axis [Medium] - core/src/review_commands.cpp
 - Blocks stop every bending command; Rhino moves them rigidly [Medium] - core/src/surfaces.cpp, `deform`
-- Rigid is missing in Taper, Stretch and Maelstrom; RigidGroups has no option of its own [Medium] - core/src/transform_commands.cpp
+- Rigid works in Taper, Stretch and Maelstrom now; RigidGroups has no option of its own [Low] - core/src/transform_commands.cpp
 - Scale1D by 0 on a solid or polysurface is refused; Rhino flattens it [Medium] - core/src/xform.cpp
 - OrientOnSrf: Scale=Prompt and Rotation=Prompt are missing; Rigid=No is likely slow, as in Splop [Medium] - core/src/transform_commands.cpp
 - OrientCrvToEdge: goes by the clicked end now; a curve already on the edge should keep its own angle [Medium] - core/src/transform_commands.cpp
 - ProjectToCPlane turns a solid or polysurface into its edges only, and has no branch for blocks [Medium] - core/src/transform_commands.cpp
 - ArrayCrv: starts at the clicked end now; with Basepoint the first copy is turned too (compare with Rhino) [Medium] - core/src/array_commands.cpp
 - ArrayHole: directions are fixed to the construction plane [Medium] - core/src/hole_commands.cpp
-- Stretch: Rigid and Length are missing; parts beside the cut lines can go slightly out of shape, as no knot is placed there [Medium] - core/src/transform_commands.cpp
+- Stretch: Rigid works; Length is missing; parts beside the cut lines can go slightly out of shape, as no knot is placed there [Medium] - core/src/transform_commands.cpp
 - CageEdit: Region Other, Deformation, PreserveStructure, Rigid, control points as captives and blocks are missing [Medium] - core/src/cage.cpp
 - SoftMove: several points, curves or surfaces, LinkAll and handles are missing [Medium] - core/src/transform_commands.cpp
 - SoftTransform is a one-off command; Rhino's is a mode that carries neighbouring points along in drags and moves [Medium] - core/src/more_commands.cpp
 - BoxEdit runs once; Rhino's stays open, with Uniform, steppers and more pivots [Medium] - core/src/transform_commands.cpp
 - Nudge: plain arrows and world, view, UVN and polygon directions now; steps are still in mm in every file and there is no readout [Medium] - app/src/cursor_aids.cpp, app/src/options.cpp
-- MoveCrv: End, Copy and a preview are missing [Medium] - core/src/object_commands.cpp
+- MoveCrv: Copy works; End and a preview are missing [Low] - core/src/object_commands.cpp
 
 ### Low
 
@@ -305,7 +305,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Boss and Rib: preview, several curves, draft for Rib [Medium] - core/src/solid_edit_commands.cpp
 - MoveEdge: direction constraints, several edges and a preview are missing [Medium] - core/src/shaping_commands.cpp
 - FoldFace: Symmetrical, picking the angle and a preview are missing [Medium] - core/src/shaping_commands.cpp
-- Inset takes meshes and SubD only, not solids or surfaces [Medium] - core/src/subd_commands.cpp
 - PlaceHole and RevolvedHole: Flip, Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
 - UntrimHoles: picking single holes, MaximumEdgeLength and KeepTrimObjects are missing [Medium] - core/src/hole_commands.cpp
 
@@ -350,7 +349,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Fill: whole openings only, with one face; other fills and keeping the rim's creases are missing [Medium] - core/src/subd_commands.cpp
 - SubDExpandEdges: Single, A-half, B-half and proportional sizes are missing [Medium] - core/src/subd_commands.cpp
 - ToNURBS makes one surface for each face of the cage; packing and smoothness at irregular points are missing [Medium] - core/src/subd_commands.cpp
-- ExtractControlPolygon refuses SubD and meshes [Medium] - core/src/curve_commands.cpp
+- ExtractControlPolygon gives the cage of a SubD now; meshes are their own polygon [Low] - core/src/curve_commands.cpp
 - MeshPatch works flat to the construction plane, so steep shapes fold; a starting surface is missing [Medium] - core/src/mesh_commands.cpp
 - MeshSplit and MeshTrim take no curves or plane, MeshTrim ends after one click, and nothing pulls a curve onto a mesh [Medium] - core/src/mesh_commands.cpp
 - Mesh primitives: base methods are missing [Medium] - core/src/mesh_commands.cpp
@@ -377,17 +376,16 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - OneLayerOff and OneLayerOn ask for a typed name; Rhino lets you click an object [Medium] - core/src/cleanup_commands.cpp
-- ChangeLayer and CopyToLayer: a list with New and Select from object is missing; DupLayer leaves out sublayers [Medium] - core/src/builtin_commands.cpp
+- ChangeLayer and CopyToLayer: a list with New and Select from object is missing [Medium] - core/src/builtin_commands.cpp
 - SelColor, SelLayer, SelName, SelGroup and fonts take typed text only; lists are missing [Medium] - core/src/selection_commands.cpp
 - SelVisible selects everything visible, not what is in front; SelLast means created, not changed [Medium] - core/src/selection_commands.cpp
-- SelSrf and SelClosedPolysrf count a sphere or torus as a solid [Medium] - core/src/selection_commands.cpp
 - Selection filter: see Command behaviour [Medium] - app/src/select_tools.cpp
 - Hide, Show, Lock and Unlock: named sets are missing [Medium] - core/src/visibility_commands.cpp
 - BlockEdit: set base point, remove an object and By Parent colour, linetype and print settings are missing (By Parent material works) [Medium] - core/src/block_commands.cpp, core/src/blocks.cpp
 - Block manager: search, preview, nested tree, Duplicate, Export and changing a link are missing [Medium] - app/src/block_panel.cpp
 - Angle by two objects, live Radius and Diameter, and the curvature circle are missing [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
 - AreaCentroid, VolumeCentroid and the moments work one object at a time; combined values, Units and world axes are missing [Medium] - core/src/everyday_commands.cpp
-- BoundingBox: CPlane, Cumulative=No and a choice of output are missing [Medium] - core/src/builtin_commands.cpp
+- BoundingBox: CPlane and Cumulative=No work; a choice of output is missing [Low] - core/src/builtin_commands.cpp
 - What gives type and counts only; the Details window has the rest [Medium] - core/src/builtin_commands.cpp
 
 ### Low

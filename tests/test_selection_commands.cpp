@@ -31,10 +31,10 @@ TEST_CASE("Sel commands by kind") {
   CHECK(sel(d, "SelOpenCrv") == 3);
   CHECK(sel(d, "SelPlanarCrv") == 3);
   CHECK(sel(d, "SelPt") == 1);
-  CHECK(sel(d, "SelSrf") == 1);
+  CHECK(sel(d, "SelSrf") == 2);  // a ball is one surface, as in Rhino
   CHECK(sel(d, "SelPlanarSrf") == 1);
   CHECK(sel(d, "SelUntrimmedSrf") == 1);
-  CHECK(sel(d, "SelClosedPolysrf") == 2);
+  CHECK(sel(d, "SelClosedPolysrf") == 1);
   CHECK(sel(d, "SelPolysrf") == 1);
   CHECK(sel(d, "SelClosedSrf") == 1);
   CHECK(sel(d, "SelShortCrv 20") == 2);

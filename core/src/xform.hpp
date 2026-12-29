@@ -99,4 +99,7 @@ std::string degrees(double a);
 namespace ak {
 // Objects, annotations and hatches under a warp, in place or as copies (transform_commands.cpp).
 void warpObjects(CommandContext& c, const std::vector<ObjectId>& ids, const srf::Warp& w, bool copy, const char* tag);
+// The same, or with `carried` each object moved and turned whole without bending (Rigid=Yes; review_commands.cpp).
+void warpOrCarry(CommandContext& c, const std::vector<ObjectId>& ids, const srf::Warp& w, bool copy, bool carried, const char* tag);
+void showWarpOrCarry(CommandContext& c, CommandPreview& out, const std::vector<ObjectId>& ids, const srf::Warp& w, bool carried);
 }
