@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Pyramid and Ellipsoid can stand upright (Vertical) or go around a curve (AroundCurve).
 - Section and CSec can take several section lines in one run (Several).
 - Hide and Lock can keep a set under a name (Name=), brought back with ShowNamed and UnlockNamed.
 - Changed: mesh to STEP (Wrap) keeps far more of small shapes such as eyes and eyelids, without ripples on the smooth
