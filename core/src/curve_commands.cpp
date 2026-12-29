@@ -716,8 +716,12 @@ void registerCurveCommands(CommandRegistry& r) {
   }
 
   // ---- making curves from curves
-  add(r, {"Parabola3Pt", {}, "Parabola through three points", "Curves", Persona::All, {pt("Start"), pt("End"), pt("Point it passes through")}, [](CommandContext& c) {
-            const Vec3 a = c.point(0), b = c.point(1), m = c.point(2);
+  InputSpec firstOfThree = pt("Start");
+  firstOfThree.options = {OptionSpec::list("PickOrder", {"EndSecond", "MiddleSecond"}, "EndSecond")};
+  add(r, {"Parabola3Pt", {}, "Parabola through three points (PickOrder=MiddleSecond: start, a point on it, end)", "Curves", Persona::All,
+          {firstOfThree, pt("Second point"), pt("Third point")}, [](CommandContext& c) {
+            const bool middle = c.a().opt("PickOrder") == "MiddleSecond";
+            const Vec3 a = c.point(0), b = c.point(middle ? 2 : 1), m = c.point(middle ? 1 : 2);
             if ((b - a).cross(m - a).length() < 1e-9) throw GeometryError("the three points lie on a line");
             // Where the third point falls along the chord decides the parameter it is passed at.
             const double t = std::clamp((m - a).dot(b - a) / (b - a).dot(b - a), 0.05, 0.95);
@@ -928,7 +932,7 @@ void registerCurveCommands(CommandRegistry& r) {
             }
           }});
   InputSpec within = num("Tolerance", "0.1");
-  within.options = {OptionSpec::number("MaxLength", "0", false), OptionSpec::toggle("SimplifyInput", false)};   // 0: any length
+  within.options = {OptionSpec::number("MaxLength", "0", false), OptionSpec::number("MinLength", "0", false), OptionSpec::toggle("SimplifyInput", false)};   // 0: any length
   add(r, {"Convert", {"ConvertCurves"}, "Turn curves into lines, or into arcs and lines (MaxLength: no new piece longer than that)", "Curves", Persona::All,
           {objs("Curves to convert", isCrv), choice("Turn into", {"Arcs", "Lines"}, "Arcs"), within}, [](CommandContext& c) {
             const double tol = std::max(c.number(2), 1e-6);
@@ -939,7 +943,14 @@ void registerCurveCommands(CommandRegistry& r) {
               const Chain k(c.a().on("SimplifyInput") ? simplifiedCurve(in, tol) : in);
               Chain out;
               if (c.text(1) == "Lines") {
-                const auto p = k.polyline(tol);
+                auto p = k.polyline(tol);
+                if (const double shortest = c.a().num("MinLength", 0); shortest > 0 && p.size() > 2) {
+                  std::vector<Vec3> kept{p.front()};
+                  for (std::size_t i = 1; i + 1 < p.size(); ++i)
+                    if ((p[i] - kept.back()).length() >= shortest && (p.back() - p[i]).length() >= shortest) kept.push_back(p[i]);
+                  kept.push_back(p.back());
+                  p = std::move(kept);
+                }
                 for (std::size_t i = 1; i < p.size(); ++i) {
                   const double chord = (p[i] - p[i - 1]).length();
                   if (chord <= 1e-9) continue;

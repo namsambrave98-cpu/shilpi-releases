@@ -902,3 +902,18 @@ TEST_CASE("Pipe with a size part way") {
   CHECK(across(99) == doctest::Approx(2).epsilon(0.02));
   CHECK(across(25) == doctest::Approx(3.5).epsilon(0.03));
 }
+
+TEST_CASE("Parabola3Pt pick order and Convert MinLength") {
+  Document d;
+  const auto a = CommandSession::runLine(d, "Parabola3Pt 0,0 20,0 10,10").at(0);
+  d.clearSelection();
+  const auto b = CommandSession::runLine(d, "Parabola3Pt PickOrder=MiddleSecond 0,0 10,10 20,0").at(0);
+  d.clearSelection();
+  CHECK(geom::length(d.get(a)->shape) == doctest::Approx(geom::length(d.get(b)->shape)).epsilon(0.001));
+  const auto ring = CommandSession::runLine(d, "Circle 0,0 50").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "Convert #" + std::to_string(ring) + " enter Lines MinLength=30 0.01");
+  TopTools_IndexedMapOfShape edges;
+  TopExp::MapShapes(d.get(ring)->shape, TopAbs_EDGE, edges);
+  CHECK(edges.Extent() <= 11);
+}

@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Parabola3Pt has PickOrder; Convert to lines has MinLength.
 - Pipe can take sizes part way along the rail (Radii=0.5:3).
 - Offset can take only a piece of a curve (SubCrv); SoftEditSrf can be held to the normal or the vertical (Direction).
 - TweenCurves has Refit; FitCrv keeps sharp corners with AngleTolerance.
