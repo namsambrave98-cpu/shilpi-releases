@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: `UnrollSrf` with `Curves=Yes` lays curves and points on the surfaces flat with them.
 - Added: `FilletEdge` and `ChamferEdge` have `EachEdge` (a size for each pick) and `FaceEdges` (click a face for the edges
   round it).
 - Added: `Trim` shows what each click will take away, and has `ApparentIntersections` for curves that only look as if they

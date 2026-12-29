@@ -129,10 +129,10 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Loft: styles, Closed, Rebuild, Refit, edges, point ends and a preview exist now; seam editing on screen, start and end tangency, and Split at tangents are missing [High] - core/src/review_commands.cpp
+- Loft: styles, Closed, Rebuild, Refit, edges, point ends, a preview and tangency or curvature to the surfaces at its ends (Match) exist now; seam editing on screen and Split at tangents are missing [Medium] - core/src/review_commands.cpp
 - Sweep1: several sections, Freeform, Roadlike, closed and mitred now; Align with surface, chain edges, seam, global shape blending are missing; a point end exists now (Point=Yes) [High] - core/src/review_commands.cpp
 - Sweep2: preview and MaintainHeight now; tangency or curvature for each rail, closed sweep, slash lines, preserve ends, points, seam and chain edges are missing; it moves section ends to the rails without saying how far [High] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
-- NetworkSrf: position only at the edges; continuity, tolerances, manual sorting and a preview are missing [High] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
+- NetworkSrf: tangency or curvature to surface edges exists now (Match); tolerances, manual sorting and a preview are missing [Medium] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
 - Patch: Stiffness, separate U and V, starting surface and sample spacing are missing; meshes and tangency to picked surface edges (Tangent=Yes) work now [High] - core/src/surfaces.cpp
 - ExtrudeCrv: Direction and SetBasePoint work now; ToBoundary and SplitAtTangents are missing [Medium] - core/src/builtin_commands.cpp
 - ExtrudeCrvTapered and ExtrudeSrfTapered: open curves and FlipAngle work for curves now; corner styles and dragging the distance are missing [High] - core/src/builtin_commands.cpp
@@ -183,7 +183,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - CurvatureAnalysis is a screen estimate without sign that depends on zoom; Gaussian, Mean, Min and Max radius, range and AutoRange are missing [High] - render/src/shaders.hpp, app/src/points_edit.cpp
 - DraftAngleAnalysis: two angles and a pull direction now; draft curves are missing [Low] - app/src/points_edit.cpp
 - Zebra: direction and size now; colour and mesh density are missing [Medium] - render/src/shaders.hpp
-- UnrollSrf: other developable surfaces and curves carried along are missing; edge labels exist now (Labels=Yes) [High] - core/src/surfaces.cpp
+- UnrollSrf: curves and points are carried along now (Curves=Yes, on flat, cylinder and cone faces) and edge labels exist; other developable surfaces and curves on ruled lofts are missing [Medium] - core/src/surfaces.cpp
 - FilletEdge and ChamferEdge: a preview, a size for each pick (EachEdge) and a face for its edges (FaceEdges) now; handles on the edges, rail types and Edit are missing, and without FaceEdges a click beside an edge takes the whole solid [Medium] - core/src/solid_edit_commands.cpp
 - BlendEdge: a preview now; one radius; handles, chains and rail types are missing [Medium] - core/src/modelling_commands.cpp
 - BooleanSplit: open surfaces cut solids now; places where a boolean fails are not marked [High] - core/src/modelling_commands.cpp

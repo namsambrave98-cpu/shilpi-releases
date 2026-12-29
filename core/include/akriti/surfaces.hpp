@@ -137,7 +137,14 @@ struct UnrollLabel {
   Vec3 model, flat;
   int piece = 0;
 };
-std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped = nullptr, std::vector<UnrollLabel>* labels = nullptr);
+// Curves and points lying on the surfaces that go flat with them. `along` is the sampled curve (one point for a point);
+// `flat` gets the runs of it that lie on faces that unroll, each with the piece it lies on.
+struct UnrollCarry {
+  std::vector<Vec3> along;
+  std::vector<std::pair<int, std::vector<Vec3>>> flat;
+};
+std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped = nullptr, std::vector<UnrollLabel>* labels = nullptr,
+                                       std::vector<UnrollCarry>* carry = nullptr);
 // CurvatureGraph: comb lines (point, tip) along a curve; scale is in mm per unit of curvature x 1000.
 std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int samples, double scale);
 
