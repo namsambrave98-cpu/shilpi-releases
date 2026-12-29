@@ -89,12 +89,12 @@ std::vector<Tool> radialFor(Persona p) {
 
 std::vector<FileFilter> openFilters() {
   std::vector<std::string> all = io::importExtensions();
-  for (const char* e : {"dwg", "dxf", "akd", "rvt", "rte"})
+  for (const char* e : {"dwg", "dxf", "akd", "rvt", "rte", "rfa"})
     if (std::find(all.begin(), all.end(), e) == all.end()) all.push_back(e);
   std::vector<FileFilter> f{{"All supported", all},
                             {AK_APP_NAME, {"ish", "akr"}},
                             {"Drawings", {"dwg", "dxf", "akd"}},
-                            {"Revit project (into BIM)", {"rvt", "rte"}},
+                            {"Revit project or family (into BIM)", {"rvt", "rte", "rfa"}},
                             {"STEP", {"step", "stp"}},
                             {"IGES", {"iges", "igs"}},
                             {"AutoCAD DXF or DWG", {"dxf", "dwg"}}};
@@ -106,7 +106,7 @@ bool isRevitFile(const std::string& p) {
   if (p.size() < 4) return false;
   std::string e = p.substr(p.size() - 4);
   for (char& ch : e) ch = char(std::tolower(static_cast<unsigned char>(ch)));
-  return e == ".rvt" || e == ".rte";
+  return e == ".rvt" || e == ".rte" || e == ".rfa";
 }
 
 std::string fileName(const std::string& p) {

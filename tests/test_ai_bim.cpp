@@ -4,11 +4,15 @@
 
 #include <akriti/ai/bim.hpp>
 #include <akriti/ai/headless.hpp>
+#include <akriti/ai/js.hpp>
 #include <akriti/bim_view.hpp>
+#include <akriti/draft/files.hpp>
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 using namespace ak;
 using namespace ak::ai;
@@ -38,6 +42,48 @@ TEST_CASE("BIM calls a program may not make") {
   CHECK(!bimRefused("doc.query", {{"name", "references.scan"}, {"args", json::object()}}).empty());
   // A wall's path of points is not a file.
   CHECK(bimRefused("doc.execute", {{"command", "rebar.add"}, {"args", {{"path", json::array({json::array({0, 0})})}}}}).empty());
+}
+
+TEST_CASE("time a script waits for something to start is not its own") {
+  double waited = 0;
+  JsLimits l;
+  l.seconds = 0.3;
+  l.waited = [&] { return waited; };
+  auto slow = [&](const std::string&, const std::string&) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    waited += 0.5;
+    return std::string("1");
+  };
+  CHECK(runJs("__n('x'); let n = 0; for (let i = 0; i < 1000; i++) n += i; n", "", slow, l).ok);
+  waited = 0;
+  CHECK_FALSE(runJs("__n('x'); for (;;) {}", "", slow, l).ok);
+}
+
+TEST_CASE("BIM services in a script: a bathroom connected, seen in a picture" * doctest::skip(noEngine())) {
+  Slot h;
+  ToolBox t(h);
+  const json r = run(t, R"(
+    const s = bim.model().storeys[0].id, w = (x1,y1,x2,y2) => bim.architecture.addWall({storeyId:s,x1,y1,x2,y2,height:3}).id
+    const south = w(0,0,4,0); w(4,0,4,3); w(4,3,0,3); w(0,3,0,0)
+    bim.architecture.addDoor({wallId:south, along:1})
+    bim.architecture.addRoom({storeyId:s, x:2, y:1.5, name:'Bath', function:'Bath'})
+    for (const [kind,x,y] of [['toilet',3.8,1],['washbasin',3.8,2],['shower',0.5,2.5]]) bim.furniture.place({storeyId:s, kind, x, y, against:true})
+    bim.mep.placeDevice({storeyId:s, role:'light', x:2, y:1.5}); bim.mep.placeDevice({storeyId:s, role:'exhaustFan', x:0.1, y:1})
+    const plan = bim.query('mep.planConnect', {storeyId:s}), made = bim.mep.connectFixtures({storeyId:s, standard:'india'})
+    return {planned: plan.connected, made: made.connected, boards: bim.query('mep.boards').length})");
+  INFO(r.dump());
+  const json& v = r.contains("result") ? r["result"] : r;
+  CHECK(v.value("made", 0) >= 5);
+  CHECK(v.value("made", 0) == v.value("planned", -1));
+  CHECK(v.value("boards", 0) == 1);
+  if (!draft::dwgReady()) {
+    MESSAGE("the plan is read by the DWG part, which is not next to these tests");
+    return;
+  }
+  const auto seen = t.call("see_view", {{"view", "bim:"}, {"width", 900}}, caller);
+  CHECK(seen.png.size() > 4000);
+  if (const char* to = std::getenv("AK_TEST_PICTURES")) std::ofstream(std::string(to) + "/bim-plan.png", std::ios::binary).write(reinterpret_cast<const char*>(seen.png.data()), std::streamsize(seen.png.size()));
+  CHECK_THROWS(t.call("see_view", {{"view", "bim:Nowhere"}}, caller));
 }
 
 TEST_CASE("BIM in a script: walls and a door, one undo, saved in the .ish file" * doctest::skip(noEngine())) {

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <set>
@@ -450,8 +451,9 @@ std::vector<std::uint8_t> ToolBox::picture(const json& a) {
   q.view = str(a, "view", q.view);
   q.style = lower(str(a, "style", q.style));
   static const std::vector<std::string> views{"active", "perspective", "top", "bottom", "front", "back", "left", "right", "draft"};
+  const bool ofBim = lower(q.view) == "bim" || lower(q.view).rfind("bim:", 0) == 0;
   if (std::find(views.begin(), views.end(), lower(q.view)) != views.end()) q.view = lower(q.view);
-  else if (lower(q.view).rfind("page:", 0) != 0) throw ToolError("\"view\" must be active, perspective, top, bottom, front, back, left, right, draft or page:NAME");
+  else if (!ofBim && lower(q.view).rfind("page:", 0) != 0) throw ToolError("\"view\" must be active, perspective, top, bottom, front, back, left, right, draft, page:NAME or bim:NAME, a floor or a view of the BIM model");
   if (q.style != "shaded" && q.style != "rendered" && q.style != "wireframe" && q.style != "xray") throw ToolError("\"style\" must be shaded, rendered, wireframe or xray");
   if (a.contains("ids")) {
     if (!a["ids"].is_array() || a["ids"].size() > 500) throw ToolError("\"ids\" must be a list of at most 500 objects");
@@ -470,8 +472,9 @@ std::vector<std::uint8_t> ToolBox::picture(const json& a) {
     if (!w.is_array() || w.size() != 2 || !corner(w[0]) || !corner(w[1])) throw ToolError("\"window\" is two corners of the 2D drawing, [[x,y],[x,y]]");
     q.window = {w[0][0].get<double>(), w[0][1].get<double>(), w[1][0].get<double>(), w[1][1].get<double>()};
     if (!a.contains("view")) q.view = "draft";
-    if (q.view != "draft") throw ToolError("\"window\" goes with the view \"draft\"");
+    if (q.view != "draft" && !ofBim) throw ToolError("\"window\" goes with the view \"draft\" or \"bim:NAME\"");
   }
+  if (ofBim) return bimPicture(bim().sync->engine(), q.view.size() > 4 ? q.view.substr(4) : std::string(), q);
   if (!q.drawn.empty() && !a.contains("view")) q.view = "draft";
   if (q.view == "draft" || lower(q.view).rfind("page:", 0) == 0) return flatPicture(host_, q);
   // A page may be open; the views show the model all the same.
@@ -509,12 +512,14 @@ std::string ToolBox::label(const json& a, const Caller& c, const std::string& fa
 Host::BimScreen ToolBox::bim() {
   if (const auto screen = host_.bimScreen(); screen.sync) return screen;
   try {
+    const auto from = std::chrono::steady_clock::now();
     if (!engine_) engine_ = BimEngine::start(), engineLoaded_ = false;
     const auto& model = host_.doc().bimModel();
     if (!engineLoaded_ || engineFile_ != host_.fileKey() || engineHas_ != model) {
       engine_->sync().load(model.get());
       engineLoaded_ = true, engineFile_ = host_.fileKey(), engineHas_ = model;
     }
+    waited_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
   } catch (const std::exception& e) {
     engine_.reset();
     throw ToolError(std::string("BIM: ") + e.what());

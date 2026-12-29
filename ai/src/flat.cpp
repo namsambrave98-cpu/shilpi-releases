@@ -144,8 +144,8 @@ void space(Canvas& c, const draft::MemDb& db, const std::string& name, P2 from, 
   }
 }
 
-std::vector<std::uint8_t> drawing(Host& h, const PictureRequest& q) {
-  auto* m = h.drawing();
+// `h`: whose drawing it is, for what only the 3D model holds and for pictures beside the file; none for a drawing on its own.
+std::vector<std::uint8_t> drawing(draft::MemDb* m, Host* h, const PictureRequest& q) {
   if (!m) throw ToolError("There is no 2D drawing here");
   Box2 b;
   for (auto id : q.drawn) {
@@ -155,10 +155,10 @@ std::vector<std::uint8_t> drawing(Host& h, const PictureRequest& q) {
   const std::string sp = m->space;
   std::vector<std::pair<P2, P2>> above;   // what only the model holds, from above
   const double mm = onefile::mmPerUnit(*m);
-  if (sp.empty() && h.links())
-    for (ObjectId id : onefile::modelOnly(h.doc(), *h.links())) {
-      const auto o = h.doc().get(id);
-      if (!o || !h.doc().isVisible(*o) || o->shape.IsNull() || above.size() > 200000) continue;
+  if (h && sp.empty() && h->links())
+    for (ObjectId id : onefile::modelOnly(h->doc(), *h->links())) {
+      const auto o = h->doc().get(id);
+      if (!o || !h->doc().isVisible(*o) || o->shape.IsNull() || above.size() > 200000) continue;
       try {
         const DisplayMesh t = tessellate(o->shape);
         for (std::size_t i = 0; i + 5 < t.edgePoints.size(); i += 6)
@@ -193,7 +193,7 @@ std::vector<std::uint8_t> drawing(Host& h, const PictureRequest& q) {
       space(c, *m, "", e.p(1), px, k * e.patternScale, e.rotation, {e.p(1) - P2{reach, reach}, e.p(1) + P2{reach, reach}}, draft::frozenIn(e), false, 3.8, {});
       c.wide();
     }
-  const std::string folder = std::filesystem::path(h.drawingPath()).parent_path().string();
+  const std::string folder = h ? std::filesystem::path(h->drawingPath()).parent_path().string() : std::string();
   space(c, *m, sp, mid, to, k, 0, {mid - half, mid + half}, {}, false, 3.8, folder);
   return c.png();
 }
@@ -273,8 +273,10 @@ std::vector<std::uint8_t> modelPage(const Document& d, const layouts::Page& p, c
 
 }  // namespace
 
+std::vector<std::uint8_t> drawingPicture(draft::MemDb& db, const PictureRequest& q) { return drawing(&db, nullptr, q); }
+
 std::vector<std::uint8_t> flatPicture(Host& h, const PictureRequest& q) {
-  if (q.view == "draft") return drawing(h, q);
+  if (q.view == "draft") return drawing(h.drawing(), &h, q);
   const std::string name = q.view.substr(5);
   if (const auto* l = layouts::byName(h.doc(), name)) {
     layouts::PrintOptions o;

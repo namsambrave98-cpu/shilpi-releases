@@ -181,6 +181,7 @@ class ToolBox {
   std::shared_ptr<const std::string> engineHas_;      // the model it holds
   std::uint64_t engineFile_ = 0;
   bool engineLoaded_ = false;
+  double waited_ = 0;                                 // seconds the engine took to start, which no script is charged for
   std::map<std::uint64_t, GraphUndo> graphUndo_;   // of each open file
   // What each script changed, so that taking it back undoes both sides or only the one.
   struct Step { std::string label; bool three = false, two = false; onefile::Links links; std::uint64_t file = 0, session = 0;
@@ -190,6 +191,8 @@ class ToolBox {
 
 // A 2D drawing or a page to print, as a PNG picture, without a graphics card.
 std::vector<std::uint8_t> flatPicture(Host& h, const PictureRequest& q);
+// The same of a drawing that belongs to no open file, such as a plan the BIM engine drew.
+std::vector<std::uint8_t> drawingPicture(draft::MemDb& db, const PictureRequest& q);
 
 // The drawing as .dwg, .dxf, .akd or .pdf. `original`: the DWG or DXF it came from. Gives what there is to say about it.
 std::string exportDrawingFile(draft::MemDb& db, const std::string& path, const std::string& openPath, const std::string& original);

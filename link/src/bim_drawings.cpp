@@ -440,6 +440,10 @@ int refreshBimPlans(LapinEngine& engine, Document& doc) {
   return changed;
 }
 
+void offerBimPlans(LapinEngine& engine) {
+  for (auto& f : floorsNow(engine)) bim::offerPlan(f.name, planDxf(engine, f.id));
+}
+
 void registerBimDrawingCommands() {
   static std::once_flag once;
   std::call_once(once, [] {

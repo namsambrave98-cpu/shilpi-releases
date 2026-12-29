@@ -1,6 +1,14 @@
 # Changes
 
 ## Next
+- BIM, services: Connect fixtures joins a floor's fixtures, lights, sockets and machines to their sources round the walls, with falling
+  drains, circuits and a proposal shown first; Apply sizes, Boards and phases (R, Y, B), a board schedule and a single-line diagram; pumps,
+  tanks, geysers, air conditioners, DG sets and other equipment that connects; Indian starting values (docs/BIM_MEP.md).
+- BIM, families: families made in 3D have a width, depth and height to change, with formulas, named sizes and materials; doors and windows
+  have handles in 3D, and buttons to edit their type or make one of their size; a door or window family goes into the wall clicked.
+- BIM opens Revit families (.rfa, saved by Revit 2020 or later) with their materials, types and sizes.
+- AI apps: a box in the connection's settings, not ticked, lets the app work in Design Studio without asking at each step; pictures of
+  BIM plans; the time BIM takes to start no longer counts against a script. Coming back from BIM to 3D is quicker.
 - ZRemesher is new: only four-sided faces, in rows that run along the form, with sharp edges, creases and open rims
   kept. It is quicker on large meshes. New on its panel: Half, Same and Double, adaptive size, more or fewer faces
   where masked, polygroup borders, both sides alike, and guide lines drawn on the form.

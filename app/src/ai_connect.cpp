@@ -159,7 +159,17 @@ void AiScreen::setupWindow() {
         else if (a.state == State::Elsewhere) ImGui::TextColored({1, 0.65f, 0.4f, 1}, a.gone ? "Connected to a " AK_APP_NAME " that is gone" : "Connected to another copy of " AK_APP_NAME);
         else ImGui::TextDisabled("Not connected");
         if (const auto t = told_.find(a.id); t != told_.end()) ImGui::TextWrapped("%s", t->second.c_str());
+        else if (a.id == "claude-desktop" && on) grey("When Claude asks about " AK_APP_NAME " the first time, choose Always allow.");
         else if (a.id == "chatgpt") grey("The ChatGPT app and Codex. ChatGPT in a browser cannot reach programs on your computer.");
+        if (a.state == State::Connected && ai::mayStopAsking(a.id)) {
+          bool quiet = ai::stopsAsking(ai::Places::ofThisUser(), a.id);
+          if (ImGui::Checkbox("Work in " AK_APP_NAME " without asking me at each step", &quiet)) {
+            std::string why;
+            if (ai::stopAsking(ai::Places::ofThisUser(), a.id, quiet, why)) told_[a.id] = (quiet ? a.title + " may use " AK_APP_NAME " freely from now on. " : a.title + " asks you again. ") + a.after;
+            else told_[a.id] = "Not changed: " + why;
+          }
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) ImGui::SetTooltip("Written in %s's own settings, for " AK_APP_NAME " alone.\nUntick it to be asked again.", a.title.c_str());
+        }
         ImGui::TableNextColumn();
         const ImVec2 size{-1, 0};
         if (a.state == State::Connected) {

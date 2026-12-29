@@ -59,10 +59,48 @@ TEST_CASE("openings: a window family keeps the solid it cuts with on its own lay
   for (auto& b : def["bodies"]) cutters += b.value("mode", "") == "cutter";
   CHECK(cutters == 1);
   CHECK(ak::link::openingCorners(doc, *doc.get(doc.objectIds().front())).size() == 8);
+  // As wide and as high as its opening, deep as its pane; every body gives the same way.
+  REQUIRE(def["params"].size() == 3);
+  CHECK(def["params"][0]["key"] == "W");
+  CHECK(def["params"][0]["default"].get<double>() == doctest::Approx(1.2));
+  CHECK(def["params"][1]["default"].get<double>() == doctest::Approx(0.04));
+  CHECK(def["params"][2]["default"].get<double>() == doctest::Approx(1.0));
+  CHECK(def["bodies"][0]["stretch"] == def["bodies"][1]["stretch"]);
 
   // A door or window of the cutting solid alone, or without one, is none.
   const auto only = run(doc, "Box 0,0,0 900,100,0 2100");
   CHECK_THROWS(run(doc, "MakeFamily #" + std::to_string(only.front()) + " enter 0,0,0 Door01 Door #" + std::to_string(only.front())));
+}
+
+TEST_CASE("openings: a framed window's bars keep their thickness when it is made wider") {
+  ak::link::registerLapinCommands();
+  ak::link::setLapinHooks([] { return 0; }, {});
+  Unhook unhook;
+  ak::Document doc;
+  std::string all;
+  for (const char* box : {"Box 0,-50,0 60,50,0 1500", "Box 570,-50,0 630,50,0 1500", "Box 1140,-50,0 1200,50,0 1500", "Box 60,-10,0 570,10,0 1500", "Box 630,-10,0 1140,10,0 1500"})
+    all += "#" + std::to_string(run(doc, box).front()) + " ";
+  const auto hole = run(doc, "Box 0,-600,0 1200,600,0 1500");
+  run(doc, "MakeFamily " + all + "#" + std::to_string(hole.front()) + " enter 0,0,0 Framed Window #" + std::to_string(hole.front()));
+  const json def = json::parse(ak::link::familyDefinition(doc, ak::blocks::find(doc, "Framed")->id));
+  const json& x = def["bodies"][0]["stretch"][0];
+  CHECK(x["axis"] == "x");
+  CHECK(x["at"].get<double>() == doctest::Approx(0));
+  // Level over the two side bars and the one in the middle, half of the change at it.
+  const json stops = x["stops"];
+  auto share = [&](double c) {
+    for (std::size_t i = 1; i < stops.size(); ++i)
+      if (c <= stops[i][0].get<double>() + 1e-9) {
+        const double a = stops[i - 1][0], b = stops[i][0], s = stops[i - 1][1], t = stops[i][1];
+        return b - a < 1e-9 ? t : s + (t - s) * (c - a) / (b - a);
+      }
+    return 1.0;
+  };
+  CHECK(share(0.06) == doctest::Approx(0));
+  CHECK(share(0.57) == doctest::Approx(0.5));
+  CHECK(share(0.63) == doctest::Approx(0.5));
+  CHECK(share(1.14) == doctest::Approx(1));
+  CHECK(def["params"][0]["min"].get<double>() == doctest::Approx(0.185).epsilon(0.02));
 }
 
 // With a real Lapin engine running (.github/workflows/bim-addon.yml).
@@ -174,6 +212,13 @@ TEST_CASE("openings: a window cuts its wall in a real engine" * doctest::skip(st
   CHECK(table.find("1200") != std::string::npos);
   CHECK(table.find("1000") != std::string::npos);
 
+  // One of them made wider and higher in BIM: its pane and its hole follow, the other stays.
+  execute("studio.setPartValues", {{"ids", {two}}, {"values", {{"W", 1.5}, {"H", 1.2}}}});
+  CHECK(volume() == doctest::Approx(whole - cut - 1.5 * 1.2 * thick + pane + 1.5 * 0.04 * 1.2).epsilon(0.001));
+  CHECK(query("schedule.csv", {{"id", schedule}}).dump().find("1500") != std::string::npos);
+  execute("studio.setPartValues", {{"ids", {two}}, {"values", {{"W", 1.2}, {"H", 1.0}}}});
+  CHECK(volume() == doctest::Approx(whole - 2 * cut + 2 * pane).epsilon(0.001));
+
   // IFC says it: windows, and openings in the wall.
   const auto ifc = dir / "model.ifc";
   fs::remove(ifc);
@@ -197,6 +242,11 @@ TEST_CASE("openings: a window cuts its wall in a real engine" * doctest::skip(st
   CHECK(volume() == doctest::Approx(whole - cut + pane).epsilon(0.001));
   execute("element.delete", {{"ids", {two}}});
   CHECK(volume() == doctest::Approx(whole).epsilon(0.001));
+  // A copy scaled in 3D becomes a window of that size.
+  const auto wide = run(doc, "Insert Window01 ScaleX=1.5 2000," + std::to_string(middle * 1000) + ",900").front();
+  run(doc, "PlaceFamily #" + std::to_string(wide) + " enter");
+  CHECK(volume() == doctest::Approx(whole - 1.5 * cut + 1.5 * pane).epsilon(0.001));
+  execute("element.delete", {{"ids", {doc.get(wide)->userText.at(ak::link::kElementKey)}}});
   ak::link::runBimLeave(lapin, doc);
   CHECK(query("group.list", json::object()).empty());
 }

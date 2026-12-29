@@ -63,7 +63,7 @@ Design Studio gives an AI three tools, so that they take little of what it can k
 |---|---|
 | `get_model` | What is open: objects, layers, selection, levels, pages, the 2D drawing |
 | `run_script` | Runs a short script: any 3D, 2D, BIM, layout, material or node-graph work, many steps in one go |
-| `see_view` | A picture of any 3D view, of a page, or of the 2D drawing or a part of it |
+| `see_view` | A picture of any 3D view, of a page, of the 2D drawing or a part of it, or of a BIM plan (`bim:` and the floor's or view's name) |
 
 It looks commands up from inside a script with `find('words')` when it needs them. docs/CLI.md
 describes the scripts; the same ones run without a window with `design-studio-cli`.
@@ -112,8 +112,11 @@ look, but cannot touch any file. `--read-only` lets slots only look, `--slots 0`
 - **Full access without asking** (*AI tab > Other apps*) is on by default, for other AI apps and the AI panel. An app you
   once answered **Only look** or **Don't allow** keeps that answer. With it off, each program asks once before it connects;
   the same tab lists the ones you allowed and takes a permission back.
+- **Work in Design Studio without asking me at each step** (*Tools > Connect AI apps...*, not ticked) writes the AI app's own setting that lets it use
+  Design Studio's tools without its question at each call: Claude Code, Codex and Gemini. It covers these tools only, and goes when
+  you untick it or disconnect. The Claude app keeps its own question, where you can choose Always allow.
 - A script can do only what Design Studio's commands do. It cannot reach the network, other programs or your
-  files, and it is stopped after 20 seconds.
+  files, and it is stopped after 20 seconds (the time BIM takes to start is not counted).
 - **Only look** means that: a script that would change something is taken back and refused.
 - Every script is one **Undo**. If one line fails, the whole script is dropped. A script that worked on
   both sides is one Undo on the 3D screen and one on the 2D screen; the AI's own undo takes back both.

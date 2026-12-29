@@ -43,6 +43,13 @@ std::vector<AiApp> aiApps(const Places& p, const std::string& program);
 bool connectApp(const Places& p, const std::string& id, const std::string& program, const std::vector<std::string>& args, std::string& why);
 bool disconnectApp(const Places& p, const std::string& id, std::string& why);
 
+// The app's own setting to use this connector's tools without asking the person at each step, where the
+// app has one: Claude Code's permissions.allow, Codex's default_tools_approval_mode, Gemini's trust.
+// Written only when the person ticks it, and taken out again with the tick or the connection.
+bool mayStopAsking(const std::string& id);
+bool stopsAsking(const Places& p, const std::string& id);
+bool stopAsking(const Places& p, const std::string& id, bool on, std::string& why);
+
 // Entries that point at a Design Studio that has gone (moved or updated into another folder) are pointed
 // at this one, and so are entries made under an earlier name of the program, which take the new
 // name. The person connected those before. Gives the titles of the apps that were put right.

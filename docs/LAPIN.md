@@ -13,6 +13,7 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 | Calls to Lapin's engine (WebSocket on 127.0.0.1) | `link/src/lapin.cpp`, `lapin_session.cpp` |
 | AI apps and `design-studio-cli` (`bim.*` in scripts) | `ai/src/bim.cpp` |
 | `SendToLapin` (drawn walls, slabs, columns into BIM elements) | `link/src/lapin_commands.cpp` |
+| Services: connect, sizes, boards (docs/BIM_MEP.md); families with sizes; Revit families | `lapin-addon/patches/0003-mep-families.patch` |
 | Revit files (`ImportRVT`) | `ai/src/revit.cpp`, `tools/rvt/` |
 | 3D solids from the model | `core/src/bim_view.cpp` |
 | Plan lines from the model (2D background) | `core/src/bim_plans.cpp` |
@@ -51,7 +52,7 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 
 `ImportRVT` (Open Revit in the BIM screen, File > Import) runs `design-studio-rvt` (`tools/rvt/`), which reads the
 file with BIMCraft's reader and writes IFC; Lapin imports that and `mep.convertToRuns` turns straight pipes,
-ducts and cables into MEP runs. The file's levels replace the model's empty ones. `.rfa` families are not taken.
+ducts and cables into MEP runs. The file's levels replace the model's empty ones. A family (`.rfa`) is read by the engine itself instead (docs/BIM_FAMILIES.md).
 Design Studio looks for the reader beside its own program, then in the add-on's folder; `SHILPI_RVT` names one.
 The setups carry it, inside the part that can be unticked (`.github/workflows/release-build.yml` builds it).
 

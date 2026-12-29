@@ -4,6 +4,8 @@
 #include <akriti/ai/toolbox.hpp>
 #include <akriti/bim.hpp>
 #include <akriti/bim_view.hpp>
+#include <akriti/draft/files.hpp>
+#include <akriti/link/bim_drawings.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -97,7 +99,7 @@ double elevationOf(const json& n) {
 }
 
 struct Entry {
-  std::string name, label;
+  std::string name, label, about;
   std::vector<std::string> args;
   bool query = false;
 };
@@ -113,7 +115,7 @@ std::vector<Entry> catalogue(link::LapinEngine& engine) {
     const char* key = query ? "queries" : "commands";
     if (!cat.contains(key)) continue;
     for (auto& c : cat[key]) {
-      Entry e{text(c, "name"), "", {}, query};
+      Entry e{text(c, "name"), "", text(c, "description"), {}, query};
       e.label = labels.count(e.name) ? labels[e.name] : text(c, "label");
       if (c.contains("args"))
         for (auto& a : c["args"]) e.args.push_back(text(a, "name"));
@@ -128,7 +130,8 @@ std::string line(const Entry& e) {
   for (auto& a : e.args) args += (args.empty() ? "" : ", ") + a;
   std::string s = e.query ? "bim.query('" + e.name + "'" + (args.empty() ? "" : ", {" + args + "}") + ")"
                           : "bim." + e.name + "(" + (args.empty() ? "" : "{" + args + "}") + ")";
-  return e.label.empty() ? s : s + "  // " + e.label;
+  const std::string& said = e.about.empty() ? e.label : e.about;
+  return said.empty() ? s : s + "  // " + said;
 }
 
 }  // namespace
@@ -274,7 +277,7 @@ std::string bimFind(link::LapinEngine& engine, const std::string& query, bool al
   std::vector<std::pair<int, std::string>> hits;
   for (const Entry& e : catalogue(engine)) {
     if (!all && startsWith(e.name, e.query ? kHostQueries : kHostCommands)) continue;
-    const std::string name = low(e.name), label = low(e.label);
+    const std::string name = low(e.name), label = low(e.label + " " + e.about);
     int score = 0, found = 0;
     for (auto& w : words) {
       const bool inName = name.find(w) != std::string::npos, inLabel = label.find(w) != std::string::npos;
@@ -288,6 +291,38 @@ std::string bimFind(link::LapinEngine& engine, const std::string& query, bool al
   std::string out;
   for (std::size_t i = 0; i < hits.size() && i < 8; ++i) out += hits[i].second + "\n";
   return out;
+}
+
+std::vector<std::uint8_t> bimPicture(link::LapinEngine& engine, const std::string& wanted, const PictureRequest& q) {
+  const std::string want = low(plainText(wanted, 120));
+  std::string id, all;
+  double lowest = 1e300;
+  for (const json& n : nodesOf(engine)) {
+    if (!n.is_object()) continue;
+    const bool floor = text(n, "type") == "IfcBuildingStorey";
+    if (!floor && text(n, "type") != "LapinView") continue;
+    if (!floor && n.contains("props") && n["props"].is_object() && text(n["props"], "kind") == "3d") continue;
+    const std::string name = plainText(text(n, "name"), 60), key = floor ? "plan:" + text(n, "id") : text(n, "id");
+    all += (all.empty() ? "" : ", ") + name;
+    if (want.empty() ? floor && elevationOf(n) < lowest : low(name) == want || text(n, "id") == wanted) id = key, lowest = elevationOf(n);
+  }
+  if (id.empty()) throw ToolError(all.empty() ? std::string("There is no BIM model here") : "The BIM model has no view called " + plainText(wanted, 60) + ". Views: " + all);
+  std::random_device rd;
+  const fs::path file = fs::temp_directory_path() / ("design-studio-view-" + std::to_string(rd()) + std::to_string(rd()) + ".dxf");
+  struct Remove {
+    const fs::path& p;
+    ~Remove() {
+      std::error_code ec;
+      fs::remove(p, ec);
+    }
+  } remove{file};
+  bimCall(engine, "export.dxf", {{"id", id}, {"path", str(file)}});
+  draft::MemDb db;
+  std::string notes;
+  if (!draft::readDrawingFile(str(file), db, notes)) throw ToolError("The BIM view could not be read: " + notes);
+  PictureRequest flat = q;
+  flat.view = "draft", flat.drawn.clear();
+  return drawingPicture(db, flat);
 }
 
 std::string bimUsage(link::LapinEngine& engine, const std::string& command) {
@@ -307,6 +342,10 @@ bool bimTake(link::BimSync& sync, Document& doc) {
   std::vector<bim::Storey> storeys;
   for (auto& [name, metres] : state.storeys) storeys.push_back({name, metres * 1000.0});
   const bool solids = state.elements > 0 && sync.engine().exportStep(step) > 0;
+  if (solids) try {
+      link::offerBimPlans(sync.engine());
+    } catch (const std::exception&) {  // without them each floor is cut here
+    }
   bim::showModel(doc, solids ? step : std::string(), storeys);
   fs::remove(u8(step), ec);
   return true;

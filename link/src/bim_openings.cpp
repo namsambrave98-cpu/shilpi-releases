@@ -243,12 +243,13 @@ std::vector<std::string> cutWalls(LapinEngine& lapin, const std::vector<Cut>& cu
 void listOpenings(LapinEngine& lapin) {
   for (auto& n : json::parse(lapin.nodes()))
     if (n.is_object() && textOf(n, "type") == "LapinSchedule" && textOf(n, "name") == kOpeningSchedule) return;
+  // The placed one's own width and height (a family's parameters W and H), which may differ from its type's.
   auto size = [](const char* key, const char* heading) {
-    return json{{"field", std::string("type.") + key}, {"heading", heading}, {"aggregate", "list"}, {"unit", "mm"}, {"decimals", 0}};
+    return json{{"field", key}, {"heading", heading}, {"aggregate", "list"}, {"unit", "mm"}, {"decimals", 0}};
   };
   const json fields{{"filter", {{"classes", {"IfcDoor", "IfcWindow"}}}},
                     {"groupBy", {"class", "type", "storey.name"}},
-                    {"columns", json::array({size(kOpeningWidth, "Width (mm)"), size(kOpeningHeight, "Height (mm)")})}};
+                    {"columns", json::array({size("W", "Width (mm)"), size("H", "Height (mm)")})}};
   execute(lapin, "architecture.createSchedule", {{"kind", "fields"}, {"name", kOpeningSchedule}, {"fields", fields}});
 }
 

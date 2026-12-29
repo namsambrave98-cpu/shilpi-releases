@@ -977,6 +977,7 @@ json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::s
   s.begin();
   JsLimits limits;
   limits.seconds = host_.secondsAllowed();
+  limits.waited = [this] { return waited_; };
   JsResult r;
   try {
     r = runJs(code, kPrelude, [&](const std::string& f, const std::string& args) { return s.native(f, args); }, limits);

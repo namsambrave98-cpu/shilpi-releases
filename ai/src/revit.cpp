@@ -96,6 +96,38 @@ std::string unquoted(std::string s) {
   return s;
 }
 
+std::string ending(const fs::path& p) {
+  std::string e = utf8(p.extension());
+  std::transform(e.begin(), e.end(), e.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+  return e;
+}
+
+// A family as a part of the model: the engine reads the file itself.
+std::string importFamily(link::LapinEngine& lapin, const fs::path& file) {
+  const std::string full = utf8(fs::absolute(file));
+  json made;
+  try {
+    made = json::parse(lapin.call("doc.execute", json{{"command", "revitfamily.import"}, {"args", {{"path", full}}}}.dump()), nullptr, false);
+  } catch (const std::exception& e) {
+    if (std::string(e.what()).find("Unknown command") != std::string::npos) throw std::runtime_error("this BIM add-on has no reader for Revit families; install the current one");
+    throw;
+  }
+  auto list = [&](const char* key) {
+    std::string out;
+    if (made.is_object() && made.contains(key) && made[key].is_array())
+      for (auto& x : made[key])
+        if (x.is_string()) out += (out.empty() ? "" : ", ") + x.get<std::string>();
+    return out;
+  };
+  if (!made.is_object() || !made.contains("id")) throw std::runtime_error("the BIM engine made no family of it");
+  std::string out = "Revit family " + made.value("name", utf8(file.stem())) + (made.value("changed", false) ? " is changed in this project" : " is in this project") + ": sizes " + list("params");
+  if (const std::string types = list("sizes"); !types.empty()) out += "\nIts types: " + types;
+  if (made.contains("notes") && made["notes"].is_array())
+    for (auto& n : made["notes"])
+      if (n.is_string()) out += "\n  " + n.get<std::string>();
+  return out + "\nPlace it in BIM with Studio > Place part; a door or a window goes into the wall you click.";
+}
+
 void importCommand(CommandContext& c) {
   std::unique_ptr<link::LapinEngine> lapin = link::commandEngine();
   if (!lapin) throw std::runtime_error("open the BIM screen first, so that Lapin is running");
@@ -116,13 +148,15 @@ std::string revitReader() {
   return {};
 }
 
+bool isRevitFamily(const std::string& file) { return ending(fs::u8path(file)) == ".rfa"; }
+
 std::string importRevit(link::LapinEngine& lapin, const std::string& file) {
   const fs::path from = fs::u8path(file);
-  std::string ext = utf8(from.extension());
-  std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
-  if (ext != ".rvt" && ext != ".rte") throw std::runtime_error("that is not a Revit project (.rvt or .rte)");
+  const std::string ext = ending(from);
+  if (ext != ".rvt" && ext != ".rte" && ext != ".rfa") throw std::runtime_error("that is not a Revit project (.rvt or .rte) or family (.rfa)");
   std::error_code ec;
   if (!fs::is_regular_file(from, ec)) throw std::runtime_error("there is no file " + file);
+  if (ext == ".rfa") return importFamily(lapin, from);
 
   Folder folder;
   const fs::path ifc = folder.path / "revit.ifc";
@@ -162,7 +196,7 @@ void registerRevitCommands() {
     CommandDef d;
     d.name = "ImportRVT";
     d.aliases = {"ImportRevit"};
-    d.help = "Open a Revit project (.rvt) in the BIM model: levels, walls, floors, doors, pipes and ducts";
+    d.help = "Open a Revit project (.rvt) in the BIM model: levels, walls, floors, doors, pipes and ducts; or a Revit family (.rfa) as a part with its types and sizes";
     d.group = "BIM";
     d.persona = Persona::All;
     InputSpec file;

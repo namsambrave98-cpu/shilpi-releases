@@ -14,8 +14,11 @@ namespace ak::ai {
 // The reader's full path; empty when it is not there. SHILPI_RVT names one.
 std::string revitReader();
 
+// Whether a path names a Revit family (.rfa), which the BIM engine reads itself (its module revitfamily).
+bool isRevitFamily(const std::string& file);
+
 // Adds what a Revit project (.rvt or .rte) holds to the model the engine has open. The file's levels
-// replace the model's empty ones. Returns what to tell the person; throws std::runtime_error.
+// replace the model's empty ones. A Revit family (.rfa) becomes a part of the model, not placed yet. Returns what to tell the person; throws std::runtime_error.
 std::string importRevit(link::LapinEngine& lapin, const std::string& file);
 
 // Adds the ImportRVT command (once).
