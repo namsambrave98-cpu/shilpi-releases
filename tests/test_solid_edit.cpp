@@ -347,3 +347,16 @@ TEST_CASE("FilletSrf takes a face of a solid, which comes away as its own surfac
   run(d, "FilletSrf 100,30,35 125,30,20 5");
   CHECK(d.objectCount() == 4);
 }
+
+TEST_CASE("VariableFilletSrf takes a size part way along") {
+  Document plain, handled;
+  for (auto [doc, handles] : {std::pair{&plain, ""}, std::pair{&handled, " Handles=0.5:8"}}) {
+    run(*doc, "Plane 0,0,0 100,60,0");
+    run(*doc, "Line 50,0,-20 50,60,-20");
+    run(*doc, "ExtrudeCrv #2 enter 40");
+    run(*doc, std::string("VariableFilletSrf #1@10,30,0 #3@50,30,15 2 2 TrimAndJoin=No") + handles);
+    REQUIRE(doc->objectCount() >= 3);
+  }
+  auto blendArea = [](Document& doc) { return geom::area(doc.get(doc.objectIds().back())->shape); };
+  CHECK(blendArea(handled) > blendArea(plain) * 1.5);
+}

@@ -172,7 +172,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - FilletSrf and ChamferSrf: a picked face of a polysurface or solid comes away as its own surface; two distances and Join work; Split, Extend and section types are missing [Medium] - core/src/builtin_commands.cpp
-- VariableFilletSrf, VariableChamferSrf and VariableBlendSrf: two sizes only; handles, rail types, and a sign of which end is the start are missing [High] - core/src/solid_edit_commands.cpp
+- VariableFilletSrf, VariableChamferSrf and VariableBlendSrf: sizes part way along (Handles=0.5:3), and the result shown with its start and end named; dragging handles and rail types are missing [Medium] - core/src/solid_edit_commands.cpp
 - MatchSrf: a preview now; MultipleMatches, OnSurface, Flip and own tolerances are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - ExtendSrf: acts on the surface under the cursor now, Type and Merge too; edge picking, shrinking, keeping trims and a preview of the added part alone are missing [Medium] - core/src/builtin_commands.cpp
 - OffsetSrf: Corner, BothSides, Flip, Solid, DeleteInput and a preview and ThroughPoint now; Loose, Tolerance and direction arrows are missing [Medium] - core/src/review_commands.cpp
