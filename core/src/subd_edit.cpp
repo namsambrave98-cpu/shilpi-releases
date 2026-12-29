@@ -756,7 +756,7 @@ std::vector<std::vector<int>> openLoops(const SubD& s) {
   return r;
 }
 
-SubD bridged(const SubD& s, const std::vector<int>& A, const std::vector<int>& B, int segments, bool ring, int seam) {
+SubD bridged(const SubD& s, const std::vector<int>& A, const std::vector<int>& B, int segments, bool ring, int seam, double straightness) {
   const size_t ends = ring ? 0 : 1;                // a row has one edge less than points
   if (A.size() != B.size()) throw GeometryError("both sides need the same number of edges; they have " + std::to_string(A.size() - ends) + " and " + std::to_string(B.size() - ends) + ". InsertEdge adds some.");
   const int n = int(A.size());
@@ -808,7 +808,9 @@ SubD bridged(const SubD& s, const std::vector<int>& A, const std::vector<int>& B
       const double l = (q - p).length();
       const double h1 = (1 + 2 * t) * (1 - t) * (1 - t), h2 = t * (1 - t) * (1 - t), h3 = t * t * (3 - 2 * t), h4 = t * t * (1 - t);
       next.push_back(int(r.v.size()));
-      r.v.push_back(p * h1 + ta[S(i)] * (l * h2) + q * h3 + tb[S(j)] * (l * h4));
+      const double bulge = 1 - std::clamp(straightness, 0.0, 1.0);
+      const Vec3 bent = p * h1 + ta[S(i)] * (l * h2) + q * h3 + tb[S(j)] * (l * h4);
+      r.v.push_back((p + (q - p) * t) * (1 - bulge) + bent * bulge);
     }
     for (int i = 0; i < (ring ? n : n - 1); ++i) r.f.push_back({row[S((i + 1) % n)], row[S(i)], next[S(i)], next[S((i + 1) % n)]});
     row = next;
