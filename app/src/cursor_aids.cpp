@@ -211,11 +211,14 @@ bool App::typedConstraint(const std::string& text) {
     for (auto& c : b) c = char(std::tolower((unsigned char)c));
     if (a == b) return false;
   }
-  // The name of an object snap uses it for this one point.
+  // The name of an object snap uses it for this one point. Rhino's long names will do as well.
+  static const std::map<std::string, std::string> longer{{"endpoint", "end"}, {"midpoint", "mid"}, {"center", "cen"}, {"centre", "cen"},
+                                                         {"intersection", "int"}, {"perpendicular", "perp"}, {"tangent", "tan"}, {"quadrant", "quad"}};
   for (auto& n : snapNames()) {
     std::string a = text, b = n.name;
     for (auto& c : a) c = char(std::tolower((unsigned char)c));
     for (auto& c : b) c = char(std::tolower((unsigned char)c));
+    if (auto it = longer.find(a); it != longer.end()) a = it->second;
     if (a == b) {
       oneShot_ = n.flag;
       return true;

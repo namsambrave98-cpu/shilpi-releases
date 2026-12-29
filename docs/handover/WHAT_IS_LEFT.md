@@ -272,7 +272,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Low
 
-- spherical input in odd units, elevator in a second view, longer snap names (Midpoint, Center), Alt to toggle Copy in a command, DragMode by UVN or polygon
+- spherical input in odd units, elevator in a second view, Alt to toggle Copy in a command, DragMode by UVN or polygon
 
 ## Solids
 

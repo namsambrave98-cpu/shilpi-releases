@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Typing Midpoint, Center, Intersection and the other long snap names works too.
 - Drape has Spacing, SamplesV and Objects=Selected.
 - BlockBasePoint sets a block's base point without moving its uses. Curvature has MarkCurvature.
 - InsertKnot and InsertEditPoint take several places in one go (Several).
