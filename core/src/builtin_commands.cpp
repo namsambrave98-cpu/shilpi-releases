@@ -2761,9 +2761,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
     if (command == "Length") {
       what = objs("Curves or edges to measure", notEmpty);
       what.acceptEdges = true;   // a click on an edge measures that edge, not the whole object
-      what.options = {OptionSpec::list("Units", {"File", "mm", "cm", "m", "in", "ft"}, "File")};
+      what.options = {OptionSpec::list("Units", {"File", "mm", "cm", "m", "in", "ft"}, "File"), OptionSpec::action("Part")};
     }
-    add(r, {name, aliases, help, "Analysis", Persona::All, {what},
+    CommandDef d{name, aliases, help, "Analysis", Persona::All, {what},
             [f, command, power = std::string(unit)](CommandContext& c) {
               const LengthUnit file = c.doc().state().units;
               const auto other = unitFromName(c.a().opt("Units"));   // Length only
@@ -2771,7 +2771,24 @@ void registerBuiltinCommands(CommandRegistry& r) {
               const std::string unit = unitName(other ? *other : file) + power;
               std::ostringstream os;
               double sum = 0;
-              const auto ids = c.objects(0);
+              const bool part = command == "Length" && c.a().on("Part");   // between two points of one curve
+              const auto ids = part ? c.a().objects("obj") : c.objects(0);
+              if (part) {
+                if (ids.size() != 1) throw GeometryError("Part measures one curve at a time");
+                const TopoDS_Shape curve = shapeOfRef(c.doc(), ids[0]);
+                const Vec3 p = geom::closestPoint(curve, c.a().point("p1")), q = geom::closestPoint(curve, c.a().point("p2"));
+                if ((p - q).length() < 1e-9) throw GeometryError("pick two different places on the curve");
+                double best = 1e300, length = 0;
+                for (auto& piece : drafting::splitCurve(curve, {geom::point(p).shape, geom::point(q).shape})) {
+                  // The piece that runs from one place to the other has its ends on both.
+                  Vec3 s0, s1, t0, t1;
+                  mdl::curveEnds(piece, s0, s1, t0, t1);
+                  const double off = std::min((s0 - p).length() + (s1 - q).length(), (s0 - q).length() + (s1 - p).length());
+                  if (off < best) best = off, length = geom::length(piece);
+                }
+                c.resultMessage = "#" + std::to_string(refObject(ids[0])) + " between the two points: " + fmt(length * scale) + " " + unit;
+                return;
+              }
               for (auto id : ids) {
                 const auto o = c.doc().get(refObject(id));
                 if (!isSubRef(id) && command == "Volume" && o->kind() == GeomKind::Curve)
@@ -2787,7 +2804,21 @@ void registerBuiltinCommands(CommandRegistry& r) {
               c.resultMessage = os.str();
               if (!c.resultMessage.empty()) c.resultMessage.pop_back();
             },
-            false});
+            false};
+    if (command == "Length")
+      d.next = [what](const Answers& a) -> std::optional<InputSpec> {
+        if (!a.has("obj")) {
+          InputSpec s = what;
+          s.key = "obj";
+          return s;
+        }
+        if (!a.on("Part")) return std::nullopt;
+        auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+        if (!a.has("p1")) return point("Start of the part", "p1");
+        if (!a.has("p2")) return point("End of the part", "p2");
+        return std::nullopt;
+      };
+    add(r, std::move(d));
   };
   total("Volume", {"Vol"}, "Volume of closed solids", "³", [](const TopoDS_Shape& s) { return geom::volume(s); });
   // A closed flat curve has the area it goes round.

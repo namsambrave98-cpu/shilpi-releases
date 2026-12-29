@@ -260,3 +260,15 @@ TEST_CASE("Conics mark their foci, a parabola can be half, a hyperbola both bran
   const auto pitched = run(d, "Spiral 0,0,0 0,0,30 5 5 1 Pitch=10");
   CHECK(geom::length(d.get(pitched.at(0))->shape) == doctest::Approx(3 * std::hypot(2 * 3.14159265 * 5, 10.0)).epsilon(0.01));
 }
+
+TEST_CASE("Length can measure the part of a curve between two points") {
+  Document d;
+  CommandRegistry r;
+  registerBuiltinCommands(r);
+  std::string said;
+  CommandSession s(d, [&](const std::string& m) { said += m; });
+  run(d, "Line 0,0 10,0");
+  d.clearSelection();
+  s.start("Length Part #1 enter 2,0 6,0");
+  CHECK(said.find("between the two points: 4 mm") != std::string::npos);
+}

@@ -1167,14 +1167,15 @@ void registerSubDCommands(CommandRegistry& r) {
   // ---- the whole
   {
     CommandDef d = change("OffsetSubD", "A second skin at a distance; closed at the rims when solid", {objs("SubD objects", isSubD), num("Distance", "5")},
-                          {Opt::toggle("Solid", true), Opt::toggle("BothSides", false), Opt::toggle("DeleteInput", false)}, [](const Host& h, const Answers& a) {
-      const double d = a.has("a1") ? a.number("a1") : 0;
+                          {Opt::toggle("Solid", true), Opt::toggle("BothSides", false), Opt::toggle("DeleteInput", false),
+                           Opt::toggle("FlipAll", false)}, [](const Host& h, const Answers& a) {
+      const double d = (a.has("a1") ? a.number("a1") : 0) * (a.on("FlipAll") ? -1 : 1);
       if (std::abs(d) < 1e-9) return h.cage;
       return subd::offset(h.cage, d, a.on("Solid"));
     });
     d.run = [](CommandContext& c) {
       const Answers a = c.a();
-      const double d = a.number("a1");
+      const double d = a.number("a1") * (a.on("FlipAll") ? -1 : 1);
       if (std::abs(d) < 1e-9) throw GeometryError("the distance must not be zero");
       const bool solid = a.on("Solid"), both = a.on("BothSides"), drop = a.on("DeleteInput");
       for (auto& h : hosts(c.doc(), a.objects("a0"))) {

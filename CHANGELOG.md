@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Cylinder and Cone can point any way (Direction); Divide by equal straight distances (Chord); FitSrf can keep the old surface.
+- Length measures the part between two points (Part); MergeSrf says how far smoothing moved; OffsetSubD has FlipAll.
 - About forty more commands show what they would make.
 - CopyToLayer can take the layer of a clicked object; SubCrv has Copy; CurveBoolean can make surfaces.
 - FitCrv with tolerance 0 uses the file's; MakeHole has Direction=CPlane; Smooth can go by the construction plane's axes.
