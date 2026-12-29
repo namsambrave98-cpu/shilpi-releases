@@ -170,7 +170,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CurvatureGraphOff` |  | All | Hide curvature combs |
 | `Curve` | Crv | All | Control-point NURBS curve: Degree, AutoClose, PersistentClose, Close, Sharp, Undo |
 | `CurveBoolean` |  | All | Click the areas between crossing flat curves and their outlines are drawn; the curves stay unless DeleteInput says otherwise |
-| `CurveThroughPolyline` |  | All | Smooth curve through the corners of polylines |
+| `CurveThroughPolyline` |  | All | Smooth curve through the corners of polylines; CurveType=ControlPoint takes them as control points (Degree) |
 | `CurveThroughPt` |  | All | Smooth curve through point objects, in the order picked; CurveType=ControlPoint takes them as control points (Degree) |
 | `CurveThroughSrfControlPt` |  | All | Interpolated curve through one row of a surface's control points |
 | `CutPlane` |  | Model | Flat surfaces through objects along a line, to cut with; 3Point for a tilted one, Level for one along the construction plane |
