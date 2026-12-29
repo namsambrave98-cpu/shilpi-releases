@@ -1057,19 +1057,42 @@ void registerBuiltinCommands(CommandRegistry& r) {
           }});
   InputSpec sectionEnd = pt("End of section line");
   sectionEnd.options = {OptionSpec::toggle("ExtendSection", true)};
-  add(r, {"Section", {"Contour1"}, "Section curves where a vertical plane through a line cuts objects; ExtendSection=No stops at the line's ends", "Drawing",
-          Persona::All,
-          {objs("Objects to section (curves give points)", [](const Object& o) { return cuttable(o) || isCurve(o); }), pt("Start of section line"), sectionEnd},
-          [](CommandContext& c) {
-            Vec3 a = c.point(1), b = c.point(2);
-            Vec3 along = (b - a).normalized();
-            if (along.length() < 0.5) throw GeometryError("the section line needs two different points");
-            Plane p;
-            p.origin = a;
-            p.xAxis = along;
-            p.yAxis = c.cplane().normal();
-            sectionAll(c, p, c.a().opt("ExtendSection") == "No" ? (b - a).length() : 0);
-          }});
+  {
+    CommandDef d{"Section", {"Contour1"}, "Section curves where a vertical plane through a line cuts objects (Several: a line after line); ExtendSection=No stops at the line's ends",
+                 "Drawing", Persona::All,
+                 {objs("Objects to section (curves give points)", [](const Object& o) { return cuttable(o) || isCurve(o); }), pt("Start of section line"), sectionEnd},
+                 [](CommandContext& c) {
+                   const Answers in = c.a();
+                   const std::vector<Vec3> ends = in.on("Several") ? in.points("ends") : std::vector<Vec3>{c.point(1), c.point(2)};
+                   if (ends.size() < 2 || ends.size() % 2) throw GeometryError("each section line needs two points");
+                   for (std::size_t i = 0; i < ends.size(); i += 2) {
+                     const Vec3 a = ends[i], b = ends[i + 1];
+                     if ((b - a).length() < 1e-9) throw GeometryError("the section line needs two different points");
+                     Plane p;
+                     p.origin = a;
+                     p.xAxis = (b - a).normalized();
+                     p.yAxis = c.cplane().normal();
+                     sectionAll(c, p, in.opt("ExtendSection") == "No" ? (b - a).length() : 0);
+                   }
+                 }};
+    d.inputs[0].options = {OptionSpec::toggle("Several", false, false), OptionSpec::toggle("ExtendSection", true)};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i) {
+        if (i == 1 && a.on("Several")) {
+          if (a.has("ends")) return std::nullopt;
+          InputSpec s = pts("Ends of the section lines, two for each", 2);
+          s.key = "ends", s.rubberBand = false;
+          return s;
+        }
+        if (a.has(std::to_string(i))) continue;
+        InputSpec s = in[i];
+        s.key = std::to_string(i);
+        return s;
+      }
+      return std::nullopt;
+    };
+    add(r, std::move(d));
+  }
   add(r, {"SectionZ", {"Level cut"}, "Plan cut: section curves at a height above the construction plane", "Drawing",
           Persona::All, {objs("Objects to cut (curves give points)", [](const Object& o) { return cuttable(o) || isCurve(o); }), sized(num("Cut height", "1000"))},
           [](CommandContext& c) {

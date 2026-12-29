@@ -160,7 +160,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CrvEnd` |  | All | Points where curves end |
 | `CrvSeam` |  | All | Move the start of closed curves (the shapes stay); Flip turns them the other way |
 | `CrvStart` |  | All | Points where curves start |
-| `CSec` |  | Model | Cross-section curves through profile curves, where a line cuts across them |
+| `CSec` |  | Model | Cross-section curves through profile curves, where a line cuts across them (Several: line after line) |
 | `CullDegenerateMeshFaces` |  | All | Remove mesh faces without an area |
 | `CurrentLevel` | SetLevel | All | Choose the level new walls, slabs and columns go on |
 | `Curvature` |  | All | Report the curvature of a curve or surface at a point; MarkCurvature=Yes draws the circle of a curve's bend |
@@ -655,7 +655,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Scene` |  | All | Save, Update, Restore, Next, Previous, Play, Rename, Delete or List scenes: the camera, hidden objects, layers, clipping planes, display mode and sun under one name |
 | `Scenes` |  | All | Show the Scenes panel |
 | `Schedule` | BOQ | All | Quantity schedule by class, level and material |
-| `Section` | Contour1 | All | Section curves where a vertical plane through a line cuts objects; ExtendSection=No stops at the line's ends |
+| `Section` | Contour1 | All | Section curves where a vertical plane through a line cuts objects (Several: a line after line); ExtendSection=No stops at the line's ends |
 | `SectionStyleSource` |  | Model | Take objects' section style from their layer or from the clipping plane |
 | `SectionZ` | Level cut | All | Plan cut: section curves at a height above the construction plane |
 | `SelAll` |  | All | Select every visible object |

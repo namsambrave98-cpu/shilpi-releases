@@ -834,3 +834,19 @@ TEST_CASE("Hide and lock under a name") {
   CommandSession::runLine(d, "UnlockNamed grid");
   CHECK(d.get(a)->locked == 0);
 }
+
+TEST_CASE("Section and CSec take several lines") {
+  Document d;
+  CommandSession::runLine(d, "Box 0,0,0 100,100,0 20");
+  d.clearSelection();
+  const auto cuts = CommandSession::runLine(d, "Section Several=Yes #1 enter 20,-10,0 20,110,0 60,-10,0 60,110,0 enter");
+  CHECK(cuts.size() == 2);
+  d.clearSelection();
+  std::string profiles;
+  for (int i = 0; i < 3; ++i) {
+    profiles += " #" + std::to_string(CommandSession::runLine(d, "Circle " + std::to_string(i * 0) + ",0," + std::to_string(i * 30) + " " + std::to_string(20 + i * 5)).at(0));
+    d.clearSelection();
+  }
+  const auto made = CommandSession::runLine(d, "CSec Several=Yes" + profiles + " enter -50,0,0 50,0,0 0,-50,0 0,50,0 enter Closed=No");
+  CHECK(made.size() == 2);
+}
