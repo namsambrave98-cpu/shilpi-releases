@@ -243,3 +243,12 @@ TEST_CASE("Match can merge the two curves into one") {
   for (TopExp_Explorer e(d.get(a)->shape, TopAbs_EDGE); e.More(); e.Next()) ++edges;
   CHECK(edges == 1);
 }
+
+TEST_CASE("ExtrudeMesh goes along two points") {
+  Document d;
+  const ObjectId m = CommandSession::runLine(d, "MeshPlane 0,0 10,10 XCount=1 YCount=1").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "ExtrudeMesh #" + std::to_string(m) + ".f1 enter Direction=Points 0,0,0 10,0,10 5");
+  const BBox b = geom::boundingBox(d.get(m)->shape);
+  CHECK(b.max.z == doctest::Approx(5 / std::sqrt(2.0)).epsilon(1e-3));
+}
