@@ -268,6 +268,13 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     }
   }
 
+  if (s.point && s.extra)
+    for (auto& [id, v] : *s.extra) {
+      if ((s.skip && s.skip->count(id)) || (s.only && !s.only->count(id))) continue;
+      now = id;
+      consider(v, "Point");
+    }
+
   if (!edges.empty()) {
     std::stable_sort(edges.begin(), edges.end(), [](auto& a, auto& b) { return a.d2 < b.d2; });
     if (edges.size() > 10) edges.resize(10);

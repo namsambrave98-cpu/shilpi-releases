@@ -392,7 +392,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - CPlane: all of Rhino's ways are there; there is no NamedCPlane panel and no import of named planes from another file [Medium] - app/src/extra_commands.cpp
 - MPlane: only Attach, UseObjectPlane and Detach [Medium] - app/src/extra_commands.cpp
 - Snaps: Cen of a flat face; Int with isocurves and mesh wires; Mid of dimension lines and smart points [Medium] - app/src/snaps.cpp
-- Snaps: Point does not take control points, edit points or block insertion points [Medium] - app/src/snaps.cpp
 - SmartTrack: the starting values for delay, number of points, ortho and tangents are our own choice; compare with Rhino [Medium] - core/include/akriti/tracking.hpp
 - Previews of gumball drags are lines only [Medium] - app/src/gumball.cpp
 

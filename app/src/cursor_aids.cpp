@@ -79,6 +79,17 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
     s.osnap = true;
   }
   if (gumball_.active >= 0) s.skip = &gumball_.skip;
+  std::vector<std::pair<ObjectId, Vec3>> extra;
+  if (s.osnap && s.point) {
+    for (auto id : pointsOn_)
+      if (auto o = doc_.get(id); o && doc_.isVisible(*o))
+        if (const CpCache* net = controlNet(id))
+          for (auto& p : net->points) extra.emplace_back(id, p);
+    for (auto id : doc_.objectIds())
+      if (auto o = doc_.get(id); o && o->block && doc_.isVisible(*o) && (s.locked || !doc_.isLocked(*o)))
+        extra.emplace_back(id, Vec3{o->block->at[3], o->block->at[7], o->block->at[11]});
+    s.extra = &extra;
+  }
   SnapResult os;
   if (s.osnap) os = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
   if (s.osnap && !os.snapped && layoutsUi_->snapThrough(v, mx, my, pw, ph, os.kind, os.point)) os.snapped = true;
