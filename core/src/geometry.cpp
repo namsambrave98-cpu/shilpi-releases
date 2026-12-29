@@ -1054,7 +1054,7 @@ NamedShape pipe(const NamedShape& rail, double radius, double endRadius) {
 }
 
 template <class Algo>
-static NamedShape runBoolean(Algo& alg, const std::vector<NamedShape>& inputs, const char* op, const char* whenEmpty) {
+static NamedShape runBoolean(Algo& alg, const std::vector<NamedShape>& inputs, const char* op, const char* whenEmpty, bool merge = true) {
   alg.SetRunParallel(true);
   alg.SetFuzzyValue(1e-7);
   alg.SetNonDestructive(true);  // the inputs stay untouched, so a stop really leaves them as they were
@@ -1063,13 +1063,13 @@ static NamedShape runBoolean(Algo& alg, const std::vector<NamedShape>& inputs, c
   require(alg.IsDone() && !alg.HasErrors(), std::string("the ") + op + " failed");
   require(TopExp_Explorer(alg.Shape(), TopAbs_FACE).More(), whenEmpty);
   // Merge coplanar faces so the result is clean, then follow both histories.
-  alg.SimplifyResult(true, true);
+  if (merge) alg.SimplifyResult(true, true);
   work::check();
   TopoDS_Shape r = unwrap(alg.Shape());
   return {r, propagateNames(inputs, r, &alg, nextTag(op))};
 }
 
-NamedShape booleanUnion(const std::vector<NamedShape>& shapes) {
+NamedShape booleanUnion(const std::vector<NamedShape>& shapes, bool mergeFaces) {
   require(shapes.size() >= 2, "select at least two objects to union");
   BRepAlgoAPI_Fuse alg;
   TopTools_ListOfShape args, tools;
@@ -1077,7 +1077,7 @@ NamedShape booleanUnion(const std::vector<NamedShape>& shapes) {
   for (std::size_t i = 1; i < shapes.size(); ++i) tools.Append(shapes[i].shape);
   alg.SetArguments(args);
   alg.SetTools(tools);
-  return runBoolean(alg, shapes, "union", "the union came out empty");
+  return runBoolean(alg, shapes, "union", "the union came out empty", mergeFaces);
 }
 
 NamedShape booleanDifference(const NamedShape& a, const std::vector<NamedShape>& toolsIn) {
