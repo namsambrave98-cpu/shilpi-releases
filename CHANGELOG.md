@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- SketchUp files: flat faces come in whole (no more lines across them from hidden edges or triangles), section planes
+  go on a layer that is off, faces that reach a hole along a slit are rebuilt, and a window asks what to bring in.
 - Sculpt brushes follow a pen's pressure on every tablet: with Windows Ink, and now without it (Wintab), as many tablets
   are set. Move, Elastic Move, Move Topological and Twist follow it too, and Snake Hook pulls a thinner horn with a lighter
   press. Pressure changes evenly along a fast stroke. New under Brush: *Pen softness*, and a bar that shows the pressure.

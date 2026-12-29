@@ -653,7 +653,14 @@ STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
 **SketchUp files** (`.skp`) are read and rebuilt: faces become flat surfaces and closed ones solids, circles and arcs
 true curves, smoothed round shapes true cylinders, cones and spheres, components blocks, groups groups, tags layers,
 and materials and their pictures materials placed as they were. Scenes become named views, section planes clipping
-planes (switched off), and guides, text and dimensions come too. The command line says what came in and what did not.
+planes (switched off, on a layer of their own), and guides, text and dimensions come too. The command line says what
+came in and what did not.
+
+A flat face comes in as one face, also where the file holds it as several: parts split by lines SketchUp hides or
+softens, and the triangles of models made from meshes. Lines you can see in SketchUp between larger faces stay. On
+opening a `.skp`, a small window lets you turn either off, and leave out loose lines, text and dimensions, guides,
+section planes or hidden things. It remembers your choice.
+
 Design Studio does not write `.skp`. The reader is [OpenSKP](https://github.com/iamahsanmehmood/openskp), an open-source
 reading of the format that is not from or endorsed by Trimble, so keep the original file.
 

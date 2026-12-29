@@ -348,6 +348,8 @@ class App {
   double panelSplit_ = 0.45;                          // height of the upper one
   std::string panelDrag_;
   int dxfScheme_ = 0;                                 // 0 default, 1 fine, 2 coarse
+  int skpBits_ = 127;                                 // what a SketchUp import takes, one bit per box of its window
+  std::string skpAsking_;                             // the file that window is about
   bool viewWidgets_ = false;                          // the cameras of the named views are drawn
   std::string viewWidgetHot_;                         // the one under the mouse
   int viewWidgetIn_ = -1;
@@ -690,6 +692,8 @@ class App {
   void loadBimLibrary();                  // the BIM library's items into the tools' own lists
   // A Revit file is read in the BIM screen, once Lapin is up there; what came in is said in a box.
   void openRevit(const std::string& path);
+  void skpFrame();                          // the window that asks how to bring a .skp in
+  void importNow(const std::string& path);  // another file's contents, into the model
   void readRevit();
   std::string revitWaiting_, revitReport_;
   bool bimPull();                         // takes Lapin's model into this file; true when it changed
