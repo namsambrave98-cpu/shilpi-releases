@@ -1,6 +1,18 @@
 # Changes
 
 ## Next
+- SplitFace takes a cut drawn on a face (Draw), and side walls can be split.
+- Patch can start from a surface (StartingSurface) and take more samples; Sweep2 says how far section ends were moved.
+- Inset works on flat faces of solids and surfaces.
+- The reason a size does not work is shown beside the cursor while you try it.
+- Tapered extrusions: the distance can be dragged, with the result shown.
+- Bevel, Inset, Slide, ExtrudeSubD, OffsetSubD and Bridge show the result and wait for Enter; Bridge has Straightness.
+- FilletSrf and ChamferSrf work on a face of a polysurface or solid, which comes away as its own surface.
+- Variable fillets take sizes part way along (Handles=0.5:3) and name the start and end before Enter.
+- FlowAlongSrf goes by the corners clicked on the base and the target.
+- Faces and edges of solids can be scaled one way more than another with the gumball.
+- Sweep1 takes a rail of several pieces (ChainEdges) and can keep the angle to the rail's surface (AlignWithSurface).
+- BooleanSplit says where a cut stops short.
 - Added: `ExtractAnalysisMesh` with `Colours=Gaussian`, `Mean`, `MaxRadius` or `MinRadius` makes a copy painted by curvature.
 - Added: `Mesh` has `Density` (0 coarse to 1 fine); Properties has a Hyperlink field.
 - Added: with control points picked, `Move`, `Rotate`, `Scale`, `SetPt` and the other transforms act on those points.
