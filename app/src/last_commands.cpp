@@ -294,6 +294,7 @@ bool App::lastCommand(const std::string& line) {
   if (h == "menus") return flip(menus_, "Menus along the top (type Menus again to change it)");
   if (h == "toolbarreset") {
     menus_ = leftBar_ = rightBar_ = snapBar_ = true, bars() = standardBars(persona_ == Persona::Bim, named_), barsMoved_ = true;
+    stacks_ = usualStacks(), panelSplit_ = 0.45;
     saveBars();
     savePrefs();
     return say("Menus, toolbars and panels are back where they were at first");
@@ -376,6 +377,7 @@ bool App::lastCommand(const std::string& line) {
     snaps_ = SnapSettings{}, selFilter_ = SelectionFilter{}, prefs_ = Prefs{};
     prefsChanged();
     menus_ = leftBar_ = rightBar_ = snapBar_ = crosshair_ = gumballOn_ = gumballReset_ = lightTheme_ = true;
+    stacks_ = usualStacks(), panelSplit_ = 0.45;
     gumballDynamic_ = gumballSizes_ = dragCopies_ = gradient_ = worldCoords_ = false;
     gumballAlign_ = GumballAlign::Object, smartTrack_ = true, dragSelectedOnly_ = false;
     track_ = {}, gumballHandles_ = {}, gumballSnappy_ = gumballTips_ = true, gumballMerge_ = gumballOrbit_ = false;
