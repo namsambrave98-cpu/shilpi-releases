@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Pipe can take sizes part way along the rail (Radii=0.5:3).
 - Offset can take only a piece of a curve (SubCrv); SoftEditSrf can be held to the normal or the vertical (Direction).
 - TweenCurves has Refit; FitCrv keeps sharp corners with AngleTolerance.
 - Pyramid and Ellipsoid can stand upright (Vertical) or go around a curve (AroundCurve).

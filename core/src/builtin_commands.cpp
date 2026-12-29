@@ -807,7 +807,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       s.key = "r", s.clickScale = across ? 2 : 1;
       // EndRadius and WallThickness are in the same terms as the typed radius; 0: none.
       s.options = {OptionSpec::list("Cap", {"None", "Flat", "Round"}, "Flat"), OptionSpec::number("EndRadius", "0"),
-                   OptionSpec::number("WallThickness", "0")};
+                   OptionSpec::number("WallThickness", "0"), OptionSpec::text("Radii", "", false).as("Sizes part way, as 0.5:3,0.8:2")};
       if (!across) s.options.push_back(OptionSpec::action("Diameter"));
       return s;
     };
@@ -820,6 +820,26 @@ void registerBuiltinCommands(CommandRegistry& r) {
       if (wall > 0 && (wall >= radius || (end > 0 && wall >= end))) throw GeometryError("the wall must be thinner than the radius");
       const std::string cap = a.opt("Cap");
       if (wall > 0 && cap == "Round") throw GeometryError("a pipe with a wall has flat ends or none");
+      // Sizes part way along, each "place:size" with the place from 0 to 1.
+      std::vector<std::pair<double, double>> along;
+      {
+        std::stringstream all(a.opt("Radii"));
+        for (std::string one; std::getline(all, one, ',');) {
+          const auto colon = one.find(':');
+          double t = 0, r = 0;
+          auto read = [](const std::string& text, double& out) {
+            std::istringstream in(text);
+            in.imbue(std::locale::classic());
+            return bool(in >> out) && (in >> std::ws).eof();
+          };
+          if (colon == std::string::npos || !read(one.substr(0, colon), t) || !read(one.substr(colon + 1), r))
+            throw GeometryError("give each size part way as place:size, for example 0.5:3");
+          along.push_back({t, r / half});
+        }
+      }
+      if (!along.empty())
+        for (const auto& [t, r] : along)
+          if (wall > 0 && wall >= r) throw GeometryError("the wall must be thinner than the radius");
       // The wall of a pipe without its two flat ends.
       auto open = [](const NamedShape& pipe) {
         BRep_Builder b;
@@ -834,10 +854,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
       };
       for (auto id : a.objects("obj")) {
         const NamedShape rail = named(c.doc(), id);
-        NamedShape pipe = geom::pipe(rail, radius, end);
+        NamedShape pipe = geom::pipe(rail, radius, end, along);
         TopExp_Explorer solid(pipe.shape, TopAbs_SOLID);
         if (wall > 0) {
-          const NamedShape inner = geom::pipe(rail, radius - wall, end > 0 ? end - wall : 0);
+          auto thin = along;
+          for (auto& [t, r] : thin) r -= wall;
+          const NamedShape inner = geom::pipe(rail, radius - wall, end > 0 ? end - wall : 0, thin);
           if (cap == "None") {
             c.addResult(open(pipe));
             c.addResult(open(inner));

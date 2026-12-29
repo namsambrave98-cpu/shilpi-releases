@@ -889,3 +889,16 @@ TEST_CASE("SoftEditSrf held to the vertical") {
   CHECK(b.max.z > 10);
   CHECK(b.max.x == doctest::Approx(100).epsilon(0.001));
 }
+
+TEST_CASE("Pipe with a size part way") {
+  Document d;
+  const auto line = CommandSession::runLine(d, "Line 0,0,0 100,0,0").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Pipe #" + std::to_string(line) + " enter Cap=None Radii=0.5:5 2").at(0);
+  const TopoDS_Shape pipe = d.get(made)->shape;
+  auto across = [&](double x) { return (geom::closestPoint(pipe, {x, 0, 0}) - Vec3{x, 0, 0}).length(); };   // from the axis, with open ends
+  CHECK(across(50) == doctest::Approx(5).epsilon(0.01));
+  CHECK(across(1) == doctest::Approx(2).epsilon(0.02));
+  CHECK(across(99) == doctest::Approx(2).epsilon(0.02));
+  CHECK(across(25) == doctest::Approx(3.5).epsilon(0.03));
+}
