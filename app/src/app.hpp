@@ -614,6 +614,8 @@ class App {
   void ppPanel(const ImVec2& pos, const ImVec2& size);
   bool ppTry(const std::function<void()>& step);
   bool ppLength(const std::string& text, double& out) const;
+  void ppCopyParts(const std::vector<ObjectId>& parts, const Vec3& delta);  // Move with Ctrl and picked faces
+  void ppStretchScale(const std::vector<ObjectId>& ids, const Vec3& base, const Vec3& factors, const int axes[3]);
   std::vector<ObjectId> ppTransform(const std::string& command, const std::vector<ObjectId>& ids, const Plane& plane, const Vec3& from,
                                     const std::string& amount, const std::optional<Vec3>& to, bool copy);
   void ppRemember(std::function<bool(const std::string&)> again);
@@ -628,6 +630,12 @@ class App {
   void ppGuide(const Vec3& at, const Vec3& direction);
   ObjectId ppPartAt(const PpInference& h, const render::PickHit& near) const;
   void ppStretch(const Vec3& delta);        // moves the picked face, edge or corner
+  // A double-click takes a face with its edges (or an edge with its faces); a third click takes all
+  // that is joined to the shape.
+  bool ppPickMore(const render::PickHit& hit, int clicks, bool add);
+ public:
+  bool ppDeleteParts();                     // Delete with picked faces or an edge takes only those
+ private:
   void ppSwitch();                          // Ctrl: the running tool's other way
   void ppPaint(ObjectId face);
 

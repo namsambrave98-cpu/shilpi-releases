@@ -115,6 +115,7 @@ add_library(akriti_core
   src/mapping.cpp
   src/mapping_commands.cpp
   src/unwrap.cpp
+  src/edge_looks.cpp
   src/tessellate.cpp
   src/commands.cpp
   src/cursor.cpp
