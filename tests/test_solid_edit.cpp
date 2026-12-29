@@ -414,3 +414,42 @@ TEST_CASE("QuadRemesh goes by an edge length too") {
   CHECK(m->f.size() > 300);
   CHECK(m->f.size() < 1200);
 }
+
+TEST_CASE("Curve commands show their result before the last answer") {
+  Document d;
+  auto a = run(d, "Line 0,0 10,0")[0];
+  d.clearSelection();
+  CommandSession s(d);
+  auto shown = [&](const std::string& cmd, const std::vector<std::string>& answers, std::optional<Vec3> cursor) {
+    d.clearSelection();
+    s.start(cmd);
+    for (auto& x : answers) s.feedText(x);
+    const std::size_t before = d.objectCount();
+    auto p = s.preview(cursor);
+    CHECK(d.objectCount() == before);
+    s.cancel();
+    return p && !p->shapes.empty();
+  };
+  const std::string one = "#" + std::to_string(a);
+  CHECK(shown("Divide", {one, "enter"}, std::nullopt));
+  CHECK(shown("Parabola", {"0,0,0", "0,5,0"}, Vec3{10, 20, 0}));
+  CHECK(shown("Spiral", {"0,0,0", "0,0,50", "10"}, Vec3{20, 0, 0}));
+  CHECK(shown("Hyperbola", {"0,0,0", "20,0,0"}, Vec3{10, 20, 0}));
+  CHECK(shown("Conic", {"0,0,0", "20,0,0", "10,10,0"}, Vec3{10, 5, 0}));
+  CHECK(shown("Catenary", {"0,0,0", "100,0,0"}, Vec3{50, -20, 0}));
+}
+
+TEST_CASE("Divide measures from the other end, and CloseCrv leaves wide gaps") {
+  Document d;
+  run(d, "Line 0,0 10,0");
+  run(d, "Divide #1 enter Length Reverse=Yes 3 MarkEnds=No");
+  bool at7 = false;
+  for (auto id : d.objectIds())
+    if (d.get(id)->kind() == GeomKind::Point) at7 = at7 || std::abs(geom::boundingBox(d.get(id)->shape).center().x - 7) < 1e-6;
+  CHECK(at7);
+  run(d, "Polyline 0,20 10,20 10,30 0,28 enter");
+  const ObjectId open = d.objectIds().back();
+  d.clearSelection();
+  CHECK_THROWS(run(d, "CloseCrv #" + std::to_string(open) + " enter Tolerance=1 Line"));
+  run(d, "CloseCrv #" + std::to_string(open) + " enter Tolerance=20 Line");
+}

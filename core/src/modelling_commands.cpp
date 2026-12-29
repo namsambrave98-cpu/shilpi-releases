@@ -395,11 +395,14 @@ void registerModellingCommands(CommandRegistry& r) {
             if (two != one) c.doc().remove(two);
             c.created.push_back(one);
           }});
+  InputSpec method = choice("Method", {"Line", "MoveEnd"}, "Line");
+  method.options = {OptionSpec::number("Tolerance", "0", false).as("Close only gaps this small (0: any gap)")};
   add(r, {"CloseCrv", {}, "Close open curves with a straight segment, or by moving the end to the start", "Curves",
-          Persona::All, {objs("Open curves to close", isCurve), choice("Method", {"Line", "MoveEnd"}, "Line")},
+          Persona::All, {objs("Open curves to close", isCurve), method},
           [](CommandContext& c) {
             // One that is closed already does not stop the others.
-            int closed = 0;
+            int closed = 0, wide = 0;
+            const double within = c.a().num("Tolerance", 0);
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
               Vec3 a, b, ta, tb;
@@ -408,10 +411,16 @@ void registerModellingCommands(CommandRegistry& r) {
                 ++closed;
                 continue;
               }
+              if (within > 0 && (a - b).length() > within) {
+                ++wide;
+                continue;
+              }
               c.doc().replaceShape(id, mdl::closeCrv(o->shape, c.text(1) == "MoveEnd"), {});
               c.created.push_back(id);
             }
+            if (c.created.empty() && wide) throw GeometryError("the gap is wider than the tolerance");
             if (c.created.empty()) throw GeometryError(closed == 1 ? "the curve is already closed" : "the curves are already closed");
+            if (wide) c.print(std::to_string(wide) + (wide == 1 ? " curve has a wider gap and was left open" : " curves have wider gaps and were left open"));
             if (closed) c.print(std::to_string(closed) + (closed == 1 ? " curve was" : " curves were") + " closed already");
           }});
   {
@@ -436,6 +445,7 @@ void registerModellingCommands(CommandRegistry& r) {
       s.options.push_back(OptionSpec::toggle("Split", false, false));
       s.options.push_back(OptionSpec::toggle("MarkEnds", true));
       s.options.push_back(OptionSpec::toggle("GroupOutput", false));
+      if (length) s.options.push_back(OptionSpec::toggle("Reverse", false, false).as("Measure from the other end"));
       return s;
     };
     d.run = [](CommandContext& c) {
@@ -444,6 +454,8 @@ void registerModellingCommands(CommandRegistry& r) {
       for (auto id : a.objects("obj")) {
         const TopoDS_Shape s = shapeOfRef(c.doc(), id);
         auto p = a.on("Length") ? mdl::divideLength(s, a.number("n")) : mdl::divideCount(s, int(std::lround(a.number("n"))));
+        // Measured from the other end: the same points on the curve turned round.
+        if (a.on("Length") && a.on("Reverse")) p = mdl::divideLength(mdl::reverseCurve(s), a.number("n"));
         std::vector<ObjectId> made;
         if (a.on("Split")) {
           if (isSubRef(id)) throw GeometryError("Split works on whole curves; DupEdge the edge first");

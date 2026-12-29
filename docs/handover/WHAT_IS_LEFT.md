@@ -46,7 +46,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Circle: Deformable, and Tangent from one point or curves outside the construction plane, are missing [Low] - core/src/builtin_commands.cpp
 - Polygon: no Vertical, AroundCurve, Edge Flip or automatic star radius [Medium] - core/src/primitive_commands.cpp
 - Helix: no AroundCurve [Medium] - core/src/modelling_commands.cpp
-- Divide: EqualChordLength, measuring from the other end and a preview are missing [Medium] - core/src/modelling_commands.cpp
+- Divide: by length it can measure from the other end (Reverse) and the points are shown before; EqualChordLength is missing [Low] - core/src/modelling_commands.cpp
 - ArcBlend: takes the ends you click, Ratio and Join now; AlternateSolution, RadiusDifference, Trim and a preview are missing [Medium] - core/src/modelling_commands.cpp
 - ArcBlend, HandleCurve and CurveThrough... have no options at the prompt and no preview [Medium] - core/src/modelling_commands.cpp
 - Parabola3Pt takes the ends first; Rhino asks the middle pick second unless PickOrder says otherwise [Low] - core/src/curve_commands.cpp
@@ -58,11 +58,11 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - HandleCurve: preview shows points and handles, not the curve; no kink and no closing options [Medium] - core/src/curve_commands.cpp
 - Sketch: one stroke a run, no Undo inside it, no click-to-sketch; not in the core, so scripts cannot use it [Medium] - app/src/window_commands.cpp
 - Ellipse: Vertical, AroundCurve, MarkFoci as an option and Deformable are missing [Medium] - core/src/primitive_commands.cpp
-- Parabola: only vertex, focus, end; no Focus way, Half, MarkFocus or preview [Medium] - core/src/modelling_commands.cpp
-- Hyperbola: FromCoefficient, FromFoci, FromVertex, MarkFoci, BothBranches, ShowAsymptotes and a preview are missing [Medium] - core/src/modelling_commands.cpp
-- Conic: curvature cannot be picked; Tangent, Perpendicular and a preview are missing [Medium] - core/src/modelling_commands.cpp
-- Spiral: Pitch, Vertical, AroundCurve, Diameter, Flat, ReverseTwist, the start point and a preview are missing [Medium] - core/src/modelling_commands.cpp
-- Catenary: only by sag; through a point, Length, Parameter, Apex height, axis direction and a preview are missing [Medium] - core/src/modelling_commands.cpp
+- Parabola: only vertex, focus, end; no Focus way, Half or MarkFocus; the curve is shown while the last point is given [Medium] - core/src/modelling_commands.cpp
+- Hyperbola: FromCoefficient, FromFoci, FromVertex, MarkFoci, BothBranches, ShowAsymptotes are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
+- Conic: curvature cannot be picked; Tangent, Perpendicular are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
+- Spiral: Pitch, Vertical, AroundCurve, Diameter, Flat, ReverseTwist, the start point are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
+- Catenary: only by sag; through a point, Length, Parameter, Apex height, axis direction are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Points: nothing is made until Enter, and Esc loses them [Medium] - core/src/modelling_commands.cpp
 - CurveThroughPt and CurveThroughPolyline: Degree, CurveType, Knots and DeleteInput are missing; repeated points are not removed [Medium] - core/src/everyday_commands.cpp
 - TweenCurves: Refit, OutputLayer and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
@@ -105,7 +105,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - FitCrv: tolerance 0 for the file's tolerance, AngleTolerance and OutputLayer are missing [Medium] - core/src/modelling_commands.cpp
 - SimplifyCrv: does not merge neighbouring straight or round pieces or break a NURBS made of lines and arcs (common in imported DXF) [Medium] - core/src/cleanup_commands.cpp
 - Match: takes the ends you click now; Merge, preview and square to a surface edge are missing [Medium] - core/src/nurbs_edit_commands.cpp
-- CloseCrv: tolerance and a choice of line or moved end for each gap are missing [Medium] - core/src/modelling_commands.cpp
+- CloseCrv: a Tolerance leaves wider gaps open; a choice of line or moved end for each gap is missing [Low] - core/src/modelling_commands.cpp
 - CurveBoolean: Output=Surfaces and SimplifyCurves are missing [Medium] - core/src/modelling_commands.cpp
 - InsertKnot: Midpoints does what Rhino calls Automatic; several knots a run, a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge: by a typed factor on curves only; no dragging, continuity for each end or surface edges [Medium] - core/src/nurbs_edit_commands.cpp
@@ -175,7 +175,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - VariableFilletSrf, VariableChamferSrf and VariableBlendSrf: sizes part way along (Handles=0.5:3), and the result shown with its start and end named; dragging handles and rail types are missing [Medium] - core/src/solid_edit_commands.cpp
 - MatchSrf: a preview now; MultipleMatches, OnSurface, Flip and own tolerances are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - ExtendSrf: acts on the surface under the cursor now, Type and Merge too; edge picking, shrinking, keeping trims and a preview of the added part alone are missing [Medium] - core/src/builtin_commands.cpp
-- OffsetSrf: Corner, BothSides, Flip, Solid, DeleteInput and a preview and ThroughPoint now; Loose, Tolerance and direction arrows are missing [Medium] - core/src/review_commands.cpp
+- OffsetSrf: Corner, BothSides, Flip, Solid, DeleteInput, ThroughPoint and a preview work [Low] - core/src/review_commands.cpp
 - Trim and Split of surfaces: see Curves: editing; Split has Isocurve and Shrink now, without a moving preview [Medium] - core/src/builtin_commands.cpp
 - Untrim removes the picked trim now; AllSimilar is missing [Low] - core/src/builtin_commands.cpp
 - RebuildUV: trims and counts are right now, and DeleteInput; one direction cannot be left as it is, and Type, layer and degree for each direction are missing [Medium] - core/src/builtin_commands.cpp
