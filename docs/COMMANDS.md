@@ -72,10 +72,10 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `BooleanDifference` | Difference, BD, Subtract | Model | Cut solids away from others (DeleteInput=No keeps the originals) |
 | `BooleanIntersection` | Intersection, BI | Model | Keep only what the first set of solids shares with the second |
 | `BooleanSplit` |  | Model | Split solids into the parts inside and outside other objects |
-| `BooleanUnion` | Union, BU | Model | Join solids into one |
+| `BooleanUnion` | Union, BU | Model | Join solids into one (DeleteInput=No keeps the originals) |
 | `Boss` |  | Model | Extrude flat closed curves into a solid and join them to it |
 | `Bounce` |  | Model | Path of a ray that bounces off surfaces |
-| `BoundingBox` | BBox | All | Make the box around objects and give its size |
+| `BoundingBox` | BBox | All | Make the box around objects and give its size (CoordinateSystem=CPlane; Cumulative=No makes one for each) |
 | `Box` | B | Model | Box: two corners of its base and a height (Enter: as the width), or 3Point, Diagonal, Center, Vertical, EdgeMidpoint or Cube |
 | `BoxEdit` |  | All | Set the size, scale, position and rotation of objects by numbers |
 | `Bridge` |  | Model | Join two sets of faces, or two openings, by a tunnel |
@@ -278,7 +278,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExtractClippingSections` |  | Model | Curves and hatches where clipping planes cut objects |
 | `ExtractClippingSlices` |  | Model | Surfaces where clipping planes cut solids |
 | `ExtractConnectedMeshFaces` |  | All | Take out the mesh faces around a picked one, as far as the mesh bends less than an angle |
-| `ExtractControlPolygon` |  | All | Polylines through the control points of curves and surfaces |
+| `ExtractControlPolygon` |  | All | Polylines through the control points of curves and surfaces; the cage of a SubD |
 | `ExtractCurvatureGraph` |  | All | The curvature graph of curves as lines and a curve |
 | `ExtractCustomMappingObject` |  | All | Get back the surface kept in a custom mapping |
 | `ExtractDuplicateMeshFaces` |  | All | Take out mesh faces that lie twice in the same place |

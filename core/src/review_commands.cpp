@@ -209,24 +209,28 @@ std::vector<std::pair<std::vector<ObjectId>, xf::Map>> rigidly(const Document& d
   return r;
 }
 
+}  // namespace
+void warpOrCarry(CommandContext& c, const std::vector<ObjectId>& ids, const srf::Warp& w, bool copy, bool carried, const char* tag) {
+  if (!carried) return warpObjects(c, ids, w, copy, tag);
+  for (auto& [unit, m] : rigidly(c.doc(), ids, w)) xf::run(c, unit, {{m}}, copy, tag);
+}
+void showWarpOrCarry(CommandContext& c, CommandPreview& out, const std::vector<ObjectId>& ids, const srf::Warp& w, bool carried) {
+  if (carried)
+    for (auto& [unit, m] : rigidly(c.doc(), ids, w)) xf::show(c, out, unit, {{m}});
+  else
+    for (auto id : ids) out.moved.push_back({id, w});
+}
+namespace {
 using WarpOf = std::function<srf::Warp(const Answers&)>;
 void addWarp(CommandRegistry& r, CommandDef d, WarpOf warp) {
   const std::string tag = d.name;
   d.run = [warp, tag](CommandContext& c) {
     const Answers a = c.a();
-    const srf::Warp w = warp(a);
-    if (a.on("Rigid"))
-      for (auto& [ids, m] : rigidly(c.doc(), a.objects("obj"), w)) xf::run(c, ids, {{m}}, a.on("Copy"), tag.c_str());
-    else
-      warpObjects(c, a.objects("obj"), w, a.on("Copy"), tag.c_str());
+    warpOrCarry(c, a.objects("obj"), warp(a), a.on("Copy"), a.on("Rigid"), tag.c_str());
   };
   d.preview = [warp](CommandContext& c, CommandPreview& out) {
     const Answers a = c.a();
-    const srf::Warp w = warp(a);
-    if (a.on("Rigid"))
-      for (auto& [ids, m] : rigidly(c.doc(), a.objects("obj"), w)) xf::show(c, out, ids, {{m}});
-    else
-      for (auto id : a.objects("obj")) out.moved.push_back({id, w});
+    showWarpOrCarry(c, out, a.objects("obj"), warp(a), a.on("Rigid"));
   };
   add(r, std::move(d));
 }

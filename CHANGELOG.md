@@ -18,6 +18,10 @@
 - QuadRemesh takes an edge length (EdgeLength) and shows the result before Enter.
 - Divide by length can measure from the other end (Reverse); CloseCrv has Tolerance.
 - Divide, Parabola, Hyperbola, Conic, Spiral and Catenary show their result before the last answer.
+- Stretch, Maelstrom and Taper have Rigid. BooleanUnion has DeleteInput, ExtractSrf and MoveCrv have Copy,
+  BoundingBox has CoordinateSystem and Cumulative, DupLayer takes sublayers along, ExtractControlPolygon
+  gives the cage of a SubD.
+- SelSrf now selects balls and rings (one surface), and SelClosedPolysrf no longer does, as in Rhino.
 - Added: `ExtractAnalysisMesh` with `Colours=Gaussian`, `Mean`, `MaxRadius` or `MinRadius` makes a copy painted by curvature.
 - Added: `Mesh` has `Density` (0 coarse to 1 fine); Properties has a Hyperlink field.
 - Added: with control points picked, `Move`, `Rotate`, `Scale`, `SetPt` and the other transforms act on those points.

@@ -1,6 +1,7 @@
 // The built-in command set. Names follow the habits of NURBS modellers people
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
+#include <TopLoc_Location.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
@@ -766,8 +767,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
   }
 
   // ---------------------------------------------------------------- solid editing
-  add(r, {"BooleanUnion", {"Union", "BU"}, "Join solids into one", "Solid tools", Persona::Model,
-          {objs("Solids to union", hasFaces, 2)},
+  InputSpec unite = objs("Solids to union", hasFaces, 2);
+  unite.options = {OptionSpec::toggle("DeleteInput", true, false)};
+  add(r, {"BooleanUnion", {"Union", "BU"}, "Join solids into one (DeleteInput=No keeps the originals)", "Solid tools", Persona::Model,
+          {unite},
           [](CommandContext& c) {
             std::vector<NamedShape> s;
             auto ids = c.objects(0);
@@ -790,6 +793,11 @@ void registerBuiltinCommands(CommandRegistry& r) {
             Object o = *first;
             o.shape = res.shape;
             o.names = res.names;
+            if (c.a().opt("DeleteInput") == "No") {
+              o.id = kNoObject, o.history.reset();
+              c.created.push_back(c.doc().add(std::move(o)));
+              return;
+            }
             for (std::size_t i = 1; i < ids.size(); ++i) c.doc().remove(ids[i]);
             c.doc().replace(ids[0], o);
             c.created.push_back(ids[0]);
@@ -1617,6 +1625,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     {
       InputSpec faces = objs("Faces to extract", hasFaces);
       faces.acceptFaces = true, faces.fresh = true;
+      faces.options = {OptionSpec::toggle("Copy", false, false)};
       add(r, {"ExtractSrf", {}, "Separate faces from a polysurface or solid", "Surfaces", Persona::All, {faces},
               [](CommandContext& c) {
                 std::map<ObjectId, std::vector<TopoDS_Shape>> byObject;
@@ -1627,7 +1636,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 for (auto& [id, fs] : byObject) {
                   Object src = *c.doc().get(id);
                   auto [rest, out] = srf::extractFaces(src.shape, fs);
-                  if (rest.IsNull()) c.doc().remove(id);
+                  if (c.a().on("Copy")) {
+                  } else if (rest.IsNull()) c.doc().remove(id);
                   else {
                     Object o = src;
                     o.shape = rest;
@@ -2392,7 +2402,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     }
     // ---- space warps
     InputSpec endDistance = measuring(num("End distance", "0.5"), InputSpec::Measure::OffAxis);
-    endDistance.options = {OptionSpec::toggle("Flat", false, false), OptionSpec::toggle("Infinite", false, false)};
+    endDistance.options = {OptionSpec::toggle("Flat", false, false), OptionSpec::toggle("Infinite", false, false), OptionSpec::toggle("Rigid", false, false)};
     add(r, {"Taper", {}, "Narrow or widen objects along an axis (Flat: only in the construction plane; Infinite)", "Transform", Persona::All,
             {objs("Objects to taper"), pt("Start of taper axis"), pt("End of taper axis"),
              measuring(num("Start distance", "1"), InputSpec::Measure::OffAxis),
@@ -2405,8 +2415,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 flat = c.cplane().normal();
                 if (flat.cross(c.point(2) - c.point(1)).length() < 1e-6 * (c.point(2) - c.point(1)).length()) flat = c.cplane().yAxis;
               }
-              warpObjects(c, c.objects(0), srf::taperWarp(c.point(1), c.point(2), c.number(4) / c.number(3), flat, c.a().on("Infinite")),
-                          c.text(5) == "Yes", "taper");
+              warpOrCarry(c, c.objects(0), srf::taperWarp(c.point(1), c.point(2), c.number(4) / c.number(3), flat, c.a().on("Infinite")),
+                          c.text(5) == "Yes", c.a().on("Rigid"), "taper");
             }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
@@ -2655,23 +2665,37 @@ void registerBuiltinCommands(CommandRegistry& r) {
     }
   });
   total("Length", {"Len"}, "Length of curves or edges", "", [](const TopoDS_Shape& s) { return geom::length(s); });
-  add(r, {"BoundingBox", {"BBox"}, "Make the box around objects and give its size", "Analysis", Persona::All, {objs("Objects to measure")},
+  InputSpec boxed = objs("Objects to measure");
+  boxed.options = {OptionSpec::list("CoordinateSystem", {"World", "CPlane"}, "World"), OptionSpec::toggle("Cumulative", true, false)};
+  add(r, {"BoundingBox", {"BBox"}, "Make the box around objects and give its size (CoordinateSystem=CPlane; Cumulative=No makes one for each)", "Analysis", Persona::All, {boxed},
           [](CommandContext& c) {
+            const Plane cp = c.a().opt("CoordinateSystem") == "CPlane" ? c.cplane() : Plane::worldXY();
+            // Measured in the plane's own directions: the shape is brought to the world, then the box taken back.
+            gp_Trsf home;
+            home.SetTransformation(gp_Ax3(gp_Pnt(cp.origin.x, cp.origin.y, cp.origin.z), gp_Dir(cp.normal().x, cp.normal().y, cp.normal().z), gp_Dir(cp.xAxis.x, cp.xAxis.y, cp.xAxis.z)));
+            const bool each = c.a().opt("Cumulative") == "No";
+            std::vector<std::vector<ObjectId>> sets;
+            if (each)
+              for (auto id : c.objects(0)) sets.push_back({id});
+            else sets.push_back(c.objects(0));
+            for (const auto& set : sets) {
             BBox all;
-            for (auto id : c.objects(0)) all.add(geom::boundingBox(c.doc().get(id)->shape, true));
+            for (auto id : set) all.add(geom::boundingBox(c.doc().get(id)->shape.Moved(TopLoc_Location(home)), true));  // moved, not rebuilt: meshes too
             if (!all.valid()) throw GeometryError("there is nothing to measure");
-            const Plane& cp = Plane::worldXY();
             const Vec3 z = all.size();
             auto flat = [](double v) { return v < 1e-6; };
             const int thin = int(flat(z.x)) + int(flat(z.y)) + int(flat(z.z));
-            if (thin == 0) c.addResult(geom::boxOnPlane(cp, all.min, z.x, z.y, z.z));
+            auto out = [&](const Vec3& p) { return cp.toWorld(p.x, p.y, p.z); };
+            if (thin == 0) c.addResult(geom::boxOnPlane(cp, out(all.min), z.x, z.y, z.z));
             else if (thin == 1) {
               const Vec3 a = all.min, b = all.max;
               const Vec3 u = flat(z.x) ? Vec3{a.x, b.y, a.z} : Vec3{b.x, a.y, a.z};
               const Vec3 v = flat(z.z) ? Vec3{a.x, b.y, a.z} : Vec3{a.x, a.y, b.z};
-              c.addResult({geom::joinCurves({geom::line(a, u).shape, geom::line(u, b).shape, geom::line(b, v).shape, geom::line(v, a).shape}, 1e-6).shape, {}});
+              c.addResult({geom::joinCurves({geom::line(out(a), out(u)).shape, geom::line(out(u), out(b)).shape, geom::line(out(b), out(v)).shape, geom::line(out(v), out(a)).shape}, 1e-6).shape, {}});
             }
             c.resultMessage = "Box " + fmt(z.x) + " × " + fmt(z.y) + " × " + fmt(z.z) + " " + unitName(c.doc().state().units);
+            if (each) c.print(c.resultMessage);
+            }
           }});
   analysis("What", {"Info"}, "Describe objects", [](const TopoDS_Shape& s) { return geom::describe(s); });
   {
