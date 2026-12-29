@@ -517,14 +517,21 @@ void registerConversions(CommandRegistry& r) {
                    const double size = geom::boundingBox(s).diagonal();
                    double dist = a.num("MaxDistance", 0);
                    if (dist <= 0) dist = std::clamp(size * 0.002, 1e-4, 50.0);
-                   Mesh m = mesh::fromShape(s, dist, std::clamp(a.num("MaxAngle", 20), 1.0, 90.0), a.num("MaxEdgeLength", 0), a.on("Quads"));
+                   double angle = std::clamp(a.num("MaxAngle", 20), 1.0, 90.0);
+                   // Density, when it is given, sets both: 0 is coarse, 1 is very fine.
+                   if (const double d = a.num("Density", -1); d >= 0) {
+                     const double coarse = 1 - std::min(d, 1.0);
+                     dist = std::clamp(size * (0.0002 + 0.02 * coarse * coarse), 1e-4, 100.0), angle = 4 + 41 * coarse;
+                   }
+                   Mesh m = mesh::fromShape(s, dist, angle, a.num("MaxEdgeLength", 0), a.on("Quads"));
                    faces += m.f.size();
                    addLike(c, id, mesh::toShape(m));
                  }
                  c.resultMessage = count(c.created.size(), "mesh", "meshes") + " with " + count(faces, "face");
                }},
               {Opt::number("MaxDistance", "0").as("Farthest from the surface (0 = by size)"), Opt::number("MaxAngle", "20"),
-               Opt::number("MaxEdgeLength", "0").as("Longest edge (0 = any)"), Opt::toggle("Quads", true)}));
+               Opt::number("MaxEdgeLength", "0").as("Longest edge (0 = any)"), Opt::toggle("Quads", true),
+               Opt::number("Density", "-1", false).as("0 coarse to 1 fine; -1 uses the two above")}));
   add(r, {"ExtractRenderMesh", {}, "Copy the mesh that shaded views show", "Mesh", Persona::All, {objs("Objects", hasFaces)}, [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               const auto s = c.doc().get(id)->shape;
