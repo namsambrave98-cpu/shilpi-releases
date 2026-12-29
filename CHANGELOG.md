@@ -15,6 +15,7 @@
 - BooleanSplit says where a cut stops short.
 - Insert with LayerStyle=Reference keeps an inserted file's layers locked under a layer of its own.
 - Flow has Up, to choose which way stays up.
+- QuadRemesh takes an edge length (EdgeLength) and shows the result before Enter.
 - Added: `ExtractAnalysisMesh` with `Colours=Gaussian`, `Mean`, `MaxRadius` or `MinRadius` makes a copy painted by curvature.
 - Added: `Mesh` has `Density` (0 coarse to 1 fine); Properties has a Hyperlink field.
 - Added: with control points picked, `Move`, `Rotate`, `Scale`, `SetPt` and the other transforms act on those points.

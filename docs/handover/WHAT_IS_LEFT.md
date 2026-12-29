@@ -332,7 +332,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Crease and RemoveCrease: mesh edges now; single points are missing [Low] - core/src/subd_commands.cpp
 - MergeFaces and MergeCoplanarFace: SubDs stay SubDs now; meshes are refused [Medium] - core/src/solid_edit_commands.cpp
 - OffsetSubD: BothSides and DeleteInput work now; FlipAll and arrows are missing [Medium] - core/src/subd_commands.cpp
-- QuadRemesh gives even quads that do not follow the form; a field-aligned method, edge length, adaptive size, symmetry, guide curves and a preview are missing [High] - core/src/mesh_quad.cpp
+- QuadRemesh gives even quads that do not follow the form; an edge length and a look before Enter work now; a field-aligned method, adaptive size, symmetry and guide curves are missing [High] - core/src/mesh_quad.cpp
 - Mesh: a Density from coarse to fine exists now; presets with a preview, minimum edge and aspect ratio are missing [Medium] - core/src/mesh_commands.cpp
 - ShrinkWrap: points, inward offset and a size from the objects now; optimisation and a preview are missing [Medium] - core/src/mesh_wrap.cpp
 - OffsetMesh: a preview now; direction by picking and clicks to flip are missing [Medium] - core/src/mesh_edit_commands.cpp

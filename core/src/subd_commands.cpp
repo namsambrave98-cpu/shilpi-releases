@@ -216,9 +216,9 @@ CommandDef lookFirst(CommandDef d) {
     return std::nullopt;
   };
   if (!d.preview)
-    d.preview = [run = d.run](CommandContext& c, CommandPreview& out) {
-      const Answers a = c.a();
-      if (a.objects("a0").empty() || a.objects("a1").empty()) return;
+    d.preview = [run = d.run, inputs = d.inputs](CommandContext& c, CommandPreview& out) {
+      for (auto& in : inputs)
+        if (!c.a().has(in.key)) return;
       c.tryOut(run, out);
     };
   return d;
@@ -514,9 +514,12 @@ void registerSubDCommands(CommandRegistry& r) {
     const BBox b = geom::boundingBox(form);
     mesh::QuadOptions q;
     q.faces = whole(a, "Faces", 6), q.keepAngle = a.on("KeepEdges") ? 35 : 180;
-    return mesh::quads(given ? *given : mesh::fromShape(form, b.diagonal() * 0.0005, 10, 0, false), q);
+    const Mesh over = given ? *given : mesh::fromShape(form, b.diagonal() * 0.0005, 10, 0, false);
+    // By the length of an edge instead: a face covers that length squared.
+    if (const double edge = a.num("EdgeLength", 0); edge > 0) q.faces = int(std::clamp(mesh::area(over) / (edge * edge), 6.0, 2000000.0));
+    return mesh::quads(over, q);
   };
-  add(r, flow({"QuadRemesh", {}, "Even four-sided faces over a mesh, a surface or a solid", "Mesh", Persona::All, {objs("Meshes, surfaces or solids", [](const Object& o) { return isMesh(o) || hasFaces(o); })}, [remesh](CommandContext& c) {
+  add(r, lookFirst(flow({"QuadRemesh", {}, "Even four-sided faces over a mesh, a surface or a solid", "Mesh", Persona::All, {objs("Meshes, surfaces or solids", [](const Object& o) { return isMesh(o) || hasFaces(o); })}, [remesh](CommandContext& c) {
                  const Answers a = c.a();
                  for (auto ref : a.objects("a0")) {
                    const Object o = *c.doc().get(refObject(ref));
@@ -533,7 +536,8 @@ void registerSubDCommands(CommandRegistry& r) {
                    c.resultMessage = made;
                  }
                }},
-              {n("Faces", 1000), Opt::toggle("KeepEdges", true).as("Folded and open edges stay"), Opt::toggle("SubD", false).as("Make a SubD of it"), Opt::toggle("DeleteInput", false)}));
+              {n("Faces", 1000), Opt::toggle("KeepEdges", true).as("Folded and open edges stay"), Opt::toggle("SubD", false).as("Make a SubD of it"), Opt::toggle("DeleteInput", false),
+               Opt::number("EdgeLength", "0", false).as("Or an edge length (0: by the number of faces)")})));
   add(r, flow({"AutomaticSubDFromMesh", {"AutoSubDFromMesh"}, "A smooth SubD of few faces over a mesh", "SubD", Persona::Model, {objs("Meshes", meshable)}, [remesh](CommandContext& c) {
                  const Answers a = c.a();
                  for (auto ref : a.objects("a0")) {

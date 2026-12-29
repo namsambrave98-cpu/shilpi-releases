@@ -2,6 +2,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
+#include <akriti/mesh.hpp>
 #include <doctest.h>
 
 #include <TopExp_Explorer.hxx>
@@ -402,4 +403,14 @@ TEST_CASE("Insert LayerStyle=Reference keeps a file's layers locked under one of
   run(d, "UpdateLinkedBlocks");
   CHECK(d.layerAt("ak_reference_part")->locked);
   std::remove(path.c_str());
+}
+
+TEST_CASE("QuadRemesh goes by an edge length too") {
+  Document d;
+  run(d, "Box 0,0,0 100,100,0 100");
+  run(d, "QuadRemesh #1 enter EdgeLength=10");
+  REQUIRE(d.objectCount() == 2);
+  const auto m = mesh::of(d.get(d.objectIds().back())->shape);
+  CHECK(m->f.size() > 300);
+  CHECK(m->f.size() < 1200);
 }
