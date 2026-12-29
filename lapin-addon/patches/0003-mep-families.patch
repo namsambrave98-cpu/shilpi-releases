@@ -4264,10 +4264,10 @@ index 07e2ddbb..42f029e4 100644
    // A mounting box (forum topic 451): its Properties list the devices in it.
 diff --git a/ui/src/modules/mep/studio/BoardsDialog.tsx b/ui/src/modules/mep/studio/BoardsDialog.tsx
 new file mode 100644
-index 00000000..ea4a419c
+index 00000000..41ca8e0d
 --- /dev/null
 +++ b/ui/src/modules/mep/studio/BoardsDialog.tsx
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,93 @@
 +/**
 + * Boards and phases (Design Studio): every distribution board way by way (mep.boards), the phase of each circuit chosen or balanced over
 + * R, Y and B, the single-line diagram drawn and the board schedule made from here.
@@ -4307,6 +4307,8 @@ index 00000000..ea4a419c
 +  );
 +}
 +
++const SPREAD = 'The circuits are spread over R, Y and B.';
++
 +export function BoardsDialog() {
 +  const version = useSession((s) => s.version);
 +  const [boards, setBoards] = useState<Board[] | null>(null);
@@ -4316,7 +4318,7 @@ index 00000000..ea4a419c
 +    void query<Board[]>('mep.boards').then((r) => { if (live) setBoards(r ?? []); });
 +    return () => { live = false; };
 +  }, [version]);
-+  const balance = (b: Board) => void execute('mep.balancePhases', { boardId: b.id }).then((r) => { if (r) notify('The circuits are spread over R, Y and B.'); });
++  const balance = (b: Board) => void execute('mep.balancePhases', { boardId: b.id }).then((r) => { if (r) notify(SPREAD); });
 +  return (
 +    <div className="dialog-backdrop" onMouseDown={backdropClose(close)}>
 +      <div className="dialog wide" role="dialog" aria-label="Boards and phases" data-dialog="mep-boards" onClick={(e) => e.stopPropagation()} style={{ width: 'min(1080px, 94vw)' }}>
@@ -4748,10 +4750,20 @@ index 00000000..1b0e3676
 @@ -0,0 +1 @@
 +{ "name": "Revit families", "requires": ["core", "studio"], "desktopOnly": true }
 diff --git a/ui/src/modules/studio/families/FamilyTools.tsx b/ui/src/modules/studio/families/FamilyTools.tsx
-index 625cdf8a..6e571c91 100644
+index 625cdf8a..c7a87f2f 100644
 --- a/ui/src/modules/studio/families/FamilyTools.tsx
 +++ b/ui/src/modules/studio/families/FamilyTools.tsx
-@@ -76,7 +76,7 @@ async function placeAt(at: { x: number; y: number }, ctx: Parameters<NonNullable
+@@ -63,6 +63,9 @@ export const placeFamilyTool: ToolDef = {
+   },
+ };
+ 
++/** Design Studio's own words, in English in every language for now. */
++const SET_IN_WALL = 'Set in its wall, which it cuts. Double-click it to pick it alone.';
++
+ /** The part in hand placed at a point: selected when placed, else why not said. */
+ async function placeAt(at: { x: number; y: number }, ctx: Parameters<NonNullable<ToolDef['complete']>>[1]): Promise<void> {
+   const families = await listFamilies();
+@@ -76,7 +79,7 @@ async function placeAt(at: { x: number; y: number }, ctx: Parameters<NonNullable
      ...(s.mirror ? { mirror: true } : {}), ...(Object.keys(values).length ? { values } : {}), ...(sizesOf(family).some((z) => z.name === s.size) ? { size: s.size } : {}),
      // An insert (pin holes, a shelf: decision 1233) goes into the carcass the click falls in; parts kept in hand with it go into it.
      ...(isInsert(family.def) ? { into: 'auto' } : {}), ...(s.with?.length && family.id === s.familyId ? { with: s.with.map((typeId) => ({ typeId })) } : {}),
@@ -4760,12 +4772,12 @@ index 625cdf8a..6e571c91 100644
    if (r?.id) select(r.id);
    else {
      // Refused: the engine's reason; a call that said why itself (still running) keeps its word; else said all the same.
-@@ -85,7 +85,8 @@ async function placeAt(at: { x: number; y: number }, ctx: Parameters<NonNullable
+@@ -85,7 +88,8 @@ async function placeAt(at: { x: number; y: number }, ctx: Parameters<NonNullable
      if (why) notify(why); else if (!notice || notice === tr('Placing the part…')) notify(tr('The part could not be placed there.'));
      return;
    }
 -  if (r?.hostId) notify(tr('Inserted into the assembly: it takes the carcass\'s sizes and cuts it.'));
-+  if (r?.wallId) notify('Set in its wall, which it cuts. Double-click it to pick it alone.');
++  if (r?.wallId) notify(SET_IN_WALL);
 +  else if (r?.hostId) notify(tr('Inserted into the assembly: it takes the carcass\'s sizes and cuts it.'));
    else if (r?.id && isInsert(family.def)) notify(tr('Placed on its own: click inside a carcass to insert it there.'));
  }
