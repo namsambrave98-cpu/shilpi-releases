@@ -3,6 +3,8 @@
 #include <akriti/nurbs.hpp>
 
 #include <doctest.h>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <TopoDS.hxx>
 #include <TopExp_Explorer.hxx>
@@ -347,4 +349,23 @@ TEST_CASE("OffsetMultiple can round the corners") {
   REQUIRE(made.size() == 2);
   const double outer = std::max(geom::length(d.get(made[0])->shape), geom::length(d.get(made[1])->shape));
   CHECK(outer == doctest::Approx(80 + 2 * 3.14159265358979 * 4).epsilon(1e-3));
+}
+
+TEST_CASE("SplitFace can pull a curve onto the face first") {
+  Document d;
+  const ObjectId box = CommandSession::runLine(d, "Box 0,0,0 10,10,0 10").at(0);
+  d.clearSelection();
+  // A line hanging off to the side of the wall at y = 0, not on it and not above it.
+  const ObjectId line = CommandSession::runLine(d, "Line 0,-5,5 10,-5,5").at(0);
+  int wall = 0;
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(d.get(box)->shape, TopAbs_FACE, faces);
+  for (int i = 1; i <= faces.Extent(); ++i)
+    if (geom::boundingBox(faces(i)).max.y < 1e-6) wall = i;
+  REQUIRE(wall > 0);
+  d.clearSelection();
+  CommandSession::runLine(d, "SplitFace #" + std::to_string(box) + ".f" + std::to_string(wall) + " Pull=Yes #" + std::to_string(line) + " enter");
+  TopTools_IndexedMapOfShape after;
+  TopExp::MapShapes(d.get(box)->shape, TopAbs_FACE, after);
+  CHECK(after.Extent() == 7);
 }

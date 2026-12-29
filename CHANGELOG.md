@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- SplitFace can pull the cutting curves onto the face first (Pull).
 - Copy takes picked faces, edges and vertices. OffsetMultiple has Corner. Intersect joins pieces within the file's tolerance.
 - BIM, services: Connect fixtures joins a floor's fixtures, lights, sockets and machines to their sources round the walls, with falling
   drains, circuits and a proposal shown first; Apply sizes, Boards and phases (R, Y, B), a board schedule and a single-line diagram; pumps,

@@ -2329,7 +2329,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       InputSpec face1 = objs("Face to split", hasFaces, 1, false);
       face1.acceptFaces = true, face1.fresh = true;
       CommandDef sf{"SplitFace", {}, "Split one face of a polysurface with curves seen along the construction plane normal, "
-                    "or with Isocurve along the face's own lines through picked points", "Surfaces", Persona::All, {face1, crv("Cutting curves")},
+                    "or pulled onto it first (Pull), or with Isocurve along the face's own lines through picked points", "Surfaces", Persona::All, {face1, crv("Cutting curves")},
                     [](CommandContext& c) {
                       ObjectId ref = c.object(0);
                       if (!isFaceRef(ref)) throw GeometryError("pick a face (click it, or type #object.fN)");
@@ -2349,6 +2349,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                           cutters.push_back(geom::polyline(at, closed).shape);
                         } else
                           cutters = c.shapes(1);
+                        if (c.a().on("Pull")) cutters = srf::pull(cutters, face);   // onto the face first, square to it
                         // Curves that lie on a flat face cut it where they are, so that a side wall can be split too.
                         Vec3 along = c.cplane().normal();
                         const BRepAdaptor_Surface under(TopoDS::Face(face));
@@ -2379,7 +2380,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
         InputSpec s = a.on("Isocurve") ? pts("Points on the face to split through", 1) : a.on("Draw") ? pts("Points of the cut on the face", 2) : cutters;
         s.key = "1";
         if (a.on("Isocurve")) s.options = {OptionSpec::list("Direction", {"U", "V", "Both"}, "U")};
-        else s.options = {OptionSpec::action("Isocurve"), OptionSpec::toggle("Draw", a.on("Draw"), false)};
+        else s.options = {OptionSpec::action("Isocurve"), OptionSpec::toggle("Draw", a.on("Draw"), false), OptionSpec::toggle("Pull", a.on("Pull"), false)};
         return s;
       };
       add(r, std::move(sf));

@@ -242,7 +242,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SoftTransform is a one-off command; Rhino's is a mode that carries neighbouring points along in drags and moves [Medium] - core/src/more_commands.cpp
 - BoxEdit runs once; Rhino's stays open, with Uniform, steppers and more pivots [Medium] - core/src/transform_commands.cpp
 - Nudge: plain arrows and world, view, UVN and polygon directions now; steps are still in mm in every file and there is no readout [Medium] - app/src/cursor_aids.cpp, app/src/options.cpp
-- MoveCrv: Copy works; End and a preview are missing [Low] - core/src/object_commands.cpp
+- MoveCrv: Copy and a preview work; End is missing [Low] - core/src/object_commands.cpp
 
 ### Low
 
@@ -282,7 +282,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Pyramid: Circumscribed, Edge, Star, Solid=No and a preview now; Vertical and AroundCurve are missing [Low] - core/src/primitive_commands.cpp
 - PushPull: a live preview while dragging or typing, and Direction by two points, work now; Extend mode, regions, curved faces and SetBasePoint are missing [Medium] - core/src/solid_edit_commands.cpp
 - MoveFace: Points and a preview now; several faces, ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
-- SplitFace: isocurves, a cut drawn on the face (Draw) and curves lying on a side wall work now; Pull is missing [Low] - core/src/builtin_commands.cpp
+- SplitFace: isocurves, a cut drawn on the face (Draw), Pull and curves lying on a side wall work now [Low] - core/src/builtin_commands.cpp
 - WireCut: Depth (closed curves), Line and keeping a picked piece work now; a second direction and AlongCurve are missing [Medium] - core/src/solid_edit_commands.cpp
 - RoundHole: several places, Diameter, DrillPointAngle, Direction=CPlane and a preview work; a direction by two points is missing [Low] - core/src/hole_commands.cpp
 - MakeHole: BothSides, DeleteInput, Direction=CPlane or two Points and a preview now; a dragged depth is missing [Medium] - core/src/hole_commands.cpp
