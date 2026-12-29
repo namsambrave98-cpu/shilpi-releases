@@ -2000,7 +2000,7 @@ class Solver {
   std::vector<State> arrange(const Pairs& todo, int how, double cell, const std::vector<int>& order, std::vector<int> stock, Pairs& left) const;
   void tighten(std::vector<State>& sheets, int how, double cell) const;
   std::vector<State> bestArrangement(const Pairs& todo, Clock::time_point until);
-  void fillHoles(std::vector<State>& sheets);
+  void fillHoles(std::vector<State>& sheets, Clock::time_point until);
   std::vector<State> stacked(const Pairs& todo, Clock::time_point until);
   void downsize(std::vector<State>& sheets, Clock::time_point until);
   void refit(std::vector<State>& sheets) const;
@@ -2350,9 +2350,9 @@ void Solver::fill(std::vector<State>& sheets, std::size_t k, Clock::duration tot
 
 // Holes in large parts are material that is paid for already: parts that fit them move in,
 // those from the last sheet first.
-void Solver::fillHoles(std::vector<State>& sheets) {
+void Solver::fillHoles(std::vector<State>& sheets, Clock::time_point until) {
   if (!opt_.partInPart || sheets.empty()) return;
-  for (std::size_t k = 0; k < sheets.size() && !sheets[k].waits && !over(stopAt_); ++k) {
+  for (std::size_t k = 0; k < sheets.size() && !sheets[k].waits && !over(until); ++k) {
     for (std::size_t h = 0; h < sheets[k].n(); ++h) {
       const Item host = sheets[k].it[h];
       const Placement pl = placement(host);
@@ -2362,7 +2362,7 @@ void Solver::fillHoles(std::vector<State>& sheets) {
         for (V q : hole) world.push_back(pl.apply(q)), hb.add(world.back());
         const double holeArea = area(hole);
         std::vector<char> failed(parts_.size(), 0);
-        while (!over(stopAt_)) {
+        while (!over(until)) {
           // What is in the hole already takes its share.
           double inside = 0;
           for (const Item& i : sheets[k].it)
@@ -3587,7 +3587,10 @@ Result Solver::run() {
     }
   }
   if (mixed_) downsize(sheets, begin + total * 8 / 10);
-  fillHoles(sheets);
+  // The first layout can use up all the time, on a busy machine or a large job. The last sheet is
+  // still pushed to one end after it: a little time is kept back, and given where none is left.
+  const auto tail = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(std::min(3.0, 0.1 * std::max(opt_.seconds, 0.0))));
+  fillHoles(sheets, stopAt_ - tail);
   if (!sheets.empty() && sheets.back().waits) sheets.pop_back();
   if (mixed_) refit(sheets), emptiestLast(sheets);
   publish(sheets);
@@ -3599,8 +3602,9 @@ Result Solver::run() {
       sheets.back() = s;
       publish(sheets);
     };
-    if (!strip_) narrow(last, Clock::now() + (stopAt_ - Clock::now()) * 6 / 10, show);
-    shorten(last, stopAt_, show);
+    const auto lastUntil = std::max(stopAt_, Clock::now() + tail);
+    if (!strip_) narrow(last, Clock::now() + (lastUntil - Clock::now()) * 6 / 10, show);
+    shorten(last, lastUntil, show);
     sheets.back() = std::move(last);
   }
   if (mixed_) refit(sheets);
