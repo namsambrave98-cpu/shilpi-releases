@@ -57,6 +57,7 @@ AiScreen::AiScreen(App& app) : app_(app), desk_(*this), chat_(desk_) {
   desk_.wake = chat_.wake = [this] {
     if (!closing_) glfwPostEmptyEvent();  // the window library is gone before this screen is
   };
+  desk_.gate().setFull(true);  // the default; the settings file may say otherwise
   desk_.gate().beforeAsking = [this] { shareAnswers(); };
   loadSettings();
   useService(which_);
@@ -86,6 +87,7 @@ void AiScreen::loadSettings() {
   if (j.contains("on") && j["on"].is_boolean()) on_ = j["on"].get<bool>();
   if (j.contains("offered") && j["offered"].is_boolean()) offered_ = j["offered"].get<bool>();
   if (j.contains("apps")) desk_.gate().load(j["apps"].dump());
+  if (j.contains("full") && j["full"].is_boolean()) desk_.gate().setFull(j["full"].get<bool>());
   if (j.contains("service") && j["service"].is_number_integer()) which_ = std::clamp(j["service"].get<int>(), 0, 2);
   if (j.contains("services") && j["services"].is_array())
     for (std::size_t i = 0; i < std::min<std::size_t>(3, j["services"].size()); ++i) {
@@ -113,12 +115,13 @@ void AiScreen::shareAnswers() {
   if (!j.is_object()) return;   // being written this moment
   settingsAt_ = at;
   if (j.contains("apps")) desk_.gate().reload(j["apps"].dump());
+  if (j.contains("full") && j["full"].is_boolean()) desk_.gate().setFull(j["full"].get<bool>());
   if (j.contains("offered") && j["offered"].is_boolean()) offered_ = j["offered"].get<bool>();
 }
 
 void AiScreen::saveSettings() {
   shareAnswers();
-  ai::json j{{"on", on_}, {"offered", offered_}, {"apps", ai::json::parse(desk_.gate().save())}};
+  ai::json j{{"on", on_}, {"offered", offered_}, {"full", desk_.gate().full()}, {"apps", ai::json::parse(desk_.gate().save())}};
   j["service"] = which_;
   j["services"] = ai::json::array();  // never the keys: those are in the system's own store
   for (auto& s : services_) j["services"].push_back({{"address", s.address}, {"model", s.model}, {"effort", s.effort}, {"pictures", s.pictures}});
@@ -612,13 +615,20 @@ void AiScreen::outsideApps() {
     listen(on);
     saveSettings();
   }
+  bool full = g.full();
+  if (ImGui::Checkbox("Full access without asking", &full)) {
+    shareAnswers();   // or another window's older choice would come back over this one
+    g.setFull(full);
+    saveSettings();
+  }
+  grey(full ? "AI can change your work, and open, save over and export files. Turn this off to be asked." : AK_APP_NAME " asks before an AI app connects or uses a file.");
   if (!desk_.running()) {
     grey(on_ ? "Not listening: " + desk_.error() : "Off. No AI app can see or change your model.");
   } else {
     auto c = desk_.connected();
     std::string names;
     for (auto& x : c) names += (names.empty() ? "" : ", ") + x;
-    grey(c.empty() ? "Ready. " AK_APP_NAME " asks you the first time an app connects." : "Connected: " + names);
+    grey(!c.empty() ? "Connected: " + names : g.full() ? "Ready." : "Ready. " AK_APP_NAME " asks you the first time an app connects.");
   }
   if (ImGui::Button("Connect Claude, ChatGPT...")) openSetup();
   if (!g.remembered().empty()) {
