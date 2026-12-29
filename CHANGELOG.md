@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- SelLast takes what the last command changed, not only what it made.
 - ExtrudeMesh and MakeHole can go the way two points do (Direction=Points).
 - Convert has MaxLength, OffsetCrvOnSrf has Number, Match has Merge.
 - Typing Midpoint, Center, Intersection and the other long snap names works too.

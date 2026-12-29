@@ -252,3 +252,18 @@ TEST_CASE("ExtrudeMesh goes along two points") {
   const BBox b = geom::boundingBox(d.get(m)->shape);
   CHECK(b.max.z == doctest::Approx(5 / std::sqrt(2.0)).epsilon(1e-3));
 }
+
+TEST_CASE("SelLast takes what the last command changed") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId a = run("Line 0,0 10,0").at(0);
+  run("Line 0,5 10,5");
+  run("Move #" + std::to_string(a) + " enter 0,0 0,20");
+  run("SelLast");
+  const auto picked = d.selection();
+  REQUIRE(picked.size() == 1);
+  CHECK(*picked.begin() == a);
+}

@@ -1833,6 +1833,7 @@ CommandSession::Status CommandSession::execute() {
   const bool modifies = def_->modifiesDocument;
   // What does not change the model has nothing to put back, and may be writing a file.
   const work::Stop stop = modifies ? work::Stop::Allowed : work::Stop::No;
+  const std::uint64_t mark = doc_.revisionMark();
   try {
     if (modifies) doc_.begin(def_->name);
     // In the window this runs beside the interface, which waits and watches for Esc.
@@ -1863,6 +1864,7 @@ CommandSession::Status CommandSession::execute() {
     if (modifies) doc_.commit();
     created_ = ctx.created, parts_ = ctx.parts;
     if (!created_.empty()) doc_.setLastCreated(created_);
+    if (modifies) doc_.noteChanged(mark);
     if (ctx.cplaneChanged) {
       cplaneChanged_ = true;
       newCPlane_ = ctx.newCPlane;
