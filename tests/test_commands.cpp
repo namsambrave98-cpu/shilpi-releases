@@ -1,3 +1,6 @@
+#include <akriti/blocks.hpp>
+#include <akriti/io.hpp>
+#include <filesystem>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
@@ -546,4 +549,21 @@ TEST_CASE("OrientCrvToEdge: a curve already on the edge keeps its angle") {
   const BBox b = geom::boundingBox(d.get(made.back())->shape);
   CHECK(b.size().x == doctest::Approx(3).epsilon(1e-4));
   CHECK(b.size().y == doctest::Approx(3).epsilon(1e-4));
+}
+
+TEST_CASE("A block can be copied under a new name and written to its own file") {
+  Document d;
+  CommandSession::runLine(d, "Box 0,0,0 10,10,0 10");
+  d.clearSelection();
+  CommandSession::runLine(d, "Block #1 enter 0,0,0 cube");
+  CommandSession::runLine(d, "DuplicateBlock cube cube2");
+  REQUIRE(blocks::find(d, "cube2"));
+  CHECK(blocks::find(d, "cube2")->objects.size() == 1);
+  const std::string file = (std::filesystem::temp_directory_path() / "ak_block_export.3dm").string();
+  CommandSession::runLine(d, "ExportBlock cube \"" + file + "\"");
+  Document back;
+  io::importFile(back, file);
+  CHECK(back.state().objects.size() == 1);
+  CHECK(geom::volume(back.state().objects.begin()->second->shape) == doctest::Approx(1000));
+  std::filesystem::remove(file);
 }
