@@ -319,6 +319,7 @@ void registerReviewCommands(CommandRegistry& r) {
                         sectionExtras(o, a);
                         if (a.has("rail") && a.objects("obj").size() > 1 && drawnClosed(shapeOfRef(a.doc, a.object("rail")))) o.push_back(Opt::toggle("Closed", false).as("Closed, back to the first section"));
                         o.push_back(Opt::toggle("Point", false, false).as("End at a point"));
+                        if (a.has("rail") && !surfaceEdges(a.doc, a.objects("rail")).empty()) o.push_back(Opt::toggle("AlignWithSurface", false, false).as("Keep the angle to the rail's surface"));
                         if (a.has("rail") && a.has("obj")) {
                           auto ids = a.objects("obj");
                           ids.push_back(a.object("rail"));
@@ -329,11 +330,30 @@ void registerReviewCommands(CommandRegistry& r) {
                       {"CapEnds"}, "Choose how the sections travel, then press Enter");
     d.next = [rest](const Answers& a) -> Next {
       if (a.on("Point") && a.has("obj") && !a.has("tip")) return keyed(pt("Point the surface comes to, near one end of the rail"), "tip");
-      return rest(a);
+      Next in = rest(a);
+      if (in && in->key == "rail") {   // the rail may be a run of several curves or edges
+        if (a.on("ChainEdges")) {
+          auto options = in->options;
+          *in = curves("Rail pieces that meet end to end, then press Enter", 1, true);
+          in->key = "rail", in->options = options;
+        }
+        in->options.push_back(Opt::toggle("ChainEdges", false, false).as("A rail of several pieces"));
+      }
+      return in;
     };
     addMaker(r, std::move(d), [](CommandContext& c) {
       const Answers a = c.a();
-      const TopoDS_Shape rail = shapeOfRef(c.doc(), a.object("rail"));
+      TopoDS_Shape rail = shapeOfRef(c.doc(), a.object("rail"));
+      if (a.objects("rail").size() > 1) {
+        std::vector<TopoDS_Shape> pieces;
+        for (auto id : a.objects("rail")) pieces.push_back(shapeOfRef(c.doc(), id));
+        const auto run = geom::joinCurves(pieces, std::max(c.doc().state().absoluteTolerance, 1e-4));
+        int edges = 0, wires = 0;
+        for (TopExp_Explorer w(run.shape, TopAbs_WIRE); w.More(); w.Next()) ++wires;
+        for (TopExp_Explorer e(run.shape, TopAbs_EDGE, TopAbs_WIRE); e.More(); e.Next()) ++edges;
+        if (wires + edges != 1) throw GeometryError("the rail pieces have to meet end to end");
+        rail = run.shape;
+      }
       std::vector<TopoDS_Shape> s;
       bool closed = true;
       for (auto id : a.objects("obj")) {
@@ -350,6 +370,20 @@ void registerReviewCommands(CommandRegistry& r) {
       o.roadlike = a.opt("Frame") == "Roadlike", o.up = a.cplane.normal(), o.closed = a.on("Closed");
       o.asDrawn = a.opt("Seams") == "AsDrawn";
       if (a.on("Point") && a.isPoint("tip")) o.tips = {a.point("tip")};
+      if (a.on("AlignWithSurface"))
+        for (auto id : a.objects("rail")) {
+          if (!isEdgeRef(id)) continue;
+          const auto owner = c.doc().get(refObject(id));
+          const TopoDS_Shape edge = shapeOfRef(c.doc(), id);
+          for (TopExp_Explorer f(owner->shape, TopAbs_FACE); f.More(); f.Next()) {
+            bool has = false;
+            for (TopExp_Explorer e(f.Current(), TopAbs_EDGE); e.More(); e.Next()) has = has || e.Current().IsSame(edge);
+            if (has) {
+              o.align.push_back(f.Current());
+              break;
+            }
+          }
+        }
       std::vector<ObjectId> picked = a.objects("obj");
       picked.push_back(a.object("rail"));
       TopoDS_Shape made = matchedToEdges(c, nurbs::sweepOneRail(rail, s, o, toleranceOf(c.doc())), picked);

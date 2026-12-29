@@ -372,3 +372,19 @@ TEST_CASE("FlowAlongSrf takes the clicked corner of the base to the clicked corn
   CHECK(p.x == doctest::Approx(290).epsilon(1e-4));
   CHECK(p.y == doctest::Approx(50).epsilon(1e-4));
 }
+
+TEST_CASE("Sweep1 runs along a rail of two pieces and keeps to a surface") {
+  Document d;
+  run(d, "Line 0,0,0 100,0,0");
+  run(d, "Line 100,0,0 200,40,0");
+  run(d, "Line 0,0,0 0,0,20");
+  run(d, "Sweep1 ChainEdges=Yes #1 #2 enter #3 enter");
+  REQUIRE(d.objectCount() == 4);
+  CHECK(geom::area(d.get(d.objectIds().back())->shape) > 100 * 20 + 90 * 20);
+
+  Document s;
+  run(s, "Cylinder 0,0,0 50 100");
+  run(s, "Line 50,0,100 60,0,100");
+  run(s, "Sweep1 " + part(s, 1, 'e', {-50, 0, 100}) + " #2 enter AlignWithSurface=Yes");
+  CHECK(s.objectCount() == 3);
+}
