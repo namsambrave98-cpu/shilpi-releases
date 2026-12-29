@@ -623,3 +623,15 @@ TEST_CASE("ExtractIsocurve takes several places") {
   const auto made = CommandSession::runLine(d, "ExtractIsocurve Several=Yes #" + std::to_string(plane) + " 2,2 U 5,5 8,8 enter");
   CHECK(made.size() == 3);
 }
+
+TEST_CASE("Layer states can be taken from another file") {
+  Document d;
+  CommandSession::runLine(d, "LayerState Save plans");
+  const std::string file = (std::filesystem::temp_directory_path() / "ak_states.3dm").string();
+  io::exportFile(d, file);
+  Document e;
+  CommandSession::runLine(e, "LayerState Import \"" + file + "\"");
+  REQUIRE(e.state().layerStates.size() == 1);
+  CHECK(e.state().layerStates[0].name == "plans");
+  std::filesystem::remove(file);
+}
