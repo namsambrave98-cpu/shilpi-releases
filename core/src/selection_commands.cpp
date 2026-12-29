@@ -592,26 +592,64 @@ void registerSelectionCommands(CommandRegistry& r) {
             for (auto id : c.objects(0))
               if (!c.doc().get(id)->groups.empty()) setGroups(c, id, {});
           }});
-  add(r, {"AddToGroup", {}, "Add objects to the group of another object", "Select", Persona::All,
-          {objs("Objects to add"), obj1("An object in the group")},
+  {
+    CommandDef d{"AddToGroup", {}, "Add objects to the group of another object, or to the group of a Name", "Select", Persona::All,
+                 {objs("Objects to add"), obj1("An object in the group")},
+                 [setGroups, membersOf](CommandContext& c) {
+                   const Answers a = c.a();
+                   std::string g;
+                   if (a.on("Name")) {
+                     g = a.text("name");
+                     if (membersOf(c.doc(), g).empty()) throw GeometryError("there is no group called " + g);
+                   } else {
+                     auto target = c.doc().get(refObject(a.object("1")));
+                     if (target->groups.empty()) throw GeometryError("that object is not in a group");
+                     g = target->groups.back();
+                   }
+                   for (auto ref : a.objects("0")) {
+                     const ObjectId id = refObject(ref);
+                     auto gs = c.doc().get(id)->groups;
+                     if (std::find(gs.begin(), gs.end(), g) == gs.end()) gs.push_back(g);
+                     setGroups(c, id, gs);
+                   }
+                 }};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("0")) {
+        InputSpec s = in[0];
+        s.key = "0";
+        return s;
+      }
+      if (a.on("Name")) {
+        if (a.has("name")) return std::nullopt;
+        InputSpec s = text("Name of the group");
+        s.key = "name";
+        return s;
+      }
+      if (a.has("1")) return std::nullopt;
+      InputSpec s = in[1];
+      s.key = "1", s.options = {OptionSpec::action("Name")};
+      return s;
+    };
+    add(r, std::move(d));
+  }
+  InputSpec leaving = objs("Objects to take out");
+  leaving.options = {OptionSpec::toggle("Copy", false, false)};
+  add(r, {"RemoveFromGroup", {}, "Take objects out of their outermost group, leaving the rest of it (Copy leaves them in and takes copies out)", "Select",
+          Persona::All, {leaving},
           [setGroups](CommandContext& c) {
-            auto target = c.doc().get(c.object(1));
-            if (target->groups.empty()) throw GeometryError("that object is not in a group");
-            std::string g = target->groups.back();
-            for (auto id : c.objects(0)) {
-              auto gs = c.doc().get(id)->groups;
-              if (std::find(gs.begin(), gs.end(), g) == gs.end()) gs.push_back(g);
-              setGroups(c, id, gs);
-            }
-          }});
-  add(r, {"RemoveFromGroup", {}, "Take objects out of their outermost group, leaving the rest of it", "Select",
-          Persona::All, {objs("Objects to take out")},
-          [setGroups](CommandContext& c) {
+            const bool copy = c.a().on("Copy");
             for (auto id : c.objects(0)) {
               auto gs = c.doc().get(id)->groups;
               if (gs.empty()) continue;
               gs.pop_back();
-              setGroups(c, id, gs);
+              ObjectId out = id;
+              if (copy) {
+                Object o = *c.doc().get(id);
+                o.id = kNoObject, o.history.reset();
+                out = c.doc().add(std::move(o));
+                c.created.push_back(out);
+              }
+              setGroups(c, out, gs);
             }
           }});
   add(r, {"SetGroupName", {}, "Rename the outermost group of an object", "Select", Persona::All,

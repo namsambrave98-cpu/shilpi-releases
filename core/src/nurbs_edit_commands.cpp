@@ -117,6 +117,8 @@ CommandDef with(std::vector<OptionSpec> options, CommandDef d) {
   return d;
 }
 std::string opt(CommandContext& c, const char* name) { return c.a().opt(name); }
+// The place, or with Several the places, given as the second answer.
+std::vector<Vec3> placesOf(CommandContext& c) { return c.a().on("Several") ? c.points(1) : std::vector<Vec3>{c.point(1)}; }
 Dir dirOf(const std::string& s) { return s == "V" ? Dir::V : s == "Both" ? Dir::Both : Dir::U; }
 Match matchOf(const std::string& s) {
   return s == "Curvature" ? Match::Curvature : s == "Tangency" ? Match::Tangency : Match::Position;
@@ -587,26 +589,32 @@ void registerNurbsEditCommands(CommandRegistry& r) {
               put(c, c.object(0), now, "knot");
               sayPoints(c, was, now);
             }}));
-  add(r, with({direction()}, {"RemoveKnot", {}, "Remove the knot of a curve or surface nearest a point", group, Persona::All,
+  add(r, with({direction(), OptionSpec::toggle("Several", false)}, {"RemoveKnot", {}, "Remove the knot of a curve or surface nearest a point", group, Persona::All,
           {obj1("Curve or surface", curveOrSurface), ptOn("Point near the knot")},
           [](CommandContext& c) {
-            const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::removeKnot(was, c.point(1), dirOf(opt(c, "Direction")));
+            const TopoDS_Shape was = shapeOf(c, 0);
+            TopoDS_Shape now = was;
+            for (const Vec3& p : placesOf(c)) now = nurbs::removeKnot(now, p, dirOf(opt(c, "Direction")));
             put(c, c.object(0), now, "knot");
             sayPoints(c, was, now);
             sayMoved(c, was, now);
           }}));
-  add(r, with({direction()}, {"InsertControlPoint", {}, "Add a control point to a curve, or a row of them to a surface, where you pick", group, Persona::All,
+  add(r, with({direction(), OptionSpec::toggle("Several", false)}, {"InsertControlPoint", {}, "Add a control point to a curve, or a row of them to a surface, where you pick", group, Persona::All,
           {obj1("Curve or surface", curveOrSurface), ptOn("Place for the control point")},
           [](CommandContext& c) {
-            const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::insertControlPoint(was, c.point(1), dirOf(opt(c, "Direction")));
+            const TopoDS_Shape was = shapeOf(c, 0);
+            TopoDS_Shape now = was;
+            for (const Vec3& p : placesOf(c)) now = nurbs::insertControlPoint(now, p, dirOf(opt(c, "Direction")));
             put(c, c.object(0), now, "points");
             sayPoints(c, was, now);
           }}));
-  add(r, with({direction()}, {"RemoveControlPoint", {}, "Take out the control point (on a surface the row) nearest a point; the shape changes a little",
+  add(r, with({direction(), OptionSpec::toggle("Several", false)}, {"RemoveControlPoint", {}, "Take out the control point (on a surface the row) nearest a point; the shape changes a little",
           group, Persona::All,
           {obj1("Curve or surface", curveOrSurface), ptOn("Point at or near the control point")},
           [](CommandContext& c) {
-            const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::removeControlPoint(was, c.point(1), dirOf(opt(c, "Direction")));
+            const TopoDS_Shape was = shapeOf(c, 0);
+            TopoDS_Shape now = was;
+            for (const Vec3& p : placesOf(c)) now = nurbs::removeControlPoint(now, p, dirOf(opt(c, "Direction")));
             put(c, c.object(0), now, "points");
             sayPoints(c, was, now);
             sayMoved(c, was, now);

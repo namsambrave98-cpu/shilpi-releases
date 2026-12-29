@@ -380,3 +380,53 @@ TEST_CASE("A star takes its usual inner radius on Enter, and a polygon by its ed
   const ObjectId tri = CommandSession::runLine(d, "Polygon NumSides=3 Edge 20,0 Flip=Yes 30,0").at(0);
   CHECK(geom::boundingBox(d.get(tri)->shape).min.y < -8);
 }
+
+TEST_CASE("Several control points are taken out in one go") {
+  Document d;
+  const ObjectId curve = CommandSession::runLine(d, "Curve 0,0 10,10 20,0 30,10 40,0 50,10 enter").at(0);
+  auto poles = [&] { return nurbs::controlPoints(d.get(curve)->shape).at.size(); };
+  const auto before = poles();
+  d.clearSelection();
+  CommandSession::runLine(d, "RemoveControlPoint #" + std::to_string(curve) + " Several=Yes 10,10 40,0 enter");
+  CHECK(poles() == before - 2);
+}
+
+TEST_CASE("Ribbon goes through a clicked point, on its side") {
+  Document d;
+  const ObjectId line = CommandSession::runLine(d, "Line 0,0 100,0").at(0);
+  d.clearSelection();
+  const auto below = CommandSession::runLine(d, "Ribbon #" + std::to_string(line) + " 50,-15");
+  REQUIRE(below.size() == 1);
+  CHECK(geom::boundingBox(d.get(below[0])->shape).min.y == doctest::Approx(-15).epsilon(1e-3));
+  d.clearSelection();
+  const auto typed = CommandSession::runLine(d, "Ribbon #" + std::to_string(line) + " 8");
+  REQUIRE(typed.size() == 1);
+  CHECK(geom::area(d.get(typed[0])->shape) == doctest::Approx(800).epsilon(1e-3));
+}
+
+TEST_CASE("Stretch takes the new length") {
+  Document d;
+  const ObjectId box = CommandSession::runLine(d, "Box 0,0,0 10,10,0 10").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "Stretch #" + std::to_string(box) + " enter 0,0,0 10,0,0 Length=Yes 25");
+  CHECK(geom::boundingBox(d.get(box)->shape).max.x == doctest::Approx(25).epsilon(1e-3));
+}
+
+TEST_CASE("Groups: add by name, and take a copy out") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId a = run("Line 0,0 10,0").at(0), b = run("Line 0,5 10,5").at(0), c = run("Line 0,9 10,9").at(0);
+  run("Group #" + std::to_string(a) + " #" + std::to_string(b) + " enter");
+  REQUIRE(!d.get(a)->groups.empty());
+  const std::string name = d.get(a)->groups.back();
+  run("AddToGroup #" + std::to_string(c) + " enter Name \"" + name + "\"");
+  REQUIRE(!d.get(c)->groups.empty());
+  CHECK(d.get(c)->groups.back() == name);
+  const auto before = d.objectCount();
+  run("RemoveFromGroup Copy=Yes #" + std::to_string(c) + " enter");
+  CHECK(d.objectCount() == before + 1);
+  CHECK(!d.get(c)->groups.empty());
+}

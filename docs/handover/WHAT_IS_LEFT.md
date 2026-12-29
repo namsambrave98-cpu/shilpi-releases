@@ -150,7 +150,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput works and the result is shown while the point is picked [Low] - core/src/builtin_commands.cpp
 - DevLoft: a preview now; ruling density, added rulings and untwist are missing [Medium] - core/src/surfaces.cpp
 - Fin: a preview now; heights at several places, Tangent direction and SetBasePoint are missing [Medium] - core/src/surfaces.cpp
-- Ribbon: BothSides works and it is shown before the distance is given; side by click, ThroughPoint and corners are missing; the Offset command has them [Low] - core/src/surfaces.cpp
+- Ribbon: BothSides works, a click gives the side and passes through it, and it is shown before the distance is given; corners are missing, the Offset command has them [Low] - core/src/surfaces.cpp
 - Drape: a preview, Spacing, SamplesV and Objects=Selected now; depth is missing [Medium] - core/src/surfaces.cpp
 - Heightfield: mesh or interpolated output, texture, colours, separate U and V and a dragged rectangle are missing [Medium] - core/src/surfaces.cpp
 - CutPlane: a preview now; one line a run, no 3Point or CPlane [Medium] - core/src/solid_edit_commands.cpp
@@ -193,7 +193,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - UntrimAll, UntrimBorder and UntrimHoles: KeepTrimObjects works and UntrimAll keeps meeting faces joined [Low] - core/src/surfaces.cpp; core/src/solid_edit_commands.cpp; core/src/hole_commands.cpp
 - ReplaceEdge only repairs an edge from its own curve; Rhino re-trims with a line, extended neighbours or a chosen curve [Medium] - core/src/builtin_commands.cpp
 - FitSrf: checked and trimmed now, DeleteInput and OutputLayer work; U and V degree and a report are missing [Low] - core/src/builtin_commands.cpp
-- InsertKnot (with Several) takes many; RemoveKnot, InsertControlPoint and RemoveControlPoint: one a run; removing says how far the shape moved [Low] - core/src/nurbs_edit_commands.cpp
+- InsertKnot, RemoveKnot, InsertControlPoint and RemoveControlPoint take many with Several; removing says how far the shape moved [Low] - core/src/nurbs_edit_commands.cpp
 - MoveUVN: typed distances and tangent directions only; no panel, Scale, symmetry or smoothing [Medium] - core/src/nurbs_edit_commands.cpp
 - Smooth: World or CPlane axes work; Object axes, free borders, factors outside 0 to 1 and picked points are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge does not take surface edges [Medium] - core/src/nurbs_edit_commands.cpp
@@ -236,7 +236,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - ProjectToCPlane turns a solid, polysurface or block into its edges only [Medium] - core/src/transform_commands.cpp
 - ArrayCrv: starts at the clicked end now; with Basepoint the first copy is turned too (compare with Rhino) [Medium] - core/src/array_commands.cpp
 - ArrayHole: directions are fixed to the construction plane [Medium] - core/src/hole_commands.cpp
-- Stretch: Rigid works; Length is missing; parts beside the cut lines can go slightly out of shape, as no knot is placed there [Medium] - core/src/transform_commands.cpp
+- Stretch: Rigid and Length work; parts beside the cut lines can go slightly out of shape, as no knot is placed there [Medium] - core/src/transform_commands.cpp
 - CageEdit: Region Other, Deformation, PreserveStructure, Rigid, control points as captives and blocks are missing [Medium] - core/src/cage.cpp
 - SoftMove: several points, curves or surfaces, LinkAll and handles are missing [Medium] - core/src/transform_commands.cpp
 - SoftTransform is a one-off command; Rhino's is a mode that carries neighbouring points along in drags and moves [Medium] - core/src/more_commands.cpp
@@ -379,7 +379,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Low
 
-- SelNone and Invert family details, control point selection, groups (names, AddToGroup by name, RemoveFromGroup Copy), Layers panel (copy path, F5), layer states import, Purge (pictures), Clash (next, previous), CutVolume, Undo list, CheckNewObjects, SelBadObjects
+- SelNone and Invert family details, control point selection, Layers panel (copy path, F5), layer states import, Purge (pictures), Clash (next, previous), CutVolume, Undo list, CheckNewObjects, SelBadObjects
 
 ## Gumball, CPlane and snaps
 

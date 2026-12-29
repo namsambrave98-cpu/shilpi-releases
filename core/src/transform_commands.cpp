@@ -1523,13 +1523,13 @@ void registerTransformCommands(CommandRegistry& r) {
     add(r, d);
   };
   warpCommand(
-      "Stretch", "Lengthen the part of objects between two points; the rest keeps its shape",
+      "Stretch", "Lengthen the part of objects between two points; the rest keeps its shape (Length=Yes: type its new length)",
       {pt("Start of stretch axis"), pt("End of stretch axis"), num("Stretch factor", "1")},
       [](const Answers& a) -> Next {
         if (!a.has("p1")) return keyed(pt("Start of stretch axis"), "p1", {xf::copyOption(), Opt::toggle("Rigid", false)});
         if (!a.has("p2")) return keyed(pt("End of stretch axis"), "p2", {xf::copyOption()});
         if (!a.has("to")) {
-          auto s = orNumber(keyed(pt("Stretch factor, or point to stretch to"), "to", {xf::copyOption()}));
+          auto s = orNumber(keyed(pt("Stretch factor, or point to stretch to"), "to", {xf::copyOption(), Opt::toggle("Length", false)}));
           s.from = a.point("p2");
           return s;
         }
@@ -1540,7 +1540,8 @@ void registerTransformCommands(CommandRegistry& r) {
         double len = u.length();
         if (len < 1e-9) throw GeometryError("the axis needs two different points");
         u = u / len;
-        double k = a.isNumber("to") ? a.number("to") : (a.point("to") - o).dot(u) / len;
+        // Length=Yes: the number typed is how long the part between the two points becomes.
+        double k = a.isNumber("to") ? a.number("to") / (a.on("Length") ? len : 1) : (a.point("to") - o).dot(u) / len;
         return [=](const Vec3& p) {
           double t = (p - o).dot(u);
           double nt = t <= 0 ? t : t >= len ? t + len * (k - 1) : t * k;

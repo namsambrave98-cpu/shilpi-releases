@@ -18,7 +18,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `AddNgonsToMesh` |  | All | Show flat groups of mesh faces as one face each |
 | `AddObjectsToBlock` |  | All | Move objects into a block; every use of it gets them |
 | `AddTitleBlock` |  | All | A border and a title block on a layout, filled in from the layout's text, the file and the page |
-| `AddToGroup` |  | All | Add objects to the group of another object |
+| `AddToGroup` |  | All | Add objects to the group of another object, or to the group of a Name |
 | `Align` |  | All | Line objects up by their edges or centres, or onto a curve, a line or a plane |
 | `AlignProfiles` |  | Model | Move and stretch a curve so that it is as long as another one in a direction |
 | `AlignVertices` |  | Model | Bring mesh vertices that nearly meet to one place, within one mesh or between several |
@@ -601,7 +601,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RemoveCrease` |  | Model | Make sharp edges of a SubD or a mesh smooth again |
 | `RemoveDecal` |  | All | Take decals off objects (0 = all of them) |
 | `RemoveFaceMaterials` |  | All | Take away the materials given to single faces |
-| `RemoveFromGroup` |  | All | Take objects out of their outermost group, leaving the rest of it |
+| `RemoveFromGroup` |  | All | Take objects out of their outermost group, leaving the rest of it (Copy leaves them in and takes copies out) |
 | `RemoveGuide` |  | All | Take away guide lines |
 | `RemoveKnot` |  | All | Remove the knot of a curve or surface nearest a point |
 | `RemoveMappingChannel` |  | All | Take a mapping channel off objects (0 = all of them) |
@@ -632,7 +632,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Revolve` | Rev | Model | Revolve curves around an axis, by an angle or FullCircle; StartAngle; Enter at the end of the axis: straight up |
 | `RevolvedHole` |  | Model | Revolve a profile round its axis and sink it into a surface as a hole |
 | `Rib` |  | Model | Thicken a flat curve into a rib that runs into a solid |
-| `Ribbon` |  | All | A flat strip from a curve and its offset (BothSides for one each way) |
+| `Ribbon` |  | All | A flat strip from a curve and its offset: a distance, or a point it goes through (BothSides for one each way) |
 | `RibbonOffset` |  | Model | Offset a flat closed curve and fill the strip between with a surface |
 | `Rotate` | Ro | All | Rotate objects about a centre on the construction plane |
 | `Rotate3D` |  | All | Rotate objects about any axis in space |
@@ -856,7 +856,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `STEPTree` |  | All | List the parts and assemblies in a STEP file |
 | `StepUnitsAndTolerance` |  | All | Tell the units and the tolerance a STEP file is written in |
 | `Stitch` |  | Model | Join two rows of open edges, meeting half way |
-| `Stretch` |  | All | Lengthen the part of objects between two points; the rest keeps its shape |
+| `Stretch` |  | All | Lengthen the part of objects between two points; the rest keeps its shape (Length=Yes: type its new length) |
 | `SubCrv` |  | All | Shorten a curve to the piece between two points on it, or a start and a length (Copy keeps the whole one too) |
 | `SubDBox` |  | Model | Box as a SubD: rounded, or with sharp edges |
 | `SubDCone` |  | Model | Cone as a SubD |
