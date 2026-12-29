@@ -179,7 +179,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Trim and Split of surfaces: see Curves: editing; Split has Isocurve and Shrink now, without a moving preview [Medium] - core/src/builtin_commands.cpp
 - Untrim removes the picked trim now; AllSimilar is missing [Low] - core/src/builtin_commands.cpp
 - RebuildUV: trims and counts are right now, and DeleteInput; one direction cannot be left as it is, and Type, layer and degree for each direction are missing [Medium] - core/src/builtin_commands.cpp
-- CurvatureAnalysis is a screen estimate without sign that depends on zoom; Gaussian, Mean, Min and Max radius, range and AutoRange are missing [High] - render/src/shaders.hpp, app/src/points_edit.cpp
+- CurvatureAnalysis in the view is a screen estimate without sign; Gaussian, Mean and the radii come as a painted copy (ExtractAnalysisMesh Colours=, with Range), not yet as a live view [Medium] - render/src/shaders.hpp, app/src/points_edit.cpp
 - DraftAngleAnalysis: two angles and a pull direction now; draft curves are missing [Low] - app/src/points_edit.cpp
 - Zebra: direction and size now; colour and mesh density are missing [Medium] - render/src/shaders.hpp
 - UnrollSrf: curves and points are carried along now (Curves=Yes, on flat, cylinder and cone faces) and edge labels exist; other developable surfaces and curves on ruled lofts are missing [Medium] - core/src/surfaces.cpp

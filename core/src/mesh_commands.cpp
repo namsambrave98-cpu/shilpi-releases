@@ -3,6 +3,9 @@
 // are Akriti's own.
 #include "mesh_cmd.hpp"
 
+#include <TopoDS.hxx>
+#include <BRepLProp_SLProps.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <akriti/mapping.hpp>
 #include <akriti/subd.hpp>
 
@@ -538,13 +541,69 @@ void registerConversions(CommandRegistry& r) {
               addLike(c, id, mesh::toShape(mesh::fromShape(s, std::clamp(geom::boundingBox(s).diagonal() * 0.002, 1e-5, 50.0), 15, 0, false)));
             }
           }});
-  add(r, {"ExtractAnalysisMesh", {}, "Copy a finer mesh, as the surface analysis displays use", "Mesh", Persona::All, {objs("Objects", hasFaces)},
-          [](CommandContext& c) {
-            for (auto id : c.objects(0)) {
-              const auto s = c.doc().get(id)->shape;
-              addLike(c, id, mesh::toShape(mesh::fromShape(s, std::clamp(geom::boundingBox(s).diagonal() * 0.0005, 1e-5, 20.0), 6, 0, false)));
-            }
-          }});
+  add(r, flow({"ExtractAnalysisMesh", {"CurvatureColours", "CurvatureColors"}, "Copy a finer mesh, as the surface analysis displays use; Colours= paints it by the surface's curvature", "Mesh", Persona::All,
+               {objs("Objects", hasFaces)}, [](CommandContext& c) {
+                 const Answers a = c.a();
+                 const std::string by = a.opt("Colours");
+                 for (auto id : a.objects("a0")) {
+                   const auto s = c.doc().get(id)->shape;
+                   const double fine = std::clamp(geom::boundingBox(s).diagonal() * 0.0005, 1e-5, 20.0);
+                   if (by.empty() || by == "None") {
+                     addLike(c, id, mesh::toShape(mesh::fromShape(s, fine, 6, 0, false)));
+                     continue;
+                   }
+                   // Face by face, so that each vertex knows the surface whose curvature it shows.
+                   std::vector<MeshPtr> parts;
+                   std::vector<double> value;
+                   for (TopExp_Explorer x(s, TopAbs_FACE); x.More(); x.Next()) {
+                     const TopoDS_Face face = TopoDS::Face(x.Current());
+                     auto part = std::make_shared<Mesh>(mesh::fromShape(face, fine * 4, 10, 0, false));
+                     const BRepAdaptor_Surface surface(face);
+                     const Handle(Geom_Surface) g = BRep_Tool::Surface(face);
+                     double u0, u1, v0, v1;
+                     BRepTools::UVBounds(face, u0, u1, v0, v1);
+                     GeomAPI_ProjectPointOnSurf onto;
+                     onto.Init(g, u0, u1, v0, v1);
+                     for (auto& p : part->v) {
+                       double k = 0;
+                       onto.Perform(gp_Pnt(p.x, p.y, p.z));
+                       if (onto.NbPoints()) {
+                         double u, v;
+                         onto.LowerDistanceParameters(u, v);
+                         BRepLProp_SLProps at(surface, u, v, 2, 1e-7);
+                         if (at.IsCurvatureDefined()) {
+                           const double k1 = at.MaxCurvature(), k2 = at.MinCurvature();
+                           const double sharpest = std::max(std::abs(k1), std::abs(k2)), flattest = std::min(std::abs(k1), std::abs(k2));
+                           k = by == "Gaussian" ? k1 * k2 : by == "Mean" ? std::abs(k1 + k2) / 2 : by == "MinRadius" ? sharpest : flattest;
+                         }
+                       }
+                       value.push_back(k);
+                     }
+                     parts.push_back(part);
+                   }
+                   Mesh m = mesh::joined(parts);
+                   if (m.v.size() != value.size()) throw GeometryError("the curvature could not be matched to the mesh");
+                   // The scale: what Range gives, else what all but the most extreme twentieth lies within.
+                   double top = a.num("Range", 0);
+                   if (top <= 0) {
+                     std::vector<double> sizes;
+                     for (double k : value) sizes.push_back(std::abs(k));
+                     std::sort(sizes.begin(), sizes.end());
+                     top = sizes[std::size_t(double(sizes.size() - 1) * 0.95)];
+                   }
+                   top = std::max(top, 1e-12);
+                   m.color.clear();
+                   for (double k : value) {
+                     // Blue for least, green between, red for most; Gaussian has green at nought and blue for saddles.
+                     double t = std::clamp(by == "Gaussian" ? 0.5 + k / (2 * top) : k / top, 0.0, 1.0);
+                     const double red = std::clamp(2 * t - 1, 0.0, 1.0), green = 1 - std::abs(2 * t - 1), blue = std::clamp(1 - 2 * t, 0.0, 1.0);
+                     m.color.push_back({std::uint8_t(std::lround(red * 255)), std::uint8_t(std::lround(green * 255)), std::uint8_t(std::lround(blue * 255)), 255});
+                   }
+                   addLike(c, id, mesh::toShape(std::move(m)));
+                   c.print(by + " curvature: green to red up to " + fmt(top, 6) + (by == "Gaussian" ? " per mm squared, blue for saddles" : " per mm, blue where flat"));
+                 }
+               }},
+              {Opt::list("Colours", {"None", "Gaussian", "Mean", "MaxRadius", "MinRadius"}, "None"), Opt::number("Range", "0", false).as("Curvature shown full red (0 = by itself)")}));
   add(r, flow({"MeshToNURB", {"MeshToBrep"}, "Turn meshes into polysurfaces with flat faces, or solids when closed", "Mesh", Persona::All, {meshes()},
                [](CommandContext& c) {
                  auto a = c.a();

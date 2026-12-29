@@ -156,3 +156,16 @@ TEST_CASE("Mesh takes a density from coarse to fine") {
   const auto fine = CommandSession::runLine(d, "Mesh Density=1 #1 enter");
   CHECK(mesh::of(d.get(coarse.at(0))->shape)->f.size() * 4 < mesh::of(d.get(fine.at(0))->shape)->f.size());
 }
+
+TEST_CASE("ExtractAnalysisMesh can paint the copy by curvature") {
+  Document d;
+  CommandSession::runLine(d, "Sphere 0,0,0 50");
+  std::string said;
+  const auto made = CommandSession::runLine(d, "ExtractAnalysisMesh Colours=Gaussian #1 enter", Plane::worldXY(), [&](const std::string& s) { said += s + "\n"; });
+  const auto m = mesh::of(d.get(made.at(0))->shape);
+  REQUIRE(m->color.size() == m->v.size());
+  CHECK(said.find("Gaussian curvature") != std::string::npos);
+  // A sphere is curved the same everywhere, 1/2500 per mm squared: all of it is full red.
+  CHECK(int(m->color.front().r) > 250);
+  CHECK(said.find("0.0004") != std::string::npos);
+}
