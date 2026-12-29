@@ -403,3 +403,11 @@ TEST_CASE("Ribbon goes through a clicked point, on its side") {
   REQUIRE(typed.size() == 1);
   CHECK(geom::area(d.get(typed[0])->shape) == doctest::Approx(800).epsilon(1e-3));
 }
+
+TEST_CASE("Stretch takes the new length") {
+  Document d;
+  const ObjectId box = CommandSession::runLine(d, "Box 0,0,0 10,10,0 10").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "Stretch #" + std::to_string(box) + " enter 0,0,0 10,0,0 Length=Yes 25");
+  CHECK(geom::boundingBox(d.get(box)->shape).max.x == doctest::Approx(25).epsilon(1e-3));
+}

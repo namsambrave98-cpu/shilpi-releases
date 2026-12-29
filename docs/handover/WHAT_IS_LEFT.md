@@ -236,7 +236,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - ProjectToCPlane turns a solid, polysurface or block into its edges only [Medium] - core/src/transform_commands.cpp
 - ArrayCrv: starts at the clicked end now; with Basepoint the first copy is turned too (compare with Rhino) [Medium] - core/src/array_commands.cpp
 - ArrayHole: directions are fixed to the construction plane [Medium] - core/src/hole_commands.cpp
-- Stretch: Rigid works; Length is missing; parts beside the cut lines can go slightly out of shape, as no knot is placed there [Medium] - core/src/transform_commands.cpp
+- Stretch: Rigid and Length work; parts beside the cut lines can go slightly out of shape, as no knot is placed there [Medium] - core/src/transform_commands.cpp
 - CageEdit: Region Other, Deformation, PreserveStructure, Rigid, control points as captives and blocks are missing [Medium] - core/src/cage.cpp
 - SoftMove: several points, curves or surfaces, LinkAll and handles are missing [Medium] - core/src/transform_commands.cpp
 - SoftTransform is a one-off command; Rhino's is a mode that carries neighbouring points along in drags and moves [Medium] - core/src/more_commands.cpp

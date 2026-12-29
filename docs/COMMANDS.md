@@ -856,7 +856,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `STEPTree` |  | All | List the parts and assemblies in a STEP file |
 | `StepUnitsAndTolerance` |  | All | Tell the units and the tolerance a STEP file is written in |
 | `Stitch` |  | Model | Join two rows of open edges, meeting half way |
-| `Stretch` |  | All | Lengthen the part of objects between two points; the rest keeps its shape |
+| `Stretch` |  | All | Lengthen the part of objects between two points; the rest keeps its shape (Length=Yes: type its new length) |
 | `SubCrv` |  | All | Shorten a curve to the piece between two points on it, or a start and a length (Copy keeps the whole one too) |
 | `SubDBox` |  | Model | Box as a SubD: rounded, or with sharp edges |
 | `SubDCone` |  | Model | Cone as a SubD |
