@@ -218,7 +218,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Flow: Copy, Stretch, Rigid, Reverse, Line, Up and a preview now; Local, TargetSurface and PreserveStructure are missing [Medium] - core/src/review_commands.cpp; core/src/flow.cpp
 - FlowAlongSrf: the corner clicked on the base goes to the corner clicked on the target; Rigid, the turning options, a drawn flat base, ConstrainNormal and a preview work; AutoAdjust and PreserveStructure are missing [Low] - core/src/review_commands.cpp
 - Taper: Flat and Infinite work now; no preview, Rigid or PreserveStructure, and still a fixed list of questions [Medium] - core/src/builtin_commands.cpp
-- ArraySrf: a preview now; the up direction, Mode=Isocurve and changing the numbers before accepting are missing; first face of a polysurface only [Medium] - core/src/builtin_commands.cpp
+- ArraySrf: a preview now; the up direction, Mode=Isocurve and changing the numbers before accepting are missing; a face of a polysurface can be picked now [Medium] - core/src/builtin_commands.cpp
 - Smooth: meshes, SubD, a preview and World or CPlane axes now; picked points only and Cage are missing [Medium] - core/src/nurbs_edit_commands.cpp
 
 ### Medium
@@ -304,7 +304,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Bevel, Inset, Slide, ExtrudeSubD and OffsetSubD show the result and wait for Enter before they run; there is no dragging from the part [Medium] - core/src/subd_commands.cpp
 - Mesh and mesh booleans have no preview (MultiPipe, OffsetMesh, ExtrudeMesh, Weld and ShrinkWrap have one now) [Medium] - core/src/mesh_cmd.hpp, `flow`
 - Soft creases are set with Crease Sharpness; a sharpness that changes along an edge is taken at its middle, SubDCrease is still on or off, and the sharpness of picked edges cannot be read back or dragged [Medium] - core/src/subd_commands.cpp
-- SubD and mesh primitives: Diameter, BothSides and Center now; Diagonal, Cube, 3Point, Vertical, 2Point and sphere styles are missing [Medium] - core/src/mesh_commands.cpp
+- SubD and mesh primitives: Diameter, BothSides and Center now; Cube works for boxes; Diagonal, 3Point, Vertical, 2Point and sphere styles are missing [Medium] - core/src/mesh_commands.cpp
 - 3DFace: Chain now; SubD output, Append, FromEdge and a preview are missing [Medium] - core/src/mesh_commands.cpp
 - ToSubD: creases by fold angle or by weld now; control points or passing through cannot be chosen, and solids are always remeshed [Medium] - core/src/subd_commands.cpp
 - Bridge: rows of open edges work now, with Seam, Join=No, Straightness, and the result shown before Enter; flip is missing [Low] - core/src/subd_commands.cpp

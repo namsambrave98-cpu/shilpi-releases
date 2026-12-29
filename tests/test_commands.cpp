@@ -700,3 +700,32 @@ TEST_CASE("PlaceHole can mirror the curve") {
     CHECK((in.State() == TopAbs_OUT) == !flip);
   }
 }
+
+TEST_CASE("MeshBox and SubDBox make cubes") {
+  Document d;
+  const auto m = CommandSession::runLine(d, "MeshBox Cube=Yes 0,0 10,3").at(0);
+  const BBox a = geom::boundingBox(d.get(m)->shape);
+  CHECK(a.size().x == doctest::Approx(10));
+  CHECK(a.size().y == doctest::Approx(10));
+  CHECK(a.size().z == doctest::Approx(10));
+  const auto s = CommandSession::runLine(d, "SubDBox Cube=Yes Crease=Yes 20,0 28,1").at(0);
+  const BBox b = geom::boundingBox(d.get(s)->shape);
+  CHECK(b.size().z == doctest::Approx(8));
+  CHECK(b.size().y == doctest::Approx(8));
+}
+
+TEST_CASE("ArraySrf over one face of a solid") {
+  Document d;
+  const auto box = CommandSession::runLine(d, "Box 0,0,0 100,60,0 10").at(0);
+  const auto peg = CommandSession::runLine(d, "Point 200,0").at(0);
+  d.clearSelection();
+  int side = 0, n = 0;   // the face at x = 100
+  for (TopExp_Explorer f(d.get(box)->shape, TopAbs_FACE); f.More(); f.Next()) {
+    ++n;
+    if (geom::boundingBox(f.Current()).min.x > 99) side = n;
+  }
+  REQUIRE(side > 0);
+  const auto made = CommandSession::runLine(d, "ArraySrf #" + std::to_string(peg) + " enter 200,0 #" + std::to_string(box) + ".f" + std::to_string(side) + " 2 2");
+  REQUIRE(made.size() == 4);
+  for (auto id : made) CHECK(geom::boundingBox(d.get(id)->shape).center().x == doctest::Approx(100));
+}
