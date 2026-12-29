@@ -39,6 +39,8 @@ struct SnapSettings {
   double radiusPx = 12;
   std::optional<Vec3> level; // Planar: Project goes to the level through this point instead
   std::optional<Vec3> from;  // the last point: Perp and Tan are measured from it
+  // More places the Point snap takes: shown control points, where blocks were inserted.
+  const std::vector<std::pair<ObjectId, Vec3>>* extra = nullptr;
   const std::set<ObjectId>* skip = nullptr;  // objects being dragged: not snapped to
   const std::set<ObjectId>* only = nullptr;  // when given, nothing else is snapped to
   std::function<bool(const Object&)> wanted; // when given, only objects it takes are snapped to

@@ -950,7 +950,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Weld` |  | All | Smooth over mesh edges flatter than an angle, by sharing their vertices |
 | `WeldEdge` |  | All | Smooth over picked mesh edges |
 | `WeldVertices` |  | All | Join the vertices at picked places into one |
-| `What` | Info | All | Describe objects |
+| `What` | Info | All | Describe objects: what each is, with its length, area or volume and its size |
 | `WireCut` |  | Model | Cut solids with a curve, an edge or a line through two points (Line), as with a hot wire; keep every piece, the largest, or the one you Pick; DeleteInput=No keeps the solids as they were |
 | `Worksession` |  | All | Show other files behind this one, locked: attach, detach, read again, list |
 | `Zebra` |  | All | Zebra stripe analysis in shaded views (Vertical, Thin, Thick or a number of stripes) |

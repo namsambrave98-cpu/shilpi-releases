@@ -471,3 +471,15 @@ TEST_CASE("CutPlane along a line, through three points, and level") {
   CHECK(tilted.size().z > 1);
   CHECK(tilted.size().y > 1);
 }
+
+TEST_CASE("What gives the size of each object") {
+  Document d;
+  const auto box = CommandSession::runLine(d, "Box 0,0,0 10,20,0 5").at(0);
+  d.clearSelection();
+  std::string said;
+  CommandSession s(d, [&](const std::string& m) { said += m + "\n"; });
+  s.start("What #" + std::to_string(box) + " enter");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  CHECK(said.find("volume 1000") != std::string::npos);
+  CHECK(said.find("10") != std::string::npos);
+}

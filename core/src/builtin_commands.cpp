@@ -3004,7 +3004,26 @@ void registerBuiltinCommands(CommandRegistry& r) {
             if (each) c.print(c.resultMessage);
             }
           }});
-  analysis("What", {"Info"}, "Describe objects", [](const TopoDS_Shape& s) { return geom::describe(s); });
+  add(r, {"What", {"Info"}, "Describe objects: what each is, with its length, area or volume and its size", "Analysis", Persona::All, {objs("Objects")},
+          [](CommandContext& c) {
+            const std::string unit = unitName(c.doc().state().units);
+            std::string out;
+            for (auto id : c.objects(0)) {
+              const TopoDS_Shape s = shapeOfRef(c.doc(), id);
+              if (!out.empty()) out += "\n";
+              out += "#" + std::to_string(refObject(id)) + ": " + geom::describe(s);
+              if (s.IsNull() || mesh::of(s)) continue;
+              TopExp_Explorer solid(s, TopAbs_SOLID), face(s, TopAbs_FACE), edge(s, TopAbs_EDGE);
+              if (solid.More()) out += "; volume " + fmt(geom::volume(s), 3) + " cubic " + unit + ", area " + fmt(geom::area(s), 3) + " square " + unit;
+              else if (face.More()) out += "; area " + fmt(geom::area(s), 3) + " square " + unit;
+              else if (edge.More()) out += "; length " + fmt(geom::length(s), 3) + " " + unit;
+              else continue;
+              const Vec3 size = geom::boundingBox(s).size();
+              out += "; " + fmt(size.x, 3) + " by " + fmt(size.y, 3) + " by " + fmt(size.z, 3) + " " + unit;
+            }
+            c.resultMessage = out;
+          },
+          false});
   {
     InputSpec second = pt("Second point");
     second.options = {OptionSpec::list("Units", {"File", "mm", "cm", "m", "in", "ft"}, "File")};

@@ -67,7 +67,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - TweenCurves: Refit and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
 - AroundCurve on helices and spirals (winding along a curve) is missing [Low] - core/src/modelling_commands.cpp
 - Numbers go back to fixed defaults each run in the older commands; Circle offers none [Medium] - core/src/commands.cpp
-- Menus and toolbar flyouts do not list the ways to draw: Circle, Ellipse, Rectangle and Polygon have empty flyouts [Medium] - app/src/toolbars.cpp, app/src/shell.cpp
 
 ### Low
 
@@ -373,7 +372,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Block manager: search, preview, nested tree, Duplicate, Export and changing a link are missing [Medium] - app/src/block_panel.cpp
 - Angle by two objects works (TwoObjects); live Radius and Diameter are missing (Curvature has MarkCurvature) [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
 - AreaCentroid and VolumeCentroid give a combined value now; the moments give a total and world-axis figures now; Units is missing [Low] - core/src/everyday_commands.cpp
-- What gives type and counts only; the Details window has the rest [Medium] - core/src/builtin_commands.cpp
 
 ### Low
 
@@ -394,7 +392,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - CPlane: all of Rhino's ways are there; there is no NamedCPlane panel and no import of named planes from another file [Medium] - app/src/extra_commands.cpp
 - MPlane: only Attach, UseObjectPlane and Detach [Medium] - app/src/extra_commands.cpp
 - Snaps: Cen of a flat face; Int with isocurves and mesh wires; Mid of dimension lines and smart points [Medium] - app/src/snaps.cpp
-- Snaps: Point does not take control points, edit points or block insertion points [Medium] - app/src/snaps.cpp
 - SmartTrack: the starting values for delay, number of points, ortho and tangents are our own choice; compare with Rhino [Medium] - core/include/akriti/tracking.hpp
 - Previews of gumball drags are lines only [Medium] - app/src/gumball.cpp
 
