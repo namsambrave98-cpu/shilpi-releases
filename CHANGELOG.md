@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- MeshSplit and MeshTrim can cut with curves. SetAnnotationStyle can copy another style (CopyFrom) and scale all sizes (ScaleSizes).
+- Paraboloid has MarkFocus. New materials: more metals and a few cut stones.
 - SelBoundary and SelVolumePipe can select what is not inside.
 - SimplifyCrv joins pieces that carry straight on or follow one circle; UntrimAll keeps meeting faces joined.
 - OffsetMultiple takes several curves; Rebuild, RebuildUV and FitSrf have OutputLayer.
