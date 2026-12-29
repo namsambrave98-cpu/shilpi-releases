@@ -162,10 +162,13 @@ TEST_CASE("ExtractAnalysisMesh can paint the copy by curvature") {
   CommandSession::runLine(d, "Sphere 0,0,0 50");
   std::string said;
   const auto made = CommandSession::runLine(d, "ExtractAnalysisMesh Colours=Gaussian #1 enter", Plane::worldXY(), [&](const std::string& s) { said += s + "\n"; });
-  const auto m = mesh::of(d.get(made.at(0))->shape);
-  REQUIRE(m->color.size() == m->v.size());
   CHECK(said.find("Gaussian curvature") != std::string::npos);
-  // A sphere is curved the same everywhere, 1/2500 per mm squared: all of it is full red.
-  CHECK(int(m->color.front().r) > 250);
+  // A sphere is curved the same everywhere, 1/2500 per mm squared: one band, the reddest.
+  REQUIRE(made.size() == 1);
+  const auto o = d.get(made.at(0));
+  REQUIRE(o->color);
+  CHECK(int(o->color->r) > 200);
+  CHECK(int(o->color->b) == 0);
+  CHECK(mesh::of(o->shape)->color.size() == mesh::of(o->shape)->v.size());
   CHECK(said.find("0.0004") != std::string::npos);
 }

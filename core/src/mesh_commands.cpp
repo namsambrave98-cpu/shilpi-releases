@@ -570,6 +570,9 @@ void registerConversions(CommandRegistry& r) {
                        if (onto.NbPoints()) {
                          double u, v;
                          onto.LowerDistanceParameters(u, v);
+                         // A hair inside the edges: at a pole the surface has no curvature of its own to give.
+                         u = std::clamp(u, u0 + (u1 - u0) * 1e-4, u1 - (u1 - u0) * 1e-4);
+                         v = std::clamp(v, v0 + (v1 - v0) * 1e-4, v1 - (v1 - v0) * 1e-4);
                          BRepLProp_SLProps at(surface, u, v, 2, 1e-7);
                          if (at.IsCurvatureDefined()) {
                            const double k1 = at.MaxCurvature(), k2 = at.MinCurvature();
@@ -592,14 +595,36 @@ void registerConversions(CommandRegistry& r) {
                      top = sizes[std::size_t(double(sizes.size() - 1) * 0.95)];
                    }
                    top = std::max(top, 1e-12);
-                   m.color.clear();
-                   for (double k : value) {
-                     // Blue for least, green between, red for most; Gaussian has green at nought and blue for saddles.
-                     double t = std::clamp(by == "Gaussian" ? 0.5 + k / (2 * top) : k / top, 0.0, 1.0);
+                   // Blue for least, green between, red for most; Gaussian has green at nought and blue for saddles.
+                   auto place = [&](double k) { return std::clamp(by == "Gaussian" ? 0.5 + k / (2 * top) : k / top, 0.0, 1.0); };
+                   auto paint = [](double t) {
                      const double red = std::clamp(2 * t - 1, 0.0, 1.0), green = 1 - std::abs(2 * t - 1), blue = std::clamp(1 - 2 * t, 0.0, 1.0);
-                     m.color.push_back({std::uint8_t(std::lround(red * 255)), std::uint8_t(std::lround(green * 255)), std::uint8_t(std::lround(blue * 255)), 255});
+                     return Color{std::uint8_t(std::lround(red * 255)), std::uint8_t(std::lround(green * 255)), std::uint8_t(std::lround(blue * 255)), 255};
+                   };
+                   m.color.clear();
+                   for (double k : value) m.color.push_back(paint(place(k)));
+                   // A view draws one colour to an object, so the copy comes as a group of bands, each painted its own.
+                   constexpr int kBands = 9;
+                   std::vector<std::vector<int>> bands(kBands);
+                   for (std::size_t f = 0; f < m.f.size(); ++f) {
+                     double k = 0;
+                     for (int i = 0; i < m.f[f].size(); ++i) k += value[std::size_t(m.f[f][i])] / m.f[f].size();
+                     bands[std::size_t(std::min(int(place(k) * kBands), kBands - 1))].push_back(int(f));
                    }
-                   addLike(c, id, mesh::toShape(std::move(m)));
+                   std::string group;
+                   std::set<std::string> used;
+                   for (auto& [other, o] : c.doc().state().objects) used.insert(o->groups.begin(), o->groups.end());
+                   for (int i = 1; group.empty() || used.count(group); ++i) group = "Curvature" + std::to_string(i);
+                   for (int b = 0; b < kBands; ++b) {
+                     if (bands[std::size_t(b)].empty()) continue;
+                     Object o;
+                     o.shape = mesh::toShape(mesh::compact(mesh::withFaces(m, bands[std::size_t(b)])));
+                     o.layer = c.doc().get(id)->layer;
+                     o.color = paint((b + 0.5) / kBands);
+                     o.groups = {group};
+                     o.names = nameFresh(o.shape, nextTag("curvature"));
+                     c.created.push_back(c.doc().add(std::move(o)));
+                   }
                    c.print(by + " curvature: green to red up to " + fmt(top, 6) + (by == "Gaussian" ? " per mm squared, blue for saddles" : " per mm, blue where flat"));
                  }
                }},
