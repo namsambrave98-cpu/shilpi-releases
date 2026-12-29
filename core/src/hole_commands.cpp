@@ -107,7 +107,8 @@ void registerHoleCommands(CommandRegistry& r) {
   };
   {
     InputSpec radius = num("Radius", "5");
-    radius.options = {OptionSpec::toggle("Diameter", false, false), OptionSpec::number("DrillPointAngle", "180")};
+    radius.options = {OptionSpec::toggle("Diameter", false, false), OptionSpec::number("DrillPointAngle", "180"),
+                      OptionSpec::list("Direction", {"Normal", "CPlane"}, "Normal")};
     InputSpec more = pts("More centres for the same hole (Enter: done)", 0);
     CommandDef d{"RoundHole", {}, "Drill round holes into a surface, polysurface or solid (Diameter, DrillPointAngle)", "Solid tools",
                  Persona::Model, {obj1("Object to drill", hasFaces), onSurface("Centre of the hole, on the surface", 0), radius,
@@ -122,7 +123,8 @@ void registerHoleCommands(CommandRegistry& r) {
       TopoDS_Shape s = c.doc().get(id)->shape;
       for (auto& p : at) {
         const TopoDS_Shape before = s;
-        s = mdl::drillCylinder(s, p, r, c.number(3), nullptr, nullptr, angle);
+        const Vec3 down = -c.cplane().normal();
+        s = mdl::drillCylinder(s, p, r, c.number(3), nullptr, nullptr, angle, c.a().opt("Direction") == "CPlane" ? &down : nullptr);
         if (!cutSomething(before, s) && at.size() == 1) throw GeometryError("the hole would land off the object; nothing was changed");
       }
       return std::pair{id, s};

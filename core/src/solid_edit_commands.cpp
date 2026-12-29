@@ -657,6 +657,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
           {[] {
              InputSpec s = objs("Faces to leave open, or a whole solid to hollow it closed", faceOrSolid);
              s.acceptFaces = true, s.fresh = true;
+             s.options = {OptionSpec::toggle("DeleteInput", true, false)};
              return s;
            }(), num("Wall thickness", "1")},
           [](CommandContext& c) {
@@ -669,7 +670,16 @@ void registerSolidEditCommands(CommandRegistry& r) {
               if (refFace(ref) > int(n.size())) throw GeometryError("that face has no name; explode and join the solid, then try again");
               v.push_back(n[std::size_t(refFace(ref) - 1)]);
             }
-            for (auto& [id, names] : open) replaceGeometry(c, id, geom::shell(named(c.doc(), id), c.number(1), names)), c.created.push_back(id);
+            for (auto& [id, names] : open) {
+              const NamedShape made = geom::shell(named(c.doc(), id), c.number(1), names);
+              if (c.a().opt("DeleteInput") != "No") {
+                replaceGeometry(c, id, made), c.created.push_back(id);
+                continue;
+              }
+              Object o = *c.doc().get(id);   // beside the original
+              o.id = kNoObject, o.shape = made.shape, o.names = made.names, o.history.reset();
+              c.created.push_back(c.doc().add(std::move(o)));
+            }
           }});
 
   // ---- growing solids

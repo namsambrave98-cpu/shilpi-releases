@@ -571,3 +571,36 @@ TEST_CASE("Angle of two lines picked, InverseIntersection, and a combined centro
   CommandSession::runLine(b, "VolumeCentroid", Plane::worldXY(), say);
   CHECK(said.find("All together: centroid = 7.5") != std::string::npos);
 }
+
+TEST_CASE("Union keeping seams, box edges, a shell beside the original") {
+  Document d;
+  run(d, "Box 0,0,0 10,10,0 10");
+  run(d, "Box 10,0,0 20,10,0 10");
+  d.clearSelection();
+  run(d, "BooleanUnion #1 #2 enter MergeCoplanarFaces=No");
+  CHECK(faces(d, 1) == 10);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  b.clearSelection();
+  run(b, "BoundingBox #1 enter Output=Curves");
+  CHECK(b.objectCount() == 13);
+  Document s;
+  run(s, "Box 0,0,0 10,10,0 10");
+  s.clearSelection();
+  run(s, "Shell #1 enter DeleteInput=No 1");
+  CHECK(s.objectCount() == 2);
+}
+
+TEST_CASE("RoundHole Direction=CPlane drills straight down into a slanted face") {
+  Document d;
+  run(d, "Polyline 0,0,0 40,0,0 40,0,40 0,0,20 0,0,0 enter");
+  run(d, "ExtrudeCrv #1 enter 40");
+  d.clearSelection();
+  const ObjectId wedge = d.objectIds().back();
+  const double before = std::abs(geom::volume(d.get(wedge)->shape));
+  REQUIRE(before > 1000);
+  run(d, "RoundHole #" + std::to_string(wedge) + " 20,-20,30 4 0 enter Direction=CPlane");
+  const BBox box = geom::boundingBox(d.get(wedge)->shape);
+  CHECK(box.valid());
+  CHECK(std::abs(geom::volume(d.get(wedge)->shape)) < before);
+}
