@@ -649,3 +649,17 @@ TEST_CASE("Surfaces extrude along a direction or as walls alone") {
   CHECK(b.max.x == doctest::Approx(10 + 10 / std::sqrt(2.0)));
   CHECK(b.max.z == doctest::Approx(10 / std::sqrt(2.0)));
 }
+
+TEST_CASE("QuadRemesh runs along the form, or evenly, all four-sided either way") {
+  Document d;
+  run(d, "Torus 0,0,0 50 10");
+  for (const char* method : {"AlongForm", "Even"}) {
+    d.clearSelection();
+    const ObjectId made = CommandSession::runLine(d, std::string("QuadRemesh #1 enter Faces=600 Method=") + method).at(0);
+    const auto m = mesh::of(d.get(made)->shape);
+    REQUIRE(m);
+    CHECK(mesh::closed(*m));
+    CHECK(std::all_of(m->f.begin(), m->f.end(), [](auto& f) { return f.quad(); }));
+    CHECK(mesh::volume(*m) == doctest::Approx(2 * 3.14159265 * 3.14159265 * 50 * 100).epsilon(0.1));
+  }
+}

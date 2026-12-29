@@ -46,7 +46,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Circle: Deformable, and Tangent from one point or curves outside the construction plane, are missing [Low] - core/src/builtin_commands.cpp
 - Polygon: Vertical and AroundCurve work; Edge Flip and an automatic star radius are missing [Low] - core/src/primitive_commands.cpp
 - Helix: no AroundCurve [Medium] - core/src/modelling_commands.cpp
-- Divide: by length it can measure from the other end (Reverse) and the points are shown before; EqualChordLength is missing [Low] - core/src/modelling_commands.cpp
 - ArcBlend: takes the ends you click, Ratio and Join now; AlternateSolution, RadiusDifference, Trim and a preview are missing [Medium] - core/src/modelling_commands.cpp
 - ArcBlend, HandleCurve and CurveThrough... have no options at the prompt and no preview [Medium] - core/src/modelling_commands.cpp
 - Parabola3Pt takes the ends first; Rhino asks the middle pick second unless PickOrder says otherwise [Low] - core/src/curve_commands.cpp
@@ -188,12 +187,12 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - BlendSrf: G3 and G4, Straighten, interior shapes, refine, manual seam, drag of handles, Trim and Join are missing [Medium] - core/src/nurbs_edit_commands.cpp
-- MergeSrf: Roundness, Tolerance and going on are missing; Smooth does not say how far the shape moved [Medium] - core/src/nurbs_match.cpp
+- MergeSrf: Smooth says how far the shape moved; Roundness, Tolerance and going on are missing [Medium] - core/src/nurbs_match.cpp
 - VariableOffsetSrf: four typed corner distances, no handles or preview [Medium] - core/src/solid_edit_commands.cpp
 - ConnectSrf: asks four questions instead of two picks and loses the trims of its inputs [Medium] - core/src/builtin_commands.cpp
 - UntrimAll, UntrimBorder and UntrimHoles: KeepTrimObjects works; UntrimAll leaves the faces of a polysurface unjoined [Medium] - core/src/surfaces.cpp; core/src/solid_edit_commands.cpp; core/src/hole_commands.cpp
 - ReplaceEdge only repairs an edge from its own curve; Rhino re-trims with a line, extended neighbours or a chosen curve [Medium] - core/src/builtin_commands.cpp
-- FitSrf: checked and trimmed now; U and V degree, DeleteInput, layer and a report are missing [Medium] - core/src/builtin_commands.cpp
+- FitSrf: checked and trimmed now, DeleteInput works; U and V degree, layer and a report are missing [Low] - core/src/builtin_commands.cpp
 - InsertKnot, RemoveKnot, InsertControlPoint and RemoveControlPoint: one a run; removing says how far the shape moved [Low] - core/src/nurbs_edit_commands.cpp
 - MoveUVN: typed distances and tangent directions only; no panel, Scale, symmetry or smoothing [Medium] - core/src/nurbs_edit_commands.cpp
 - Smooth: World or CPlane axes work; Object axes, free borders, factors outside 0 to 1 and picked points are missing [Medium] - core/src/nurbs_edit_commands.cpp
@@ -231,7 +230,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - Twist and Bend: PreserveStructure is missing; Twist does not blend in and out at the ends of its axis [Medium] - core/src/review_commands.cpp
-- Blocks stop every bending command; Rhino moves them rigidly [Medium] - core/src/surfaces.cpp, `deform`
 - Rigid works in Taper, Stretch and Maelstrom now; RigidGroups has no option of its own [Low] - core/src/transform_commands.cpp
 - Scale1D by 0 on a solid or polysurface is refused; Rhino flattens it [Medium] - core/src/xform.cpp
 - OrientOnSrf: Scale=Prompt and Rotation=Prompt are missing; Rigid=No is likely slow, as in Splop [Medium] - core/src/transform_commands.cpp
@@ -255,7 +253,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Many commands still ask their settings one by one, with no preview and no look before Enter; review_commands.cpp shows the pattern to follow [High] - core/src/review_commands.cpp
+- Many commands still ask their settings one by one, with no look before Enter (most drawing and editing ones show a preview now); review_commands.cpp shows the pattern to follow [Medium] - core/src/review_commands.cpp
 - Commands with fixed questions do not remember their choices [Medium] - core/src/commands.cpp, `rememberedOptions`
 - SelChain: ChainContinuity works now; it takes whole curves and all branches; surface edges, Direction, tolerances and use inside commands are missing [Medium] - core/src/selection_commands.cpp
 - The file's tolerance reaches joins, Loft, Sweep1 and curve tools; curve Trim and Split too now; Sweep2, NetworkSrf, Patch and Booleans still use fixed figures [Medium] - core/src/geometry.cpp
@@ -281,7 +279,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- DirectionConstraint: the round solids stand Vertical or go AroundCurve now; None (axis to the picked point) is missing, and Pyramid and TruncatedPyramid have neither [Medium] - core/src/primitive_commands.cpp
+- DirectionConstraint: the round solids stand Vertical or go AroundCurve now; Cylinder and Cone have Direction (axis to a picked point); the other round solids do not, and Pyramid and TruncatedPyramid have neither [Medium] - core/src/primitive_commands.cpp
 - Ellipsoid: Diameter, Corner, FromFoci and a preview now; AroundCurve and typing its direction are missing [Low] - core/src/primitive_commands.cpp
 - Pyramid: Circumscribed, Edge, Star, Solid=No and a preview now; Vertical and AroundCurve are missing [Low] - core/src/primitive_commands.cpp
 - PushPull: a live preview while dragging or typing, and Direction by two points, work now; Extend mode, regions, curved faces and SetBasePoint are missing [Medium] - core/src/solid_edit_commands.cpp
@@ -327,8 +325,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Slide: a Distance now; vertices, Smoothness, Along and dragging are missing [Medium] - core/src/subd_commands.cpp
 - Crease and RemoveCrease: mesh edges now; single points are missing [Low] - core/src/subd_commands.cpp
 - MergeFaces and MergeCoplanarFace: SubDs stay SubDs now; meshes are refused [Medium] - core/src/solid_edit_commands.cpp
-- OffsetSubD: BothSides and DeleteInput work now; FlipAll and arrows are missing [Medium] - core/src/subd_commands.cpp
-- QuadRemesh gives even quads that do not follow the form; an edge length and a look before Enter work now; a field-aligned method, adaptive size, symmetry and guide curves are missing [High] - core/src/mesh_quad.cpp
+- OffsetSubD: BothSides, DeleteInput and FlipAll work now; arrows are missing [Low] - core/src/subd_commands.cpp
+- QuadRemesh runs along the form now (Method=AlongForm, the sculpting remesher); adaptive size, symmetry and guide curves are not on this command (ZRemesher has them) [Medium] - core/src/subd_commands.cpp
 - Mesh: a Density from coarse to fine exists now; presets with a preview, minimum edge and aspect ratio are missing [Medium] - core/src/mesh_commands.cpp
 - ShrinkWrap: points, inward offset and a size from the objects now; optimisation and a preview are missing [Medium] - core/src/mesh_wrap.cpp
 - OffsetMesh: a preview now; direction by picking and clicks to flip are missing [Medium] - core/src/mesh_edit_commands.cpp
@@ -364,7 +362,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SelVolumePipe and SelBoundary have only part of SelectionMode (the other volume selections have it all) [Low] - core/src/selection_commands.cpp
 - Block and Insert: a linked file is kept in the model and can be read again; LayerStyle=Reference keeps its layers locked under one of their own; linking without keeping a copy in the model is missing [Low] - core/src/block_commands.cpp
 - Properties: hyperlink, display quality per object and units work now; display mode per view and By Parent colour are missing [Medium] - app/src/properties_panel.cpp
-- Distance and Length have Units now; neither measures part of a curve or works inside another command [Low] - core/src/builtin_commands.cpp
+- Distance and Length have Units, and Length measures a part (Part); neither works inside another command [Low] - core/src/builtin_commands.cpp
 - Dir and ShowDir: ReverseU, ReverseV and SwapUV work for single surfaces now; arrows to click, colours and a window are missing [Medium] - core/src/modelling_commands.cpp, app/src/view_commands.cpp
 - ShowEdges covers the selected objects or the whole model now; All, Next, Previous, Mark and zooming to one edge are missing [Medium] - app/src/points_edit.cpp
 - CurvatureGraph: one shared scale, Scale and Density now; curves only, without a window or colours [Medium] - app/src/points_edit.cpp
@@ -452,7 +450,7 @@ a real Windows PC, printed on a printer, or opened in Rhino itself.
 ## Styles
 - Done: stacked fractions and height, underline, line between when arrows are outside, tolerance in second units, faces view, reads from behind.
 - Not done: arrow from a block, Thinner arrow (still read as Long), adjusted height shown, scale all sizes, match one style to another,
-  own zero settings for second units, decimal places in degrees-minutes-seconds, yards and miles.
+  own zero settings for second units.
 
 ## Exchange
 - .3dm: ties, hatch sources, gradients, outlines, dot sizes, mixed words and stacked figures go both ways.

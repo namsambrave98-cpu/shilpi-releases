@@ -202,3 +202,20 @@ TEST_CASE("Round solids take a circumference or an area, and a torus a tube diam
   CHECK(volume("Torus 0,0,0 20 TubeDiameter 6") == doctest::Approx(2 * pi * pi * 20 * 9));
   CHECK(volume("Torus 0,0,0 20 FixInnerDimension=Yes 3") == doctest::Approx(2 * pi * pi * 23 * 9));
 }
+
+TEST_CASE("A cylinder can point any way, curves divide by straight distance, a fit can keep the old surface") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const auto cyl = run("Cylinder 0,0,0 2 Direction 10,0,10");
+  CHECK(geom::volume(d.get(cyl.at(0))->shape) == doctest::Approx(3.14159265358979 * 4 * std::sqrt(200.0)));
+  const BBox b = geom::boundingBox(d.get(cyl.at(0))->shape);
+  CHECK(b.max.x == doctest::Approx(10 + std::sqrt(2.0)).epsilon(0.001));
+  const ObjectId arc = run("Circle 100,0 10").at(0);
+  const auto marks = run("Divide #" + std::to_string(arc) + " enter Length Chord=Yes 10");
+  REQUIRE(marks.size() >= 6);
+  const Vec3 p0 = geom::boundingBox(d.get(marks[0])->shape).center(), p1 = geom::boundingBox(d.get(marks[1])->shape).center();
+  CHECK((p1 - p0).length() == doctest::Approx(10).epsilon(1e-4));
+}

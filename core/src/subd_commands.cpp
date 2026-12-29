@@ -6,6 +6,8 @@
 #include <BRepOffsetAPI_MakeOffset.hxx>
 #include <BRepFeat_SplitShape.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <akriti/sculpt/bridge.hpp>
+#include <akriti/sculpt/trimesh.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/modelling.hpp>
 #include <akriti/subd.hpp>
@@ -517,6 +519,16 @@ void registerSubDCommands(CommandRegistry& r) {
     const Mesh over = given ? *given : mesh::fromShape(form, b.diagonal() * 0.0005, 10, 0, false);
     // By the length of an edge instead: a face covers that length squared.
     if (const double edge = a.num("EdgeLength", 0); edge > 0) q.faces = int(std::clamp(mesh::area(over) / (edge * edge), 6.0, 2000000.0));
+    // AlongForm: the faces run with the way the form bends (the sculpting remesher); Even: all one size.
+    if (a.opt("Method") == "AlongForm") {
+      sculpt::RemeshOptions flowing;
+      flowing.quads = true, flowing.target = std::size_t(q.faces) * 2, flowing.sharpAngle = float(q.keepAngle);
+      try {
+        const sculpt::TriMesh out = sculpt::quadFlow(sculpt::fromMesh(over, b.center()), flowing);
+        if (!out.t.empty()) return sculpt::toMesh(out, b.center());
+      } catch (const std::exception&) {   // a mesh it cannot read: the even way still works
+      }
+    }
     return mesh::quads(over, q);
   };
   add(r, lookFirst(flow({"QuadRemesh", {}, "Even four-sided faces over a mesh, a surface or a solid", "Mesh", Persona::All, {objs("Meshes, surfaces or solids", [](const Object& o) { return isMesh(o) || hasFaces(o); })}, [remesh](CommandContext& c) {
@@ -537,7 +549,8 @@ void registerSubDCommands(CommandRegistry& r) {
                  }
                }},
               {n("Faces", 1000), Opt::toggle("KeepEdges", true).as("Folded and open edges stay"), Opt::toggle("SubD", false).as("Make a SubD of it"), Opt::toggle("DeleteInput", false),
-               Opt::number("EdgeLength", "0", false).as("Or an edge length (0: by the number of faces)")})));
+               Opt::number("EdgeLength", "0", false).as("Or an edge length (0: by the number of faces)"),
+               Opt::list("Method", {"AlongForm", "Even"}, "AlongForm")})));
   add(r, flow({"AutomaticSubDFromMesh", {"AutoSubDFromMesh"}, "A smooth SubD of few faces over a mesh", "SubD", Persona::Model, {objs("Meshes", meshable)}, [remesh](CommandContext& c) {
                  const Answers a = c.a();
                  for (auto ref : a.objects("a0")) {
@@ -1167,14 +1180,15 @@ void registerSubDCommands(CommandRegistry& r) {
   // ---- the whole
   {
     CommandDef d = change("OffsetSubD", "A second skin at a distance; closed at the rims when solid", {objs("SubD objects", isSubD), num("Distance", "5")},
-                          {Opt::toggle("Solid", true), Opt::toggle("BothSides", false), Opt::toggle("DeleteInput", false)}, [](const Host& h, const Answers& a) {
-      const double d = a.has("a1") ? a.number("a1") : 0;
+                          {Opt::toggle("Solid", true), Opt::toggle("BothSides", false), Opt::toggle("DeleteInput", false),
+                           Opt::toggle("FlipAll", false)}, [](const Host& h, const Answers& a) {
+      const double d = (a.has("a1") ? a.number("a1") : 0) * (a.on("FlipAll") ? -1 : 1);
       if (std::abs(d) < 1e-9) return h.cage;
       return subd::offset(h.cage, d, a.on("Solid"));
     });
     d.run = [](CommandContext& c) {
       const Answers a = c.a();
-      const double d = a.number("a1");
+      const double d = a.number("a1") * (a.on("FlipAll") ? -1 : 1);
       if (std::abs(d) < 1e-9) throw GeometryError("the distance must not be zero");
       const bool solid = a.on("Solid"), both = a.on("BothSides"), drop = a.on("DeleteInput");
       for (auto& h : hosts(c.doc(), a.objects("a0"))) {
