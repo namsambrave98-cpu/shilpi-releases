@@ -751,3 +751,25 @@ TEST_CASE("Spiral around a curve") {
   CHECK(b.size().x == doctest::Approx(23).epsilon(0.05));
   CHECK(b.max.z == doctest::Approx(100).epsilon(0.01));
 }
+
+TEST_CASE("SubCrv from its midpoint, marking the ends") {
+  Document d;
+  const auto line = CommandSession::runLine(d, "Line 0,0,0 100,0,0").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "ExtractSubCrv FromMidpoint=Yes MarkEnds=Yes #" + std::to_string(line) + " 50,0,0 20");
+  REQUIRE(made.size() == 3);
+  const BBox b = geom::boundingBox(d.get(made[0])->shape);
+  CHECK(b.min.x == doctest::Approx(30).epsilon(0.001));
+  CHECK(b.max.x == doctest::Approx(70).epsilon(0.001));
+  CHECK(geom::boundingBox(d.get(made[2])->shape).min.x == doctest::Approx(70).epsilon(0.001));
+}
+
+TEST_CASE("CurveThroughPolyline as control points") {
+  Document d;
+  const auto poly = CommandSession::runLine(d, "Polyline 0,0 10,10 20,0 30,10 enter").at(0);
+  d.clearSelection();
+  const auto through = CommandSession::runLine(d, "CurveThroughPolyline #" + std::to_string(poly) + " enter").at(0);
+  d.clearSelection();
+  const auto ctrl = CommandSession::runLine(d, "CurveThroughPolyline CurveType=ControlPoint #" + std::to_string(poly) + " enter").at(0);
+  CHECK(geom::length(d.get(ctrl)->shape) < geom::length(d.get(through)->shape) - 1);
+}

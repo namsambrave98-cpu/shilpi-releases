@@ -439,8 +439,11 @@ void registerEverydayCommands(CommandRegistry& r) {
                 c.addResult(geom::interpCurve(pts, closed));
             }});
   }
-  add(r, {"CurveThroughPolyline", {}, "Smooth curve through the corners of polylines", "Curves", Persona::All,
-          {objs("Polylines", isCurve)},
+  InputSpec polylines = objs("Polylines", isCurve);
+  polylines.options = {OptionSpec::list("CurveType", {"Interpolated", "ControlPoint"}, "Interpolated"),
+                       OptionSpec::number("Degree", "3", false).as("Degree of a ControlPoint curve")};
+  add(r, {"CurveThroughPolyline", {}, "Smooth curve through the corners of polylines; CurveType=ControlPoint takes them as control points (Degree)",
+          "Curves", Persona::All, {polylines},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
@@ -453,7 +456,11 @@ void registerEverydayCommands(CommandRegistry& r) {
               mdl::curveEnds(w, s, e, ts, te);
               bool closed = (s - e).length() < 1e-9;
               if (!closed) pts.push_back(e);
-              c.addResult(geom::interpCurve(noRepeats(pts, c.doc().state().absoluteTolerance), closed));
+              pts = noRepeats(pts, c.doc().state().absoluteTolerance);
+              if (c.a().opt("CurveType") == "ControlPoint")
+                c.addResult(geom::controlPointCurve(pts, std::clamp(int(c.a().num("Degree", 3)), 1, 11), closed));
+              else
+                c.addResult(geom::interpCurve(pts, closed));
             }
           }});
   add(r, {"LineThroughPt", {}, "Best-fit line through point objects", "Curves", Persona::All,
@@ -492,8 +499,9 @@ void registerEverydayCommands(CommandRegistry& r) {
           }});
   {
     InputSpec cv = objs("Curve", isCurve, 1, false);
+    cv.options = {OptionSpec::toggle("FromMidpoint", false, false), OptionSpec::toggle("MarkEnds", false, false)};
     InputSpec shorten = cv;
-    shorten.options = {OptionSpec::toggle("Copy", false, false)};
+    shorten.options.push_back(OptionSpec::toggle("Copy", false, false));
     // The end of the piece may be typed as a length from its start (negative: towards the curve's start).
     InputSpec finish = pt("End of piece (or its length)");
     finish.orNumber = true;
@@ -506,6 +514,20 @@ void registerEverydayCommands(CommandRegistry& r) {
     auto taken = [](CommandContext& c) {
       const Answers a = c.a();
       const TopoDS_Shape curve = c.doc().get(refObject(a.object("curve")))->shape;
+      if (a.on("FromMidpoint")) {
+        // "from" is the middle; the end, or a typed length, is how far the piece reaches each way along the curve.
+        const auto b = asOneCurve(curve);
+        const double mid = paramAt(b, a.point("from"));
+        GeomAdaptor_Curve along(b);
+        const double reach = a.isNumber("to") ? std::abs(a.number("to"))
+                                              : std::abs(GCPnts_AbscissaPoint::Length(along, mid, paramAt(b, a.point("to"))));
+        if (reach < 1e-9) throw GeometryError("the piece needs a length");
+        const GCPnts_AbscissaPoint down(1e-7, along, -reach, mid), up(1e-7, along, reach, mid);
+        const double slack = 1e-6 * (b->LastParameter() - b->FirstParameter());
+        if (!down.IsDone() || !up.IsDone() || down.Parameter() < b->FirstParameter() - slack || up.Parameter() > b->LastParameter() + slack)
+          throw GeometryError("the curve ends before the piece reaches that far from the middle");
+        return piece(b, std::max(down.Parameter(), b->FirstParameter()), std::min(up.Parameter(), b->LastParameter()));
+      }
       if (!a.isNumber("to")) return between(curve, a.point("from"), a.point("to"));
       const double length = a.number("to");
       if (std::abs(length) < 1e-9) throw GeometryError("the piece needs a length");
@@ -518,6 +540,12 @@ void registerEverydayCommands(CommandRegistry& r) {
       if (std::abs(a1 - a0) < 1e-9) throw GeometryError("there is no curve that way from that point");
       return piece(b, std::min(a0, a1), std::max(a0, a1));
     };
+    auto markEnds = [](CommandContext& c, const TopoDS_Shape& part) {
+      Vec3 s, e, ts, te;
+      mdl::curveEnds(part, s, e, ts, te);
+      c.addResult(geom::point(s));
+      c.addResult(geom::point(e));
+    };
     auto stepped = [](CommandDef d) {
       d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
         for (auto& s : in)
@@ -527,18 +555,23 @@ void registerEverydayCommands(CommandRegistry& r) {
       return d;
     };
     add(r, stepped({"SubCrv", {}, "Shorten a curve to the piece between two points on it, or a start and a length (Copy keeps the whole one too)",
-                    "Curves", Persona::All, asked(shorten, finish), [taken](CommandContext& c) {
+                    "Curves", Persona::All, asked(shorten, finish), [taken, markEnds](CommandContext& c) {
               const TopoDS_Shape part = taken(c);
               const ObjectId id = refObject(c.a().object("curve"));
-              if (c.a().on("Copy")) {
+              if (c.a().on("Copy"))
                 c.addResult(freshNS(part, "subcrv"));
-                return;
+              else {
+                c.doc().replaceShape(id, part, {});
+                c.created.push_back(id);
               }
-              c.doc().replaceShape(id, part, {});
-              c.created.push_back(id);
+              if (c.a().on("MarkEnds")) markEnds(c, part);
             }}));
     add(r, stepped({"ExtractSubCrv", {}, "Copy the piece of a curve between two points, or from a point for a length, as a new curve", "Curves",
-                    Persona::All, asked(cv, finish), [taken](CommandContext& c) { c.addResult(freshNS(taken(c), "subcrv")); }}));
+                    Persona::All, asked(cv, finish), [taken, markEnds](CommandContext& c) {
+              const TopoDS_Shape part = taken(c);
+              c.addResult(freshNS(part, "subcrv"));
+              if (c.a().on("MarkEnds")) markEnds(c, part);
+            }}));
     add(r, {"DeleteSubCrv", {}, "Remove the piece of a curve between two points, leaving the rest", "Curves",
             Persona::All, {cv, pt("Start of piece to remove"), pt("End of piece to remove")},
             [](CommandContext& c) {
