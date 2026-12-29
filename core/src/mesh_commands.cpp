@@ -10,6 +10,7 @@
 #include <akriti/subd.hpp>
 
 #include <akriti/drafting.hpp>
+#include <akriti/geometry.hpp>
 #include <akriti/surfaces.hpp>
 #include <akriti/tessellate.hpp>
 
@@ -684,6 +685,26 @@ Mesh together(const Document& d, const std::vector<ObjectId>& ids) {
   for (auto id : ids) p.push_back(std::make_shared<Mesh>(asMesh(d, id)));
   return p.size() == 1 ? *p[0] : mesh::joined(p);
 }
+// What cuts meshes: meshes and surfaces as they are; a curve as a wall standing square to the construction
+// plane, tall enough to pass right through what it cuts.
+Mesh cutting(const Document& d, const std::vector<ObjectId>& ids, const std::vector<ObjectId>& targets, const Vec3& up) {
+  BBox reach;
+  for (auto id : targets) reach.add(geom::boundingBox(d.get(id)->shape));
+  std::vector<MeshPtr> p;
+  for (auto id : ids) {
+    const auto o = d.get(id);
+    if (o->kind() != GeomKind::Curve) {
+      p.push_back(std::make_shared<Mesh>(asMesh(d, id)));
+      continue;
+    }
+    BBox all = reach;
+    all.add(geom::boundingBox(o->shape));
+    const double far = all.diagonal() + 1;
+    const TopoDS_Shape wall = geom::extrude(geom::move({o->shape, {}}, up * -far), up * (2 * far), false).shape;
+    p.push_back(std::make_shared<Mesh>(mesh::fromShape(wall, std::clamp(all.diagonal() * 0.0005, 1e-4, 20.0), 6, 0, false)));
+  }
+  return p.size() == 1 ? *p[0] : mesh::joined(p);
+}
 // Several cutters that may overlap: their union when all are closed, else side by side.
 Mesh cutter(const Document& d, const std::vector<ObjectId>& ids) {
   Mesh m = asMesh(d, ids[0]);
@@ -794,15 +815,16 @@ void registerCombining(CommandRegistry& r) {
             for (auto id : c.objects(0)) addLines(c, mesh::selfMeet(*meshOf(c.doc(), id)), "cut");
             if (c.created.empty()) c.resultMessage = "No place where a mesh crosses itself";
           }});
-  add(r, {"MeshSplit", {}, "Cut meshes into pieces where other meshes or surfaces pass through them", "Mesh", Persona::All,
-          {objs("Meshes to split", isMesh), objs("Cutting meshes or surfaces", meshable)}, [](CommandContext& c) {
+  auto cuts = [](const Object& o) { return o.kind() == GeomKind::Mesh || hasFaces(o) || o.kind() == GeomKind::Curve; };
+  add(r, {"MeshSplit", {}, "Cut meshes into pieces where other meshes, surfaces or curves (seen from above) pass through them", "Mesh", Persona::All,
+          {objs("Meshes to split", isMesh), objs("Cutting meshes, surfaces or curves", cuts)}, [](CommandContext& c) {
             auto cut = c.objects(1);
             int whole = 0;
             for (auto id : c.objects(0)) {
               auto with = cut;
               std::erase(with, id);
               if (with.empty()) continue;
-              auto p = mesh::split(*meshOf(c.doc(), id), together(c.doc(), with));
+              auto p = mesh::split(*meshOf(c.doc(), id), cutting(c.doc(), with, {id}, c.cplane().normal()));
               if (p.size() < 2) {
                 ++whole;
                 continue;
@@ -813,8 +835,8 @@ void registerCombining(CommandRegistry& r) {
             if (c.created.empty()) throw GeometryError("the cutters do not divide the mesh; they must pass all the way through it");
             if (whole) c.resultMessage = count(std::size_t(whole), "mesh was", "meshes were") + " not divided";
           }});
-  add(r, {"MeshTrim", {}, "Cut meshes with others and take away the piece you click", "Mesh", Persona::All,
-          {objs("Cutting meshes or surfaces", meshable), obj1("Mesh to trim", isMesh),
+  add(r, {"MeshTrim", {}, "Cut meshes with others (or curves, seen from above) and take away the piece you click", "Mesh", Persona::All,
+          {objs("Cutting meshes, surfaces or curves", cuts), obj1("Mesh to trim", isMesh),
            [] {
              auto s = pt("Click the piece to take away");
              s.onObject = 1;
@@ -825,7 +847,7 @@ void registerCombining(CommandRegistry& r) {
             auto with = c.objects(0);
             std::erase(with, id);
             if (with.empty()) throw GeometryError("the cutter must be another object");
-            auto p = mesh::split(*meshOf(c.doc(), id), together(c.doc(), with));
+            auto p = mesh::split(*meshOf(c.doc(), id), cutting(c.doc(), with, {id}, c.cplane().normal()));
             if (p.size() < 2) throw GeometryError("the cutters do not divide the mesh; they must pass all the way through it");
             std::size_t best = 0;
             double d = 1e300;

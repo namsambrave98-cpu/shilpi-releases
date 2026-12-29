@@ -1371,8 +1371,11 @@ void registerAnnotationCommands(CommandRegistry& r) {
     d.inputs = {text("Style", "Current"), text("Setting (such as TextHeight)"), text("Value")};
     d.run = [](CommandContext& c) {
       std::string n = c.text(0) == "Current" ? c.doc().state().annotationStyle : c.text(0);
+      // Two words that are not settings: CopyFrom takes all of another style's; ScaleSizes makes every size larger.
+      const std::string setting = lower(c.text(1));
+      const bool copy = setting == "copyfrom", grow = setting == "scalesizes";
       auto* f = annotation::styleField(c.text(1));
-      if (!f) throw GeometryError("there is no setting called " + c.text(1));
+      if (!f && !copy && !grow) throw GeometryError("there is no setting called " + c.text(1));
       std::string known;
       bool there = false;
       for (auto& s : annotation::styles(c.doc())) {
@@ -1382,7 +1385,31 @@ void registerAnnotationCommands(CommandRegistry& r) {
       if (!there) throw GeometryError("there is no annotation style called " + n + " (" + known + "); NewAnnotationStyle and DupAnnotationStyle make one");
       auto* have = annotation::find(c.doc(), n);
       AnnotationStyle s = have ? *have : AnnotationStyle{n, {}};
-      s.set[f->key] = annotation::checked(*f, c.text(2));
+      if (copy) {
+        std::string from = c.text(2);
+        bool found = false;
+        for (auto& other : annotation::styles(c.doc()))
+          if (lower(other.name) == lower(from)) from = other.name, found = true;
+        if (!found) throw GeometryError("there is no annotation style called " + from);
+        const auto* source = annotation::find(c.doc(), from);
+        s.set = source ? source->set : decltype(s.set){};
+      } else if (grow) {
+        double by = 0;
+        try {
+          by = std::stod(c.text(2));
+        } catch (const std::exception&) {
+        }
+        if (!(by > 0 && by < 1e4)) throw GeometryError("ScaleSizes takes a factor above zero, such as 2");
+        for (const char* key : {"TextHeight", "ArrowSize", "LeaderArrowSize", "ExtensionOffset", "ExtensionBeyond", "ExtensionLength", "TextGap",
+                                "LineBeyond", "LandingLength", "Kink1", "Kink2", "BaselineSpacing", "CentreMarkSize", "MaskMargin", "WrapWidth"}) {
+          const auto* field = annotation::styleField(key);
+          if (!field) continue;
+          const auto own = s.set.find(field->key);
+          const double now = std::atof((own != s.set.end() ? own->second : field->standard).c_str());
+          if (now != 0) s.set[field->key] = annotation::checked(*field, fmt(now * by, 6));
+        }
+      } else
+        s.set[f->key] = annotation::checked(*f, c.text(2));
       annotation::put(c.doc(), s);
     };
     addCmd(r, d);

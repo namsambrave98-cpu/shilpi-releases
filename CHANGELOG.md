@@ -9,6 +9,8 @@
 - BIM opens Revit families (.rfa, saved by Revit 2020 or later) with their materials, types and sizes.
 - AI apps: a box in the connection's settings, not ticked, lets the app work in Design Studio without asking at each step; pictures of
   BIM plans; the time BIM takes to start no longer counts against a script. Coming back from BIM to 3D is quicker.
+- MeshSplit and MeshTrim can cut with curves. SetAnnotationStyle can copy another style (CopyFrom) and scale all sizes (ScaleSizes).
+- Paraboloid has MarkFocus. New materials: more metals and a few cut stones.
 - Push Pull mode, closer to SketchUp: Ctrl works when held through the click; Move stretches a face, edge or corner;
   Offset repeats on double-click; Rotate makes arrays; Ctrl draws rectangles and scales from the middle; the arrow
   keys no longer turn the view while they lock a direction.
