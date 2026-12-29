@@ -114,7 +114,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Dir: a text report; no arrows, U and V reverse, SwapUV or click to flip [Medium] - core/src/modelling_commands.cpp
 - DupEdge: OutputLayer works; mesh and SubD edges and picking loops are missing [Medium] - core/src/builtin_commands.cpp
 - Intersect and IntersectTwoSets: OutputLayer works; the tolerance is fixed [Low] - core/src/surfaces.cpp
-- Contour: OutputLayer and GroupOutput work; Range, output as hatches and curves as input (points) are missing [Medium] - core/src/builtin_commands.cpp
+- Contour: OutputLayer, GroupOutput, Range and curves as input (points) work; output as hatches is missing [Medium] - core/src/builtin_commands.cpp
 - Surface edges are not taken as curves in OffsetMultiple, Fillet, Chamfer, Connect and Extend (Offset and Trim cutters take them now) [Medium] - core/src/curve_commands.cpp
 - Commands stop after one action where Rhino goes on: Extend, Fillet, InsertKnot, CSec, ExtractIsocurve [Medium] - core/src/curve_commands.cpp
 - Split, Trim and Intersect use a fixed 1e-6 and FitCrv, Fair, SimplifyCrv and Convert fixed defaults, not the file's tolerance [Medium] - core/src/drafting.cpp
@@ -312,7 +312,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Double-click picks SubD edge loops now; rings, face and vertex loops and mesh loops are missing [Medium] - app/src/app.cpp
 - Bevel, Inset, Slide, ExtrudeSubD and OffsetSubD show the result and wait for Enter before they run; there is no dragging from the part [Medium] - core/src/subd_commands.cpp
-- Bridge, Stitch, ToSubD, QuadRemesh, SubDLoft, the SubD sweeps, Mesh, ReduceMesh and mesh booleans have no preview (MultiPipe, OffsetMesh, ExtrudeMesh, Weld and ShrinkWrap have one now) [Medium] - core/src/mesh_cmd.hpp, `flow`
+- Mesh and mesh booleans have no preview (MultiPipe, OffsetMesh, ExtrudeMesh, Weld and ShrinkWrap have one now) [Medium] - core/src/mesh_cmd.hpp, `flow`
 - Soft creases are set with Crease Sharpness; a sharpness that changes along an edge is taken at its middle, SubDCrease is still on or off, and the sharpness of picked edges cannot be read back or dragged [Medium] - core/src/subd_commands.cpp
 - SubD and mesh primitives: Diameter, BothSides and Center now; Diagonal, Cube, 3Point, Vertical, 2Point and sphere styles are missing [Medium] - core/src/mesh_commands.cpp
 - 3DFace: Chain now; SubD output, Append, FromEdge and a preview are missing [Medium] - core/src/mesh_commands.cpp

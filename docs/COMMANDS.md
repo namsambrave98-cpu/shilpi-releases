@@ -130,7 +130,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ConstructPatches` |  | Model | Lay a network of four-sided patches over a mesh, to check or edit before surfacing |
 | `ContinueCurve` |  | All | Go on drawing a curve with more control points |
 | `ContinueInterpCrv` |  | All | Go on drawing a curve through more points |
-| `Contour` |  | All | Section curves through objects at even spacing |
+| `Contour` |  | All | Section curves through objects at even spacing (curves give points); Range=Yes stops at the two points given |
 | `Convert` | ConvertCurves | All | Turn curves into lines, or into arcs and lines |
 | `ConvertDots` |  | All | Turn dots into text or points |
 | `ConvertExtrusion` |  | All | Turn extrusions into polysurfaces |

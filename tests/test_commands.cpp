@@ -150,3 +150,17 @@ TEST_CASE("Pull brings a curve onto a mesh") {
   REQUIRE(on.size() == 1);
   CHECK(geom::boundingBox(d.get(on[0])->shape).max.z == doctest::Approx(0).epsilon(1e-3));
 }
+
+TEST_CASE("Contour of a curve gives points, and Range stops at the two points given") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId line = run("Line 0,0,0 0,0,100").at(0);
+  const auto all = run("Contour #" + std::to_string(line) + " enter 0,0,5 0,0,45 10");
+  CHECK(all.size() == 10);   // 5, 15 ... 95
+  for (auto id : all) CHECK(d.get(id)->kind() == GeomKind::Point);
+  const auto some = run("Contour #" + std::to_string(line) + " enter 0,0,5 0,0,45 Range=Yes 10");
+  CHECK(some.size() == 5);   // 5, 15, 25, 35, 45
+}
