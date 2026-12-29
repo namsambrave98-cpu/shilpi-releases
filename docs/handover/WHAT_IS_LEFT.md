@@ -61,7 +61,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Spiral: Pitch and ReverseTwist work; Vertical and the start point are missing (AroundCurve and Diameter work; give the same axis point for a flat one); the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Catenary: by sag, Length or ThroughPoint; Parameter and an axis direction are missing [Low] - core/src/modelling_commands.cpp
 - CurveThroughPt and CurveThroughPolyline have CurveType and Degree now; Knots are missing [Low] - core/src/everyday_commands.cpp
-- TweenCurves: Refit and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
+- TweenCurves: Refit works; clicking an end to flip is missing [Low] - core/src/curve_commands.cpp
 - Numbers go back to fixed defaults each run in the older commands; Circle offers none [Medium] - core/src/commands.cpp
 
 ### Low
@@ -94,7 +94,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - OffsetMultiple: several curves, Corner and a preview now; no side click [Low] - core/src/cleanup_commands.cpp
 - Chamfer and Connect: ExtendOtherCurvesBy and a preview are missing [Medium] - core/src/curve_commands.cpp
 - Join: one-by-one picking with Undo, JoinDisjointMeshes=No and joining a surface edge with a curve are missing [Medium] - core/src/nurbs_edit_commands.cpp
-- FitCrv: OutputLayer works and a tolerance of 0 is the file's; AngleTolerance is missing [Low] - core/src/modelling_commands.cpp
 - SimplifyCrv: joins neighbouring straight or round pieces and takes a NURBS of lines and arcs apart now; arcs that meet smoothly inside one NURBS are not split [Medium] - core/src/cleanup_commands.cpp
 - Match: takes the ends you click, Join and Merge now; preview and square to a surface edge are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - CloseCrv: a Tolerance leaves wider gaps open; a choice of line or moved end for each gap is missing [Low] - core/src/modelling_commands.cpp

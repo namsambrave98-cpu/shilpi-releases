@@ -329,7 +329,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `FillMeshHoles` |  | All | Close every hole of a mesh |
 | `Fin` |  | All | A strip standing out from a surface along a curve on it |
 | `FindText` |  | All | Select text, dimensions, leaders and dots with given words, and replace the words if you like |
-| `FitCrv` |  | All | Rebuild curves as one smooth curve of a set degree within a tolerance |
+| `FitCrv` |  | All | Rebuild curves as one smooth curve of a set degree within a tolerance (AngleTolerance: keep sharp corners) |
 | `FitCurveToSurface` |  | All | Fit curves onto a surface so they lie on it |
 | `FitSrf` |  | All | Refit surfaces with fewer control points within a tolerance; DeleteInput=No keeps the old ones |
 | `FitSurfaces` |  | Model | Fit smooth surfaces to a mesh over a patch network, within a tolerance |
