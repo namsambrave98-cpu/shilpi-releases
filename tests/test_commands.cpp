@@ -380,3 +380,13 @@ TEST_CASE("A star takes its usual inner radius on Enter, and a polygon by its ed
   const ObjectId tri = CommandSession::runLine(d, "Polygon NumSides=3 Edge 20,0 Flip=Yes 30,0").at(0);
   CHECK(geom::boundingBox(d.get(tri)->shape).min.y < -8);
 }
+
+TEST_CASE("Several control points are taken out in one go") {
+  Document d;
+  const ObjectId curve = CommandSession::runLine(d, "Curve 0,0 10,10 20,0 30,10 40,0 50,10 enter").at(0);
+  auto poles = [&] { return nurbs::controlPoints(d.get(curve)->shape).at.size(); };
+  const auto before = poles();
+  d.clearSelection();
+  CommandSession::runLine(d, "RemoveControlPoint #" + std::to_string(curve) + " Several=Yes 10,10 40,0 enter");
+  CHECK(poles() == before - 2);
+}
