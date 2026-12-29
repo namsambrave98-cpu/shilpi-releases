@@ -291,7 +291,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Torus: Vertical, FixInnerDimension and TubeDiameter work [Low] - core/src/primitive_commands.cpp
 - TruncatedPyramid and Paraboloid: a preview and MarkFocus work; base options and picking by focus or end point are missing [Low] - core/src/everyday_commands.cpp
 - Boss and Rib: a preview now; several curves and draft for Rib are missing [Low] - core/src/solid_edit_commands.cpp
-- MoveEdge: a preview now; direction constraints and several edges are missing [Medium] - core/src/shaping_commands.cpp
 - FoldFace: a preview now; Symmetrical and picking the angle are missing [Medium] - core/src/shaping_commands.cpp
 - PlaceHole and RevolvedHole: Flip, Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
 

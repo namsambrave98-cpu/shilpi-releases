@@ -586,3 +586,23 @@ TEST_CASE("Project along two points, a closed handle curve, a spiral by diameter
   const auto spiral = CommandSession::runLine(d, "Spiral Diameter=Yes 0,0 0,0 20 40 2").at(0);
   CHECK(geom::boundingBox(d.get(spiral)->shape).max.x == doctest::Approx(20).epsilon(0.02));
 }
+
+TEST_CASE("MoveEdge moves several edges and can keep to one axis") {
+  Document d;
+  const auto box = CommandSession::runLine(d, "Box 0,0,0 10,10,0 10").at(0);
+  int n = 0;
+  std::vector<std::string> top;   // the two top edges running along Y
+  for (TopExp_Explorer e(d.get(box)->shape, TopAbs_EDGE); e.More(); e.Next()) {}
+  TopTools_IndexedMapOfShape edges;
+  TopExp::MapShapes(d.get(box)->shape, TopAbs_EDGE, edges);
+  for (int i = 1; i <= edges.Extent(); ++i) {
+    const BBox b = geom::boundingBox(edges(i));
+    if (b.min.z > 9 && b.size().y > 9) top.push_back("#" + std::to_string(box) + ".e" + std::to_string(i));
+  }
+  REQUIRE(top.size() == 2);
+  d.clearSelection();
+  CommandSession::runLine(d, "MoveEdge Several=Yes Along=Z " + top[0] + " " + top[1] + " enter 0,0,0 3,4,5");
+  const BBox b = geom::boundingBox(d.get(box)->shape);
+  CHECK(b.max.z == doctest::Approx(15).epsilon(1e-6));
+  CHECK(b.max.x == doctest::Approx(10).epsilon(1e-6));
+}
