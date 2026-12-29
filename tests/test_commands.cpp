@@ -1,7 +1,9 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/nurbs.hpp>
 
 #include <doctest.h>
+#include <TopExp_Explorer.hxx>
 
 using namespace ak;
 
@@ -109,4 +111,159 @@ TEST_CASE("Rhino's prefixes before a command and its words") {
   CHECK(d.objectIds().size() == 3);
   CommandSession::runLine(d, "_Polyline 0,0 1,0 1,1 _Enter");
   CHECK(d.objectIds().size() == 4);
+}
+
+TEST_CASE("A misspelt command is answered with the nearest one, and a choice is offered again") {
+  Document d;
+  std::string said;
+  CommandSession s(d, [&](const std::string& m) { said += m; });
+  s.start("Cyrcle");
+  CHECK(said.find("did you mean Circle?") != std::string::npos);
+  forgetCommandOptions();
+  std::string points;
+  for (const char* at : {"Point 0,0", "Point 10,0", "Point 10,10"})
+    points += "#" + std::to_string(CommandSession::runLine(d, at).at(0)) + " ", d.clearSelection();
+  auto throughPoints = [&](const char* closed) {   // as a person would: the question answered, or left to Enter
+    d.clearSelection();
+    s.start("CurveThroughPt");
+    s.feedText(points);
+    s.enter();
+    if (closed) s.feedText(closed);
+    else s.enter();
+    const double length = geom::length(d.get(s.lastCreated().at(0))->shape);
+    return length;
+  };
+  const double open = throughPoints("No");
+  const double closed = throughPoints("Yes");
+  CHECK(closed > open + 5);
+  CHECK(throughPoints(nullptr) == doctest::Approx(closed));
+  forgetCommandOptions();
+}
+
+TEST_CASE("Pull brings a curve onto a mesh") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId flat = run("MeshPlane 0,0 20,20").at(0);
+  const ObjectId line = run("Line 2,2,5 18,18,5").at(0);
+  const auto on = run("Pull #" + std::to_string(line) + " enter #" + std::to_string(flat) + " enter");
+  REQUIRE(on.size() == 1);
+  CHECK(geom::boundingBox(d.get(on[0])->shape).max.z == doctest::Approx(0).epsilon(1e-3));
+}
+
+TEST_CASE("Contour of a curve gives points, and Range stops at the two points given") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId line = run("Line 0,0,0 0,0,100").at(0);
+  const auto all = run("Contour #" + std::to_string(line) + " enter 0,0,5 0,0,45 10");
+  CHECK(all.size() == 10);   // 5, 15 ... 95
+  for (auto id : all) CHECK(d.get(id)->kind() == GeomKind::Point);
+  const auto some = run("Contour #" + std::to_string(line) + " enter 0,0,5 0,0,45 Range=Yes 10");
+  CHECK(some.size() == 5);   // 5, 15, 25, 35, 45
+}
+
+TEST_CASE("SubCrv takes a length instead of the end point") {
+  Document d;
+  const ObjectId line = CommandSession::runLine(d, "Line 0,0 100,0").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "ExtractSubCrv #" + std::to_string(line) + " 20,0 30");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::length(d.get(made[0])->shape) == doctest::Approx(30));
+  CHECK(geom::boundingBox(d.get(made[0])->shape).min.x == doctest::Approx(20));
+  d.clearSelection();
+  CommandSession::runLine(d, "SubCrv #" + std::to_string(line) + " 50,0 -10");
+  CHECK(geom::length(d.get(line)->shape) == doctest::Approx(10));
+  CHECK(geom::boundingBox(d.get(line)->shape).min.x == doctest::Approx(40));
+}
+
+TEST_CASE("InsertKnot takes several places in one go") {
+  Document d;
+  const ObjectId curve = CommandSession::runLine(d, "Curve 0,0 10,10 20,0 30,10 enter").at(0);
+  auto poles = [&] { return nurbs::controlPoints(d.get(curve)->shape).at.size(); };
+  const auto before = poles();
+  d.clearSelection();
+  CommandSession::runLine(d, "InsertKnot #" + std::to_string(curve) + " Several=Yes 5,5 25,5 enter");
+  CHECK(poles() == before + 2);
+}
+
+TEST_CASE("Curvature can draw the circle of a curve's bend") {
+  Document d;
+  const ObjectId circle = CommandSession::runLine(d, "Circle 0,0 10").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Curvature #" + std::to_string(circle) + " MarkCurvature=Yes 10,0");
+  REQUIRE(made.size() == 2);
+  CHECK(geom::length(d.get(made[0])->shape) == doctest::Approx(2 * 3.14159265358979 * 10));
+}
+
+TEST_CASE("Drape takes a spacing, and can drape over the selected objects alone") {
+  Document d;
+  const ObjectId low = CommandSession::runLine(d, "Box 0,0,0 10,10,0 5").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "Box 0,0,0 10,10,0 9");
+  d.clearSelection();
+  d.select(low, true);
+  const auto made = CommandSession::runLine(d, "Drape 2,2 8,8 Spacing=2 Objects=Selected 40");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::boundingBox(d.get(made[0])->shape).max.z == doctest::Approx(5).epsilon(1e-3));
+}
+
+TEST_CASE("Convert keeps new pieces under MaxLength, and OffsetCrvOnSrf makes several") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId curve = run("Curve 0,0 10,10 20,0 30,10 enter").at(0);
+  run("Convert #" + std::to_string(curve) + " enter Lines MaxLength=2 0.1");
+  int pieces = 0;
+  for (TopExp_Explorer e(d.get(curve)->shape, TopAbs_EDGE); e.More(); e.Next(), ++pieces) CHECK(geom::length(e.Current()) <= 2.0001);
+  CHECK(pieces > 15);
+  const ObjectId plate = run("Plane 0,100 50,150").at(0);
+  const ObjectId line = run("Line 0,110 50,110").at(0);
+  const auto made = run("OffsetCrvOnSrf #" + std::to_string(line) + " #" + std::to_string(plate) + " Number=3 5");
+  CHECK(made.size() == 3);
+}
+
+TEST_CASE("Match can merge the two curves into one") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId a = run("Curve 0,0 5,5 10,0 enter").at(0);
+  const ObjectId b = run("Curve 12,0 17,-5 22,0 enter").at(0);
+  run("Match #" + std::to_string(a) + " #" + std::to_string(b) + " Merge=Yes Curvature");
+  CHECK(!d.get(b));
+  int edges = 0;
+  for (TopExp_Explorer e(d.get(a)->shape, TopAbs_EDGE); e.More(); e.Next()) ++edges;
+  CHECK(edges == 1);
+}
+
+TEST_CASE("ExtrudeMesh goes along two points") {
+  Document d;
+  const ObjectId m = CommandSession::runLine(d, "MeshPlane 0,0 10,10 XCount=1 YCount=1").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "ExtrudeMesh #" + std::to_string(m) + ".f1 enter Direction=Points 0,0,0 10,0,10 5");
+  const BBox b = geom::boundingBox(d.get(m)->shape);
+  CHECK(b.max.z == doctest::Approx(5 / std::sqrt(2.0)).epsilon(1e-3));
+}
+
+TEST_CASE("SelLast takes what the last command changed") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId a = run("Line 0,0 10,0").at(0);
+  run("Line 0,5 10,5");
+  run("Move #" + std::to_string(a) + " enter 0,0 0,20");
+  run("SelLast");
+  const auto picked = d.selection();
+  REQUIRE(picked.size() == 1);
+  CHECK(*picked.begin() == a);
 }

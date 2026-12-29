@@ -1601,7 +1601,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"ExtractIsocurve", {"Isocurve"}, "Copy the U or V isocurve of a surface through a point; ExtractAll=Yes takes every knot line", "Surface",
             Persona::All, {srfIn("Surface", false), onPicked(pt("Isocurve location")), way},
             [](CommandContext& c) {
-              for (auto& s : srf::extractIsocurve(c.shapes(0)[0], c.point(1), c.text(2), c.a().on("ExtractAll"), c.a().on("IgnoreTrims")))
+              const TopoDS_Shape on = c.shapes(0)[0];
+              for (auto& s : srf::extractIsocurve(on, c.point(1), c.text(2), c.a().on("ExtractAll"), c.a().on("IgnoreTrims")))
                 c.addResult({s, {}});
             }});
     {
@@ -1883,7 +1884,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
       add(r, {"Project", {}, "Project curves and points onto surfaces or meshes along the construction plane normal (Loose, DeleteInput, OutputLayer)",
               "Surfaces", Persona::All, {what("Curves and points to project"), onto},
               [putOn](CommandContext& c) { putOn(c, false); }});
-      InputSpec target = srfIn("Surface to pull onto", false);
+      InputSpec target = srfIn("Surface or mesh to pull onto", false);
+      target.filter = [](const Object& o) { return hasFaces(o) || o.kind() == GeomKind::Mesh; };
       target.options = options;
       add(r, {"Pull", {}, "Pull curves and points onto a surface along its normals (Loose, DeleteInput, OutputLayer)", "Surfaces", Persona::All,
               {what("Curves and points to pull"), target}, [putOn](CommandContext& c) { putOn(c, true); }});
@@ -2358,15 +2360,28 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 c.created.push_back(id);
               }});
     }
-    add(r, {"Drape", {}, "Lay a surface over the objects below a rectangle, like a sheet dropped on them", "Surfaces",
-            Persona::All, {pt("First corner"), pt("Other corner"), num("Samples each way", "40")},
+    InputSpec fineness = num("Samples each way", "40");
+    fineness.options = {OptionSpec::number("SamplesV", "0", false), OptionSpec::number("Spacing", "0", false),
+                        OptionSpec::list("Objects", {"Visible", "Selected"}, "Visible")};
+    add(r, {"Drape", {}, "Lay a surface over the objects below a rectangle, like a sheet dropped on them (SamplesV, Spacing, Objects=Selected)", "Surfaces",
+            Persona::All, {pt("First corner"), pt("Other corner"), fineness},
             [fresh](CommandContext& c) {
+              const bool picked = c.a().opt("Objects") == "Selected";
+              const auto& chosen = c.doc().selection();
               std::vector<TopoDS_Shape> targets;
               for (auto id : c.doc().objectIds())
-                if (auto o = c.doc().get(id); o && c.doc().isVisible(*o) && TopExp_Explorer(o->shape, TopAbs_FACE).More())
+                if (auto o = c.doc().get(id); o && c.doc().isVisible(*o) && TopExp_Explorer(o->shape, TopAbs_FACE).More() &&
+                                              (!picked || std::find(chosen.begin(), chosen.end(), id) != chosen.end()))
                   targets.push_back(o->shape);
-              int n = c.integer(2);
-              c.addResult(fresh(srf::drape(targets, c.point(0), c.point(1), c.cplane().normal() * -1.0, n, n), "drape"));
+              int nu = c.integer(2), nv = c.a().num("SamplesV", 0) > 0 ? int(std::lround(c.a().num("SamplesV", 0))) : nu;
+              // Spacing: the counts follow from the size of the rectangle on the construction plane.
+              if (const double gap = c.a().num("Spacing", 0); gap > 0) {
+                const Vec3 across = c.point(1) - c.point(0);
+                const Plane cp = c.cplane();
+                nu = int(std::clamp(std::ceil(std::abs(across.dot(cp.xAxis)) / gap) + 1, 2.0, 300.0));
+                nv = int(std::clamp(std::ceil(std::abs(across.dot(cp.yAxis)) / gap) + 1, 2.0, 300.0));
+              }
+              c.addResult(fresh(srf::drape(targets, c.point(0), c.point(1), c.cplane().normal() * -1.0, nu, nv), "drape"));
             }});
     InputSpec fitTolerance = sized(num("Fitting tolerance", "0.01"));
     fitTolerance.options = {OptionSpec::toggle("DeleteInput", true)};
@@ -2550,17 +2565,26 @@ void registerBuiltinCommands(CommandRegistry& r) {
               warpOrCarry(c, c.objects(0), srf::taperWarp(c.point(1), c.point(2), c.number(4) / c.number(3), flat, c.a().on("Infinite")),
                           c.text(5) == "Yes", c.a().on("Rigid"), "taper");
             }});
-    add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
-            {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
-             num("Distance between contours", "10")},
+    InputSpec apart = num("Distance between contours", "10");
+    apart.options = {OptionSpec::toggle("Range", false, false)};
+    add(r, {"Contour", {}, "Section curves through objects at even spacing (curves give points); Range=Yes stops at the two points given", "Surfaces", Persona::All,
+            {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"), apart},
             [](CommandContext& c) {
               // An object that no plane crosses does not stop the others.
               int missed = 0;
               std::string why;
               for (auto& s : c.shapes(0)) {
                 try {
-                  for (auto& sec : srf::contour(s, c.point(1), c.point(2) - c.point(1), c.number(3)))
+                  const Vec3 way = (c.point(2) - c.point(1)).normalized();
+                  const double reach = (c.point(2) - c.point(1)).length();
+                  const bool ranged = c.a().on("Range");
+                  for (auto& sec : srf::contour(s, c.point(1), c.point(2) - c.point(1), c.number(3))) {
+                    if (ranged) {   // each section lies in one plane, square to the direction
+                      const double t = (geom::boundingBox(sec).center() - c.point(1)).dot(way);
+                      if (t < -1e-6 || t > reach + 1e-6) continue;
+                    }
                     for (auto& loop : loopsOf(sec)) c.addResult({loop, {}});
+                  }
                 } catch (const GeometryError& e) {
                   ++missed, why = e.what();
                 }

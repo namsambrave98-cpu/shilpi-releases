@@ -494,7 +494,7 @@ void registerSubDCommands(CommandRegistry& r) {
       }
       if (rough) c.resultMessage = "Solids and trimmed surfaces become even four-sided faces over the same form, close to it but not exactly it";
     };
-    add(r, std::move(d));
+    add(r, lookFirst(std::move(d)));
   }
   add(r, flow({"ToNURBS", {}, "Turn SubD objects and meshes into surfaces and solids that no cage holds any more", "SubD", Persona::Model, {objs("Objects", netted)}, [](CommandContext& c) {
                  const Answers a = c.a();
@@ -581,7 +581,7 @@ void registerSubDCommands(CommandRegistry& r) {
     for (auto ref : refs) r.push_back(shapeOfRef(c.doc(), ref));
     return r;
   };
-  add(r, flow({"SubDLoft", {}, "A SubD through a row of curves", "SubD", Persona::Model, {objs("Curves in order", isCurve, 2)}, [rows, shapes](CommandContext& c) {
+  add(r, lookFirst(flow({"SubDLoft", {}, "A SubD through a row of curves", "SubD", Persona::Model, {objs("Curves in order", isCurve, 2)}, [rows, shapes](CommandContext& c) {
                  const Answers a = c.a();
                  bool ring = false;
                  auto l = rows(shapes(c, a.objects("a0")), whole(a, "Across", 0), ring);
@@ -607,9 +607,9 @@ void registerSubDCommands(CommandRegistry& r) {
                  if (!round) all.push_back(l.back());
                  addSubD(c, unfolded(subd::sweepRings(all, ring, round, a.on("Cap")), true), "loft");
                }},
-              {Opt::number("Across", "0").as("Faces along each curve, 0 as needed"), Opt::number("Between", "0").as("Rows between the curves"), Opt::toggle("Closed", false), Opt::toggle("Cap", false)}));
+              {Opt::number("Across", "0").as("Faces along each curve, 0 as needed"), Opt::number("Between", "0").as("Rows between the curves"), Opt::toggle("Closed", false), Opt::toggle("Cap", false)})));
   auto along = [](const TopoDS_Shape& rail, int k) { return mdl::curveFrames(rail, k, mdl::FrameMode::Freeform, {0, 0, 1}); };
-  add(r, flow({"SubDSweep1", {}, "A SubD that carries a section along a rail", "SubD", Persona::Model, {obj1("Rail", isCurve), objs("Sections", isCurve)}, [rows, shapes, along](CommandContext& c) {
+  add(r, lookFirst(flow({"SubDSweep1", {}, "A SubD that carries a section along a rail", "SubD", Persona::Model, {obj1("Rail", isCurve), objs("Sections", isCurve)}, [rows, shapes, along](CommandContext& c) {
                  const Answers a = c.a();
                  const auto rail = shapes(c, a.objects("a0"))[0];
                  bool ring = false;
@@ -657,8 +657,8 @@ void registerSubDCommands(CommandRegistry& r) {
                  }
                  addSubD(c, unfolded(subd::sweepRings(all, ring, round, a.on("Cap")), true), "sweep");
                }},
-              {Opt::number("Across", "0").as("Faces along the section, 0 as needed"), Opt::number("Along", "0").as("Faces along the rail, 0 as needed"), Opt::toggle("Cap", false)}));
-  add(r, flow({"SubDSweep2", {}, "A SubD that carries a section along two rails", "SubD", Persona::Model, {objs("Two rails", isCurve, 2), objs("Sections", isCurve)}, [rows, shapes](CommandContext& c) {
+              {Opt::number("Across", "0").as("Faces along the section, 0 as needed"), Opt::number("Along", "0").as("Faces along the rail, 0 as needed"), Opt::toggle("Cap", false)})));
+  add(r, lookFirst(flow({"SubDSweep2", {}, "A SubD that carries a section along two rails", "SubD", Persona::Model, {objs("Two rails", isCurve, 2), objs("Sections", isCurve)}, [rows, shapes](CommandContext& c) {
                  const Answers a = c.a();
                  auto rails = shapes(c, a.objects("a0"));
                  if (rails.size() != 2) throw GeometryError("pick two rails");
@@ -714,7 +714,7 @@ void registerSubDCommands(CommandRegistry& r) {
                  }
                  addSubD(c, unfolded(subd::sweepRings(all, ring, round, a.on("Cap")), true), "sweep");
                }},
-              {Opt::number("Across", "0").as("Faces along the section, 0 as needed"), Opt::number("Along", "0").as("Faces along the rails, 0 as needed"), Opt::toggle("Cap", false)}));
+              {Opt::number("Across", "0").as("Faces along the section, 0 as needed"), Opt::number("Along", "0").as("Faces along the rails, 0 as needed"), Opt::toggle("Cap", false)})));
   add(r, flow({"MultiPipe", {}, "One smooth SubD pipe round a network of curves", "SubD", Persona::Model, {objs("Curves", isCurve), num("Radius", "10")}, [shapes](CommandContext& c) {
                  const Answers a = c.a();
                  const double rad = a.number("a1");
@@ -1100,7 +1100,7 @@ void registerSubDCommands(CommandRegistry& r) {
           if (const int k = Net(s).edge(n.edges[S(e)][0], n.edges[S(e)][1]); k >= 0) s = subd::spun(s, k);
         return s;
       }));
-  add(r, flow({"Stitch", {}, "Join two rows of open edges, meeting half way", "SubD", Persona::Model, {edgesIn("Edges of one side"), edgesIn("Edges of the other side")}, [](CommandContext& c) {
+  add(r, lookFirst(flow({"Stitch", {}, "Join two rows of open edges, meeting half way", "SubD", Persona::Model, {edgesIn("Edges of one side"), edgesIn("Edges of the other side")}, [](CommandContext& c) {
                  const Answers a = c.a();
                  auto one = hosts(c.doc(), a.objects("a0")), two = hosts(c.doc(), a.objects("a1"));
                  if (one.size() != 1 || two.size() != 1) throw GeometryError("pick edges of one object for each side");
@@ -1167,7 +1167,7 @@ void registerSubDCommands(CommandRegistry& r) {
                  put(c, h, s);
                  if (one[0].id != two[0].id) c.doc().remove(two[0].id);
                }},
-              {Opt::list("Stays", {"Neither", "First", "Second"}, "Neither").as("Which side stays where it is")}));
+              {Opt::list("Stays", {"Neither", "First", "Second"}, "Neither").as("Which side stays where it is")})));
   add(r, {"InsertPoint", {}, "New points and edges where you click on a SubD or mesh", "SubD", Persona::Model, {obj1("SubD or mesh", netted), [] {
                                                                                                                  InputSpec s = pts("Places on edges, one after another; Enter when done", 1);
                                                                                                                  s.onObject = 0;

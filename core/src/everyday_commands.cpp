@@ -1,6 +1,7 @@
 // Everyday commands: measuring (AreaCentroid, VolumeMoments, Radius, Curvature,
 // ClosestPt, CrvDeviation, EvaluatePt ...), more solids (TruncatedCone, Tube,
 // Paraboloid ...), curves through points, curve pieces and Shear.
+#include <GeomAdaptor_Curve.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/modelling.hpp>
 #include <akriti/surfaces.hpp>
@@ -274,8 +275,10 @@ void registerEverydayCommands(CommandRegistry& r) {
     add(r, {"Diameter", {}, "Report the diameter of a circle or arc", "Analyze", Persona::All,
             {crvE, onPicked(pt("Point on the curve"))}, [radius](CommandContext& c) { radius(c, true); }, false});
   }
-  add(r, {"Curvature", {}, "Report the curvature of a curve or surface at a point", "Analyze", Persona::All,
-          {obj1("Curve or surface", notMesh), onPicked(pt("Point on it"))},
+  InputSpec bent = onPicked(pt("Point on it"));
+  bent.options = {OptionSpec::toggle("MarkCurvature", false, false)};
+  add(r, {"Curvature", {}, "Report the curvature of a curve or surface at a point; MarkCurvature=Yes draws the circle of a curve's bend", "Analyze", Persona::All,
+          {obj1("Curve or surface", notMesh), bent},
           [](CommandContext& c) {
             auto o = c.doc().get(c.object(0));
             Vec3 p = c.point(1);
@@ -295,6 +298,12 @@ void registerEverydayCommands(CommandRegistry& r) {
                 Vec3 tt = v1.normalized();
                 Vec3 nrm = (v2 - tt * v2.dot(tt)).normalized();
                 c.print("Radius of curvature " + fmt(1 / k, 4) + ", centre " + ptStr(occ::toVec(q) + nrm * (1 / k)));
+                if (c.a().on("MarkCurvature")) {
+                  Plane at;
+                  at.origin = occ::toVec(q) + nrm * (1 / k), at.xAxis = nrm * -1.0, at.yAxis = tt;
+                  c.addResult(geom::circle(at, 1 / k));
+                  c.addResult(geom::point(at.origin));
+                }
               }
             } else {
               double best = 1e300;
@@ -463,22 +472,51 @@ void registerEverydayCommands(CommandRegistry& r) {
     InputSpec cv = objs("Curve", isCurve, 1, false);
     InputSpec shorten = cv;
     shorten.options = {OptionSpec::toggle("Copy", false, false)};
-    add(r, {"SubCrv", {}, "Shorten a curve to the piece between two points on it (Copy keeps the whole one too)", "Curves", Persona::All,
-            {shorten, pt("Start of piece to keep"), pt("End of piece to keep")},
-            [](CommandContext& c) {
-              const TopoDS_Shape part = between(c.doc().get(c.object(0))->shape, c.point(1), c.point(2));
+    // The end of the piece may be typed as a length from its start (negative: towards the curve's start).
+    InputSpec finish = pt("End of piece (or its length)");
+    finish.orNumber = true;
+    auto asked = [](InputSpec first, InputSpec last) {
+      std::vector<InputSpec> in{std::move(first), pt("Start of piece"), std::move(last)};
+      const char* keys[] = {"curve", "from", "to"};
+      for (std::size_t i = 0; i < 3; ++i) in[i].key = keys[i];
+      return in;
+    };
+    auto taken = [](CommandContext& c) {
+      const Answers a = c.a();
+      const TopoDS_Shape curve = c.doc().get(refObject(a.object("curve")))->shape;
+      if (!a.isNumber("to")) return between(curve, a.point("from"), a.point("to"));
+      const double length = a.number("to");
+      if (std::abs(length) < 1e-9) throw GeometryError("the piece needs a length");
+      const auto b = asOneCurve(curve);
+      const double a0 = paramAt(b, a.point("from"));
+      GeomAdaptor_Curve along(b);
+      const GCPnts_AbscissaPoint at(1e-7, along, length, a0);
+      double a1 = at.IsDone() ? at.Parameter() : (length > 0 ? b->LastParameter() : b->FirstParameter());
+      a1 = std::clamp(a1, b->FirstParameter(), b->LastParameter());
+      if (std::abs(a1 - a0) < 1e-9) throw GeometryError("there is no curve that way from that point");
+      return piece(b, std::min(a0, a1), std::max(a0, a1));
+    };
+    auto stepped = [](CommandDef d) {
+      d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+        for (auto& s : in)
+          if (!a.has(s.key)) return s;
+        return std::nullopt;
+      };
+      return d;
+    };
+    add(r, stepped({"SubCrv", {}, "Shorten a curve to the piece between two points on it, or a start and a length (Copy keeps the whole one too)",
+                    "Curves", Persona::All, asked(shorten, finish), [taken](CommandContext& c) {
+              const TopoDS_Shape part = taken(c);
+              const ObjectId id = refObject(c.a().object("curve"));
               if (c.a().on("Copy")) {
                 c.addResult(freshNS(part, "subcrv"));
                 return;
               }
-              c.doc().replaceShape(c.object(0), part, {});
-              c.created.push_back(c.object(0));
-            }});
-    add(r, {"ExtractSubCrv", {}, "Copy the piece of a curve between two points as a new curve", "Curves",
-            Persona::All, {cv, pt("Start of piece"), pt("End of piece")},
-            [](CommandContext& c) {
-              c.addResult(freshNS(between(c.doc().get(c.object(0))->shape, c.point(1), c.point(2)), "subcrv"));
-            }});
+              c.doc().replaceShape(id, part, {});
+              c.created.push_back(id);
+            }}));
+    add(r, stepped({"ExtractSubCrv", {}, "Copy the piece of a curve between two points, or from a point for a length, as a new curve", "Curves",
+                    Persona::All, asked(cv, finish), [taken](CommandContext& c) { c.addResult(freshNS(taken(c), "subcrv")); }}));
     add(r, {"DeleteSubCrv", {}, "Remove the piece of a curve between two points, leaving the rest", "Curves",
             Persona::All, {cv, pt("Start of piece to remove"), pt("End of piece to remove")},
             [](CommandContext& c) {

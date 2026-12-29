@@ -887,17 +887,25 @@ void registerCurveCommands(CommandRegistry& r) {
               change(c, id, k.shape());
             }
           }});
-  add(r, {"Convert", {"ConvertCurves"}, "Turn curves into lines, or into arcs and lines", "Curves", Persona::All,
-          {objs("Curves to convert", isCrv), choice("Turn into", {"Arcs", "Lines"}, "Arcs"), num("Tolerance", "0.1")}, [](CommandContext& c) {
+  InputSpec within = num("Tolerance", "0.1");
+  within.options = {OptionSpec::number("MaxLength", "0", false)};   // 0: any length
+  add(r, {"Convert", {"ConvertCurves"}, "Turn curves into lines, or into arcs and lines (MaxLength: no new piece longer than that)", "Curves", Persona::All,
+          {objs("Curves to convert", isCrv), choice("Turn into", {"Arcs", "Lines"}, "Arcs"), within}, [](CommandContext& c) {
             const double tol = std::max(c.number(2), 1e-6);
+            const double longest = std::max(0.0, c.a().num("MaxLength", 0));
             int pieces = 0;
             for (auto id : c.objects(0)) {
               const Chain k(c.doc().get(id)->shape);
               Chain out;
               if (c.text(1) == "Lines") {
                 const auto p = k.polyline(tol);
-                for (std::size_t i = 1; i < p.size(); ++i)
-                  if ((p[i] - p[i - 1]).length() > 1e-9) out.append(Chain(geom::line(p[i - 1], p[i]).shape));
+                for (std::size_t i = 1; i < p.size(); ++i) {
+                  const double chord = (p[i] - p[i - 1]).length();
+                  if (chord <= 1e-9) continue;
+                  const int parts = longest > 0 ? std::clamp(int(std::ceil(chord / longest - 1e-9)), 1, 10000) : 1;
+                  for (int j = 0; j < parts; ++j)
+                    out.append(Chain(geom::line(p[i - 1] + (p[i] - p[i - 1]) * (double(j) / parts), p[i - 1] + (p[i] - p[i - 1]) * (double(j + 1) / parts)).shape));
+                }
               } else {
                 std::function<void(double, double, int)> fit = [&](double s, double t, int depth) {
                   const Vec3 a = k.point(s), b = k.point(t), m = k.point((s + t) / 2);
@@ -915,6 +923,7 @@ void registerCurveCommands(CommandRegistry& r) {
                     const Vec3 p = k.point(s + (t - s) * i / 12);
                     worst = std::max(worst, (piece.point(piece.nearest(p)) - p).length());
                   }
+                  if (longest > 0 && !piece.segs.empty() && geom::length(piece.shape()) > longest) worst = 1e300;
                   if (worst > tol && depth < 14) fit(s, (s + t) / 2, depth + 1), fit((s + t) / 2, t, depth + 1);
                   else if (!piece.segs.empty()) out.append(piece);
                 };

@@ -755,4 +755,11 @@ Transaction::~Transaction() {
   else doc_.commit();
 }
 
+void Document::noteChanged(std::uint64_t mark) {
+  std::vector<ObjectId> changed;
+  for (ObjectId id : objectIds())
+    if (const auto o = get(id); o && o->revision > mark) changed.push_back(id);
+  if (!changed.empty()) lastChanged_ = std::move(changed);
+}
+
 }  // namespace ak

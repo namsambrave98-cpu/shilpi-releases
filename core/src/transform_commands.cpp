@@ -1350,7 +1350,8 @@ void registerTransformCommands(CommandRegistry& r) {
           n.annotation = an;
         } else if (hatching::isHatch(*o)) {
           hatching::map(c.doc(), n, [&](const TopoDS_Shape& s) { return xf::apply(s, flat); }, [&](const Vec3& p) { return flat(p); });
-        } else if (o->kind() == GeomKind::Solid || o->kind() == GeomKind::PolySurface) {
+        } else if (o->block || o->kind() == GeomKind::Solid || o->kind() == GeomKind::PolySurface) {
+          n.block.reset();   // a block cannot stay one use of its block and be flat: it comes out as loose lines
           n.shape = geom::flattenToPlane(o->shape, c.cplane()).shape;  // a solid leaves its edges
           n.names = {};
         } else {

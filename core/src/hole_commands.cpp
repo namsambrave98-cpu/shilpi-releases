@@ -137,9 +137,9 @@ void registerHoleCommands(CommandRegistry& r) {
   {
     InputSpec depth = num("Depth (0 goes right through)", "0");
     depth.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false, false),
-                     OptionSpec::list("Direction", {"Curve", "CPlane"}, "Curve")};
+                     OptionSpec::list("Direction", {"Curve", "CPlane", "Points"}, "Curve")};
     CommandDef d{"MakeHole", {}, "Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput, "
-                 "Direction=Curve or CPlane)",
+                 "Direction=Curve, CPlane or two Points)",
                  "Solid tools", Persona::Model,
                  {objs("Closed curves for the holes", isClosedCurveObj), obj1("Object to cut", hasFaces), depth}, {}};
     auto make = [](CommandContext& c) {
@@ -156,6 +156,11 @@ void registerHoleCommands(CommandRegistry& r) {
       if (fs.Found() && c.a().opt("Direction") != "CPlane")   // CPlane: straight along it, however the curve leans
         if (auto pl = Handle(Geom_Plane)::DownCast(fs.Surface())) n = occ::toVec(pl->Axis().Direction());
       if ((centreOf(body) - cc).dot(n) < 0) n = n * -1.0;
+      if (c.a().opt("Direction") == "Points") {   // the way the two points go, as given
+        n = c.a().point("to") - c.a().point("from");
+        if (n.length() < 1e-9) throw GeometryError("the direction needs two different points");
+        n = n.normalized();
+      }
       const double depth = c.number(2);
       const bool both = c.a().on("BothSides") && depth > 0;
       // The depth is counted from the curve: one that stops short of the object makes no hole.
@@ -176,6 +181,24 @@ void registerHoleCommands(CommandRegistry& r) {
           if (!isSubRef(curve) && c.doc().get(curve)) c.doc().remove(curve);
     };
     d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).second); };
+    // The two points of Direction=Points are asked for last, so the answers before them keep their places.
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i)
+        if (const std::string key = std::to_string(i); !a.has(key)) {
+          InputSpec s = in[i];
+          s.key = key;
+          return s;
+        }
+      if (a.opt("Direction") == "Points") {
+        for (const auto& [prompt, key] : {std::pair{"Start of the direction", "from"}, std::pair{"End of the direction", "to"}})
+          if (!a.has(key)) {
+            InputSpec s = pt(prompt);
+            s.key = key, s.options = in.back().options;
+            return s;
+          }
+      }
+      return std::nullopt;
+    };
     add(r, std::move(d));
   }
   add(r, {"PlaceHole", {}, "Place a closed curve on a surface as a hole, by its base point", "Solid tools",
@@ -296,17 +319,48 @@ void registerHoleCommands(CommandRegistry& r) {
             if (off) c.print(std::to_string(off) + (off == 1 ? " hole falls" : " holes fall") + " off the part and cut nothing");
             finish(c, p.id, s, "hole");
           }});
-  InputSpec holed = objs("Surfaces or open polysurfaces", [](const Object& o) {
-    return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface;
+  InputSpec holed = objs("Surfaces or open polysurfaces (or a hole's edge, for that hole only)", [](const Object& o) {
+    // a picked edge is looked at as a curve of no object
+    return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface || (o.id == kNoObject && o.kind() == GeomKind::Curve);
   });
+  holed.acceptEdges = true;
   holed.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
   add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects", "Surfaces", Persona::Model,
           {holed},
           [](CommandContext& c) {
             const bool keep = c.a().opt("KeepTrimObjects") == "Yes";
-            for (auto id : c.objects(0)) {
-              const TopoDS_Shape s = c.doc().get(refObject(id))->shape;
+            std::map<ObjectId, std::vector<TopoDS_Shape>> picked;   // hole edges, per object
+            std::set<ObjectId> whole;
+            for (auto id : c.objects(0))
+              if (isSubRef(id)) picked[refObject(id)].push_back(shapeOfRef(c.doc(), id));
+              else whole.insert(id), picked[id];
+            for (auto& [id, edges] : picked) {
+              const TopoDS_Shape s = c.doc().get(id)->shape;
               std::vector<TopoDS_Shape> loops;
+              if (!whole.count(id)) {
+                // Only the holes whose edges were picked; a surface's outer boundary is left alone.
+                TopoDS_Shape now = s;
+                for (auto& e : edges) {
+                  bool outer = false, inner = false;
+                  for (TopExp_Explorer f(now, TopAbs_FACE); f.More(); f.Next()) {
+                    const TopoDS_Face face = TopoDS::Face(f.Current());
+                    const TopoDS_Wire rim = BRepTools::OuterWire(face);
+                    for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
+                      for (TopExp_Explorer k(w.Current(), TopAbs_EDGE); k.More(); k.Next())
+                        if (k.Current().IsSame(e)) (w.Current().IsSame(rim) ? outer : inner) = true;
+                  }
+                  if (outer && !inner) throw GeometryError("that edge is the outer boundary, not a hole");
+                  if (!inner) continue;   // that hole went with an edge picked before
+                  auto [next, loop] = srf::untrimLoop(now, e);
+                  if (loop.IsNull()) continue;
+                  now = next;
+                  loops.push_back(loop);
+                }
+                finish(c, id, now, "untrim");
+                if (keep)
+                  for (auto& w : loops) c.addResult({w, {}});
+                continue;
+              }
               if (keep)
                 for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next()) {
                   const TopoDS_Face face = TopoDS::Face(f.Current());
@@ -314,7 +368,7 @@ void registerHoleCommands(CommandRegistry& r) {
                   for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
                     if (!w.Current().IsSame(outer)) loops.push_back(w.Current());
                 }
-              finish(c, refObject(id), mdl::untrimHoles(s), "untrim");
+              finish(c, id, mdl::untrimHoles(s), "untrim");
               for (auto& w : loops) c.addResult({w, {}});
             }
           }});

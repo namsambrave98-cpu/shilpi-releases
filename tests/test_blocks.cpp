@@ -233,3 +233,23 @@ TEST_CASE("Bending commands carry blocks along unbent") {
   for (auto id : d.objectIds()) still |= bool(d.get(id)->block);
   CHECK(still);
 }
+
+TEST_CASE("BlockBasePoint moves the base point and leaves every use where it is") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  run("Line 0,0 10,0");
+  const ObjectId a = run("Block #1 enter 0,0,0 part").at(0);
+  const ObjectId b = run("InsertBlock part 100,0").at(0);
+  auto low = [&](ObjectId id) { return geom::boundingBox(d.get(id)->shape).min; };
+  run("BlockBasePoint #" + std::to_string(a) + " 10,0");
+  CHECK(low(a).x == doctest::Approx(0));
+  CHECK(low(b).x == doctest::Approx(100));
+  CHECK(d.get(a)->block->at[3] == doctest::Approx(10));
+  CHECK(d.get(b)->block->at[3] == doctest::Approx(110));
+  // A new use is placed by the new base point.
+  const ObjectId c = run("InsertBlock part 200,0").at(0);
+  CHECK(low(c).x == doctest::Approx(190));
+}

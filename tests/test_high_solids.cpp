@@ -219,3 +219,16 @@ TEST_CASE("A cylinder can point any way, curves divide by straight distance, a f
   const Vec3 p0 = geom::boundingBox(d.get(marks[0])->shape).center(), p1 = geom::boundingBox(d.get(marks[1])->shape).center();
   CHECK((p1 - p0).length() == doctest::Approx(10).epsilon(1e-4));
 }
+
+TEST_CASE("A round solid's base can be fitted to points") {
+  Document d;
+  std::string ids;
+  for (const char* at : {"Point 10,0,0", "Point 0,10,0", "Point -10,0,0", "Point 0,-10,0"}) {
+    d.clearSelection();
+    ids += "#" + std::to_string(CommandSession::runLine(d, at).at(0)) + " ";
+  }
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Cylinder FitPoints " + ids + "enter 20");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::volume(d.get(made[0])->shape) == doctest::Approx(3.14159265358979 * 100 * 20).epsilon(1e-4));
+}

@@ -642,9 +642,10 @@ void registerSelectionCommands(CommandRegistry& r) {
           },
           false});
 
-  add(r, {"SelLast", {}, "Select what the last command made", "Select", Persona::All, {},
+  add(r, {"SelLast", {}, "Select what the last command made or changed", "Select", Persona::All, {},
           [](CommandContext& c) {
-            std::set<ObjectId> last(c.doc().lastCreated().begin(), c.doc().lastCreated().end());
+            const auto& changed = c.doc().lastChanged().empty() ? c.doc().lastCreated() : c.doc().lastChanged();
+            std::set<ObjectId> last(changed.begin(), changed.end());
             selectWhere(c, [last](const Document&, const Object& o) { return last.count(o.id) > 0; });
           },
           false});

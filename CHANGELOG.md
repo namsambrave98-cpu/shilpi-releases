@@ -9,6 +9,20 @@
 - BIM opens Revit families (.rfa, saved by Revit 2020 or later) with their materials, types and sizes.
 - AI apps: a box in the connection's settings, not ticked, lets the app work in Design Studio without asking at each step; pictures of
   BIM plans; the time BIM takes to start no longer counts against a script. Coming back from BIM to 3D is quicker.
+- SelLast takes what the last command changed, not only what it made.
+- ExtrudeMesh and MakeHole can go the way two points do (Direction=Points).
+- Convert has MaxLength, OffsetCrvOnSrf has Number, Match has Merge.
+- Typing Midpoint, Center, Intersection and the other long snap names works too.
+- Drape has Spacing, SamplesV and Objects=Selected.
+- BlockBasePoint sets a block's base point without moving its uses. Curvature has MarkCurvature.
+- InsertKnot and InsertEditPoint take several places in one go (Several).
+- SubCrv and ExtractSubCrv take a length instead of the end point. Cylinders, cones, tubes and tori can fit their base to points.
+- ToSubD, SubDLoft, the SubD sweeps and Stitch show the result and wait for Enter.
+- Contour gives points on curves, and Range=Yes stops at the two points given.
+- The selection filter has blocks, hatches, SubD, point clouds and lights too, and SelAll follows it.
+- UntrimHoles takes a single hole when you pick its edge. ProjectToCPlane flattens blocks into lines.
+- A misspelt command is answered with the nearest one. A command's choices are offered again next time.
+- Pull goes onto meshes. OffsetCrvOnSrf has Flip. EndBulge takes factors outside 0 to 1.
 - MeshSplit and MeshTrim can cut with curves. SetAnnotationStyle can copy another style (CopyFrom) and scale all sizes (ScaleSizes).
 - Paraboloid has MarkFocus. New materials: more metals and a few cut stones.
 - Push Pull mode, closer to SketchUp: Ctrl works when held through the click; Move stretches a face, edge or corner;

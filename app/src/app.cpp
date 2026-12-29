@@ -491,6 +491,7 @@ void App::startCommand(const std::string& given) {
   tellView(views_[activeView_]);
   session_.setKeepResult(scripted_);
   session_.start(name);
+  filterSelAll();
   feedSubObjects();
   focusInput_ = true;
 }
@@ -502,6 +503,14 @@ void App::remember(const std::string& line) {
   const bool known = CommandRegistry::instance().find(name) || findAppCommand(name);
   static const std::set<std::string> never{"Undo", "Redo", "Delete", "Repeat", "UndoView", "RedoView"};
   if (known && !never.count(name) && !listed(prefs_.neverRepeat, name)) lastRun_ = name;
+}
+
+// SelAll takes only what the selection filter lets through, as clicking and box selection do.
+void App::filterSelAll() {
+  if (!selFilter_.on || session_.lastCommandName() != "SelAll") return;
+  const auto picked = doc_.selection();
+  for (ObjectId id : picked)
+    if (auto o = doc_.get(id); o && !selectable(*o)) doc_.select(id, false);
 }
 
 void App::repeatLast() {
@@ -545,6 +554,7 @@ void App::runCommandLine(const std::string& typed) {
     tellView(views_[activeView_]);
     session_.setKeepResult(scripted_);
     session_.start(line);
+    filterSelAll();
     feedSubObjects();
   }
 }

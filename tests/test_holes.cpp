@@ -132,3 +132,42 @@ TEST_CASE("ArrayHole turns its rows by an angle") {
   CHECK(!solidAt(d, p, {10, 50, 5}));
   CHECK(solidAt(d, p, {50, 10, 5}));
 }
+
+TEST_CASE("UntrimHoles can take one hole, picked by its edge") {
+  Document d;
+  run(d, "Rectangle 0,0 50,50");
+  run(d, "Circle 15,15 5");
+  run(d, "Circle 35,35 5");
+  auto s = run(d, "PlanarSrf #1 #2 #3 enter")[0];
+  run(d, "UntrimHoles " + rim(d, s, {15, 15, 0}) + " enter");
+  GProp_GProps g;
+  BRepGProp::SurfaceProperties(d.get(s)->shape, g);
+  CHECK(g.Mass() == doctest::Approx(2500 - kPi * 25).epsilon(1e-4));
+}
+
+TEST_CASE("ProjectToCPlane leaves a block as flat loose lines") {
+  Document d;
+  run(d, "Line 0,0,5 10,0,5");
+  run(d, "Line 10,0,5 10,10,8");
+  d.clearSelection();
+  auto made = run(d, "Block #1 #2 enter 0,0,0 part");
+  REQUIRE(made.size() == 1);
+  REQUIRE(d.get(made[0])->block);
+  d.clearSelection();
+  run(d, "ProjectToCPlane #" + std::to_string(made[0]) + " enter Yes");
+  const auto o = d.get(made[0]);
+  REQUIRE(o);
+  CHECK(!o->block);
+  CHECK(geom::boundingBox(o->shape).max.z == doctest::Approx(0).epsilon(1e-6));
+}
+
+TEST_CASE("MakeHole can go the way two points do") {
+  Document d;
+  auto b = run(d, "Box 0,0,0 100,60,20 20")[0];
+  run(d, "Rectangle 40,20,40 50,30,40");
+  d.clearSelection();
+  run(d, "MakeHole #2 enter #1 Direction=Points 0 0,0,0 1,0,-1");   // leaning: 45 degrees towards +X
+  CHECK(solidAt(d, b, {45, 25, 1}));      // straight below the rectangle, at the bottom, there is still material
+  CHECK(!solidAt(d, b, {75, 25, 10}));    // 30 further along where the cut has leant to
+  CHECK(solidAt(d, b, {30, 25, 10}));
+}

@@ -16,6 +16,7 @@
 #include "occt_util.hpp"
 
 #include <BRepAdaptor_CompCurve.hxx>
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <TopExp.hxx>
@@ -213,12 +214,18 @@ Next askBase(const Answers& a, const std::string& centre, const std::string& rad
       if (!a.has(key)) return point(prompt, key, more);
     return std::nullopt;
   }
+  if (tilt && a.on("FitPoints")) {
+    if (a.has("pts")) return std::nullopt;
+    InputSpec s = objs("Points to fit the circle to", [](const Object& o) { return o.kind() == GeomKind::Point && !o.annotation; }, 3);
+    s.key = "pts";
+    return s;
+  }
   const bool around = a.on("AroundCurve"), upright = a.on("Vertical");
   if (!a.has("centre")) {
     std::vector<Opt> first;
     if (!around && !upright) {
       first = {Opt::action("2Point"), Opt::action("3Point")};
-      if (tilt) first.push_back(Opt::action("Vertical")), first.push_back(Opt::action("AroundCurve"));
+      if (tilt) first.push_back(Opt::action("Vertical")), first.push_back(Opt::action("AroundCurve")), first.push_back(Opt::action("FitPoints"));
     }
     InputSpec s = point(around ? centre + ", on a curve" : centre, "centre", with(first));
     if (around) s.onPick = [](const Object& o) { return o.kind() == GeomKind::Curve; }, s.rubberBand = false;
@@ -246,6 +253,20 @@ double radiusFrom(const Answers& a, double v) {
 
 Base baseOf(const Answers& a) {
   const Plane& cp = a.cplane;
+  if (a.on("FitPoints") && a.has("pts")) {
+    std::vector<Vec3> p;
+    for (auto id : a.objects("pts")) p.push_back(geom::boundingBox(a.doc.get(id)->shape).center());
+    const TopoDS_Shape ring = geom::fitCircle(p, cp.normal()).shape;
+    const TopExp_Explorer e(ring, TopAbs_EDGE);
+    if (!e.More()) throw GeometryError("no circle fits those points");
+    BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+    if (c.GetType() != GeomAbs_Circle) throw GeometryError("those points lie along a line: no circle fits them");
+    const gp_Ax2 at = c.Circle().Position();
+    Plane pl;
+    pl.origin = occ::toVec(at.Location()), pl.xAxis = {at.XDirection().X(), at.XDirection().Y(), at.XDirection().Z()};
+    pl.yAxis = {at.YDirection().X(), at.YDirection().Y(), at.YDirection().Z()};
+    return {pl, c.Circle().Radius()};
+  }
   if (a.on("2Point")) {
     const Vec3 p = a.point("p1"), q = a.point("p2"), d = q - p, mid = (p + q) * 0.5;
     if (std::abs(d.dot(cp.normal())) < 1e-9) return {planeAt(cp, mid), d.length() / 2};

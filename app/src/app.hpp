@@ -157,6 +157,7 @@ struct GumballHandles {
 struct SelectionFilter {
   bool on = true;  // off: everything can be picked
   bool points = true, curves = true, surfaces = true, polysurfaces = true, meshes = true, annotations = true;
+  bool blocks = true, hatches = true, lights = true, subds = true, clouds = true;
   bool edges = true, faces = true, vertices = true;  // sub-objects for commands that take them
 };
 
@@ -533,6 +534,7 @@ class App {
   void runShortcut(const std::string& command);
   bool spaceSubmits() const;
   void remember(const std::string& line);
+  void filterSelAll();
   void repeatLast();
   std::string lastRun_;                     // the command Space and Enter repeat
   void feedTyped(const std::string& text);
