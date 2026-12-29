@@ -322,7 +322,7 @@ SubD inset(const SubD& s, const std::set<int>& faces, double d, bool each) {
   return out;
 }
 
-SubD beveled(const SubD& s, const std::set<int>& picked, double distance, int segments, bool keepMiddle) {
+SubD beveled(const SubD& s, const std::set<int>& picked, double distance, int segments, bool keepMiddle, bool* cut) {
   const Net n(s);
   std::set<int> edges;
   for (int e : picked)
@@ -342,7 +342,9 @@ SubD beveled(const SubD& s, const std::set<int>& picked, double distance, int se
       const int o = n.edges[S(e)][0] == v ? n.edges[S(e)][1] : n.edges[S(e)][0];
       const Vec3 d = s.v[S(o)] - s.v[S(v)];
       const double l = d.length();
-      r.v.push_back(s.v[S(v)] + d * (l > 0 ? std::min(distance / l, hit[S(o)] ? 0.45 : 0.9) : 0));
+      const double most = hit[S(o)] ? 0.45 : 0.9;
+      if (cut && l > 0 && distance / l > most + 1e-9) *cut = true;
+      r.v.push_back(s.v[S(v)] + d * (l > 0 ? std::min(distance / l, most) : 0));
     }
     return it->second;
   };

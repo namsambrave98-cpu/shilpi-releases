@@ -234,11 +234,11 @@ namespace {
 void addOutputOptions(CommandRegistry& r) {
   struct Wants {
     const char* name;
-    bool remove, layer;
+    bool remove, layer, group = false;
   };
   for (const Wants& w : {Wants{"Convert", false, true}, {"CurveThroughPolyline", true, true}, {"CurveThroughPt", true, true}, {"FitCrv", true, true},
-                         {"DupEdge", false, true}, {"DupBorder", false, true}, {"DupFaceBorder", false, true}, {"Intersect", false, true},
-                         {"IntersectTwoSets", false, true}, {"Contour", false, true}, {"Section", false, true}, {"TweenCurves", false, true},
+                         {"DupEdge", false, true, true}, {"DupBorder", false, true, true}, {"DupFaceBorder", false, true}, {"Intersect", false, true, true},
+                         {"IntersectTwoSets", false, true}, {"Contour", false, true, true}, {"Section", false, true, true}, {"TweenCurves", false, true},
                          {"ExtrudeCrvToPoint", true, false}, {"ExtrudeSrfToPoint", true, false}, {"ExtractIsocurve", false, true}, {"CSec", false, true}}) {
     const CommandDef* found = r.find(w.name);
     if (!found || found->inputs.empty() || found->inputs[0].kind != InputKind::Objects) continue;
@@ -246,6 +246,7 @@ void addOutputOptions(CommandRegistry& r) {
     std::vector<OptionSpec> more;
     if (w.remove) more.push_back(OptionSpec::toggle("DeleteInput", false, false));
     if (w.layer) more.push_back(OptionSpec::list("OutputLayer", {"Current", "Input"}, "Current"));
+    if (w.group) more.push_back(OptionSpec::toggle("GroupOutput", false, false));
     for (const auto& o : more)
       if (std::none_of(d.inputs[0].options.begin(), d.inputs[0].options.end(), [&](const OptionSpec& x) { return x.name == o.name; })) d.inputs[0].options.push_back(o);
     if (d.next)
@@ -270,6 +271,18 @@ void addOutputOptions(CommandRegistry& r) {
       const std::size_t before = c.created.size();
       run(c);
       const std::set<ObjectId> made(c.created.begin() + std::ptrdiff_t(before), c.created.end());
+      if (a.on("GroupOutput") && made.size() > 1) {
+        std::set<std::string> used;
+        for (auto& [oid, o] : c.doc().state().objects) used.insert(o->groups.begin(), o->groups.end());
+        std::string g;
+        for (int i = 1; g.empty() || used.count(g); ++i) g = "Group" + std::to_string(i);
+        for (auto id : made)
+          if (const auto o = c.doc().get(id)) {
+            Object in = *o;
+            in.groups.push_back(g);
+            c.doc().replace(id, in);
+          }
+      }
       if (layer)
         for (auto id : made)
           if (const auto o = c.doc().get(id)) {
@@ -1955,11 +1968,16 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"Fin", {}, "A strip standing out from a surface along a curve on it", "Surfaces", Persona::All,
             {crv("Curve on the surface", 1, false), srfIn("Surface", false), num("Height", "20")},
             [fresh](CommandContext& c) { c.addResult(fresh(srf::fin(c.shapes(0)[0], c.shapes(1)[0], c.number(2)), "fin")); }});
-    add(r, {"Ribbon", {}, "A flat strip from a curve and its offset", "Surfaces", Persona::All,
-            {crv("Curve", 1, false), num("Offset distance", "20")},
-            [fresh](CommandContext& c) {
-              c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), c.number(1)), "ribbon"));
-            }});
+    {
+      InputSpec along = crv("Curve", 1, false);
+      along.options = {OptionSpec::toggle("BothSides", false, false)};
+      add(r, {"Ribbon", {}, "A flat strip from a curve and its offset (BothSides for one each way)", "Surfaces", Persona::All,
+              {along, num("Offset distance", "20")},
+              [fresh](CommandContext& c) {
+                c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), c.number(1)), "ribbon"));
+                if (c.a().on("BothSides")) c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), -c.number(1)), "ribbon"));
+              }});
+    }
     {
       InputSpec on = onPicked(pts("Points on the surface", 2));
       on.options = {OptionSpec::toggle("Closed", false, false)};
@@ -2402,6 +2420,16 @@ void registerBuiltinCommands(CommandRegistry& r) {
               "Surfaces", Persona::All, {srfIn("Surface", false)},
               [fresh, relax](CommandContext& c) {
                 auto res = srf::flatten(c.shapes(0)[0], relax);
+                // Beside what was laid flat before, not on top of it.
+                BBox laid;
+                for (auto id : c.doc().objectIds())
+                  if (const auto o = c.doc().get(id); o && o->userText.count("Flattened by")) laid.add(geom::boundingBox(o->shape));
+                if (laid.valid()) {
+                  const BBox mine = geom::boundingBox(res.flat);
+                  gp_Trsf aside;
+                  aside.SetTranslation(gp_Vec(laid.max.x - mine.min.x + 0.1 * std::max(mine.size().x, 1.0), 0, 0));
+                  res.flat = res.flat.Moved(TopLoc_Location(aside));
+                }
                 const ObjectId made = c.addResult(fresh(res.flat, relax ? "squish" : "smash"));
                 Object o = *c.doc().get(made);  // SquishBack and SquishInfo find the surface again by this
                 o.userText["Flattened from"] = std::to_string(refObject(c.object(0))), o.userText["Flattened by"] = relax ? "Squish" : "Smash";
@@ -2690,10 +2718,14 @@ void registerBuiltinCommands(CommandRegistry& r) {
     if (command == "Length") {
       what = objs("Curves or edges to measure", notEmpty);
       what.acceptEdges = true;   // a click on an edge measures that edge, not the whole object
+      what.options = {OptionSpec::list("Units", {"File", "mm", "cm", "m", "in", "ft"}, "File")};
     }
     add(r, {name, aliases, help, "Analysis", Persona::All, {what},
             [f, command, power = std::string(unit)](CommandContext& c) {
-              const std::string unit = unitName(c.doc().state().units) + power;
+              const LengthUnit file = c.doc().state().units;
+              const auto other = unitFromName(c.a().opt("Units"));   // Length only
+              const double scale = other ? unitToMm(file) / unitToMm(*other) : 1;
+              const std::string unit = unitName(other ? *other : file) + power;
               std::ostringstream os;
               double sum = 0;
               const auto ids = c.objects(0);
@@ -2702,7 +2734,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 if (!isSubRef(id) && command == "Volume" && o->kind() == GeomKind::Curve)
                   throw GeometryError("#" + std::to_string(id) + " is a curve, which has no volume");
                 // A flat-shown SubD measures smooth.
-                const double v = f(isSubRef(id) ? shapeOfRef(c.doc(), id) : subd::smoothShape(*o));
+                const double v = f(isSubRef(id) ? shapeOfRef(c.doc(), id) : subd::smoothShape(*o)) * scale;
                 sum += v;
                 os << "#" << refObject(id) << (isEdgeRef(id) ? " edge " + std::to_string(refEdge(id)) : std::string()) << ": " << fmt(v) << " " << unit;
                 if (command == "Volume" && !enclosesVolume(subd::smoothShape(*o))) os << " (open: this is not a true volume)";
