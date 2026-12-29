@@ -262,8 +262,8 @@ TopoDS_Shape helix(const Vec3& a, const Vec3& b, double radius, double turns, bo
   return interpolate(pts);
 }
 
-TopoDS_Shape coil(const TopoDS_Shape& path, double radius, double turns, bool leftHanded) {
-  require(radius > 0, "the radius must be more than zero");
+TopoDS_Shape coil(const TopoDS_Shape& path, double radius, double radius1, double turns, bool leftHanded) {
+  require(radius >= 0 && radius1 >= 0 && (radius > 0 || radius1 > 0), "the radii must be zero or more, and not both zero");
   require(turns > 0, "the number of turns must be more than zero");
   require(turns <= 2000, "that is too many turns");
   const int n = std::max(64, int(std::ceil(turns * 48)));
@@ -280,7 +280,8 @@ TopoDS_Shape coil(const TopoDS_Shape& path, double radius, double turns, bool le
     x = kept.length() > 1e-9 ? kept.normalized() : perpendicularTo(t, x);
     const Vec3 y = t.cross(x) * (leftHanded ? -1.0 : 1.0);
     const double angle = 2 * kPi * turns * i / last;
-    pts.push_back(along[i] + x * (radius * std::cos(angle)) + y * (radius * std::sin(angle)));
+    const double out = radius + (radius1 - radius) * i / last;
+    pts.push_back(along[i] + x * (out * std::cos(angle)) + y * (out * std::sin(angle)));
   }
   return interpolate(pts);
 }
