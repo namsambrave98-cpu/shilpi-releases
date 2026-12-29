@@ -398,7 +398,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Gumball: faces and edges of solids can only be moved, turned and scaled evenly [High] - app/src/soft_edit.cpp, `changeParts`
+- Gumball: faces and edges of solids can now be scaled one way more than another (straight edges and flat faces; not tried on screen); curved faces that would twist are refused [Low] - app/src/soft_edit.cpp, `changeParts`
 
 ### Medium
 

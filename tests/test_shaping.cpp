@@ -8,6 +8,7 @@
 #include <akriti/io.hpp>
 #include <akriti/nurbs.hpp>
 #include <akriti/surfaces.hpp>
+#include <BRepPrimAPI_MakeBox.hxx>
 
 using namespace ak;
 
@@ -286,4 +287,14 @@ TEST_CASE("Sweep1 refuses a solid as its profile") {
   const auto box = b.last();
   b.run("Line 0,0,0 100,0,0");
   CHECK_THROWS_AS(geom::sweep1({b.at(b.last())->shape, {}}, {b.at(box)->shape, {}}, true), GeometryError);
+}
+
+TEST_CASE("corners of a box face scale one way more than another") {
+  const TopoDS_Shape s = BRepPrimAPI_MakeBox(100, 60, 40).Shape();
+  std::vector<int> top;
+  const auto at = corners::of(s);
+  for (int i = 0; i < int(at.size()); ++i)
+    if (at[std::size_t(i)].z > 39) top.push_back(i);
+  const auto out = corners::moveBy(s, top, [](const Vec3& p) { return Vec3{50 + (p.x - 50) * 0.5, p.y, p.z}; });
+  CHECK(geom::volume(out) == doctest::Approx(100 * 60 * 40 * 0.75).epsilon(1e-6));
 }

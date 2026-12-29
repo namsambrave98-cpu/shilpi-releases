@@ -125,8 +125,7 @@ bool App::changeParts(const char* undo, const std::function<Vec3(const Vec3&)>& 
         m.n.clear();
         o.shape = mesh::toShape(std::move(m));
       } else if (corners::holds(o)) {
-        if (!rigid) throw GeometryError("faces and edges of solids can be moved, turned and scaled evenly here");
-        o.shape = corners::move(o.shape, {p.at.begin(), p.at.end()}, *rigid);
+        o.shape = rigid ? corners::move(o.shape, {p.at.begin(), p.at.end()}, *rigid) : corners::moveBy(o.shape, {p.at.begin(), p.at.end()}, f);
         o.names = nameFresh(o.shape, nextTag("corner"));
       } else if (o.cage) {
         each([&](auto i, const Vec3& d) { o.shape = cage::movePoints(o, i, d); });

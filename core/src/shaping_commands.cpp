@@ -94,7 +94,7 @@ static TopoDS_Shape together(const std::vector<TopoDS_Shape>& faces, bool solid,
   return so;
 }
 
-TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp_Trsf& by) {
+static TopoDS_Shape remade(const TopoDS_Shape& s, const std::vector<int>& which, const std::function<Vec3(const Vec3&)>& to, const gp_Trsf* rigid) {
   const auto vm = vertices(s);
   std::set<int> moved;
   for (int i : which) {
@@ -102,7 +102,7 @@ TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp
     moved.insert(i + 1);
   }
   if (moved.empty()) return s;
-  auto goesTo = [&](const TopoDS_Vertex& v) { return occ::toVec(BRep_Tool::Pnt(v).Transformed(by)) - occ::toVec(BRep_Tool::Pnt(v)); };
+  auto goesTo = [&](const TopoDS_Vertex& v) { return to(occ::toVec(BRep_Tool::Pnt(v))) - occ::toVec(BRep_Tool::Pnt(v)); };
   auto goes = [&](const TopoDS_Vertex& v) { return moved.count(vm.FindIndex(v)) > 0; };
   TopTools_IndexedMapOfShape em;
   TopExp::MapShapes(s, TopAbs_EDGE, em);
@@ -113,8 +113,9 @@ TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp
     if (a.IsNull() || b.IsNull() || (!goes(a) && !goes(b))) continue;
     if (BRep_Tool::Degenerated(e)) throw GeometryError("the tip of a cone or a ball cannot be moved");
     const Vec3 da = goes(a) ? goesTo(a) : Vec3{}, db = goes(b) ? goesTo(b) : Vec3{};
-    if (a.IsSame(b) || goes(a) == goes(b)) {
-      fresh[i] = TopoDS::Edge(e.Moved(TopLoc_Location(by)));
+    const bool wholly = a.IsSame(b) || goes(a) == goes(b);
+    if (wholly && rigid) {
+      fresh[i] = TopoDS::Edge(e.Moved(TopLoc_Location(*rigid)));
       continue;
     }
     BRepAdaptor_Curve c(e);
@@ -135,7 +136,8 @@ TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp
       int left = k;
       for (int q = 1; q <= n->Degree(); ++q) sum += n->KnotSequence()(left + q);
       at = (sum / n->Degree() - x0) / (x1 - x0);
-      n->SetPole(k, occ::P(occ::toVec(n->Pole(k)) + da * (1 - at) + db * at));
+      // Wholly moved: every control point goes by the same map as the corners.
+      n->SetPole(k, occ::P(wholly ? to(occ::toVec(n->Pole(k))) : occ::toVec(n->Pole(k)) + da * (1 - at) + db * at));
     }
     fresh[i] = BRepBuilderAPI_MakeEdge(n).Edge();
   }
@@ -149,8 +151,8 @@ TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp
       faces.push_back(f);
       continue;
     }
-    if (all) {
-      faces.push_back(f.Moved(TopLoc_Location(by)));
+    if (all && rigid) {
+      faces.push_back(f.Moved(TopLoc_Location(*rigid)));
       continue;
     }
     // The borders again, the outer one first.
@@ -212,6 +214,10 @@ TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp
   const bool solid = TopExp_Explorer(s, TopAbs_SOLID).More();
   return together(faces, solid, 1e-4);
 }
+TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp_Trsf& by) {
+  return remade(s, which, [&](const Vec3& p) { return occ::toVec(occ::P(p).Transformed(by)); }, &by);
+}
+TopoDS_Shape moveBy(const TopoDS_Shape& s, const std::vector<int>& which, const std::function<Vec3(const Vec3&)>& to) { return remade(s, which, to, nullptr); }
 TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const Vec3& delta) {
   if (delta.length() < 1e-12) return s;
   gp_Trsf t;
