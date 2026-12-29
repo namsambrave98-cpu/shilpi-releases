@@ -430,3 +430,13 @@ TEST_CASE("Groups: add by name, and take a copy out") {
   CHECK(d.objectCount() == before + 1);
   CHECK(!d.get(c)->groups.empty());
 }
+
+TEST_CASE("DraftCurve finds where a ball turns through an angle") {
+  Document d;
+  const ObjectId ball = CommandSession::runLine(d, "Sphere 0,0,0 10").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "DraftCurve #" + std::to_string(ball) + " enter 30");
+  REQUIRE(!made.empty());
+  const BBox b = geom::boundingBox(d.get(made[0])->shape);
+  CHECK(b.center().z == doctest::Approx(5).epsilon(0.02));   // 10 * sin 30
+}

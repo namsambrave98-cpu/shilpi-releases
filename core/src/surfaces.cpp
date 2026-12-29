@@ -3088,7 +3088,10 @@ std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int
 
 
 // ---------------------------------------------------------------- sixth set
-std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& viewDirection) {
+namespace {
+// Where the faces' normals make `level` with the way to the viewer; `edges`: with the creased and open
+// edges that close the outline.
+std::vector<TopoDS_Shape> turning(const TopoDS_Shape& shape, const Vec3& viewDirection, double level, bool edges) {
   Vec3 d = viewDirection.normalized();
   require(d.length() > 0.5, "the view direction is missing");
   gp_Vec dv(d.x, d.y, d.z);
@@ -3102,7 +3105,7 @@ std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& view
     if (n.Magnitude() < 1e-14) return 0.0;
     n.Normalize();
     if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
-    return -n.Dot(dv);  // > 0 where the face looks back at the viewer
+    return -n.Dot(dv) - level;  // > 0 where the face looks back at the viewer by more than the level
   };
   // 1. Smooth outlines inside faces: where the normal turns side-on (marching squares on n . d = 0).
   const int M = 96;
@@ -3199,6 +3202,7 @@ std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& view
       if (poly.IsDone()) out.push_back(poly.Wire());
     }
   }
+  if (!edges) return out;
   // 2. Creased outlines: edges between a face turned towards the viewer and one that isn't, and open edges.
   TopTools_IndexedDataMapOfShapeListOfShape map;
   TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, map);
@@ -3220,6 +3224,19 @@ std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& view
       if ((a > 1e-6) != (b > 1e-6)) out.push_back(ed);
     }
   }
+  return out;
+}
+
+}  // namespace
+
+std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& viewDirection) {
+  return turning(shape, viewDirection, 0, true);
+}
+
+std::vector<TopoDS_Shape> draftCurves(const TopoDS_Shape& shape, const Vec3& pull, double degrees) {
+  require(std::abs(degrees) < 89.9, "a draft angle is between -89 and 89 degrees");
+  auto out = turning(shape, pull * -1.0, std::sin(degrees * 3.14159265358979323846 / 180), false);
+  require(!out.empty(), "no face turns through that draft angle");
   return out;
 }
 

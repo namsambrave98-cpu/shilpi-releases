@@ -2498,6 +2498,19 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 for (auto& cv : srf::silhouette(s, towardViewer(c) * -1.0)) c.addResult(fresh(cv, "silhouette")), ++n;
               c.print(std::to_string(n) + " outline curve" + (n == 1 ? "" : "s"));
             }});
+    add(r, {"DraftCurve", {"DraftAngleCurve"}, "Curves where surfaces turn through a draft angle to the construction plane (0: the parting line)", "Surfaces",
+            Persona::All, {srfIn("Objects"), num("Draft angle (degrees)", "0")},
+            [fresh](CommandContext& c) {
+              int n = 0;
+              std::string why;
+              for (auto& s : c.shapes(0)) try {
+                  for (auto& cv : srf::draftCurves(s, c.cplane().normal(), c.number(1))) c.addResult(fresh(cv, "draft")), ++n;
+                } catch (const GeometryError& e) {
+                  why = e.what();
+                }
+              if (!n) throw GeometryError(why);
+              c.print(std::to_string(n) + " draft curve" + (n == 1 ? "" : "s"));
+            }});
     add(r, {"ConnectSrf", {}, "Extend or trim two surfaces so they meet", "Surfaces", Persona::All,
             {srfIn("First surface", false), onPicked(pt("Point near its edge to extend")), srfIn("Second surface", false),
              onPicked(pt("Point near its edge to extend"), 2)},

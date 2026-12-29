@@ -191,6 +191,8 @@ std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int
 
 // ---- sixth set
 std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& s, const Vec3& viewDirection);  // outline curves on the object
+// Curves across faces where the draft angle to the pull direction is `degrees` (0: where faces turn side-on).
+std::vector<TopoDS_Shape> draftCurves(const TopoDS_Shape& s, const Vec3& pull, double degrees);
 TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const TopoDS_Shape& b, const Vec3& nearEdgeB,
                         TopoDS_Shape& bOut);  // both extended and trimmed to meet; returns a, sets b
 TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int rulings, std::string* note = nullptr);

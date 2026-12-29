@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- DraftCurve: curves where surfaces turn through a draft angle (0 is the parting line).
 - AddToGroup can name the group; RemoveFromGroup has Copy.
 - Stretch has Length, to type the new length.
 - Ribbon takes a point to go through, on whichever side you click.
