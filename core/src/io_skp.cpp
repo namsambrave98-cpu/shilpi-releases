@@ -11,6 +11,7 @@
 //                           named views, clipping planes (switched off), guides, notes
 //
 // SketchUp's lengths are inches; here everything is made in millimetres.
+#include <akriti/scenes.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/clipping.hpp>
@@ -1573,6 +1574,7 @@ class Import {
   }
 
   void scenes() {
+    std::vector<std::string> order;
     for (auto& page : model_.pages) {
       if (!page.eye || !page.target) continue;
       const Vec3 eye = vec(*page.eye) * kInch, target = vec(*page.target) * kInch;
@@ -1591,8 +1593,10 @@ class Import {
       std::string name = page.name.empty() ? "Scene" : page.name, key = "view:" + name;
       for (int i = 2; doc_.state().notes.count(key); ++i) key = "view:" + name + " (" + std::to_string(i) + ")";
       doc_.setNote(key, s.str());
+      order.push_back(key.substr(5));
       ++count_.views;
     }
+    for (int i = int(order.size()) - 1; i >= 0; --i) ak::scenes::move(doc_, order[std::size_t(i)], 0);   // as in the file
   }
 
  public:
@@ -1607,7 +1611,7 @@ class Import {
     if (count_.components) in.push_back(many(count_.components, "component as a block", "components as blocks") + " (" + many(count_.uses, "copy", "copies") + ")");
     if (count_.groups) in.push_back(many(count_.groups, "group", "groups"));
     if (!materials_.empty()) in.push_back(many(int(materials_.size()), "material", "materials") + (count_.pictures ? ", " + many(count_.pictures, "picture", "pictures") : ""));
-    if (count_.views) in.push_back(many(count_.views, "named view", "named views"));
+    if (count_.views) in.push_back(many(count_.views, "scene", "scenes"));
     if (count_.sections) in.push_back(many(count_.sections, "clipping plane (switched off)", "clipping planes (switched off)"));
     if (count_.guides) in.push_back(many(count_.guides, "guide", "guides"));
     if (count_.notes) in.push_back(many(count_.notes, "note or dimension", "notes and dimensions"));

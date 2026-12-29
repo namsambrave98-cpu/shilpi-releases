@@ -2,6 +2,7 @@
 // picked), window and crossing selection, and the remembered snap, filter and gumball
 // settings.
 #include "app.hpp"
+#include "scenes_panel.hpp"
 #include "settings.hpp"
 
 #include <akriti/tessellate.hpp>
@@ -366,10 +367,15 @@ void App::useValues(const std::map<std::string, std::string>& s) {
         std::istringstream in(one);
         std::string name;
         if (std::getline(in, name, ',')) p.open = std::max(0, std::atoi(name.c_str()));
-        while (std::getline(in, name, ',')) if (!name.empty()) p.panels.push_back(name);
+        while (std::getline(in, name, ',')) if (!name.empty()) p.panels.push_back(name == "Views" ? "Scenes" : name);   // its name before
         all.push_back(std::move(p));
       }
-      if (all.size() == 2 && !(all[0].panels.empty() && all[1].panels.empty())) stacks_ = all;
+      if (all.size() == 2 && !(all[0].panels.empty() && all[1].panels.empty())) {
+        // Settings from before there were scenes: the panel is offered once, beside the layers.
+        const bool there = std::any_of(all.begin(), all.end(), [](auto& p) { return std::count(p.panels.begin(), p.panels.end(), "Scenes") > 0; });
+        if (!there && !s.count("ui.scenePictures")) all[0].panels.push_back("Scenes");
+        stacks_ = all;
+      }
     }
     if (k == "export.dxf") dxfScheme_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k == "ui.look") look_ = std::clamp(std::atoi(v.c_str()), 0, kLooks - 1);
@@ -413,6 +419,8 @@ void App::useValues(const std::map<std::string, std::string>& s) {
   b("ui.named", named_);
   b("ui.motion", motion_);
   b("ui.right", rightBar_);
+  b("ui.panelsLeft", panelsLeft_);
+  b("ui.scenePictures", scenes_->bigPictures);
   b("ui.world", worldCoords_);
   n("ui.historyRows", cmdRows_);
   n("ui.size", uiSize_);
@@ -520,6 +528,8 @@ std::map<std::string, std::string> App::prefValues() const {
   b("ui.named", named_);
   b("ui.motion", motion_);
   b("ui.right", rightBar_);
+  b("ui.panelsLeft", panelsLeft_);
+  b("ui.scenePictures", scenes_->bigPictures);
   b("ui.world", worldCoords_);
   n("ui.historyRows", cmdRows_);
   n("ui.panelWidth", rightWidth_);

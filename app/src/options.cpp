@@ -46,7 +46,7 @@ constexpr Page kPages[] = {
     {AK_APP_NAME " Options", "Alerter", "long command sound flash done finished seconds notify"},
     {AK_APP_NAME " Options", "Aliases", "short names commands abbreviations import export"},
     {AK_APP_NAME " Options", "Appearance", "theme dark light colour color background grid axis selected locked layer crosshair icons size interface tabs panels menus"},
-    {AK_APP_NAME " Options", "Display Modes", "wireframe shaded rendered ghosted background gradient edges isocurves width point size transparency"},
+    {AK_APP_NAME " Options", "Display Modes", "wireframe shaded rendered ghosted background gradient edges isocurves width point size transparency naked open smooth tangent seams mesh wires outline silhouette smoothness"},
     {AK_APP_NAME " Options", "Drafting Screen", "2d crosshair pickbox grips snap reach right click wheel"},
     {AK_APP_NAME " Options", "Files", "autosave template export import backup defaults texture picture folders search paths"},
     {AK_APP_NAME " Options", "General", "startup commands repeat isocurves density options window updates privacy"},
@@ -321,7 +321,8 @@ void App::optionsWindow() {
       ImGui::SeparatorText("Show");
       changed |= ImGui::Checkbox("Menus", &menus_);
       changed |= ImGui::Checkbox("Tools on the left", &leftBar_);
-      changed |= ImGui::Checkbox("Panels on the right", &rightBar_);
+      changed |= ImGui::Checkbox("Panels (layers, materials, scenes ...)", &rightBar_);
+      changed |= ImGui::Checkbox("Panels on the left side", &panelsLeft_);
       changed |= ImGui::Checkbox("Object snap bar", &snapBar_);
       changed |= ImGui::Checkbox("Viewport tabs", &viewTabs_);
       double rows = historyRows();

@@ -58,6 +58,10 @@ bool interactive();  // a runner is installed
 // simply part of that one.
 void run(const std::string& what, const std::function<void()>& fn, Stop stop = Stop::Allowed);
 
+// Runs `fn` on this thread, one of our own beside the window, as `job`: check() and Progress look at that one.
+// Returns false when it was stopped.
+bool aside(Job& job, const std::function<void()>& fn);
+
 // How many pieces of work were stopped so far: a list of commands ends when this changes.
 unsigned stops();
 

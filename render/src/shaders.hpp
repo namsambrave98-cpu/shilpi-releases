@@ -24,12 +24,14 @@ struct Frame {
   lampInfo  : vec4<f32>,  // x: how many
   analysisA : vec4<f32>,  // surface analysis: xyz a direction, w zebra stripes
   analysisB : vec4<f32>,  // x, y: the draft angles (degrees)
+  lines     : array<vec4<f32>, 8>,  // edges by what they are to their faces: colour (x below 0: the object's), w: width (px), 0 hidden
+  outline   : vec4<f32>,  // where forms turn away: colour, w: width (px)
 };
 struct Obj {
   offset    : vec4<f32>,  // object local origin minus camera target (mm)
   color     : vec4<f32>,
   edgeColor : vec4<f32>,
-  ids       : vec4<u32>,  // x: pick slot, y: cut faces: their own plane, z: a bit for each clipping plane that leaves it whole
+  ids       : vec4<u32>,  // x: pick slot, y: cut faces: their own plane, z: a bit for each clipping plane that leaves it whole, w: 1 edge colours by kind, 2 edges shown and wide by kind
   color2    : vec4<f32>,  // Rendered: highlight colour of picked objects, w: how much
   mat       : vec4<f32>,  // Rendered: x 1 takes no shadows; without a material y roughness, z half the size of the ground (0 = not the ground)
   line      : vec4<f32>,  // edges: x width (px), y entries in the dash pattern, z model mm per pattern mm, w pattern length
@@ -134,6 +136,43 @@ fn meshColor(i : MeshOut, front : bool) -> vec4<f32> {
 
 // Rendered mode is in shaders_material.hpp.
 
+// An edge's number has what it is in its top four bits (LineKind). Its colour, and its width in w: 0 when it is not shown.
+fn edgeLook(edge : u32, how : u32, own : vec4<f32>, width : f32) -> vec4<f32> {
+  let k = frame.lines[(edge >> 28u) & 7u];
+  if ((edge >> 28u) == 7u && frame.clipInfo.y > 0.5) { return vec4<f32>(0.0); }   // isocurves hidden
+  if ((how & 2u) == 0u) { return vec4<f32>(own.rgb, width); }
+  if ((how & 1u) == 0u || k.x < 0.0) { return vec4<f32>(own.rgb, k.w); }
+  return k;
+}
+const kNowhere = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+
+// The far sides of a form, moved outwards along the screen, so that a rim of them shows where it turns away.
+struct OutlineOut {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) rel : vec3<f32>,
+  @location(1) normal : vec3<f32>,
+};
+@vertex fn vs_outline(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) face : u32) -> OutlineOut {
+  var o : OutlineOut;
+  let at = p + obj.offset.xyz;
+  var c = frame.viewProj * vec4<f32>(at, 1.0);
+  let d = frame.viewProj * vec4<f32>(n, 0.0);
+  let along = (d.xy * c.w - c.xy * d.w) * frame.screen.xy;
+  let l = length(along);
+  if (l > 1e-12) { c = vec4<f32>(c.xy + along / l * frame.outline.w / (frame.screen.xy * 0.5) * c.w, c.zw); }
+  o.pos = c;
+  o.rel = at;
+  o.normal = n;
+  return o;
+}
+@fragment fn fs_outline(i : OutlineOut) -> @location(0) vec4<f32> {
+  if (isClipped(i.rel)) { discard; }
+  var v = -normalize(frame.viewDir.xyz);
+  if (frame.eye.w > 0.5) { v = normalize(frame.eye.xyz - i.rel); }
+  if (abs(dot(normalize(i.normal), v)) > 0.6) { discard; }   // the back of an open surface is no rim
+  return vec4<f32>(frame.outline.rgb, 1.0);
+}
+
 struct LineOut {
   @builtin(position) pos : vec4<f32>,
   @location(0) @interpolate(flat) edge : u32,
@@ -143,14 +182,15 @@ struct LineOut {
 @vertex fn vs_edge(@location(0) p : vec3<f32>, @location(1) edge : u32) -> LineOut {
   var o : LineOut;
   o.pos = frame.viewProj * vec4<f32>(p + obj.offset.xyz, 1.0);
+  if (edgeLook(edge, obj.ids.w, obj.edgeColor, 1.0).w <= 0.0) { o.pos = kNowhere; }
   o.edge = edge;
   o.rel = p + obj.offset.xyz;
   return o;
 }
 
 @fragment fn fs_edge(i : LineOut) -> @location(0) vec4<f32> {
-  if (isClipped(i.rel) || (i.edge == 0u && frame.clipInfo.y > 0.5)) { discard; }
-  return obj.edgeColor;
+  if (isClipped(i.rel)) { discard; }
+  return vec4<f32>(edgeLook(i.edge, obj.ids.w, obj.edgeColor, 1.0).rgb, obj.edgeColor.a);
 }
 
 // A cut face: its fill, then the hatch lines worked out per pixel so they stay sharp at any zoom.
@@ -215,7 +255,8 @@ struct WideOut {
     let t = (eps - pb.w) / (pa.w - pb.w);
     pb = mix(pb, pa, t); rb = mix(rb, ra, t); lb = mix(lb, la, t);
   }
-  let half = obj.line.x * 0.5;
+  let width = edgeLook(ea, obj.ids.w, obj.edgeColor, obj.line.x).w;
+  let half = max(width, 1.0) * 0.5;
   let sa = pa.xy / max(pa.w, eps) * frame.screen.xy * 0.5;
   let sb = pb.xy / max(pb.w, eps) * frame.screen.xy * 0.5;
   var dir = sb - sa;
@@ -228,27 +269,28 @@ struct WideOut {
   var p = select(pa, pb, atB);
   // Square ends reach half a width further, so corners of thick lines close up.
   var ext = 0.0;
-  if (obj.line.y < 0.5 && obj.line.x > 1.5) { ext = half; }
+  if (obj.line.y < 0.5 && width > 1.5) { ext = half; }
   let off = dir * select(-ext, ext, atB) + nrm * select(-half, half, up);
   p = vec4<f32>(p.xy + off / (frame.screen.xy * 0.5) * p.w, p.z + frame.screen.z * p.w, p.w);
   o.pos = p;
   o.edge = ea;
   o.rel = select(ra, rb, atB);
   o.along = select(la, lb, atB);
-  if (pa.w < eps && pb.w < eps) { o.pos = vec4<f32>(2.0, 2.0, 0.0, 1.0); }
+  if (width <= 0.0 || (pa.w < eps && pb.w < eps)) { o.pos = vec4<f32>(2.0, 2.0, 0.0, 1.0); }
   return o;
 }
 
 fn dashEntry(k : u32) -> f32 { return obj.dash[k / 4u][k % 4u]; }
 
 @fragment fn fs_wide(i : WideOut) -> @location(0) vec4<f32> {
-  if (isClipped(i.rel) || (i.edge == 0u && frame.clipInfo.y > 0.5)) { discard; }
+  if (isClipped(i.rel)) { discard; }
+  let color = vec4<f32>(edgeLook(i.edge, obj.ids.w, obj.edgeColor, obj.line.x).rgb, obj.edgeColor.a);
   let n = u32(obj.line.y);
   if (n > 1u) {
     let mm = i.along / max(obj.line.z, 1e-9);
     let step = max(abs(dpdx(mm)) + abs(dpdy(mm)), 1e-9);   // pattern mm per pixel
     // Patterns too fine to show are drawn as a solid, lighter line.
-    if (obj.line.w / step < 4.0) { return vec4<f32>(obj.edgeColor.rgb, 0.55); }
+    if (obj.line.w / step < 4.0) { return vec4<f32>(color.rgb, 0.55); }
     let t = fract(mm / obj.line.w) * obj.line.w;
     var at = 0.0;
     var on = false;
@@ -262,7 +304,7 @@ fn dashEntry(k : u32) -> f32 { return obj.dash[k / 4u][k % 4u]; }
     }
     if (!on) { discard; }
   }
-  return obj.edgeColor;
+  return color;
 }
 
 // Edges behind faces: always short dashes, about 7 pixels on and 4 off, whatever the linetype.
@@ -281,7 +323,7 @@ fn dashEntry(k : u32) -> f32 { return obj.dash[k / 4u][k % 4u]; }
 
 @fragment fn fs_edge_pick(i : LineOut) -> @location(0) vec2<u32> {
   if (isClipped(i.rel)) { discard; }
-  return vec2<u32>(obj.ids.x, i.edge | 0x80000000u);
+  return vec2<u32>(obj.ids.x, (i.edge & 0x0fffffffu) | 0x80000000u);
 }
 
 struct OverlayOut {
@@ -298,6 +340,21 @@ struct OverlayOut {
 
 @fragment fn fs_overlay(i : OverlayOut) -> @location(0) vec4<f32> {
   return i.color;
+}
+)WGSL";
+
+// Whole pictures: many of one still view, added up and evened out.
+inline const char* kPicture = R"WGSL(
+@group(0) @binding(0) var picture : texture_2d<f32>;
+@vertex fn vs_picture(@builtin(vertex_index) i : u32) -> @builtin(position) vec4<f32> {
+  return vec4<f32>(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fs_add(@builtin(position) p : vec4<f32>) -> @location(0) vec4<f32> {
+  return textureLoad(picture, vec2<i32>(p.xy), 0);
+}
+@fragment fn fs_mean(@builtin(position) p : vec4<f32>) -> @location(0) vec4<f32> {
+  let s = textureLoad(picture, vec2<i32>(p.xy), 0);
+  return vec4<f32>(s.rgb / max(s.a, 1e-4), 1.0);
 }
 )WGSL";
 
@@ -361,18 +418,19 @@ struct ManyLine {
   o.row = s & 0x3fffffffu;
   o.rel = p + rows[o.row].offset.xyz;
   o.pos = frame.viewProj * vec4<f32>(o.rel, 1.0);
+  if (edgeLook(edge, rows[o.row].ids.w, rows[o.row].edgeColor, 1.0).w <= 0.0) { o.pos = kNowhere; }
   o.edge = edge;
   return o;
 }
 @fragment fn fs_many_edges(i : ManyLine) -> @location(0) vec4<f32> {
   take(i.row);
-  if (isClipped(i.rel) || (i.edge == 0u && frame.clipInfo.y > 0.5)) { discard; }
-  return obj.edgeColor;
+  if (isClipped(i.rel)) { discard; }
+  return vec4<f32>(edgeLook(i.edge, obj.ids.w, obj.edgeColor, 1.0).rgb, obj.edgeColor.a);
 }
 @fragment fn fs_many_edges_pick(i : ManyLine) -> @location(0) vec2<u32> {
   take(i.row);
   if (isClipped(i.rel)) { discard; }
-  return vec2<u32>(obj.ids.x, i.edge | 0x80000000u);
+  return vec2<u32>(obj.ids.x, (i.edge & 0x0fffffffu) | 0x80000000u);
 }
 )WGSL";
 

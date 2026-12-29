@@ -66,6 +66,7 @@ add_library(akriti_core
   src/curve_chain.cpp
   src/cage.cpp
   src/positions.cpp
+  src/scenes.cpp
   src/lighting.cpp
   src/subd.cpp src/subd_edit.cpp src/more_commands.cpp src/subd_commands.cpp src/mesh_quad.cpp
   src/animation.cpp

@@ -30,6 +30,7 @@
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
 #include "reverse_panel.hpp"
+#include "scenes_panel.hpp"
 #include "materials_panel.hpp"
 #include "properties_panel.hpp"
 #include "render_tools.hpp"
@@ -133,6 +134,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   at("layers and materials");
   layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
   render_ = std::make_unique<RenderTools>();
+  scenes_ = std::make_unique<ScenesState>();
   materialsUi_ = std::make_unique<MaterialsPanel>(doc_, gpu_, cache_, MaterialsPanel::Host{[this](const std::string& m) { print(m); },
                                                                                             [this](const std::string& c) { runCommandLine(c); },
                                                                                             [this] { views_[activeView_].opt.rendered = true, views_[activeView_].opt.shaded = true; },
@@ -308,7 +310,7 @@ void App::noticeActivity() {
             ImGui::IsAnyMouseDown() || io.KeyCtrl || io.KeyShift || io.KeyAlt;
   for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !on; ++k) on = ImGui::IsKeyDown(ImGuiKey(k)) || ImGui::IsKeyReleased(ImGuiKey(k));
   const std::uint64_t seen = doc_.changeCounter() + log_.size();
-  on = on || seen != lastSeen_ || cache_.materials().busy() || reverse_->moving();
+  on = on || seen != lastSeen_ || cache_.materials().busy() || reverse_->moving() || scenes_->moving() || ImGui::GetTime() - refiningAt_ < 0.1;
   for (auto& v : views_) on = on || (v.vr && v.vr->warming());
   if (on) lastActive_ = ImGui::GetTime(), lastSeen_ = seen;
 }
@@ -798,6 +800,7 @@ void App::frame() {
   sculptFrame();
   ppFrame();
   materialsUi_->newFrame();
+  sceneFrame();
   noticeActivity();
   if (session_.status() == CommandSession::Status::Done && !matchPairs().empty()) matchPerspective();
   // A new control shows its points straight away.
@@ -842,12 +845,13 @@ void App::frame() {
   const float snapH = snapBar_ ? ImGui::GetFrameHeight() + 6 * uiPx() : 0.f;
   float bottom = origin.y + full.y - statusH - snapH;
   float rightW = rightBar_ ? std::clamp(float(rightWidth_) * uiPx(), 180 * uiPx(), full.x * 0.5f) : 0.f;
-  const ImVec4 left = dockedBars({origin.x, y, origin.x + full.x, bottom}, rightW);
-  const float leftW = left.x - origin.x;
+  const ImVec4 left = dockedBars({origin.x, y, origin.x + full.x, bottom}, panelsLeft_ ? 0 : rightW);
+  if (panelsLeft_) barsView_.x += rightW;
+  const float leftW = left.x - origin.x + (panelsLeft_ ? rightW : 0);
   const float foot = std::exchange(bottom, left.w);
   y = left.y;
   at("panels");
-  if (rightBar_) sidePanel({origin.x + full.x - rightW, y}, {rightW, bottom - y});
+  if (rightBar_) sidePanel({panelsLeft_ ? left.x : origin.x + full.x - rightW, y}, {rightW, bottom - y});
   const float viewRight = barsView_.z;                                  // toolbars may be docked beside the panels
   const float top = y;
   float viewH = bottom - top;
@@ -1450,7 +1454,10 @@ void App::viewport(ViewPanel& v, int index) {
   const bool laid = overlay.size() <= kMostLaidOver;
   v.opt.sharpness = smooth_.sharpness(v, ImGui::GetTime());
   sculptShow(v, index);
-  if (!redrawOff_ && v.vr->render(shownDoc(), v.cam, styled(v), laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
+  render::DisplayOptions shown = styled(v);
+  if (smooth_.level) shown.refine = std::min(shown.refine, 4);   // a slow graphics card
+  if (!redrawOff_ && v.vr->render(shownDoc(), v.cam, shown, laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
+  if (v.vr->refining()) refiningAt_ = ImGui::GetTime();
   v.opt.sharpness = 1;
   t1.emplace("view: drawing over it");
   ImDrawList* dl = ImGui::GetWindowDrawList();

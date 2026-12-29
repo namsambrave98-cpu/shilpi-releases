@@ -61,7 +61,7 @@ std::string scaledNote(const std::string& key, const std::string& value, double 
       // kind yaw pitch distance height fov target-x target-y target-z parallel roll
       for (std::size_t i : {3, 4, 6, 7, 8})
         if (i < w.size()) scaleWord(w[i]);
-    } else if (key.rfind("cplane:", 0) == 0) {
+    } else if (key.rfind("cplane:", 0) == 0 || key.rfind("viewplane:", 0) == 0) {
       for (std::size_t i = 0; i < 3 && i < w.size(); ++i) scaleWord(w[i]);
     } else if (key.rfind("position:", 0) == 0) {
       for (std::size_t i = 2; i < w.size(); ++i) scaleWord(w[i]);
@@ -74,7 +74,7 @@ std::string scaledNote(const std::string& key, const std::string& value, double 
 }
 
 bool keptAsText(const std::string& key) {
-  return key == "basepoint" || key == "guides" || key.rfind("view:", 0) == 0 || key.rfind("cplane:", 0) == 0 || key.rfind("position:", 0) == 0;
+  return key == "basepoint" || key == "guides" || key.rfind("view:", 0) == 0 || key.rfind("viewplane:", 0) == 0 || key.rfind("cplane:", 0) == 0 || key.rfind("position:", 0) == 0;
 }
 
 Object scaled(const Object& src, double f) {

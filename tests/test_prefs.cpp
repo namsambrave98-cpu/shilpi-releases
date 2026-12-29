@@ -53,3 +53,18 @@ TEST_CASE("prefs: never repeat takes ? and *") {
   CHECK(listed("Box Sel*", "SelCrv"));
   CHECK(!listed("", "Box"));
 }
+
+TEST_CASE("prefs: settings from before Rendered had edges do not fill it with isocurves") {
+  std::map<std::string, std::string> old;
+  writePrefs(Prefs{}, old);
+  old["mode.Rendered.isocurves"] = "1";
+  Prefs kept;
+  readPrefs(kept, old);
+  CHECK(kept.mode[2].isocurves);   // chosen since
+  old.erase("mode.Rendered.meshwires");
+  Prefs p;
+  readPrefs(p, old);
+  CHECK(!p.mode[2].isocurves);
+  CHECK(p.mode[2].edges);
+  CHECK(p.mode[1].isocurves);
+}

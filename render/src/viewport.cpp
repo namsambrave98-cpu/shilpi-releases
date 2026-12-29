@@ -13,15 +13,23 @@
 
 #include <akriti/clipping.hpp>
 #include <akriti/lighting.hpp>
+#include <akriti/mesh.hpp>
 #include <akriti/sections.hpp>
+#include <akriti/work.hpp>
+
+#include <BRepBuilderAPI_Copy.hxx>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <mutex>
 #include <set>
 #include <stdexcept>
+#include <thread>
 
 namespace ak::render {
 
@@ -45,6 +53,8 @@ struct FrameUniform {
   float sun[4], sunColor[4], around[3][4];
   float lamps[8][4][4], lampInfo[4];
   float analysisA[4], analysisB[4];  // surface analysis: direction and count; the two draft angles
+  float lines[8][4];      // edges by LineKind: colour (red below 0: the object's), width in pixels (0: not shown)
+  float outline[4];       // where forms turn away: colour, width in pixels
 };
 // What is kept for each of many objects drawn together (Row in the shaders).
 struct ObjectRow {
@@ -210,11 +220,159 @@ bool clipToView(const Mat4& vp, const Vec3& origin, Vec3& a, Vec3& b) {
 
 // ---- scene cache ---------------------------------------------------------------------------
 
+// Makes finer meshes on a thread of its own, the newest wish first. Each is made from a copy of the shape, so that the
+// triangles the window works with are left alone.
+class SceneCache::Refiner {
+ public:
+  struct Wish {
+    ObjectId key = 0;
+    std::uint64_t revision = 0;
+    int level = 0;
+    TopoDS_Shape shape;
+    TessellationOptions how;
+    std::shared_ptr<const DisplayMesh> usual;   // of a polygon mesh: to see whether shading it smoothly changes anything
+    std::shared_ptr<const DisplayMesh> made;    // null: nothing better came of it
+  };
+  ~Refiner() {
+    {
+      std::lock_guard g(lock_);
+      stop_ = true;
+      wishes_.clear();
+      if (job_) job_->cancel();
+    }
+    wake_.notify_all();
+    if (thread_.joinable()) thread_.join();
+  }
+  static void make(Wish& w) {
+    try {
+      auto m = std::make_shared<DisplayMesh>(tessellate(w.shape, w.how));
+      if (m->indices.empty() || (w.usual && looksSame(*w.usual, *m))) return;
+      w.made = std::move(m);
+    } catch (const Standard_Failure&) {   // the usual mesh stays
+    } catch (const std::exception&) {
+    }
+  }
+  void ask(Wish w) {
+    std::lock_guard g(lock_);
+    std::erase_if(wishes_, [&](const Wish& x) { return x.key == w.key; });
+    wishes_.push_back(std::move(w));
+    if (!thread_.joinable()) thread_ = std::thread([this] { run(); });
+    wake_.notify_all();
+  }
+  void forget() {   // everything asked for so far
+    std::lock_guard g(lock_);
+    wishes_.clear(), done_.clear(), ++epoch_;
+    if (job_) job_->cancel();
+  }
+  std::vector<Wish> take() {
+    std::lock_guard g(lock_);
+    return std::exchange(done_, {});
+  }
+  bool busy() const {
+    std::lock_guard g(lock_);
+    return job_ || !wishes_.empty() || !done_.empty();
+  }
+
+ private:
+  static bool looksSame(const DisplayMesh& a, const DisplayMesh& b) {
+    if (a.normals.size() != b.normals.size() || (a.segmentEdge.empty() && !b.segmentEdge.empty())) return false;
+    for (std::size_t i = 0; i + 2 < a.normals.size(); i += 3)
+      if (a.normals[i] * b.normals[i] + a.normals[i + 1] * b.normals[i + 1] + a.normals[i + 2] * b.normals[i + 2] < 0.9995f) return false;
+    return true;
+  }
+  void run() {
+    std::unique_lock g(lock_);
+    while (true) {
+      wake_.wait(g, [this] { return stop_ || !wishes_.empty(); });
+      if (stop_) return;
+      Wish w = std::move(wishes_.back());
+      wishes_.pop_back();
+      work::Job job;
+      job_ = &job;
+      const std::uint64_t epoch = epoch_;
+      g.unlock();
+      const bool whole = work::aside(job, [&] { make(w); });
+      g.lock();
+      job_ = nullptr;
+      if (whole && epoch == epoch_) done_.push_back(std::move(w));
+    }
+  }
+  mutable std::mutex lock_;
+  std::condition_variable wake_;
+  std::deque<Wish> wishes_;
+  std::vector<Wish> done_;
+  std::thread thread_;
+  work::Job* job_ = nullptr;
+  std::uint64_t epoch_ = 0;
+  bool stop_ = false;
+};
+
 SceneCache::SceneCache(Gpu& gpu, const SceneCache* share)
     : gpu_(gpu), materials_(share ? share->materials_ : std::make_shared<MaterialCache>(gpu)) {}
+SceneCache::SceneCache(Gpu& gpu, std::shared_ptr<MaterialCache> materials) : gpu_(gpu), materials_(std::move(materials)) {}
 SceneCache::~SceneCache() {
+  refiner_.reset();
   clear();
   releaseIf(zeros_, wgpuBufferRelease);
+}
+
+bool SceneCache::refining() const { return refiner_ && refiner_->busy(); }
+
+void SceneCache::put(Fine& f, ObjectId key, int level, std::shared_ptr<const DisplayMesh> m, const TopoDS_Shape& shape) {
+  if (!m) return void(f.same = f.level == 0);
+  fineTriangles_ += m->triangleCount();
+  if (f.level) fineTriangles_ -= f.entry.mesh->triangleCount(), release(f.entry), f.entry = Entry{};
+  f.level = level;
+  f.entry.id = SceneCache::owner(key), f.entry.revision = f.revision, f.entry.shape = shape;
+  upload(f.entry, std::move(m), false, false);
+}
+
+void SceneCache::takeFine() {
+  if (!refiner_) return;
+  for (auto& w : refiner_->take()) {
+    const auto it = fine_.find(w.key);
+    if (it == fine_.end() || it->second.revision != w.revision || w.level <= it->second.level) continue;
+    put(it->second, w.key, w.level, w.made, w.shape);
+    if (w.made) ++fineGeneration_;
+  }
+}
+
+const SceneCache::Entry& SceneCache::fine(ObjectId key, const Object& o, const Entry& usual, double off, bool wait) {
+  if (!usual.indexCount || !usual.mesh) return usual;
+  Fine& f = fine_[key];
+  if (f.revision != usual.revision || (!f.asked && !f.same)) {
+    if (f.level) fineTriangles_ -= f.entry.mesh->triangleCount(), release(f.entry);
+    f = Fine{};
+    f.revision = usual.revision;
+    f.same = !isRound(o.shape) || !mesh::mixed(o.shape).empty();
+  }
+  if (f.same) return usual;
+  const bool polygons = mesh::isMesh(o.shape);
+  TessellationOptions how = displayQuality(usual.quality);
+  const double usually = std::clamp(std::max(usual.mesh->box.diagonal(), 1e-6) * TessellationOptions{}.relativeQuality, 1e-5, 50.0);
+  // Four times closer with every step. Not more triangles than graphics memory has room for.
+  int want = polygons ? 1 : std::clamp(int(std::ceil(std::log(usually / std::max(off, 1e-9)) / std::log(4.0))), 1, 4);
+  while (want > 1 && (usual.indexCount / 3.0 * std::pow(4.0, want) > 6e6 || fineTriangles_ > 12000000)) --want;
+  if (want > std::max(f.level, f.asked)) {
+    f.asked = want;
+    static constexpr double kTurn[] = {15, 9, 6, 4, 3};
+    how.fine = true, how.isocurves = o.isocurves;
+    how.angularDeflectionDeg = std::min(how.angularDeflectionDeg, kTurn[want]);
+    const double close = usually / std::pow(4.0, want);
+    how.linearDeflection = how.linearDeflection > 0 ? std::min(how.linearDeflection, close) : std::min(close, usual.mesh->box.diagonal() * how.relativeQuality);
+    Refiner::Wish w;
+    w.key = key, w.revision = usual.revision, w.level = want, w.how = how;
+    if (polygons) w.shape = o.shape, w.usual = usual.mesh;
+    else w.shape = BRepBuilderAPI_Copy(o.shape, false, false).Shape();   // shares the surfaces, not the triangles
+    if (wait) {
+      Refiner::make(w);
+      put(f, key, want, w.made, w.shape);
+    } else {
+      if (!refiner_) refiner_ = std::make_unique<Refiner>();
+      refiner_->ask(std::move(w));
+    }
+  }
+  return f.level ? f.entry : usual;
 }
 
 void SceneCache::release(Entry& e) {
@@ -231,8 +389,9 @@ void SceneCache::release(Entry& e) {
   e.mapping.reset(), e.uvMapping.reset();
 }
 
-WGPUBindGroup SceneCache::mappingGroup(ObjectId id, const Object& o) {
-  Entry& e = entries_.at(id);
+// What is kept beside an entry's mesh is made when it is first wanted, for entries that are otherwise finished.
+WGPUBindGroup SceneCache::mappingGroup(const Entry& of, const Object& o) {
+  Entry& e = const_cast<Entry&>(of);
   if (e.mappingGroup && e.mapping == o.mapping) return e.mappingGroup;
   releaseIf(e.mappingGroup, wgpuBindGroupRelease);
   e.mapping = o.mapping;
@@ -240,8 +399,8 @@ WGPUBindGroup SceneCache::mappingGroup(ObjectId id, const Object& o) {
   return e.mappingGroup;
 }
 
-WGPUBindGroup SceneCache::decalGroup(ObjectId id, const Object& o, std::size_t n) {
-  Entry& e = entries_.at(id);
+WGPUBindGroup SceneCache::decalGroup(const Entry& of, const Object& o, std::size_t n) {
+  Entry& e = const_cast<Entry&>(of);
   if (e.decals != o.decals) {
     for (auto& [b, g] : e.decalGroups) releaseIf(b, wgpuBufferRelease), releaseIf(g, wgpuBindGroupRelease);
     e.decalGroups.clear(), e.decals = o.decals;
@@ -256,8 +415,9 @@ WGPUBindGroup SceneCache::decalGroup(ObjectId id, const Object& o, std::size_t n
   return e.decalGroups.at(n).second;
 }
 
-WGPUBuffer SceneCache::textureCoordinates(ObjectId id, const Object& o) {
-  Entry& e = entries_.at(id);
+WGPUBuffer SceneCache::textureCoordinates(const Entry& of, const Object& o) {
+  Entry& e = const_cast<Entry&>(of);
+  const TopoDS_Shape& shape = e.shape.IsNull() ? o.shape : e.shape;   // the one with this mesh's triangles
   // Only stored channels matter here; sliding a box or plane mapping costs nothing.
   auto storedOnly = [](const std::shared_ptr<const ObjectMapping>& m) {
     std::vector<const TextureMapping*> v;
@@ -281,13 +441,13 @@ WGPUBuffer SceneCache::textureCoordinates(ObjectId id, const Object& o) {
   e.uvMapping = o.mapping;
   const std::size_t n = e.mesh->positions.size() / 3;
   std::vector<float> v(n * 8, 0.f);
-  auto own = mapping::surfaceCoordinates(o.shape, *e.mesh);
+  auto own = mapping::surfaceCoordinates(shape, *e.mesh);
   for (std::size_t i = 0; i < n; ++i)
     v[i * 8] = own.uv[i * 2], v[i * 8 + 1] = own.uv[i * 2 + 1], v[i * 8 + 2] = own.mm[i * 2], v[i * 8 + 3] = own.mm[i * 2 + 1];
   std::size_t at = 4;
   for (auto* c : storedOnly(o.mapping)) {
     if (at > 6) break;
-    auto uv = mapping::customCoordinates(o.shape, *c, *e.mesh);
+    auto uv = mapping::customCoordinates(shape, *c, *e.mesh);
     for (std::size_t i = 0; i < n && i * 2 + 1 < uv.size(); ++i) v[i * 8 + at] = uv[i * 2], v[i * 8 + at + 1] = uv[i * 2 + 1];
     at += 2;
   }
@@ -307,6 +467,10 @@ WGPUBuffer SceneCache::noCoordinates(std::uint32_t n) {
 void SceneCache::clear() {
   for (auto& [id, e] : entries_) release(e);
   entries_.clear();
+  if (refiner_) refiner_->forget();
+  for (auto& [id, f] : fine_)
+    if (f.level) release(f.entry);
+  fine_.clear(), fineTriangles_ = 0;
   pools_.clear(), seats_ = 0, seated_ = 0, synced_ = {};
   for (auto& [k, e] : capEntries_) release(e);
   capEntries_.clear();
@@ -347,6 +511,7 @@ void withoutSpokes(DisplayMesh& m, const SubDForm& f) {
 }  // namespace
 
 void SceneCache::sync(const Document& doc) {
+  takeFine();
   if (syncedWith_ == &doc && syncedAt_ == doc.changeCounter()) return;
   // Another display quality for the file: everything is meshed again.
   const auto note = doc.state().notes.find("displayquality");
@@ -357,11 +522,19 @@ void SceneCache::sync(const Document& doc) {
   }
   auto t0 = std::chrono::steady_clock::now();
   const auto& objs = doc.state().objects;
+  auto dropFine = [&](ObjectId key) {
+    const auto it = fine_.find(key);
+    if (it == fine_.end()) return;
+    if (it->second.level) fineTriangles_ -= it->second.entry.mesh->triangleCount(), release(it->second.entry);
+    fine_.erase(it);
+  };
   auto drop = [&](ObjectId id) {   // with the members of blocks drawn for it
+    dropFine(id);
     if (auto it = entries_.find(id); it != entries_.end()) release(it->second), entries_.erase(it);
     for (std::size_t n = 0;; ++n) {
       auto it = entries_.find(partId(id, n));
       if (it == entries_.end()) break;
+      dropFine(it->first);
       release(it->second), entries_.erase(it);
     }
   };
@@ -449,7 +622,7 @@ void SceneCache::pack() {
 }
 
 // `wholeCurves`: dashes run on from one edge to the next where they join (a polyline is one line).
-void SceneCache::upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves) {
+void SceneCache::upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves, bool share) {
   e.indexCount = std::uint32_t(m->indices.size());
   e.faceRange.clear();
   for (std::size_t t = 0; t < m->triangleFace.size(); ++t) {
@@ -461,9 +634,11 @@ void SceneCache::upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool who
     r.second += 3;
   }
   e.edgeVertexCount = std::uint32_t(m->edgePoints.size() / 3);
+  e.edgesNoWires = std::uint32_t(std::min<std::size_t>(m->wiresFrom, m->segmentEdge.size()) * 2);
+  e.open = std::any_of(m->edgeKind.begin(), m->edgeKind.end(), [](LineKind k) { return k == LineKind::Naked || k == LineKind::NonManifold; });
   e.pointCount = (m->indices.empty() && m->edgePoints.empty()) ? std::uint32_t(m->vertices.size()) : 0;
   e.wholeCurves = wholeCurves;
-  fill(e, *m, wholeCurves, e.id != 0);   // cut faces have buffers of their own
+  fill(e, *m, wholeCurves, share && e.id != 0);   // cut faces have buffers of their own
   e.mesh = std::move(m);
 }
 
@@ -489,7 +664,7 @@ void SceneCache::fill(Entry& e, const DisplayMesh& mesh, bool wholeCurves, bool 
     for (std::size_t i = 0, n = m->edgePoints.size() / 3; i < n; ++i) {
       float* f = reinterpret_cast<float*>(ev.data() + i * 16);
       f[0] = m->edgePoints[i * 3], f[1] = m->edgePoints[i * 3 + 1], f[2] = m->edgePoints[i * 3 + 2];
-      std::uint32_t edge = m->segmentEdge[i / 2];
+      const std::uint32_t of = m->segmentEdge[i / 2], edge = (of & 0x0fffffffu) | std::uint32_t(m->kindOf(of)) << 28;   // what it is, on top
       std::memcpy(f + 3, &edge, 4);
     }
     std::vector<float> len(m->segmentEdge.size() * 2);
@@ -680,6 +855,7 @@ void ViewportRenderer::shadowMap() {
 }
 
 void ViewportRenderer::releaseTargets() {
+  releaseAverage();
   drawing_.reset(), picked_.reset();
   if (resolveView_) retiredViews_.push_back(resolveView_);
   resolveView_ = nullptr;
@@ -827,15 +1003,31 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   }
   auto below = [](const One& a, const One& b) { return a.rank < b.rank; };
   if (!std::is_sorted(all.begin(), all.end(), below)) std::stable_sort(all.begin(), all.end(), below);
+  // How far a finer mesh may lie from the true surface at an object: a third of a pixel.
+  auto closeEnough = [&](const BBox& b) {
+    const double high = wholeHeight(cam, std::max(h_, 1u));
+    if (!cam.perspective()) return cam.mmPerPixel(high) * 0.35 / (opt.fine > 1 ? 4 : 1);
+    const Vec3 e = cam.eye(), q{std::clamp(e.x, b.min.x, b.max.x), std::clamp(e.y, b.min.y, b.max.y), std::clamp(e.z, b.min.z, b.max.z)};
+    const double away = std::max((e - q).length(), b.diagonal() * 0.05);
+    return 2 * away * std::tan(cam.fovYDeg * 3.14159265358979 / 360) / high * 0.35 / (opt.fine > 1 ? 4 : 1);
+  };
+  const bool edgesShown = opt.edges && (!opt.rendered || opt.renderedEdges);
+  const bool plainLook = opt.printDisplay || hiddenLine || pick;   // these show edges one way, whatever kind they are
   for (auto& [rank, kv, o] : all) {
-    const auto& [key, entry] = *kv;
+    const auto& key = kv->first;
     const ObjectId id = SceneCache::owner(key);
-    if (entry.part)
+    if (kv->second.part)
       if (auto u = doc.get(id); !u || (!shown(*u) && !(u->hidden && opt.showHidden))) continue;
     const bool ghost = o->hidden && opt.showHidden && o->space == opt.view.space();
     if (!shown(*o) && !ghost) continue;
     const double pen = penOf(*o);
     if (opt.printDisplay && pen < 0 && !pick) continue;   // does not print
+    // An object's own display mode wins over the view's.
+    const bool curveLike = kv->second.indexCount == 0;
+    const std::string& own = o->plot.display;
+    const Look mine = curveLike || pick || hiddenLine || ghost || own.empty() ? Look::View : own == "Wireframe" ? Look::None : own == "Ghosted" ? Look::Clear : own == "Shaded" || !realReady_ ? Look::Plain : Look::Real;
+    const bool real = !curveLike && !pick && !ghost && (mine == Look::Real || (opt.rendered && !opt.xray && mine == Look::View));
+    const SceneCache::Entry& entry = real && opt.fine ? cache_.fine(key, *o, kv->second, closeEnough(kv->second.mesh->box), opt.waitForTextures) : kv->second;
     if (rank >= 0) firstLevel_ = std::min(firstLevel_, drawn_.size());
     drawn_.push_back(&entry);
     slotToId_.push_back(id);
@@ -846,7 +1038,6 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     Color c = lineColor(*o);
     if (opt.printDisplay && entry.indexCount) c = o->color ? *o->color : look(*o) ? look(*o)->color : Color{};  // faces keep their display colour
     // Very dark layer colours (the default black) shade as a neutral light grey, like most modellers.
-    bool curveLike = entry.indexCount == 0;
     Color face = c;
     if (!curveLike && int(c.r) + c.g + c.b < 90) face = Color{205, 205, 200};
     if (!curveLike && opt.faceColor && !opt.printDisplay) face = *opt.faceColor;
@@ -860,9 +1051,6 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     };
     if (locked && !sel && !opt.printDisplay) face = greyed(face, opt.lockedColor, 0);
     if (hiddenLine && !ghost) face = paper;
-    // An object's own display mode wins over the view's.
-    const std::string& own = o->plot.display;
-    const Look mine = curveLike || pick || hiddenLine || ghost || own.empty() ? Look::View : own == "Wireframe" ? Look::None : own == "Ghosted" ? Look::Clear : own == "Shaded" || !realReady_ ? Look::Plain : Look::Real;
     looks_.push_back(mine);
     setColor(u.color, face, ghost ? 0.35f : (opt.xray || mine == Look::Clear) ? opt.ghostOpacity : 1.0f);
     if (!curveLike && (mine == Look::Real || (opt.rendered && mine == Look::View))) {
@@ -870,7 +1058,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
       setColor(u.color, face, ghost ? 0.35f : 1.0f);
       u.mat[0] = o->receivesShadows ? 0.f : 1.f;
       u.mat[1] = 0.5f;
-      if (!ghost) addDraws(doc, cam, key, *o, entry, slotToId_.size() - 1);
+      if (!ghost) addDraws(doc, cam, *o, entry, slotToId_.size() - 1);
     }
     ghost_.push_back(ghost);
     const bool ownColor = curveLike || hiddenLine || opt.printDisplay || (wire ? !opt.wireOneColor : opt.edgesOwnColor);
@@ -882,12 +1070,20 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     u.ids[2] = clip::isClippingPlane(*o) ? ~0u : spared(clips, *o);
     SlotLine line;
     line.width = opt.printDisplay ? std::max(1.0f, float(pen * opt.pixelsPerMm)) : curveLike ? opt.curveWidth : opt.edgeWidth;
-    setLine(u, *o, line.width, &doc.linetypeOf(*o));
+    // Edges by their kind: which are shown and how wide, and their colours where the object's state has no say.
+    // A picked object shows them all when the view shows none.
+    line.edges = pick || curveLike || edgesShown || (opt.rendered && sel && opt.edges);
+    const bool byKind = !curveLike && !plainLook && edgesShown;
+    if (byKind) {
+      u.ids[3] = sel || ghost || locked ? 2 : 3;
+      if (opt.look.naked == 1 && entry.open) line.width = std::max(line.width, opt.look.nakedWidth);
+    }
+    line.edgeCount = byKind && !opt.look.wires ? entry.edgesNoWires : entry.edgeVertexCount;
+    setLine(u, *o, byKind ? opt.edgeWidth : line.width, &doc.linetypeOf(*o));
     line.wide = line.width > 1.25f || u.line[1] > 1.5f || opt.hiddenDashed;
     line.picked = sel;
     const bool faces = entry.indexCount && (plainFaces || opt.rendered || mine != Look::View);
-    // Surface edges can be hidden, and Rendered shows only those of picked objects.
-    const bool edges = entry.edgeVertexCount && (pick || !entry.indexCount || (opt.edges && !opt.rendered) || (opt.rendered && sel && opt.edges) || opt.hiddenDashed);
+    const bool edges = entry.edgeVertexCount && (line.edges || opt.hiddenDashed);
     const bool simple = entry.pool && !rank;
     line.facesMany = faces && manyFaces_ && simple && !ghost && mine == Look::View;
     line.edgesMany = edges && manyEdges_ && simple && (pick || !line.wide);
@@ -898,7 +1094,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
       ObjectRow& w = rows.emplace_back();
       std::memcpy(w.offset, u.offset, 16), std::memcpy(w.color, u.color, 16), std::memcpy(w.edgeColor, u.edgeColor, 16), std::memcpy(w.ids, u.ids, 16);
     }
-    if ((faces && !line.facesMany) || (edges && !line.edgesMany)) {
+    if ((faces && !line.facesMany) || (edges && !line.edgesMany) || (faces && opt.look.outline && !pick)) {
       own_.push_back(std::uint32_t(data.size() / kObjStride));
       std::size_t at = data.size();
       data.resize(at + kObjStride, 0);
@@ -1074,7 +1270,7 @@ void ViewportRenderer::bindObject(WGPURenderPassEncoder pass, std::size_t slot) 
 }
 
 // The runs of faces of an object that share a material, opaque ones in any order, see-through ones from the back.
-void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, ObjectId id, const Object& o, const SceneCache::Entry& e, std::size_t slot) {
+void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, const Object& o, const SceneCache::Entry& e, std::size_t slot) {
   MaterialCache& mc = cache_.materials();
   auto needsStored = [&](const MaterialPtr& m) {
     if (m)
@@ -1095,8 +1291,8 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, ObjectId
       Draw d;
       d.slot = slot, d.first = first, d.count = count;
       d.material = c.group;
-      d.mapping = c.material ? cache_.mappingGroup(id, o) : mc.noMapping();
-      d.uvs = needsStored(c.material) || (m && m->isBlend() && needsStored(m)) ? cache_.textureCoordinates(id, o) : cache_.noCoordinates(n);
+      d.mapping = c.material ? cache_.mappingGroup(e, o) : mc.noMapping();
+      d.uvs = needsStored(c.material) || (m && m->isBlend() && needsStored(m)) ? cache_.textureCoordinates(e, o) : cache_.noCoordinates(n);
       d.glass = c.glass;
       d.casts = o.castsShadows && !c.over;
       d.distance = distance;
@@ -1111,8 +1307,8 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, ObjectId
         Draw d;
         d.slot = slot, d.first = first, d.count = count;
         d.material = mc.material(doc, coats.empty() ? nullptr : coats.front().material, over);
-        d.mapping = cache_.decalGroup(id, o, k);
-        d.uvs = q.place.type == MappingType::Surface ? cache_.textureCoordinates(id, o) : cache_.noCoordinates(n);
+        d.mapping = cache_.decalGroup(e, o, k);
+        d.uvs = q.place.type == MappingType::Surface ? cache_.textureCoordinates(e, o) : cache_.noCoordinates(n);
         d.glass = true, d.casts = false, d.distance = distance;
         draws_.push_back(d);
       }
@@ -1239,14 +1435,26 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const Di
         wgpuRenderPassEncoderDrawIndexed(pass, c.entry->indexCount, 1, 0, 0, 0);
       }
   }
+  // Where forms turn away from the eye: their far sides, a little larger, look out from behind them.
+  if (!pick && opt.look.outline && !opt.hiddenLine && !opt.printDisplay) {
+    wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::Outline, msaa_));
+    for (std::size_t i = 0; i < drawn_.size(); ++i) {
+      const auto& e = *drawn_[i];
+      const Look l = lookAt(i);
+      const bool solid = l == Look::Plain || l == Look::Real || (l == Look::View && (opt.shaded || opt.rendered) && !opt.xray);
+      if (!e.indexCount || !solid || ghost_[i]) continue;
+      bindObject(pass, i);
+      bindFaces(pass, e);
+      wgpuRenderPassEncoderDrawIndexed(pass, e.indexCount, 1, firstFace(e), 0, 0);
+    }
+  }
   if (!pick) {
-    const bool noEdges = !opt.edges || opt.rendered;
     if (opt.hiddenLine && opt.hiddenDashed && !opt.rendered)
       for (std::size_t i = 0; i < drawn_.size(); ++i)
         if (const auto& e = *drawn_[i]; e.edgeVertexCount && e.indexCount) drawWide(pass, e, i, true);
     for (std::size_t i = 0; i < drawn_.size(); ++i) {
       const auto& e = *drawn_[i];
-      if (!e.edgeVertexCount || (noEdges && e.indexCount) || !(i < lines_.size() && lines_[i].wide)) continue;
+      if (!e.edgeVertexCount || !lines_[i].edges || !lines_[i].wide) continue;
       drawWide(pass, e, i, false);
     }
     for (auto& c : capSlots_)
@@ -1259,13 +1467,10 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const Di
     if (i == drawn_.size()) break;
     const auto& e = *drawn_[i];
     if (!e.edgeVertexCount || lines_[i].edgesMany) continue;
-    if (!pick && i < lines_.size() && lines_[i].wide) continue;
-    // Surface edges can be hidden; curves are always drawn.
-    // Rendered hides surface edges, as Rhino does, but shows those of picked objects in the highlight colour.
-    if (!pick && (!opt.edges || (opt.rendered && !(i < lines_.size() && lines_[i].picked))) && e.indexCount) continue;
+    if (!pick && (lines_[i].wide || !lines_[i].edges || !lines_[i].edgeCount)) continue;
     bindObject(pass, i);
     bindEdges(pass, e);
-    wgpuRenderPassEncoderDraw(pass, e.edgeVertexCount, 1, 0, 0);
+    wgpuRenderPassEncoderDraw(pass, pick ? e.edgeVertexCount : lines_[i].edgeCount, 1, 0, 0);
   }
 }
 
@@ -1275,7 +1480,8 @@ void ViewportRenderer::drawWide(WGPURenderPassEncoder pass, const SceneCache::En
   bindObject(pass, slot);
   bindEdges(pass, e);
   wgpuRenderPassEncoderSetVertexBuffer(pass, 1, e.pool ? e.pool->lengths : e.lengths, e.pool ? std::uint64_t(e.edge0) * 4 : 0, WGPU_WHOLE_SIZE);
-  wgpuRenderPassEncoderDraw(pass, 6, e.edgeVertexCount / 2, 0, 0);
+  const std::uint32_t ends = slot < lines_.size() && !hidden ? lines_[slot].edgeCount : e.edgeVertexCount;
+  if (ends) wgpuRenderPassEncoderDraw(pass, 6, ends / 2, 0, 0);
 }
 
 void ViewportRenderer::gridLines(const Camera& cam, const DisplayOptions& opt, std::vector<float>& out) const {
@@ -1319,6 +1525,60 @@ void ViewportRenderer::gridLines(const Camera& cam, const DisplayOptions& opt, s
   }
 }
 
+// The picture on show becomes the average of all that were drawn of this still view. The sum's fourth part counts them.
+void ViewportRenderer::average(int sample) {
+  WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
+  auto pass = [&](WGPUTextureView into, bool clear, Pipe pipe, std::initializer_list<WGPUBindGroup> from) {
+    WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    ca.view = into, ca.loadOp = clear ? WGPULoadOp_Clear : WGPULoadOp_Load, ca.storeOp = WGPUStoreOp_Store;
+    ca.clearValue = {0, 0, 0, 0};
+    WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    rp.colorAttachmentCount = 1, rp.colorAttachments = &ca;
+    WGPURenderPassEncoder p = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+    wgpuRenderPassEncoderSetViewport(p, 0, 0, float(dw_), float(dh_), 0, 1);
+    wgpuRenderPassEncoderSetScissorRect(p, 0, 0, dw_, dh_);
+    wgpuRenderPassEncoderSetPipeline(p, pipes_->get(pipe, 1));
+    for (WGPUBindGroup g : from) {
+      wgpuRenderPassEncoderSetBindGroup(p, 0, g, 0, nullptr);
+      wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+    }
+    wgpuRenderPassEncoderEnd(p);
+    wgpuRenderPassEncoderRelease(p);
+  };
+  if (sample == 1) pass(sumView_, true, Pipe::Add, {firstGroup_, sampleGroup_});
+  else pass(sumView_, false, Pipe::Add, {sampleGroup_});
+  pass(resolveView_, true, Pipe::Mean, {sumGroup_});
+  gpu_.submit(enc);
+}
+
+void ViewportRenderer::releaseAverage() {
+  for (WGPUBindGroup* g : {&firstGroup_, &sampleGroup_, &sumGroup_}) releaseIf(*g, wgpuBindGroupRelease);
+  for (WGPUTextureView* v : {&sampleView_, &sumView_}) releaseIf(*v, wgpuTextureViewRelease);
+  for (WGPUTexture* t : {&sampleTex_, &sumTex_}) releaseIf(*t, wgpuTextureRelease);
+}
+
+void ViewportRenderer::averageTargets() {
+  if (sampleTex_) return;
+  auto tex = [&](WGPUTextureFormat f, const char* label) {
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.size = {tw_, th_, 1};
+    td.format = f;
+    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+    td.label = sv(label);
+    return wgpuDeviceCreateTexture(gpu_.device(), &td);
+  };
+  auto group = [&](WGPUTextureView v) {
+    WGPUBindGroupEntry be = WGPU_BIND_GROUP_ENTRY_INIT;
+    be.binding = 0, be.textureView = v;
+    WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bd.layout = pipes_->pictureLayout(), bd.entryCount = 1, bd.entries = &be;
+    return wgpuDeviceCreateBindGroup(gpu_.device(), &bd);
+  };
+  sampleTex_ = tex(kColorFormat, "one of many pictures"), sumTex_ = tex(kSumFormat, "their sum");
+  sampleView_ = wgpuTextureCreateView(sampleTex_, nullptr), sumView_ = wgpuTextureCreateView(sumTex_, nullptr);
+  firstGroup_ = group(resolveView_), sampleGroup_ = group(sampleView_), sumGroup_ = group(sumView_);
+}
+
 bool ViewportRenderer::render(const Document& doc, const Camera& cam, const DisplayOptions& wanted,
                               const std::vector<OverlayLine>& overlay) {
   if (!w_ || !h_) resize(640, 480);
@@ -1340,21 +1600,50 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     realReady_ = materialsReady(msaa_);
     if (opt.rendered && !realReady_) opt.rendered = false, opt.shaded = true;
   }
-  auto timed = std::make_optional<trace::Timer>("  render: new shapes");
-  cache_.sync(doc);
+  // How often a still picture is drawn again is no part of what it shows.
+  const int kept = std::exchange(opt.refine, 0);
+  {
+    trace::Timer timed("  render: new shapes");
+    cache_.sync(doc);
+  }
   cache_.materials().tick();
   // Nothing to be seen has changed: the last picture is still right.
   {
-    Seen now{&doc, doc.changeCounter(), cache_.materials().generation(), w_, h_, realReady_, cam, opt, overlay};
-    if (seen_ && *seen_ == now) return false;
+    const bool fine = opt.fine && realReady_ && needsReal();
+    Seen now{&doc, doc.changeCounter(), cache_.materials().generation(), fine ? cache_.fineGeneration() : 0, w_, h_, realReady_, cam, opt, overlay};
+    if (seen_ && *seen_ == now) {
+      // It stands still: one more picture for the average, once everything in it is there.
+      const bool waiting = (fine && cache_.refining()) || cache_.materials().busy();
+      const bool more = !waiting && samples_ < kept && opt.rendered && !opt.transparent && opt.sharpness >= 1;
+      if (more) averageTargets(), drawPicture(doc, cam, opt, overlay, ++samples_), average(samples_);
+      moreToCome_ = waiting || (more && samples_ < kept);
+      return more;
+    }
     seen_ = std::move(now);
+    samples_ = 0;
+    moreToCome_ = (fine && cache_.refining()) || (kept > 0 && opt.rendered && !opt.transparent && opt.sharpness >= 1);
   }
+  drawPicture(doc, cam, opt, overlay, 0);
+  if (opt.fine && cache_.refining()) moreToCome_ = true;   // the picture itself asked for finer meshes
+  return true;
+}
+
+namespace {
+// Places spread evenly over a pixel, or a disc, however many are used (Halton's sequence).
+double spread(int i, int base) {
+  double f = 1, r = 0;
+  for (; i > 0; i /= base) f /= base, r += f * (i % base);
+  return r;
+}
+}  // namespace
+
+bool ViewportRenderer::drawPicture(const Document& doc, const Camera& cam, const DisplayOptions& opt, const std::vector<OverlayLine>& overlay, int sample) {
   cache_.materials().drawing();
   lastShowHidden_ = opt.showHidden;
   dw_ = std::max(1u, std::uint32_t(std::lround(w_ * std::clamp(opt.sharpness, 0.1f, 1.f))));
   dh_ = std::max(1u, std::uint32_t(std::lround(h_ * std::clamp(opt.sharpness, 0.1f, 1.f))));
 
-  timed.emplace("  render: extents and light");
+  auto timed = std::make_optional<trace::Timer>("  render: extents and light");
   // Ground plane and sun shadows for Rendered views.
   BBox scene = opt.rendered ? lighting::litBox(doc) : doc.boundingBox();
   const lighting::Ground ground = opt.rendered ? lighting::ground(doc) : lighting::Ground{};
@@ -1384,15 +1673,26 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   placeAnchor(cam);
   FrameUniform fu{};
   auto vp = cam.viewProjection(wholeAspect(cam, w_, h_));
+  if (sample) {   // moved by a part of a pixel
+    const double dx = (spread(sample, 2) - 0.5) * 2 / dw_, dy = (spread(sample, 3) - 0.5) * 2 / dh_;
+    for (std::size_t c = 0; c < 4; ++c) vp[c * 4] += float(dx * vp[c * 4 + 3]), vp[c * 4 + 1] += float(dy * vp[c * 4 + 3]);
+  }
   const lighting::Sun sun = opt.rendered ? opt.sun ? *opt.sun : lighting::sun(doc) : lighting::Sun{};
   const Vec3 sunDir = lighting::towards(sun), sunLight = lighting::sunColor(sun);
+  // Shadows fall from a sun with some width: each picture of a still view sees them from another place on it.
+  Vec3 shadowDir = sunDir;
+  if (sample) {
+    const Vec3 a = (std::abs(sunDir.z) > 0.9 ? Vec3{1, 0, 0} : Vec3{0, 0, 1}).cross(sunDir).normalized(), b = sunDir.cross(a);
+    const double r = 0.012 * std::sqrt(spread(sample, 5)), t = 6.28318530718 * spread(sample, 7);
+    shadowDir = (sunDir + a * (r * std::cos(t)) + b * (r * std::sin(t))).normalized();
+  }
   const bool shadows = opt.rendered && opt.shadows && scene.valid() && sunLight.x > 0;
   if (shadows) {
     shadowMap();
     // Orthographic view from the sun over the model (target-relative coordinates).
     Vec3 c = scene.center() - anchor_;
     double R = std::max(scene.diagonal() * 0.6, 1.0);
-    Vec3 f = sunDir * -1.0;
+    Vec3 f = shadowDir * -1.0;
     Vec3 rgt = (std::abs(f.z) > 0.9999 ? Vec3{1, 0, 0} : f.cross(Vec3{0, 0, 1})).normalized();
     Vec3 up = rgt.cross(f);
     auto set = [&](int row, const Vec3& a, double scale, double add) {
@@ -1432,7 +1732,25 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   fu.analysisA[0] = opt.analysisDir[0], fu.analysisA[1] = opt.analysisDir[1], fu.analysisA[2] = opt.analysisDir[2];
   fu.analysisA[3] = opt.zebraStripes;
   fu.analysisB[0] = opt.draftLow, fu.analysisB[1] = opt.draftHigh;
-  fu.clipInfo[1] = opt.isocurves ? 0.f : 1.f;   // lines with edge number 0 are isocurves
+  fu.clipInfo[1] = opt.isocurves ? 0.f : 1.f;   // isocurves are hidden
+  {
+    // Below 0: in the colour that the object's edges have.
+    const EdgeLook& k = opt.look;
+    auto line = [&](LineKind kind, bool shown, const Color* c, float width) {
+      float* out = fu.lines[int(kind)];
+      if (c) setColor(out, *c);
+      else out[0] = -1;
+      out[3] = shown ? width : 0.f;
+    };
+    line(LineKind::Sharp, true, nullptr, opt.edgeWidth), line(LineKind::Smooth, k.smooth, nullptr, opt.edgeWidth);
+    line(LineKind::Seam, k.seams, nullptr, opt.edgeWidth), line(LineKind::Wire, k.wires, nullptr, opt.edgeWidth);
+    const bool own = k.naked == 1;
+    line(LineKind::Naked, k.naked != 2, own ? &k.nakedColor : nullptr, own ? k.nakedWidth : opt.edgeWidth);
+    line(LineKind::NonManifold, k.naked != 2, own ? &k.manyColor : nullptr, own ? k.nakedWidth : opt.edgeWidth);
+    line(LineKind::Curve, true, nullptr, opt.edgeWidth), line(LineKind::Isocurve, opt.isocurves, nullptr, opt.edgeWidth);
+    setColor(fu.outline, k.outlineColor);
+    fu.outline[3] = k.outline ? k.outlineWidth : 0.f;
+  }
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
 
   timed.emplace("  render: objects");
@@ -1472,7 +1790,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   timed.emplace("  render: orders to the graphics");
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
   // The sun sees the same as last time when only the camera turned.
-  const ShadowOf shadowNow{&doc, doc.changeCounter(), cache_.materials().generation(), sunDir, anchor_, opt.view};
+  const ShadowOf shadowNow{&doc, doc.changeCounter(), cache_.materials().generation(), opt.fine ? cache_.fineGeneration() : 0, shadowDir, anchor_, opt.view};
   if (shadows && !(shadowOf_ && *shadowOf_ == shadowNow)) {
     shadowOf_ = shadowNow;
     WGPURenderPassDepthStencilAttachment sd = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
@@ -1501,8 +1819,9 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     wgpuRenderPassEncoderRelease(sp);
   }
   WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-  ca.view = msaa_ > 1 ? drawing_->colorView : resolveView_;
-  ca.resolveTarget = msaa_ > 1 ? resolveView_ : nullptr;
+  const WGPUTextureView into = sample ? sampleView_ : resolveView_;
+  ca.view = msaa_ > 1 ? drawing_->colorView : into;
+  ca.resolveTarget = msaa_ > 1 ? into : nullptr;
   ca.loadOp = WGPULoadOp_Clear;
   ca.storeOp = msaa_ > 1 ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
   ca.clearValue = {opt.background[0], opt.background[1], opt.background[2], opt.background[3]};

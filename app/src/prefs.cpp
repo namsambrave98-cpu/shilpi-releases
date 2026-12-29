@@ -96,6 +96,9 @@ std::vector<PrefField> build() {
     put("bottomright", "Bottom right", MODE(bottomRight));
     in("Visibility");
     put("edges", "Surface edges", MODE(edges));
+    put("smoothedges", "Smooth edges", MODE(smoothEdges)).help = "Edges where two faces run on into each other.";
+    put("seams", "Seams", MODE(seams)).help = "The edge where a closed face, such as a cylinder's, meets itself.";
+    put("meshwires", "Mesh wires", MODE(meshWires)).help = "The edges inside a mesh. Its sharp and open edges show with the surface edges.";
     put("isocurves", "Isocurves", MODE(isocurves));
     put("curves", "Curves", MODE(curves));
     put("points", "Points", MODE(points));
@@ -114,6 +117,27 @@ std::vector<PrefField> build() {
     auto& ec = put("edgecolour", "Edge colour", MODE(edgeColour));
     ec.choices = {"One colour", "The object's colour"}, ec.hi = 1;
     put("edgesingle", "The one colour", MODE(edgeSingle));
+    in("Naked edges");
+    auto& nk = put("naked", "Open edges", MODE(naked));
+    nk.choices = {"As the other edges", "Their own colour", "Hidden"}, nk.hi = 2;
+    nk.help = "Edges that belong to one face only: the rim of a surface, or a gap in what should be closed. Edges with more than two faces show in orange.";
+    put("nakedcolour", "Naked edge colour", MODE(nakedColour));
+    auto& nw = put("nakedwidth", "Naked edge width (pixels)", MODE(nakedWidth));
+    nw.lo = 1, nw.hi = 12;
+    if (m != 0) {
+      in("Outline");
+      put("outline", "Outline forms", MODE(outline)).help = "A line where a round form turns away from the eye, which has no edge of its own.";
+      put("outlinecolour", "Outline colour", MODE(outlineColour));
+      auto& ow = put("outlinewidth", "Outline width (pixels)", MODE(outlineWidth));
+      ow.lo = 1, ow.hi = 12;
+    }
+    if (m == 2) {
+      in("Smoothness");
+      auto& sm = put("smoothness", "Round forms", MODE(smoothness));
+      sm.choices = {"As in Shaded", "Smooth", "Very smooth"}, sm.hi = 2;
+      sm.help = "Smooth makes finer meshes while you work, finer the closer you look. Very smooth takes more memory.";
+      put("still", "Even out a view that stands still", MODE(still)).help = "Lines, highlights and the edges of shadows lose their steps a moment after the view stops.";
+    }
     if (m == 1 || m == 3) {
       in("Faces");
       auto& fc = put("faces", "Face colour", MODE(faces));
@@ -306,6 +330,8 @@ bool setPrefText(Prefs& p, const PrefField& f, const std::string& text) {
 void readPrefs(Prefs& p, const std::map<std::string, std::string>& values) {
   for (auto& f : prefFields())
     if (auto it = values.find(f.key); it != values.end()) setPrefText(p, f, it->second);
+  // Written before Rendered showed edges: its isocurves were on and did nothing then.
+  if (!values.count("mode.Rendered.meshwires")) p.mode[2].isocurves = false;
 }
 
 void writePrefs(const Prefs& p, std::map<std::string, std::string>& values) {

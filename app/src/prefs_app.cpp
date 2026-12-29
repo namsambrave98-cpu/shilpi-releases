@@ -49,6 +49,14 @@ render::DisplayOptions App::styled(const ViewPanel& v) const {
   o.wireOneColor = m == 0 && s.edgeColour == 0;
   o.edgesOwnColor = m != 0 && s.edgeColour == 1;
   if ((m == 1 || m == 3) && s.faces == 1) o.faceColor = asColor(s.faceSingle);
+  o.look.smooth = s.smoothEdges, o.look.seams = s.seams, o.look.wires = s.meshWires;
+  o.look.naked = s.naked, o.look.nakedColor = asColor(s.nakedColour), o.look.nakedWidth = float(s.nakedWidth);
+  o.look.outline = s.outline && m != 0, o.look.outlineColor = asColor(s.outlineColour), o.look.outlineWidth = float(s.outlineWidth);
+  if (m == 2) {
+    o.renderedEdges = true;
+    o.fine = s.smoothness;
+    o.refine = s.still ? 15 : 0;
+  }
   if (m == 3) o.ghostOpacity = float(s.ghost / 100);
   return o;
 }

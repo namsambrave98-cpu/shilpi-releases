@@ -111,7 +111,8 @@ void App::displayModePage(float k) {
     const std::string end = f.key.substr(f.key.rfind('.') + 1);
     if ((end == "solid" && style.background != 1) || ((end == "top" || end == "bottom") && style.background < 2) ||
         ((end == "topright" || end == "bottomright") && style.background != 3) || (end == "edgesingle" && style.edgeColour != 0) ||
-        (end == "facesingle" && style.faces != 1))
+        (end == "facesingle" && style.faces != 1) || ((end == "nakedcolour" || end == "nakedwidth") && style.naked != 1) ||
+        ((end == "outlinecolour" || end == "outlinewidth") && !style.outline))
       continue;
     if (section != f.section) section = f.section, ImGui::SeparatorText(section.c_str());
     changed |= prefWidget(f, k);

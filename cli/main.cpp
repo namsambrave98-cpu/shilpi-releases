@@ -294,6 +294,7 @@ static int run(int argc, char** argv) {
       int w = a.size() >= 6 ? std::stoi(a[4]) : 1280, h = a.size() >= 6 ? std::stoi(a[5]) : 800;
       render::DisplayOptions look;
       look.rendered = a.size() >= 7 && a[6] == "Rendered";
+      if (look.rendered) look.renderedEdges = look.waitForTextures = true, look.isocurves = look.look.wires = false, look.fine = 1, look.refine = 15;   // as the program shows it
       render::snapshot(d, a[2], view, w, h, look);
       std::cout << "wrote " << a[2] << "\n";
       return 0;

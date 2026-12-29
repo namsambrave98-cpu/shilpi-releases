@@ -12,11 +12,11 @@ folder and a few names inside files still say Akriti.
 - **Viewports** (centre): Top, Front, Right and Perspective. Click a view's
   name for its menu (change view, zoom extents, maximise, shaded, x-ray).
 - **Side panels** (right): two, one above the other, with their tabs as icons
-  down the right edge. *Layers*, *Materials*, *Display* and *Views* start in the
+  down the right edge. *Layers*, *Materials*, *Scenes* and *Display* start in the
   upper one, *Properties*, *Sheets*, *Python* and *AI* in the lower one. Drag an
   icon to another place or to the other panel, drag the line between them, and
-  use + for more and the gear to move, close or put them back. The Window menu
-  shows and hides them.
+  use + for more and the gear to move, close or put them back, or to have them
+  all on the left side. The Window menu shows and hides them.
 - **Command line** (bottom): type commands and values here.
 - **Status bar**: cursor coordinates, snap toggles, units, current layer.
   *Osnap* turns every object snap on or off; the single snaps (End, Mid,
@@ -131,6 +131,31 @@ On a computer with slow graphics a view is drawn with fewer dots while it turns 
 it follows your hand, and sharp again as soon as it stands still. Views that do not change are not
 drawn again at all. The size, area and volume of an object with many faces are worked out when you
 press the button for it in Properties, so that a click on a big object never makes you wait.
+
+### Scenes
+
+A scene keeps how the model looks now under a name, as in SketchUp: where the view looks from, which objects are hidden, which layers are on, what the clipping planes cut, the display mode, the sun and the construction plane.
+
+- **Make one:** set up the view, open the *Scenes* panel and press **+**. Type a name, or keep *Scene 1*.
+- **Go to one:** click it. The view glides there, and Undo takes back what it changed in the model.
+- **Change one:** set the view up again and press the round arrow (Update).
+- **Name and order:** double-click a scene to rename it, drag it up or down, right-click for the rest.
+- **What it brings back:** below the list, untick what a scene should leave alone, such as the layers.
+- **Play:** shows them one after another; Esc stops. *From one to the next* sets how long the way takes and how long each stands. Right-click a scene to leave it out.
+
+Named views, and the scenes of a SketchUp file, are listed there too, with their camera alone until you press Update. Typed: `Scene Save|Update|Restore|Next|Previous|Play|Stop|Rename|Delete|List`. Scenes are kept in the file, a `.3dm` too, until another program saves it again.
+
+### Edges and smooth forms
+
+The *Display* panel has the edges of the display mode the view is in: their colour (one, or each object's), width, and which are shown.
+
+- **Smooth edges:** where two faces run on into each other, as along a fillet.
+- **Seams:** where a closed face, such as a cylinder's, meets itself.
+- **Naked edges:** edges of one face only, the rim of a surface or a gap in what should be closed. *Their own colour* makes gaps easy to find; edges with more than two faces are then orange.
+- **Isocurves**, **Mesh wires:** lines along surfaces, and the edges inside meshes. Rendered starts without them.
+- **Outline:** a line where a round form turns away from you.
+
+Rendered draws round forms from finer meshes than Shaded, made while you work, so a form may get smoother a moment after it appears. *Smoothness* has *Very smooth* for close looks and *As in Shaded* for the lightest drawing. A Rendered view that stands still is evened out over the next few pictures.
 
 ### More views
 

@@ -23,6 +23,7 @@
 #include <akriti/onefile.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/subd.hpp>
+#include <akriti/scenes.hpp>
 #include <akriti/render/viewport.hpp>
 
 #include <TopoDS_Edge.hxx>
@@ -165,6 +166,7 @@ class LayersPanel;
 class ReversePanel;
 class MaterialsPanel;
 struct RenderTools;  // render_tools.hpp
+struct ScenesState;  // scenes_panel.hpp
 struct SculptState;  // sculpt_state.hpp
 class ScreenPicture;
 struct PushPullState;  // pushpull_ui.hpp
@@ -326,7 +328,9 @@ class App {
   void drawAxisIcon(const ViewPanel& v, ImDrawList* dl, ImVec2 corner) const;
   void snapBar(const ImVec2& pos, const ImVec2& size);
   void displayPanel();
-  void viewsPanel();
+  void edgeControls(ModeStyle& style);
+  void scenesPanel();                        // scenes_panel.cpp
+  void scenesMenu();
   void applyTheme(bool light);
   void changeTheme(bool light);
   void baseTheme(bool light);
@@ -337,7 +341,7 @@ class App {
   std::optional<bool> themeDue_;
   bool menuCommand(const char* label, const char* command, bool on = false, bool enabled = true);
   std::string shortcutFor(const std::string& command);
-  void sidePanel(const ImVec2& pos, const ImVec2& size);
+  void sidePanel(const ImVec2& at, const ImVec2& size);
   struct PanelStack { std::vector<std::string> panels; int open = 0; };
   static std::vector<PanelStack> usualStacks();
   std::vector<PanelStack> stacks_ = usualStacks();    // always two; one may be empty
@@ -839,6 +843,8 @@ class App {
   std::vector<render::OverlayLine> directionOverlay(const ViewPanel& v);  // ShowDir, ShowEnds
   std::set<ObjectId> showDir_, showEnds_;
   bool leftBar_ = true, rightBar_ = true;
+  bool panelsLeft_ = false;                  // the panels stand on the left, beside the tools
+  double refiningAt_ = -10;                  // when a view on screen last became smoother
   bool snapBar_ = true;                               // Osnap and selection filter strip
   bool snapBarFilter_ = false;                        // it shows the filter instead of the snaps
   bool lightTheme_ = true;
@@ -917,6 +923,17 @@ class App {
     std::string title, saveTo;
   };
   std::unique_ptr<RenderTools> render_;
+  // scenes_panel.cpp
+  std::unique_ptr<ScenesState> scenes_;
+  scenes::Look sceneLook(const ViewPanel& v) const;
+  void sceneTake(const ViewPanel& v, scenes::Scene& s);
+  std::string scenePicture(const render::Camera& cam, render::DisplayOptions o);
+  int sceneView(bool perspective) const;
+  bool sceneSave(const std::string& name);
+  bool sceneGo(const std::string& name, bool quiet = false);
+  void sceneFrame();
+  bool sceneCommand(const std::string& line);        // Scene, Scenes
+  WGPUTextureView sceneShown(const scenes::Scene& s);
   void startPicture(ViewPanel& v, const PictureAsk& ask);
   std::vector<std::uint8_t> renderedPicture() const;
   void showFrame(int index);

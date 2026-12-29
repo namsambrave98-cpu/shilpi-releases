@@ -95,6 +95,7 @@ const std::vector<Tab>& tabs(bool bim) {
       {"View", "Set View",
        {"Move the view: *Zoom Extents~Zoom All, *Zoom Selected, *Zoom Window~Zoom Target, Pan, RotateView, UndoView~RedoView",
         "Set view: *SetView Top, *SetView Front, *SetView Right~SetView Perspective, SetView Bottom, SetView Back, SetView Left, SetView Perspective, Isometric, Plan, Parallel~Perspective, ZoomLens, Camera, NamedView, MoveTargetToObjects",
+        "Scenes: *Scenes, *Scene Save, Scene Previous, Scene Next, Scene Play",
         "Display: *SetDisplayMode Wireframe, *SetDisplayMode Shaded, *SetDisplayMode Rendered, SetDisplayMode Ghosted, SetDisplayMode XRay, Grid, Crosshair, ShowDir~ShowDirOff, ShowEnds~ShowEndsOff, ShowEdges~ShowEdgesOff, Fullscreen, ViewCaptureToFile",
         "Work plane: *CPlaneOrigin~CPlane View, CPlaneElevation, CPlaneObject, CPlane3Pt, CPlane View, CPlane, CopyCPlaneToAll, SnapSize~Snap",
         "Viewports: *4View~3View, MaxViewport, SplitViewportVertical~SplitViewportHorizontal, NewViewport~NewFloatingViewport, CloseViewport, NextViewport~PrevViewport, LockViewport, SynchronizeViews",
