@@ -574,8 +574,14 @@ bool App::moveObjects(const std::vector<ObjectId>& ids, const Vec3& delta, bool 
 void App::nudge(double right, double up, double out) {
   const Plane cp = views_[activeView_].cam.cplane();
   ImGuiIO& io = ImGui::GetIO();
-  double step = nudgeStep_[io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0] / unitToMm(doc_.state().units);
-  if (!cpSel_.empty() && prefs_.nudgeAlong >= 3) return moveControlPointsAlong(right, up, out, step);
+  // Steps are in the file's own units: 1 is a millimetre in a millimetre file and an inch in an inch one.
+  const double step = nudgeStep_[io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0];
+  auto said = [&] {
+    char text[64];
+    std::snprintf(text, sizeof text, "Nudged %g %s", step, unitName(doc_.state().units));
+    print(text);
+  };
+  if (!cpSel_.empty() && prefs_.nudgeAlong >= 3) return moveControlPointsAlong(right, up, out, step), said();
   Vec3 x = cp.xAxis, y = cp.yAxis, z = cp.normal();
   if (prefs_.nudgeAlong == 1) x = {1, 0, 0}, y = {0, 1, 0}, z = {0, 0, 1};
   if (prefs_.nudgeAlong == 2) {
@@ -583,15 +589,16 @@ void App::nudge(double right, double up, double out) {
     x = cam.right(), y = cam.up(), z = cam.forward() * -1.0;
   }
   Vec3 d = (x * right + y * up + z * out) * step;
-  if (!cpSel_.empty()) return moveControlPointsBy(d, false);
+  if (!cpSel_.empty()) return moveControlPointsBy(d, false), said();
   if (gumballOnParts()) {
     gp_Trsf t;
     t.SetTranslation(gp_Vec(d.x, d.y, d.z));
     changeParts("Nudge", [&](const Vec3& p) { return p + d; }, t);
-    return;
+    return said();
   }
   if (doc_.selection().empty()) return;
   moveObjects({doc_.selection().begin(), doc_.selection().end()}, d, false, false);
+  said();
 }
 
 // ---- parts of objects ---------------------------------------------------------------------------

@@ -352,8 +352,8 @@ void registerHoleCommands(CommandRegistry& r) {
     return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface || (o.id == kNoObject && o.kind() == GeomKind::Curve);
   });
   holed.acceptEdges = true;
-  holed.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
-  add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects", "Surfaces", Persona::Model,
+  holed.options = {OptionSpec::toggle("KeepTrimObjects", false, false), OptionSpec::number("MaximumEdgeLength", "0", false)};
+  add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects, MaximumEdgeLength (0: any)", "Surfaces", Persona::Model,
           {holed},
           [](CommandContext& c) {
             const bool keep = c.a().opt("KeepTrimObjects") == "Yes";
@@ -362,6 +362,22 @@ void registerHoleCommands(CommandRegistry& r) {
             for (auto id : c.objects(0))
               if (isSubRef(id)) picked[refObject(id)].push_back(shapeOfRef(c.doc(), id));
               else whole.insert(id), picked[id];
+            // With a longest length, a whole surface means "every hole that small": picked one by one.
+            if (const double most = c.a().num("MaximumEdgeLength", 0); most > 0) {
+              int small = 0;
+              for (auto id : whole) {
+                for (TopExp_Explorer f(c.doc().get(id)->shape, TopAbs_FACE); f.More(); f.Next()) {
+                  const TopoDS_Face face = TopoDS::Face(f.Current());
+                  const TopoDS_Wire outer = BRepTools::OuterWire(face);
+                  for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
+                    if (!w.Current().IsSame(outer) && geom::length(w.Current()) <= most)
+                      if (TopExp_Explorer k(w.Current(), TopAbs_EDGE); k.More()) picked[id].push_back(k.Current()), ++small;
+                }
+                if (picked[id].empty()) picked.erase(id);
+              }
+              whole.clear();
+              if (picked.empty() && !small) throw GeometryError("no hole is that small; nothing was changed");
+            }
             for (auto& [id, edges] : picked) {
               const TopoDS_Shape s = c.doc().get(id)->shape;
               std::vector<TopoDS_Shape> loops;
