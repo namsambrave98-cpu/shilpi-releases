@@ -1273,7 +1273,8 @@ void registerCurveCommands(CommandRegistry& r) {
     d.name = name, d.group = "Transform", d.help = help;
     d.inputs = {obj1(surface ? "Surface" : "Curve"), pt("Point to move"), pt("Point to move to")};
     d.next = [surface](const Answers& a) -> Next {
-      const std::vector<Opt> o{Opt::number("Distance", "20"), Opt::toggle("FixEnds", true), Opt::toggle("Copy", false)};
+      std::vector<Opt> o{Opt::number("Distance", "20"), Opt::toggle("FixEnds", true), Opt::toggle("Copy", false)};
+      if (surface) o.push_back(Opt::list("Direction", {"Any", "Normal", "Vertical"}, "Any"));
       if (!a.has("obj")) return keyed(obj1(surface ? "Surface to edit" : "Curve to edit", [surface](const Object& x) { return surface ? faceOne(x) || x.kind() == GeomKind::Mesh : isCrv(x); }), "obj");
       if (!a.has("from")) {
         auto s = keyed(pt("Point on it to move"), "from", o);
@@ -1285,7 +1286,13 @@ void registerCurveCommands(CommandRegistry& r) {
     };
     auto make = [surface](const Answers& a) {
       auto o = a.doc.get(a.object("obj"));
-      const Vec3 from = geom::closestPoint(o->shape, a.point("from")), by = a.point("to") - from;
+      const Vec3 from = geom::closestPoint(o->shape, a.point("from"));
+      Vec3 by = a.point("to") - from;
+      if (surface && a.opt("Direction") != "Any" && !a.opt("Direction").empty()) {
+        if (a.opt("Direction") == "Normal" && mesh::of(o->shape)) throw GeometryError("Direction=Normal is for surfaces");
+        const Vec3 n = a.opt("Direction") == "Normal" ? srf::frameAt(o->shape, from).normal : a.cplane.normal();
+        by = n * by.dot(n);
+      }
       const double reach = a.num("Distance", 20);
       if (reach <= 0) throw GeometryError("the distance has to be more than zero");
       auto fall = [](double t) { return t >= 1 ? 0.0 : (1 - t * t) * (1 - t * t); };

@@ -90,7 +90,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - Joined curves: HBar and FixedLengthCrvEdit still do not work piece by piece (not run) [Medium] - core/src/shaping_commands.cpp
-- Offset: InCPlane, SubCrv and surface edges as input are missing [Medium] - core/src/primitive_commands.cpp
+- Offset: SubCrv and surface edges work; InCPlane is missing [Low] - core/src/primitive_commands.cpp
 - OffsetMultiple: several curves, Corner and a preview now; no side click [Low] - core/src/cleanup_commands.cpp
 - Chamfer and Connect: ExtendOtherCurvesBy and a preview are missing [Medium] - core/src/curve_commands.cpp
 - Join: one-by-one picking with Undo, JoinDisjointMeshes=No and joining a surface edge with a curve are missing [Medium] - core/src/nurbs_edit_commands.cpp
@@ -185,7 +185,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MoveUVN: typed distances and tangent directions only; no panel, Scale, symmetry or smoothing [Medium] - core/src/nurbs_edit_commands.cpp
 - Smooth: World or CPlane axes work; Object axes, free borders and picked points are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge does not take surface edges [Medium] - core/src/nurbs_edit_commands.cpp
-- SoftEditSrf: separate U and V distance, FixEdges and a direction limit are missing [Medium] - core/src/curve_commands.cpp
+- SoftEditSrf: Direction (Normal, Vertical) works and FixEnds holds the edges; separate U and V distance is missing [Medium] - core/src/curve_commands.cpp
 - JoinEdge asks for objects and a gap instead of two edges, and closes every gap up to that size [Medium] - core/src/nurbs_edit_commands.cpp
 - EMap: one built-in sky; choice of picture and blending are missing [Medium] - render/src/shaders.hpp
 - EdgeContinuity: a typed report; hair lines, colours, labels at the worst place and live update are missing [Medium] - core/src/nurbs_edit_commands.cpp
