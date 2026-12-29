@@ -323,6 +323,7 @@ void registerModellingCommands(CommandRegistry& r) {
       return std::nullopt;
     };
     d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(spiralOf(c)); };
+    d.previewFillsRest = true;
     add(r, std::move(d));
   }
   {

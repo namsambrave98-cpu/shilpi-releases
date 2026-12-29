@@ -1155,7 +1155,15 @@ std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<I
         else if (in.kind == InputKind::Choice) values[i] = usual(in);
       }
     }
-    else keys.push_back(step_ ? step_->key : ""), values.push_back(*next);
+    else {
+      keys.push_back(step_ ? step_->key : ""), values.push_back(*next);
+      for (int guard = 0; def_->previewFillsRest && guard < 8; ++guard) {
+        const auto s = def_->next(Answers(doc_, workPlane(), keys, values, options_, startCPlane_, view));
+        double d;
+        if (!s || s->kind != InputKind::Number || !parseDouble(usual(*s), d)) break;
+        keys.push_back(s->key), values.push_back(d);
+      }
+    }
   }
   CommandContext ctx(doc_, workPlane(), std::move(values), {});
   ctx.setFlow(std::move(keys), options_, startCPlane_, view);
