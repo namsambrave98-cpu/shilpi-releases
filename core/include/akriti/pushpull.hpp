@@ -51,8 +51,17 @@ Drawn offsetFace(Document& doc, ObjectId faceRef, double distance);
 // Erases an edge reference, a whole line, or a whole object. An edge between two faces in
 // one plane joins them; any other edge takes its faces with it and leaves their other edges.
 void erase(Document& doc, ObjectId ref);
+// Takes the referred faces out of their shapes and leaves the rest. A shape left with no face
+// keeps its edges as lines, unless one of those edges is in `refs` too.
+void removeFaces(Document& doc, const std::vector<ObjectId>& refs);
+// Copies the referred faces, moved by `by`, as shapes of their own; with no face among them, the
+// referred edges as lines. Returns what was made.
+std::vector<ObjectId> copyParts(Document& doc, const std::vector<ObjectId>& refs, const Vec3& by);
 
 // Follow Me: the face swept along a line. The face's own surface goes when it stood alone.
 ObjectId followMe(Document& doc, ObjectId faceRef, ObjectId path);
+// Follow Me round a face: the profile is swept along the other face's border, mitred at the corners.
+// Where both belong to one solid, a profile inside it is carved out and one outside it is added.
+ObjectId followMeRound(Document& doc, ObjectId profileFace, ObjectId pathFace);
 
 }  // namespace ak::pp

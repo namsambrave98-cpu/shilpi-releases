@@ -55,6 +55,13 @@ struct PushPullState {
   ObjectId hoverPart = kNoObject;    // Move: the one a click would take
 
   std::vector<ObjectId> ids;         // Move, Rotate, Scale
+  // Scale: the grip being dragged on the selection's box; for each of x, y, z which side it is on
+  // (-1, 0 or 1). `flat` marks the axes the box has no size along.
+  bool stretching = false;
+  int grip[3] = {0, 0, 0};
+  bool flat[3] = {false, false, false};
+  Vec3 boxMin, boxMax;
+  Vec3 factors{1, 1, 1};
   ObjectId path = kNoObject;         // Follow Me
   std::vector<std::vector<Vec3>> ghost;  // the lines of what is being moved
 

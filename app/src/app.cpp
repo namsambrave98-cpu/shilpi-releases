@@ -451,7 +451,7 @@ bool App::commandWantsObjects() const {
 
 void App::startCommand(const std::string& given) {
   // Delete with parts of a mesh picked takes the faces there, not the whole object.
-  if (given == "Delete" && session_.status() != CommandSession::Status::Collecting && deleteSoftParts()) return;
+  if (given == "Delete" && session_.status() != CommandSession::Status::Collecting && (ppDeleteParts() || deleteSoftParts())) return;
   bool faces = given == "Delete" && doc_.selection().empty() && !subSel_.empty();
   if (faces) {
     std::vector<ObjectId> refs;

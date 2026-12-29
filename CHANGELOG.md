@@ -19,6 +19,9 @@
 - Pull goes onto meshes. OffsetCrvOnSrf has Flip. EndBulge takes factors outside 0 to 1.
 - MeshSplit and MeshTrim can cut with curves. SetAnnotationStyle can copy another style (CopyFrom) and scale all sizes (ScaleSizes).
 - Paraboloid has MarkFocus. New materials: more metals and a few cut stones.
+- Push Pull mode: Scale has grips that stretch one side or two; Follow Me runs a shape round a face; a double-click
+  takes a face with its edges and a third click all that is joined; Delete and Move (with Ctrl, a copy) work on what
+  was picked; Shift and Ctrl with the Eraser hide and soften edges (`UnhideEdges` brings them back).
 - Push Pull mode, closer to SketchUp: Ctrl works when held through the click; Move stretches a face, edge or corner;
   Offset repeats on double-click; Rotate makes arrays; Ctrl draws rectangles and scales from the middle; the arrow
   keys no longer turn the view while they lock a direction.
