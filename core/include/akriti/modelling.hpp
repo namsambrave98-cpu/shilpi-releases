@@ -26,6 +26,8 @@ TopoDS_Shape spiral(const Vec3& a, const Vec3& b, double r1, double r2, double t
                     const Vec3& startDir, bool clockwise = false);
 // Hanging chain between two points; sag is the depth of the lowest point below the lower end.
 TopoDS_Shape catenary(const Vec3& a, const Vec3& b, double sag, const Vec3& up);
+double catenarySagForLength(const Vec3& a, const Vec3& b, double length, const Vec3& up);
+double catenarySagThrough(const Vec3& a, const Vec3& b, const Vec3& through, const Vec3& up);
 // Parabola by its vertex and focus, running out to the side of `end`.
 TopoDS_Shape parabola(const Vec3& vertex, const Vec3& focus, const Vec3& end, const Vec3& fallbackNormal);
 // One branch of a hyperbola by centre, vertex and a point it passes through.

@@ -440,3 +440,19 @@ TEST_CASE("DraftCurve finds where a ball turns through an angle") {
   const BBox b = geom::boundingBox(d.get(made[0])->shape);
   CHECK(b.center().z == doctest::Approx(5).epsilon(0.02));   // 10 * sin 30
 }
+
+TEST_CASE("Rectangle from the middle of an edge, a chain by its length, and a hyperbola's asymptotes") {
+  Document d;
+  const auto r = CommandSession::runLine(d, "Rectangle EdgeMidpoint 0,0 5,0 4").at(0);
+  const BBox b = geom::boundingBox(d.get(r)->shape);
+  CHECK(b.min.x == doctest::Approx(-5));
+  CHECK(b.max.x == doctest::Approx(5));
+  CHECK(b.max.y - b.min.y == doctest::Approx(4));
+  const auto c = CommandSession::runLine(d, "Catenary 0,0 100,0 Length 150").at(0);
+  CHECK(geom::length(d.get(c)->shape) == doctest::Approx(150).epsilon(1e-3));
+  const auto t = CommandSession::runLine(d, "Catenary 0,0 100,0 ThroughPoint 30,0,-20").at(0);
+  CHECK(geom::boundingBox(d.get(t)->shape).min.z < -20);
+  const auto s = CommandSession::runLine(d, "Catenary 0,0 100,0 25").at(0);
+  CHECK(geom::boundingBox(d.get(s)->shape).min.z == doctest::Approx(-25).epsilon(1e-3));
+  CHECK(CommandSession::runLine(d, "Hyperbola ShowAsymptotes=Yes 0,0 10,0 20,15").size() == 3);
+}

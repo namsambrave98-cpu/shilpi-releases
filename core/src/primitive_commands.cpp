@@ -387,7 +387,7 @@ NamedShape open(const NamedShape& solid) {
 // ---- rectangles -------------------------------------------------------------------------------
 
 std::vector<Opt> rectangleOptions(bool rounds) {
-  std::vector<Opt> o{Opt::action("3Point"), Opt::action("Vertical"), Opt::action("Center")};
+  std::vector<Opt> o{Opt::action("3Point"), Opt::action("Vertical"), Opt::action("Center"), Opt::action("EdgeMidpoint")};
   if (rounds) o.push_back(Opt::action("Rounded"));
   return o;
 }
@@ -395,8 +395,9 @@ std::vector<Opt> rectangleOptions(bool rounds) {
 Next askRectangle(const Answers& a, bool rounds) {
   const std::vector<Opt> later = rounds ? std::vector<Opt>{Opt::action("Rounded")} : std::vector<Opt>{};
   auto corner = [&]() -> Next {
-    if (a.on("3Point") || a.on("Vertical")) {
-      if (!a.has("a")) return point("Start of edge", "a", later);
+    if (a.on("3Point") || a.on("Vertical") || a.on("EdgeMidpoint")) {
+      const bool middle = a.on("EdgeMidpoint");
+      if (!a.has("a")) return point(middle ? "Middle of an edge" : "Start of edge", "a", later);
       if (!a.has("b")) return point("End of edge", "b", later);
       if (a.has("size")) return std::nullopt;
       if (a.on("Vertical")) return askRise(a, "Height", "size", a.point("b"), later);
@@ -418,9 +419,10 @@ Next askRectangle(const Answers& a, bool rounds) {
 // The four corners.
 std::vector<Vec3> rectangleOf(const Answers& a) {
   const Plane& cp = a.cplane;
-  const Vec3 p = a.point("a");
-  if (a.on("3Point") || a.on("Vertical")) {
+  Vec3 p = a.point("a");
+  if (a.on("3Point") || a.on("Vertical") || a.on("EdgeMidpoint")) {
     const Vec3 q = a.point("b");
+    if (a.on("EdgeMidpoint")) p = p * 2.0 - q;   // the first point was the middle of the edge
     Vec3 side;
     if (a.on("Vertical")) side = cp.normal() * rise(a, "size", q);
     else if (a.isNumber("size")) {
@@ -1343,14 +1345,14 @@ void registerPrimitiveCommands(CommandRegistry& r) {
             const bool from = a.on("Perpendicular") || a.on("Tangent") || a.on("Normal") || a.on("Extension");
             return std::vector<NamedShape>{from ? lineFrom(c) : lineOf(a)};
           });
-  command(r, "Rectangle", {"Rec", "Rect"}, "Rectangle: two corners, or 3Point, Vertical, Center or Rounded", "Curves", Persona::All,
+  command(r, "Rectangle", {"Rec", "Rect"}, "Rectangle: two corners, or 3Point, Vertical, Center, EdgeMidpoint or Rounded", "Curves", Persona::All,
           {pt("First corner"), pt("Other corner")}, [](const Answers& a) { return askRectangle(a, true); },
           [](CommandContext& c) { return std::vector<NamedShape>{outline(c.a())}; });
-  command(r, "Plane", {}, "Rectangular flat surface: two corners, or 3Point, Vertical or Center", "Surfaces", Persona::Model,
+  command(r, "Plane", {}, "Rectangular flat surface: two corners, or 3Point, Vertical, Center or EdgeMidpoint", "Surfaces", Persona::Model,
           {pt("First corner"), pt("Other corner")}, [](const Answers& a) { return askRectangle(a, false); }, [](CommandContext& c) {
             const Answers a = c.a();
             const std::vector<Vec3> k = rectangleOf(a);
-            if (a.on("3Point") || a.on("Vertical")) return std::vector<NamedShape>{geom::planarSurface({geom::polyline(k, true).shape})};
+            if (a.on("3Point") || a.on("Vertical") || a.on("EdgeMidpoint")) return std::vector<NamedShape>{geom::planarSurface({geom::polyline(k, true).shape})};
             const Plane& cp = c.cplane();
             const double w = (k[1] - k[0]).dot(cp.xAxis), h = (k[3] - k[0]).dot(cp.yAxis);
             Plane p = planeAt(cp, k[0] + cp.xAxis * std::min(0.0, w) + cp.yAxis * std::min(0.0, h));

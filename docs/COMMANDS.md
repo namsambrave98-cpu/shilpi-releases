@@ -87,7 +87,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Calc` |  | All | A calculator: 2*(3+4)^2, sqrt(2), sin(30); ans is the last answer |
 | `CalcRPN` |  | All | A calculator that takes numbers first and signs after: 3 4 + 2 * |
 | `Cap` |  | Model | Fill flat openings to make a closed solid |
-| `Catenary` |  | All | Hanging chain between two points, by how far it sags |
+| `Catenary` |  | All | Hanging chain between two points, by how far it sags, its Length, or a point it goes ThroughPoint |
 | `Centermark` | CentreMark | All | Mark the centre of circles and arcs |
 | `Chamfer` |  | All | Bevel the corner between two curves |
 | `ChamferEdge` |  | Model | Bevel edges of solids: the ones you pick, or all of them |
@@ -543,7 +543,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `PlanarMesh` |  | All | Fill flat closed curves with a mesh; curves inside others become holes |
 | `PlanarSrf` | PSrf | Model | Flat surface from flat curves that close, each by itself or several end to end; inner curves become holes |
 | `PlanarUnion` |  | All | Outline of closed flat curves merged together |
-| `Plane` |  | Model | Rectangular flat surface: two corners, or 3Point, Vertical or Center |
+| `Plane` |  | Model | Rectangular flat surface: two corners, or 3Point, Vertical, Center or EdgeMidpoint |
 | `PlaneThroughPt` |  | All | Best-fit flat surface through point objects |
 | `Point` | Pt | All | Place a point object |
 | `PointCloud` |  | All | Gather points, and the vertices of meshes, into one point cloud |
@@ -583,7 +583,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RebuildMesh` |  | All | Strip meshes down to vertices and faces: no colours, texture coordinates or stored shading |
 | `RebuildMeshNormals` |  | All | Work the shading of meshes out again from their faces |
 | `RebuildUV` |  | All | Rebuild a surface with its own point count in each direction; DeleteInput=No keeps the old one |
-| `Rectangle` | Rec, Rect | All | Rectangle: two corners, or 3Point, Vertical, Center or Rounded |
+| `Rectangle` | Rec, Rect | All | Rectangle: two corners, or 3Point, Vertical, Center, EdgeMidpoint or Rounded |
 | `RectangularLight` |  | Model | A panel that shines, such as a window or a softbox |
 | `Redo` |  | All | Redo the last undone change |
 | `RedoMultiple` |  | All | Redo several undone changes at once |
