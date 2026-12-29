@@ -23,7 +23,7 @@ TopoDS_Shape helix(const Vec3& a, const Vec3& b, double radius, double turns, bo
 // Spiral from radius r1 to r2 along the axis a→b. When a and b coincide the
 // spiral is flat, on the plane through a with the given normal.
 TopoDS_Shape spiral(const Vec3& a, const Vec3& b, double r1, double r2, double turns, const Vec3& normal,
-                    const Vec3& startDir);
+                    const Vec3& startDir, bool clockwise = false);
 // Hanging chain between two points; sag is the depth of the lowest point below the lower end.
 TopoDS_Shape catenary(const Vec3& a, const Vec3& b, double sag, const Vec3& up);
 // Parabola by its vertex and focus, running out to the side of `end`.
@@ -99,7 +99,8 @@ TopoDS_Shape blendEdge(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape
 // Drill a round hole into the face nearest `pointOnSurface`, straight in along its
 // normal; `depth` <= 0 goes right through.
 TopoDS_Shape drillCylinder(const TopoDS_Shape& s, const Vec3& pointOnSurface, double radius, double depth,
-                           Vec3* centre = nullptr, Vec3* direction = nullptr, double pointAngle = 180);
+                           Vec3* centre = nullptr, Vec3* direction = nullptr, double pointAngle = 180,
+                           const Vec3* along = nullptr);   // along: drill this way (towards the surface) instead of square to it
 // Cut flat closed curves through a solid or polysurface along `direction`: to `depth`,
 // or right through both ways when `bothSides` (or depth <= 0).
 TopoDS_Shape cutHoleFromCurves(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& curves, const Vec3& direction,

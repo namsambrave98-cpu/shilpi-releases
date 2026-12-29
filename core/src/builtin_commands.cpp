@@ -228,6 +228,77 @@ static std::vector<TopoDS_Shape> seenAlong(const std::vector<TopoDS_Shape>& cutt
   return out;
 }
 
+namespace {
+// DeleteInput and OutputLayer for commands that make new objects from others and did not offer them: the
+// same two options, offered at the first prompt, and carried out once the command has run.
+void addOutputOptions(CommandRegistry& r) {
+  struct Wants {
+    const char* name;
+    bool remove, layer, group = false;
+  };
+  for (const Wants& w : {Wants{"Convert", false, true}, {"CurveThroughPolyline", true, true}, {"CurveThroughPt", true, true}, {"FitCrv", true, true},
+                         {"DupEdge", false, true, true}, {"DupBorder", false, true, true}, {"DupFaceBorder", false, true}, {"Intersect", false, true, true},
+                         {"IntersectTwoSets", false, true}, {"Contour", false, true, true}, {"Section", false, true, true}, {"TweenCurves", false, true},
+                         {"ExtrudeCrvToPoint", true, false}, {"ExtrudeSrfToPoint", true, false}, {"ExtractIsocurve", false, true}, {"CSec", false, true}, {"ExtractSrf", false, true}}) {
+    const CommandDef* found = r.find(w.name);
+    if (!found || found->inputs.empty() || found->inputs[0].kind != InputKind::Objects) continue;
+    CommandDef d = *found;
+    std::vector<OptionSpec> more;
+    if (w.remove) more.push_back(OptionSpec::toggle("DeleteInput", false, false));
+    if (w.layer) more.push_back(OptionSpec::list("OutputLayer", {"Current", "Input"}, "Current"));
+    if (w.group) more.push_back(OptionSpec::toggle("GroupOutput", false, false));
+    for (const auto& o : more)
+      if (std::none_of(d.inputs[0].options.begin(), d.inputs[0].options.end(), [&](const OptionSpec& x) { return x.name == o.name; })) d.inputs[0].options.push_back(o);
+    if (d.next)
+      d.next = [next = d.next, more](const Answers& a) -> std::optional<InputSpec> {
+        auto in = next(a);
+        if (in && a.doc.state().objects.size() && in->kind == InputKind::Objects)
+          for (const auto& o : more)
+            if (std::none_of(in->options.begin(), in->options.end(), [&](const OptionSpec& x) { return x.name == o.name; })) in->options.push_back(o);
+        return in;
+      };
+    d.run = [run = d.run, inputs = d.inputs](CommandContext& c) {
+      const Answers a = c.a();
+      const bool drop = a.on("DeleteInput"), keepLayer = a.opt("OutputLayer") == "Input";
+      std::vector<ObjectId> from;
+      if (drop || keepLayer)
+        for (std::size_t i = 0; i < inputs.size(); ++i)
+          if (inputs[i].kind == InputKind::Objects && c.has(i))
+            for (auto id : c.objects(i)) from.push_back(refObject(id));
+      std::optional<LayerId> layer;
+      if (keepLayer && !from.empty())
+        if (const auto o = c.doc().get(from.front())) layer = o->layer;
+      const std::size_t before = c.created.size();
+      run(c);
+      const std::set<ObjectId> made(c.created.begin() + std::ptrdiff_t(before), c.created.end());
+      if (a.on("GroupOutput") && made.size() > 1) {
+        std::set<std::string> used;
+        for (auto& [oid, o] : c.doc().state().objects) used.insert(o->groups.begin(), o->groups.end());
+        std::string g;
+        for (int i = 1; g.empty() || used.count(g); ++i) g = "Group" + std::to_string(i);
+        for (auto id : made)
+          if (const auto o = c.doc().get(id)) {
+            Object in = *o;
+            in.groups.push_back(g);
+            c.doc().replace(id, in);
+          }
+      }
+      if (layer)
+        for (auto id : made)
+          if (const auto o = c.doc().get(id)) {
+            Object moved = *o;
+            moved.layer = *layer;
+            c.doc().replace(id, moved);
+          }
+      if (drop && !made.empty())
+        for (auto id : from)
+          if (!made.count(id) && c.doc().get(id)) c.doc().remove(id);
+    };
+    r.add(std::move(d));
+  }
+}
+}  // namespace
+
 void registerBuiltinCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- curves
   add(r, {"Point", {"Pt"}, "Place a point object", "Curves", Persona::All, {pt("Location of point")},
@@ -768,14 +839,14 @@ void registerBuiltinCommands(CommandRegistry& r) {
 
   // ---------------------------------------------------------------- solid editing
   InputSpec unite = objs("Solids to union", hasFaces, 2);
-  unite.options = {OptionSpec::toggle("DeleteInput", true, false)};
+  unite.options = {OptionSpec::toggle("DeleteInput", true, false), OptionSpec::toggle("MergeCoplanarFaces", true, false)};
   add(r, {"BooleanUnion", {"Union", "BU"}, "Join solids into one (DeleteInput=No keeps the originals)", "Solid tools", Persona::Model,
           {unite},
           [](CommandContext& c) {
             std::vector<NamedShape> s;
             auto ids = c.objects(0);
             for (auto id : ids) s.push_back(named(c.doc(), id));
-            auto res = geom::booleanUnion(s);
+            auto res = geom::booleanUnion(s, c.a().opt("MergeCoplanarFaces") != "No");
             // Solids that nowhere meet come back as they were: say so and leave them apart.
             auto solids = [](const TopoDS_Shape& x) {
               int n = 0;
@@ -992,7 +1063,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             const Answers a = c.a();
             if (a.on("Line")) cutters.push_back(geom::polyline({a.point("l1"), a.point("l2")}).shape);
             else
-              for (auto id : a.objects("0")) cutters.push_back(cutterShape(*c.doc().get(id)));
+              for (auto id : a.objects("0")) cutters.push_back(isSubRef(id) ? shapeOfRef(c.doc(), id) : cutterShape(*c.doc().get(id)));
             const std::vector<Vec3> picks = a.points("1");
             const bool apparent = a.on("ApparentIntersections");
             if (c.a().opt("ExtendCuttingLines") == "Yes") {
@@ -1073,7 +1144,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
       if (!a.has("l1")) return lineOption(ask(pt("Start of the cutting line"), "l1"));
       if (!a.has("l2")) return ask(pt("End of the cutting line"), "l2");
     } else if (!a.has("0")) {
-      return lineOption(ask(objs("Cutting objects"), "0"));
+      InputSpec cutting = objs("Cutting objects");
+      cutting.acceptEdges = true;   // an edge of a surface cuts as a curve
+      return lineOption(ask(cutting, "0"));
     }
     if (!a.has("1")) return ask(part, "1");
     return std::nullopt;
@@ -1086,7 +1159,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       if (!a.has("l2")) return;
       cutters.push_back(geom::polyline({a.point("l1"), a.point("l2")}).shape);
     } else
-      for (auto id : a.objects("0")) cutters.push_back(cutterShape(*c.doc().get(id)));
+      for (auto id : a.objects("0")) cutters.push_back(isSubRef(id) ? shapeOfRef(c.doc(), id) : cutterShape(*c.doc().get(id)));
     if (cutters.empty()) return;
     const bool apparent = a.on("ApparentIntersections");
     const std::vector<Vec3> picks = a.points("1");
@@ -1333,7 +1406,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
     {
       CommandDef d;
       d.name = "ExtrudeSrf", d.group = "Surface", d.persona = Persona::All;
-      d.help = "Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput";
+      d.help = "Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput, Direction, SetBasePoint, "
+               "Solid=No for the sides alone";
       d.inputs = {srfIn("Surfaces to extrude"), num("Extrusion distance", "100")};
       d.next = [srfIn](const Answers& a) -> std::optional<InputSpec> {
         if (!a.has("obj")) {
@@ -1342,30 +1416,52 @@ void registerBuiltinCommands(CommandRegistry& r) {
           return s;
         }
         if (a.has("distance")) return std::nullopt;
-        // Shown by a drag along the normal from the middle of the surfaces, or typed.
+        auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+        if (a.on("Direction")) {
+          if (!a.has("d1")) return point("Start of the direction", "d1");
+          if (!a.has("d2")) return point("End of the direction", "d2");
+        }
+        if (a.on("SetBasePoint") && !a.has("base")) return point("Base point the distance is measured from", "base");
+        // Shown by a drag along the way from the middle of the surfaces (or the base point), or typed.
         BBox b;
         for (auto id : a.objects("obj")) b.add(geom::boundingBox(shapeOfRef(a.doc, id)));
+        const Vec3 from = a.has("base") ? a.point("base") : b.center();
+        const Vec3 way = a.has("d2") ? (a.point("d2") - a.point("d1")).normalized() : a.cplane.normal();
         InputSpec s = pt("Extrusion distance", "100");
-        s.key = "distance", s.orNumber = true, s.from = b.center();
-        s.alongLine = std::pair<Vec3, Vec3>{b.center(), a.cplane.normal()};
-        s.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false)};
+        s.key = "distance", s.orNumber = true, s.from = from;
+        s.alongLine = std::pair<Vec3, Vec3>{from, way};
+        s.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false),
+                     OptionSpec::toggle("Solid", true, false)};
+        if (!a.on("Direction")) s.options.push_back(OptionSpec::action("Direction"));
+        if (!a.on("SetBasePoint")) s.options.push_back(OptionSpec::action("SetBasePoint"));
         return s;
       };
       auto make = [fresh](CommandContext& c) {
         const Answers a = c.a();
-        const Vec3 n = c.cplane().normal();
+        Vec3 n = c.cplane().normal();
+        if (a.has("d2")) {
+          const Vec3 v = a.point("d2") - a.point("d1");
+          if (v.length() < 1e-9) throw GeometryError("the direction needs two different points");
+          n = v.normalized();
+        }
         double h = 0;
         if (a.isNumber("distance")) h = a.number("distance");
         else {
           BBox b;
           for (auto id : a.objects("obj")) b.add(geom::boundingBox(shapeOfRef(c.doc(), id)));
-          h = (a.point("distance") - b.center()).dot(n);
+          h = (a.point("distance") - (a.has("base") ? a.point("base") : b.center())).dot(n);
         }
         std::vector<NamedShape> out;
         for (auto id : a.objects("obj")) {
           TopoDS_Shape s = shapeOfRef(c.doc(), id);
           if (a.on("BothSides")) s = geom::move({s, {}}, n * -h).shape;
-          out.push_back(fresh(srf::extrudeSrf(s, n * (a.on("BothSides") ? 2 * h : h)), "extrudesrf"));
+          const Vec3 by = n * (a.on("BothSides") ? 2 * h : h);
+          if (a.opt("Solid") == "No") {   // the walls alone, standing on the border
+            const auto border = srf::dupBorder(s);
+            if (border.empty()) throw GeometryError("a closed surface has no border to stand walls on");
+            for (auto& w : border) out.push_back(fresh(geom::extrude({w, {}}, by, false).shape, "extrudesrf"));
+          } else
+            out.push_back(fresh(srf::extrudeSrf(s, by), "extrudesrf"));
         }
         return out;
       };
@@ -1895,11 +1991,16 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"Fin", {}, "A strip standing out from a surface along a curve on it", "Surfaces", Persona::All,
             {crv("Curve on the surface", 1, false), srfIn("Surface", false), num("Height", "20")},
             [fresh](CommandContext& c) { c.addResult(fresh(srf::fin(c.shapes(0)[0], c.shapes(1)[0], c.number(2)), "fin")); }});
-    add(r, {"Ribbon", {}, "A flat strip from a curve and its offset", "Surfaces", Persona::All,
-            {crv("Curve", 1, false), num("Offset distance", "20")},
-            [fresh](CommandContext& c) {
-              c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), c.number(1)), "ribbon"));
-            }});
+    {
+      InputSpec along = crv("Curve", 1, false);
+      along.options = {OptionSpec::toggle("BothSides", false, false)};
+      add(r, {"Ribbon", {}, "A flat strip from a curve and its offset (BothSides for one each way)", "Surfaces", Persona::All,
+              {along, num("Offset distance", "20")},
+              [fresh](CommandContext& c) {
+                c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), c.number(1)), "ribbon"));
+                if (c.a().on("BothSides")) c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), -c.number(1)), "ribbon"));
+              }});
+    }
     {
       InputSpec on = onPicked(pts("Points on the surface", 2));
       on.options = {OptionSpec::toggle("Closed", false, false)};
@@ -2071,9 +2172,20 @@ void registerBuiltinCommands(CommandRegistry& r) {
         c.created.push_back(id);
       }
     };
-    add(r, {"UntrimAll", {}, "Remove every trim from every face of surfaces and polysurfaces", "Surfaces", Persona::All,
-            {srfIn("Surfaces or polysurfaces")},
-            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::untrimAll, "untrim"); }});
+    {
+      InputSpec in = srfIn("Surfaces or polysurfaces");
+      in.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
+      add(r, {"UntrimAll", {}, "Remove every trim from every face of surfaces and polysurfaces (KeepTrimObjects)", "Surfaces",
+              Persona::All, {in},
+              [replaceEach](CommandContext& c) {
+                std::vector<TopoDS_Shape> loops;
+                if (c.a().opt("KeepTrimObjects") == "Yes")
+                  for (auto id : c.objects(0))
+                    for (TopExp_Explorer w(c.doc().get(id)->shape, TopAbs_WIRE); w.More(); w.Next()) loops.push_back(w.Current());
+                replaceEach(c, 0, srf::untrimAll, "untrim");
+                for (auto& w : loops) c.addResult({w, {}});
+              }});
+    }
     InputSpec degree = num("Degree", "3");
     degree.options = {OptionSpec::toggle("DeleteInput", true)};
     add(r, {"RebuildUV", {}, "Rebuild a surface with its own point count in each direction; DeleteInput=No keeps the old one", "Surfaces", Persona::All,
@@ -2342,6 +2454,16 @@ void registerBuiltinCommands(CommandRegistry& r) {
               "Surfaces", Persona::All, {srfIn("Surface", false)},
               [fresh, relax](CommandContext& c) {
                 auto res = srf::flatten(c.shapes(0)[0], relax);
+                // Beside what was laid flat before, not on top of it.
+                BBox laid;
+                for (auto id : c.doc().objectIds())
+                  if (const auto o = c.doc().get(id); o && o->userText.count("Flattened by")) laid.add(geom::boundingBox(o->shape));
+                if (laid.valid()) {
+                  const BBox mine = geom::boundingBox(res.flat);
+                  gp_Trsf aside;
+                  aside.SetTranslation(gp_Vec(laid.max.x - mine.min.x + 0.1 * std::max(mine.size().x, 1.0), 0, 0));
+                  res.flat = res.flat.Moved(TopLoc_Location(aside));
+                }
                 const ObjectId made = c.addResult(fresh(res.flat, relax ? "squish" : "smash"));
                 Object o = *c.doc().get(made);  // SquishBack and SquishInfo find the surface again by this
                 o.userText["Flattened from"] = std::to_string(refObject(c.object(0))), o.userText["Flattened by"] = relax ? "Squish" : "Smash";
@@ -2630,10 +2752,14 @@ void registerBuiltinCommands(CommandRegistry& r) {
     if (command == "Length") {
       what = objs("Curves or edges to measure", notEmpty);
       what.acceptEdges = true;   // a click on an edge measures that edge, not the whole object
+      what.options = {OptionSpec::list("Units", {"File", "mm", "cm", "m", "in", "ft"}, "File")};
     }
     add(r, {name, aliases, help, "Analysis", Persona::All, {what},
             [f, command, power = std::string(unit)](CommandContext& c) {
-              const std::string unit = unitName(c.doc().state().units) + power;
+              const LengthUnit file = c.doc().state().units;
+              const auto other = unitFromName(c.a().opt("Units"));   // Length only
+              const double scale = other ? unitToMm(file) / unitToMm(*other) : 1;
+              const std::string unit = unitName(other ? *other : file) + power;
               std::ostringstream os;
               double sum = 0;
               const auto ids = c.objects(0);
@@ -2642,7 +2768,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 if (!isSubRef(id) && command == "Volume" && o->kind() == GeomKind::Curve)
                   throw GeometryError("#" + std::to_string(id) + " is a curve, which has no volume");
                 // A flat-shown SubD measures smooth.
-                const double v = f(isSubRef(id) ? shapeOfRef(c.doc(), id) : subd::smoothShape(*o));
+                const double v = f(isSubRef(id) ? shapeOfRef(c.doc(), id) : subd::smoothShape(*o)) * scale;
                 sum += v;
                 os << "#" << refObject(id) << (isEdgeRef(id) ? " edge " + std::to_string(refEdge(id)) : std::string()) << ": " << fmt(v) << " " << unit;
                 if (command == "Volume" && !enclosesVolume(subd::smoothShape(*o))) os << " (open: this is not a true volume)";
@@ -2666,7 +2792,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   });
   total("Length", {"Len"}, "Length of curves or edges", "", [](const TopoDS_Shape& s) { return geom::length(s); });
   InputSpec boxed = objs("Objects to measure");
-  boxed.options = {OptionSpec::list("CoordinateSystem", {"World", "CPlane"}, "World"), OptionSpec::toggle("Cumulative", true, false)};
+  boxed.options = {OptionSpec::list("CoordinateSystem", {"World", "CPlane"}, "World"), OptionSpec::toggle("Cumulative", true, false), OptionSpec::list("Output", {"Solid", "Curves"}, "Solid")};
   add(r, {"BoundingBox", {"BBox"}, "Make the box around objects and give its size (CoordinateSystem=CPlane; Cumulative=No makes one for each)", "Analysis", Persona::All, {boxed},
           [](CommandContext& c) {
             const Plane cp = c.a().opt("CoordinateSystem") == "CPlane" ? c.cplane() : Plane::worldXY();
@@ -2686,7 +2812,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
             auto flat = [](double v) { return v < 1e-6; };
             const int thin = int(flat(z.x)) + int(flat(z.y)) + int(flat(z.z));
             auto out = [&](const Vec3& p) { return cp.toWorld(p.x, p.y, p.z); };
-            if (thin == 0) c.addResult(geom::boxOnPlane(cp, out(all.min), z.x, z.y, z.z));
+            if (thin == 0 && c.a().opt("Output") == "Curves") {
+              for (auto& e : srf::dupEdges(geom::boxOnPlane(cp, out(all.min), z.x, z.y, z.z).shape)) c.addResult({e, {}});
+            } else if (thin == 0) c.addResult(geom::boxOnPlane(cp, out(all.min), z.x, z.y, z.z));
             else if (thin == 1) {
               const Vec3 a = all.min, b = all.max;
               const Vec3 u = flat(z.x) ? Vec3{a.x, b.y, a.z} : Vec3{b.x, a.y, a.z};
@@ -2760,21 +2888,46 @@ void registerBuiltinCommands(CommandRegistry& r) {
             LayerId id = c.doc().addLayer(c.text(0), Color::fromHex(c.text(1)));
             c.doc().setCurrentLayer(id);
           }});
-  add(r, {"ChangeLayer", {}, "Move objects to a layer", "General", Persona::All,
+  CommandDef change{"ChangeLayer", {}, "Move objects to a layer, named or that of another object (FromObject)", "General", Persona::All,
           {objs("Objects to move to a layer"), text("Layer name")},
           [](CommandContext& c) {
             // A new layer gets a clear colour of its own; the default light grey vanishes on the grey viewport.
             static const Color palette[] = {{200, 40, 40}, {30, 110, 200}, {30, 150, 60}, {200, 120, 20},
                                             {130, 60, 170}, {20, 150, 150}, {160, 100, 60}, {200, 50, 140}};
-            const Layer* found = c.doc().layerByName(c.text(1));
-            const LayerId lid = found ? found->id : c.doc().addLayer(c.text(1), palette[c.doc().state().layers.size() % 8]);
-            if (!found) c.resultMessage = "There was no layer called " + c.text(1) + ", so a new one was made (Undo takes it back)";
-            for (auto id : c.objects(0)) {
+            const Answers a = c.a();
+            LayerId lid;
+            if (a.on("FromObject"))
+              lid = c.doc().get(refObject(a.object("like")))->layer;
+            else {
+              const std::string wanted = a.text("layer");
+              const Layer* found = c.doc().layerByName(wanted);
+              lid = found ? found->id : c.doc().addLayer(wanted, palette[c.doc().state().layers.size() % 8]);
+              if (!found) c.resultMessage = "There was no layer called " + wanted + ", so a new one was made (Undo takes it back)";
+            }
+            for (auto id : a.objects("objs")) {
               Object o = *c.doc().get(id);
               o.layer = lid;
               c.doc().replace(id, o);
             }
-          }});
+          }};
+  change.next = [](const Answers& a) -> std::optional<InputSpec> {
+    if (!a.has("objs")) {
+      InputSpec s = objs("Objects to move to a layer");
+      s.key = "objs";
+      return s;
+    }
+    if (a.on("FromObject")) {
+      if (a.has("like")) return std::nullopt;
+      InputSpec s = obj1("Object on the layer");
+      s.key = "like";
+      return s;
+    }
+    if (a.has("layer")) return std::nullopt;
+    InputSpec s = text("Layer name");
+    s.key = "layer", s.options = {OptionSpec::action("FromObject")};
+    return s;
+  };
+  add(r, std::move(change));
   add(r, {"SetName", {"Name"}, "Name an object", "General", Persona::All, {obj1("Object to name"), text("Name")},
           [](CommandContext& c) {
             Object o = *c.doc().get(c.object(0));
@@ -2888,6 +3041,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerPrimitiveCommands(r);
   registerReviewCommands(r);
   registerCPlaneCommands(r);
+  addOutputOptions(r);
 }
 
 }  // namespace ak

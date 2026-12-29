@@ -1038,22 +1038,44 @@ void registerSubDCommands(CommandRegistry& r) {
           if (const subd::Key k{n.edges[S(e)][0], n.edges[S(e)][1]}; !s.crease.erase(k)) s.crease[k] = kSharp;
         return s;
       }));
-  add(r, lookFirst(change("Bevel", "Cut edges off by a strip of faces", {edgesIn("Edges to bevel"), num("Distance", "5")}, {n("Segments", 1)}, [](const Host& h, const Answers& a) {
+  CommandDef bevel = change("Bevel", "Cut edges off by a strip of faces", {edgesIn("Edges to bevel"), num("Distance", "5")}, {n("Segments", 1)}, [](const Host& h, const Answers& a) {
         const double d = a.has("a1") ? a.number("a1") : 0;
         return d > 0 ? subd::beveled(h.cage, h.edges, d, whole(a, "Segments", 1), false) : h.cage;
-      })));
+      });
+  bevel.run = [run = bevel.run](CommandContext& c) {
+    const Answers a = c.a();
+    const double d = a.has("a1") ? a.number("a1") : 0;
+    bool cut = false;
+    for (auto& h : hosts(c.doc(), a.objects("a0")))
+      if (d > 0) subd::beveled(h.cage, h.edges, d, whole(a, "Segments", 1), false, &cut);
+    run(c);
+    if (cut) c.print("The distance was cut down where the edges beside are short");
+  };
+  add(r, lookFirst(std::move(bevel)));
   add(r, lookFirst(change("SubDExpandEdges", "New edges on both sides of the picked ones", {edgesIn("Edges"), num("Distance", "5")}, {}, [](const Host& h, const Answers& a) {
         const double d = a.has("a1") ? a.number("a1") : 0;
         return d > 0 ? subd::beveled(h.cage, h.edges, d, 2, true) : h.cage;
       })));
-  add(r, change("InsertEdge", "Put a row of edges into a SubD or mesh", {edgesIn("Edge beside which it goes, or which it crosses", false), num("Place, 0 to 1 along the faces", "0.5")},
+  CommandDef insert = change("InsertEdge", "Put a row of edges into a SubD or mesh", {edgesIn("Edge beside which it goes, or which it crosses", false), num("Place, 0 to 1 along the faces", "0.5")},
                 {Opt::list("Way", {"Loop", "Ring"}, "Ring").as("Along the edge, or across it"), Opt::toggle("BothSides", false),
                  Opt::number("Distance", "0").as("Distance, 0 to go by the place")},
                 [](const Host& h, const Answers& a) {
                   if (h.order.empty()) throw GeometryError("pick an edge");
                   return subd::withLoop(h.cage, h.order[0], a.has("a1") ? a.number("a1") : 0.5, a.opt("Way") == "Ring", a.on("BothSides"),
                                         a.num("Distance", 0));
-                }));
+                });
+  insert.run = [run = insert.run](CommandContext& c) {
+    // A loop ends at a face without four sides, which is left with a point more on its side: say so.
+    auto many = [](const SubD& s) { return std::count_if(s.f.begin(), s.f.end(), [](const auto& f) { return f.size() > 4; }); };
+    const Answers a = c.a();
+    bool short_ = false;
+    for (auto& h : hosts(c.doc(), a.objects("a0")))
+      if (!h.order.empty())
+        short_ = short_ || many(subd::withLoop(h.cage, h.order[0], a.has("a1") ? a.number("a1") : 0.5, a.opt("Way") == "Ring", a.on("BothSides"), a.num("Distance", 0))) > many(h.cage);
+    run(c);
+    if (short_) c.print("The new row stops at a face that does not have four sides");
+  };
+  add(r, std::move(insert));
   add(r, lookFirst(change("Slide", "Slide edges over the faces beside them", {edgesIn("Edges to slide"), num("How far, -1 to 1 towards the next edges", "0.25")},
                 {Opt::number("Distance", "0").as("Or a distance (0: by the share above)")},
                 [](const Host& h, const Answers& a) { return subd::slid(h.cage, h.edges, a.has("a1") ? a.number("a1") : 0, std::max(0.0, a.num("Distance", 0))); })));
@@ -1122,10 +1144,17 @@ void registerSubDCommands(CommandRegistry& r) {
                      for (int i = 0; i < m; ++i) d += (h.cage.v[S(q[S(i)])] - h.cage.v[S(x[S(i)])]).length();
                      if (d < best) best = d, to = q;
                    }
+                 // Stitching meets half way; with one side staying, the other is brought onto it first.
+                 const std::string keep = a.opt("Stays");
+                 for (int i = 0; i < m && keep != "Neither"; ++i) {
+                   if (keep == "First") h.cage.v[S(to[S(i)])] = h.cage.v[S(x[S(i)])];
+                   else h.cage.v[S(x[S(i)])] = h.cage.v[S(to[S(i)])];
+                 }
                  SubD s = subd::repaired(subd::stitched(h.cage, x, to), 0);
                  put(c, h, s);
                  if (one[0].id != two[0].id) c.doc().remove(two[0].id);
-               }}));
+               }},
+              {Opt::list("Stays", {"Neither", "First", "Second"}, "Neither").as("Which side stays where it is")}));
   add(r, {"InsertPoint", {}, "New points and edges where you click on a SubD or mesh", "SubD", Persona::Model, {obj1("SubD or mesh", netted), [] {
                                                                                                                  InputSpec s = pts("Places on edges, one after another; Enter when done", 1);
                                                                                                                  s.onObject = 0;

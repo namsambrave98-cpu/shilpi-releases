@@ -22,7 +22,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Align` |  | All | Line objects up by their edges or centres, or onto a curve, a line or a plane |
 | `AlignProfiles` |  | Model | Move and stretch a curve so that it is as long as another one in a direction |
 | `AlignVertices` |  | Model | Bring mesh vertices that nearly meet to one place, within one mesh or between several |
-| `Angle` |  | All | Measure the angle between two lines given by points |
+| `Angle` |  | All | Measure the angle between two lines given by points, or two straight curves or edges (TwoObjects=Yes) |
 | `AnnotationOverride` | DimOverride | All | Change one setting of chosen text and dimensions, over their style |
 | `ApplyBoxMapping` |  | All | Lay a texture on objects from the six sides of a box |
 | `ApplyCrv` | ApplyCurves | All | Wrap curves drawn on the XY plane onto a surface, reading x and y as its (u, v) |
@@ -43,7 +43,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Array` | ArrayRect | All | Copies in rows, columns and levels along the construction plane's axes |
 | `ArrayCrv` |  | All | Copies spaced along a curve, turning with it |
 | `ArrayCrvOnSrf` |  | All | Copies along a curve on a surface, standing on the surface's normal |
-| `ArrayHole` |  | Model | Copy a hole in rows and columns |
+| `ArrayHole` |  | Model | Copy a hole in rows and columns (Angle turns them) |
 | `ArrayHolePolar` |  | Model | Copy a hole round a centre point |
 | `ArrayLinear` |  | All | Copies spaced along a line |
 | `ArrayPolar` | PolarArray | All | Copies turned around a centre or an axis |
@@ -92,7 +92,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ChamferEdge` |  | Model | Bevel edges of solids: the ones you pick, or all of them |
 | `ChamferSrf` |  | All | Bevel between two crossing surfaces, trimming them back; SecondDistance gives the second surface its own |
 | `ChangeDegree` |  | All | Change the degree of curves or surfaces |
-| `ChangeLayer` |  | All | Move objects to a layer |
+| `ChangeLayer` |  | All | Move objects to a layer, named or that of another object (FromObject) |
 | `ChangeSpace` |  | All | Move objects from the model to the page through the active detail, or the other way |
 | `ChangeToCurrentLayer` |  | All | Move objects to the current layer |
 | `Check` |  | All | Check objects for bad geometry: validity, tolerance and open edges |
@@ -142,7 +142,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CopyHole` |  | Model | Copy a hole to other places |
 | `CopyLayout` |  | All | A copy of a page with everything on it |
 | `CopyLinkedBlockDefinition` |  | All | Make a block of the document's own from one linked to a file |
-| `CopyToLayer` |  | All | Copy objects onto another layer (made if needed) |
+| `CopyToLayer` |  | All | Copy objects onto another layer, named (made if needed) or that of another object (FromObject) |
 | `CPlane` | CP0 | All | Set the active view's construction plane: an origin, an object, a surface, a curve, three points, the view and more |
 | `CPlane3Pt` | CP3 | All | Construction plane through an origin, an x-axis point and a y-direction point |
 | `CPlaneElevation` | CPE | All | Raise or lower the construction plane along its normal |
@@ -306,7 +306,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExtrudeCrvTapered` |  | All | Extrude flat curves with a draft angle: closed ones narrow, open ones lean to one side |
 | `ExtrudeCrvToPoint` |  | All | Extrude curves to a single point (cones and pyramids) |
 | `ExtrudeMesh` |  | All | Pull picked mesh faces out, with walls along their border |
-| `ExtrudeSrf` |  | All | Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput |
+| `ExtrudeSrf` |  | All | Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput, Direction, SetBasePoint, Solid=No for the sides alone |
 | `ExtrudeSrfAlongCrv` |  | All | Extrude surfaces along a path curve into solids |
 | `ExtrudeSrfTapered` |  | All | Extrude flat surfaces with a draft angle |
 | `ExtrudeSrfToPoint` |  | All | Extrude a surface to a point (a closed pyramid or cone) |
@@ -421,7 +421,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Loft` |  | Model | Surface over curves in the order picked: Style Normal, Loose, Tight, Straight or Uniform; Closed comes back to the first curve, CapEnds fills flat ends |
 | `Maelstrom` |  | All | Swirl objects in a spiral about a centre |
 | `Make2D` | M2D | Draft | Flat line drawing of objects as seen in a view, with hidden lines, on its own layers |
-| `MakeHole` |  | Model | Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput) |
+| `MakeHole` |  | Model | Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput, Direction=Curve or CPlane) |
 | `MakeNonPeriodic` |  | All | Give closed smooth curves and surfaces a fixed start that can be kinked (the shape stays) |
 | `MakePeriodic` |  | All | Make closed curves and surfaces smooth all the way round |
 | `MakeSubDFriendly` |  | Model | Rebuild curves as SubD edges run, for lofts and sweeps that fit exactly |
@@ -511,8 +511,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `OffsetNormal` |  | Model | Lift a curve off a surface by a distance |
 | `OffsetSrf` |  | Model | Offset surfaces or solids by a distance; Corner=Sharp or Round, BothSides, Solid=Yes gives a surface thickness, DeleteInput |
 | `OffsetSubD` |  | Model | A second skin at a distance; closed at the rims when solid |
-| `OneLayerOff` |  | All | Hide one layer |
-| `OneLayerOn` |  | All | Show only one layer and hide every other |
+| `OneLayerOff` |  | All | Hide one layer; FromObject picks the layer by an object |
+| `OneLayerOn` |  | All | Show only one layer and hide every other; FromObject picks the layer by an object |
 | `OneView` |  | All | Show the active view alone, or all four again |
 | `Orient` |  | All | Move, turn and scale objects so two reference points land on two target points |
 | `Orient3Pt` |  | All | Move and turn objects so three reference points land on three target points |
@@ -631,7 +631,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Revolve` | Rev | Model | Revolve curves around an axis, by an angle or FullCircle; StartAngle; Enter at the end of the axis: straight up |
 | `RevolvedHole` |  | Model | Revolve a profile round its axis and sink it into a surface as a hole |
 | `Rib` |  | Model | Thicken a flat curve into a rib that runs into a solid |
-| `Ribbon` |  | All | A flat strip from a curve and its offset |
+| `Ribbon` |  | All | A flat strip from a curve and its offset (BothSides for one each way) |
 | `RibbonOffset` |  | Model | Offset a flat closed curve and fill the strip between with a surface |
 | `Rotate` | Ro | All | Rotate objects about a centre on the construction plane |
 | `Rotate3D` |  | All | Rotate objects about any axis in space |
@@ -854,7 +854,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `StepUnitsAndTolerance` |  | All | Tell the units and the tolerance a STEP file is written in |
 | `Stitch` |  | Model | Join two rows of open edges, meeting half way |
 | `Stretch` |  | All | Lengthen the part of objects between two points; the rest keeps its shape |
-| `SubCrv` |  | All | Shorten a curve to the piece between two points on it |
+| `SubCrv` |  | All | Shorten a curve to the piece between two points on it (Copy keeps the whole one too) |
 | `SubDBox` |  | Model | Box as a SubD: rounded, or with sharp edges |
 | `SubDCone` |  | Model | Cone as a SubD |
 | `SubDCrease` |  | Model | Turn smooth edges of a SubD sharp and sharp ones smooth |
@@ -920,9 +920,9 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `UnpackTextures` |  | All | Every face shows the whole picture again |
 | `UnrollSrf` | Unroll, UnrollSrfUV | All | Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them; faces stay joined unless Explode=Yes; Labels=Yes puts the same number on each edge and on its flat copy |
 | `Untrim` |  | All | Remove the picked trim of a surface, or all of them (KeepTrimObjects) |
-| `UntrimAll` |  | All | Remove every trim from every face of surfaces and polysurfaces |
+| `UntrimAll` |  | All | Remove every trim from every face of surfaces and polysurfaces (KeepTrimObjects) |
 | `UntrimBorder` |  | Model | Take away one trimmed border of a surface: a hole, or the outside |
-| `UntrimHoles` |  | Model | Remove the holes from surfaces (their inner trim boundaries) |
+| `UntrimHoles` |  | Model | Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects |
 | `Unweld` |  | All | Make mesh edges sharper than an angle crisp, by giving each face its own vertices |
 | `UnweldEdge` |  | All | Make picked mesh edges crisp |
 | `UnweldVertex` |  | All | Give each face its own vertex at picked places |

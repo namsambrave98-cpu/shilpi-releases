@@ -657,6 +657,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
           {[] {
              InputSpec s = objs("Faces to leave open, or a whole solid to hollow it closed", faceOrSolid);
              s.acceptFaces = true, s.fresh = true;
+             s.options = {OptionSpec::toggle("DeleteInput", true, false)};
              return s;
            }(), num("Wall thickness", "1")},
           [](CommandContext& c) {
@@ -669,7 +670,16 @@ void registerSolidEditCommands(CommandRegistry& r) {
               if (refFace(ref) > int(n.size())) throw GeometryError("that face has no name; explode and join the solid, then try again");
               v.push_back(n[std::size_t(refFace(ref) - 1)]);
             }
-            for (auto& [id, names] : open) replaceGeometry(c, id, geom::shell(named(c.doc(), id), c.number(1), names)), c.created.push_back(id);
+            for (auto& [id, names] : open) {
+              const NamedShape made = geom::shell(named(c.doc(), id), c.number(1), names);
+              if (c.a().opt("DeleteInput") != "No") {
+                replaceGeometry(c, id, made), c.created.push_back(id);
+                continue;
+              }
+              Object o = *c.doc().get(id);   // beside the original
+              o.id = kNoObject, o.shape = made.shape, o.names = made.names, o.history.reset();
+              c.created.push_back(c.doc().add(std::move(o)));
+            }
           }});
 
   // ---- growing solids
@@ -877,6 +887,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
   add(r, {"UntrimBorder", {}, "Take away one trimmed border of a surface: a hole, or the outside", "Surfaces", Persona::Model, {[] {
              InputSpec s = objs("Edge of the border to take away", edgeOrFaces, 1, false);
              s.acceptEdges = true, s.fresh = true;
+             s.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
              return s;
            }()},
           [](CommandContext& c) {
@@ -889,11 +900,12 @@ void registerSolidEditCommands(CommandRegistry& r) {
             const TopoDS_Face f = TopoDS::Face(faces[0].Oriented(TopAbs_FORWARD));
             const TopoDS_Wire outer = BRepTools::OuterWire(f);
             std::vector<TopoDS_Wire> keep;
+            std::vector<TopoDS_Shape> taken;
             bool isOuter = false;
             for (TopExp_Explorer w(f, TopAbs_WIRE); w.More(); w.Next()) {
               TopTools_IndexedMapOfShape m;
               TopExp::MapShapes(w.Current(), TopAbs_EDGE, m);
-              if (m.Contains(e)) isOuter = w.Current().IsSame(outer);
+              if (m.Contains(e)) isOuter = w.Current().IsSame(outer), taken.push_back(w.Current());
               else keep.push_back(TopoDS::Wire(w.Current()));
             }
             // The same surface, so that the borders that stay keep fitting it.
@@ -917,6 +929,8 @@ void registerSolidEditCommands(CommandRegistry& r) {
             for (auto& w : keep) b.Add(made, w);
             if (faces[0].Orientation() == TopAbs_REVERSED) made.Reverse();
             put(c, id, made, "untrim");
+            if (c.a().opt("KeepTrimObjects") == "Yes")
+              for (auto& w : taken) c.addResult({w, {}});
           }});
   add(r, {"ConvertToSingleSpans", {}, "Split surfaces at their knots into pieces of one span each", "Surfaces", Persona::Model,
           {objs("Surfaces", faceOne), choice("Direction", {"Both", "U", "V"}, "Both"), choice("Delete input", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {

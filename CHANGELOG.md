@@ -5,6 +5,15 @@
   kept. It is quicker on large meshes. New on its panel: Half, Same and Double, adaptive size, more or fewer faces
   where masked, polygroup borders, both sides alike, and guide lines drawn on the form.
 - The DynaMesh and ZRemesher buttons on the right sculpt panel work again; they clashed with their headings.
+- CopyToLayer can take the layer of a clicked object; SubCrv has Copy; CurveBoolean can make surfaces.
+- FitCrv with tolerance 0 uses the file's; MakeHole has Direction=CPlane; Smooth can go by the construction plane's axes.
+- FindText takes a regular expression (Regex); curves through points pass over repeated points.
+- ExtrudeSrf has Direction, SetBasePoint and Solid=No; ArrayHole can turn its grid (Angle).
+- OneLayerOn, OneLayerOff and ChangeLayer can take the layer of a clicked object (FromObject).
+- UntrimAll, UntrimHoles and UntrimBorder can keep the trim curves (KeepTrimObjects).
+- Round solids take a Circumference or an Area for their base; Torus takes TubeDiameter and FixInnerDimension.
+- Ellipse and Ellipsoid can mark their foci (MarkFoci); Parabola has Half and MarkFocus.
+- Hyperbola has BothBranches and MarkFoci; Spiral has Pitch and ReverseTwist.
 - SplitFace takes a cut drawn on a face (Draw), and side walls can be split.
 - Patch can start from a surface (StartingSurface) and take more samples; Sweep2 says how far section ends were moved.
 - Inset works on flat faces of solids and surfaces.
@@ -25,6 +34,17 @@
 - Stretch, Maelstrom and Taper have Rigid. BooleanUnion has DeleteInput, ExtractSrf and MoveCrv have Copy,
   BoundingBox has CoordinateSystem and Cumulative, DupLayer takes sublayers along, ExtractControlPolygon
   gives the cage of a SubD.
+- Polygon and Ellipse can stand up (Vertical) or face along a curve (AroundCurve); Rectangle and Plane have
+  AroundCurve. Offset takes a surface edge and Trim cuts with surface edges. More commands have DeleteInput
+  and OutputLayer.
+- Ribbon has BothSides, Length has Units, Contour, Section and Intersect can group their output, Squish and
+  Smash lay results side by side, Stitch can keep one side in place, and removing a knot or control point
+  says how far the shape moved.
+- Angle can take two lines or edges (TwoObjects), Boolean2Objects has InverseIntersection, and the centroid
+  commands give a combined value.
+- BooleanUnion has MergeCoplanarFaces, BoundingBox has Output, Shell has DeleteInput, and InsertEdge says
+  when its row stops short.
+- RoundHole can drill straight down the construction plane (Direction=CPlane) into a slanted face.
 - SelSrf now selects balls and rings (one surface), and SelClosedPolysrf no longer does, as in Rhino.
 - Added: `ExtractAnalysisMesh` with `Colours=Gaussian`, `Mean`, `MaxRadius` or `MinRadius` makes a copy painted by curvature.
 - Added: `Mesh` has `Density` (0 coarse to 1 fine); Properties has a Hyperlink field.

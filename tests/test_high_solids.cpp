@@ -189,3 +189,16 @@ TEST_CASE("MoveFace from and to points; ExtrudeCrv along a Direction") {
   CHECK(bb.max.z == doctest::Approx(10 / std::sqrt(2.0)).epsilon(1e-4));
   forgetRememberedOptions();
 }
+
+TEST_CASE("Round solids take a circumference or an area, and a torus a tube diameter or a fixed hole") {
+  Document d;
+  auto volume = [&](const std::string& line) {
+    d.clearSelection();
+    return geom::volume(d.get(CommandSession::runLine(d, line).at(0))->shape);
+  };
+  const double pi = 3.14159265358979323846;
+  CHECK(volume("Cylinder 0,0,0 Circumference 62.8318530718 10") == doctest::Approx(pi * 100 * 10));
+  CHECK(volume("Cylinder 0,0,0 Area 50 10") == doctest::Approx(500));
+  CHECK(volume("Torus 0,0,0 20 TubeDiameter 6") == doctest::Approx(2 * pi * pi * 20 * 9));
+  CHECK(volume("Torus 0,0,0 20 FixInnerDimension=Yes 3") == doctest::Approx(2 * pi * pi * 23 * 9));
+}

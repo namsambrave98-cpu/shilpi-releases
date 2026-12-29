@@ -247,3 +247,16 @@ TEST_CASE("Arc Extension goes on from the end of a curve") {
   auto other = run(d, "Arc Extension 0,0 -10,10")[0];
   CHECK(geom::boundingBox(d.get(other)->shape, true).max.x == doctest::Approx(0));
 }
+
+TEST_CASE("Conics mark their foci, a parabola can be half, a hyperbola both branches, a spiral goes by pitch") {
+  Document d;
+  CHECK(run(d, "Ellipse 0,0,0 10 6 MarkFoci=Yes").size() == 3);
+  const auto whole = run(d, "Parabola 100,0,0 100,5,0 110,5,0 MarkFocus=Yes");
+  CHECK(whole.size() == 2);
+  d.clearSelection();
+  const auto half = run(d, "Parabola 200,0,0 200,5,0 210,5,0 Half=Yes");
+  CHECK(geom::length(d.get(half.at(0))->shape) == doctest::Approx(geom::length(d.get(whole.at(0))->shape) / 2).epsilon(0.001));
+  CHECK(run(d, "Hyperbola 300,0,0 310,0,0 320,8,0 BothBranches=Yes MarkFoci=Yes").size() == 4);
+  const auto pitched = run(d, "Spiral 0,0,0 0,0,30 5 5 1 Pitch=10");
+  CHECK(geom::length(d.get(pitched.at(0))->shape) == doctest::Approx(3 * std::hypot(2 * 3.14159265 * 5, 10.0)).epsilon(0.01));
+}

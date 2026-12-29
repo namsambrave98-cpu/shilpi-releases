@@ -486,3 +486,166 @@ TEST_CASE("Small options: union keeping the originals, boxes one each, copies of
   run(ball, "SelSrf");
   CHECK(ball.selection().size() == 1);
 }
+
+TEST_CASE("Polygon, Ellipse and Rectangle can stand up or face along a curve") {
+  Document d;
+  run(d, "Polygon Vertical=Yes 0,0,0 10 6");
+  CHECK(geom::boundingBox(d.get(1)->shape).size().z > 10);
+  run(d, "Line 100,0,0 200,0,0");
+  run(d, "Ellipse AroundCurve=Yes 150,0,0 10 5");
+  const Vec3 size = geom::boundingBox(d.get(d.objectIds().back())->shape).size();
+  CHECK(size.x < 1e-3);
+  CHECK(size.z > 5);
+}
+
+TEST_CASE("Offset and Trim take an edge of a surface as a curve") {
+  Document d;
+  run(d, "Plane 0,0,0 100,60,0");
+  run(d, "Offset " + part(d, 1, 'e', {50, 0, 0}) + " 50,-10,0 Distance=5");
+  REQUIRE(d.objectCount() == 2);
+  CHECK(geom::boundingBox(d.get(d.objectIds().back())->shape).center().y == doctest::Approx(-5));
+  run(d, "Line 50,-30,0 50,-20,0");
+  run(d, "Line -10,30,0 120,30,0");
+  const ObjectId cut = d.objectIds().back();
+  run(d, "Trim " + part(d, 1, 'e', {0, 30, 0}) + " enter #" + std::to_string(cut) + "@-5,30,0 enter");
+  CHECK(geom::boundingBox(d.get(cut)->shape).min.x == doctest::Approx(0).epsilon(1e-6));
+}
+
+TEST_CASE("DeleteInput and OutputLayer on commands that make new objects") {
+  Document d;
+  run(d, "Layer Below");
+  run(d, "Point 0,0");
+  run(d, "Point 10,5");
+  run(d, "Point 20,0");
+  run(d, "Layer Above");
+  d.clearSelection();
+  run(d, "CurveThroughPt DeleteInput=Yes OutputLayer=Input #1 #2 #3 enter");
+  REQUIRE(d.objectCount() == 1);
+  CHECK(d.layer(d.get(d.objectIds()[0])->layer)->name == "Below");
+}
+
+TEST_CASE("Ribbon on both sides, Length in another unit, grouped contours and flats side by side") {
+  Document d;
+  run(d, "Line 0,0 100,0");
+  run(d, "Ribbon #1 enter 10 BothSides=Yes");
+  CHECK(d.objectCount() == 3);
+  std::string said;
+  d.clearSelection();
+  CommandSession::runLine(d, "Length #1 enter Units=cm", Plane::worldXY(), [&](const std::string& m) { said += m; });
+  d.clearSelection();
+  CHECK(said.find("10 cm") != std::string::npos);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  run(b, "Contour #1 enter 0,0,0 0,0,1 4 GroupOutput=Yes");
+  REQUIRE(b.objectCount() > 2);
+  CHECK(!b.get(b.objectIds().back())->groups.empty());
+  Document f;
+  run(f, "Plane 0,0,0 10,10,0");
+  run(f, "Smash #1");
+  f.clearSelection();
+  run(f, "Smash #1");
+  const auto ids = f.objectIds();
+  CHECK(geom::boundingBox(f.get(ids[ids.size() - 1])->shape).min.x > geom::boundingBox(f.get(ids[ids.size() - 2])->shape).max.x);
+}
+
+TEST_CASE("Angle of two lines picked, InverseIntersection, and a combined centroid") {
+  Document d;
+  run(d, "Line 0,0 10,0");
+  run(d, "Line 0,0 10,10");
+  std::string said;
+  auto say = [&](const std::string& m) { said += m; };
+  d.clearSelection();
+  CommandSession::runLine(d, "Angle TwoObjects=Yes #1 #2", Plane::worldXY(), say);
+  CHECK(said.find("45") != std::string::npos);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  run(b, "Box 5,0,0 15,10,0 10");
+  b.clearSelection();
+  run(b, "Boolean2Objects #1 #2 InverseIntersection");
+  double v = 0;
+  for (auto id : b.objectIds()) v += geom::volume(b.get(id)->shape);
+  CHECK(v == doctest::Approx(1000));
+  said.clear();
+  b.clearSelection();
+  CommandSession::runLine(b, "SelAll", Plane::worldXY(), say);
+  CommandSession::runLine(b, "VolumeCentroid", Plane::worldXY(), say);
+  CHECK(said.find("All together: centroid = 7.5") != std::string::npos);
+}
+
+TEST_CASE("Union keeping seams, box edges, a shell beside the original") {
+  Document d;
+  run(d, "Box 0,0,0 10,10,0 10");
+  run(d, "Box 10,0,0 20,10,0 10");
+  d.clearSelection();
+  run(d, "BooleanUnion #1 #2 enter MergeCoplanarFaces=No");
+  CHECK(faces(d, 1) == 10);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  b.clearSelection();
+  run(b, "BoundingBox #1 enter Output=Curves");
+  CHECK(b.objectCount() == 13);
+  Document s;
+  run(s, "Box 0,0,0 10,10,0 10");
+  s.clearSelection();
+  run(s, "Shell #1 enter DeleteInput=No 1");
+  CHECK(s.objectCount() == 2);
+}
+
+TEST_CASE("RoundHole Direction=CPlane drills straight down into a slanted face") {
+  Document d;
+  run(d, "Polyline 0,0,0 40,0,0 40,0,40 0,0,20 0,0,0 enter");
+  run(d, "ExtrudeCrv #1 enter 40");
+  d.clearSelection();
+  const ObjectId wedge = d.objectIds().back();
+  const double before = std::abs(geom::volume(d.get(wedge)->shape));
+  REQUIRE(before > 1000);
+  run(d, "RoundHole #" + std::to_string(wedge) + " 20,-20,30 4 0 enter Direction=CPlane");
+  const BBox box = geom::boundingBox(d.get(wedge)->shape);
+  CHECK(box.valid());
+  CHECK(std::abs(geom::volume(d.get(wedge)->shape)) < before);
+}
+
+TEST_CASE("A layer can be picked by an object on it, and untrimming can keep the cut curves") {
+  Document d;
+  auto run = [&](const std::string& l) { return CommandSession::runLine(d, l); };
+  const ObjectId a = run("Line 0,0 10,0").at(0);
+  run("ChangeLayer #" + std::to_string(a) + " enter Walls");
+  d.clearSelection();
+  const ObjectId b = run("Line 0,5 10,5").at(0);
+  d.clearSelection();
+  run("ChangeLayer #" + std::to_string(b) + " enter FromObject=Yes #" + std::to_string(a));
+  CHECK(d.get(b)->layer == d.get(a)->layer);
+  CHECK(d.layer(d.get(a)->layer)->name == "Walls");
+  d.clearSelection();
+  run("OneLayerOff FromObject=Yes #" + std::to_string(a));
+  CHECK_FALSE(d.isVisible(*d.get(b)));
+  run("OneLayerOn Walls");
+  CHECK(d.isVisible(*d.get(b)));
+  d.clearSelection();
+  const ObjectId box = run("Box 20,0 30,10 5").at(0);
+  d.clearSelection();
+  run("RoundHole #" + std::to_string(box) + " 25,5,5 enter Diameter 4 2");
+  const std::size_t before = d.objectIds().size();
+  d.clearSelection();
+  const ObjectId sheet = run("Plane 50,0 60,10").at(0);
+  d.clearSelection();
+  CHECK(sheet != kNoObject);
+  CHECK(d.objectIds().size() == before + 1);
+  run("UntrimAll #" + std::to_string(sheet) + " enter KeepTrimObjects=Yes");
+  CHECK(d.objectIds().size() == before + 2);
+}
+
+TEST_CASE("Surfaces extrude along a direction or as walls alone") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const std::string sheet = "#" + std::to_string(run("Plane 0,0 10,10").at(0));
+  const auto walls = run("ExtrudeSrf " + sheet + " enter Solid=No 5");
+  CHECK(geom::area(d.get(walls.at(0))->shape) == doctest::Approx(200));
+  const auto slanted = run("ExtrudeSrf " + sheet + " enter Direction 0,0,0 5,0,5 10");
+  const BBox b = geom::boundingBox(d.get(slanted.at(0))->shape);
+  CHECK(b.max.x == doctest::Approx(10 + 10 / std::sqrt(2.0)));
+  CHECK(b.max.z == doctest::Approx(10 / std::sqrt(2.0)));
+}

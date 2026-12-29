@@ -145,6 +145,15 @@ void fitPoints(const std::vector<Vec3>& pts, Vec3& centre, Vec3 axes[3]) {
   for (int k = 0; k < 3; ++k) axes[k] = Vec3{V[0][idx[k]], V[1][idx[k]], V[2][idx[k]]}.normalized();
 }
 
+// Points on top of the one before are passed over: a curve cannot go through the same place twice running.
+std::vector<Vec3> noRepeats(const std::vector<Vec3>& points, double tolerance) {
+  std::vector<Vec3> out;
+  for (const Vec3& p : points)
+    if (out.empty() || (p - out.back()).length() > tolerance) out.push_back(p);
+  if (out.size() > 2 && (out.front() - out.back()).length() <= tolerance) out.pop_back();
+  return out;
+}
+
 std::vector<Vec3> pointObjects(CommandContext& c, std::size_t input) {
   std::vector<Vec3> pts;
   for (auto id : c.objects(input)) {
@@ -183,6 +192,8 @@ void registerEverydayCommands(CommandRegistry& r) {
   add(r, {"AreaCentroid", {}, "Mark the area centroid of surfaces or closed flat curves with a point", "Analyze",
           Persona::All, {objs("Surfaces, polysurfaces or closed flat curves")},
           [](CommandContext& c) {
+            Vec3 sum;
+            double whole = 0;
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
               TopoDS_Shape s = o->shape;
@@ -192,17 +203,23 @@ void registerEverydayCommands(CommandRegistry& r) {
               Vec3 p = occ::toVec(g.CentreOfMass());
               c.addResult(geom::point(p));
               c.print("Area centroid = " + ptStr(p) + "  (area " + fmt(g.Mass(), 4) + ")");
+              sum = sum + p * g.Mass(), whole += g.Mass();
             }
+            if (c.objects(0).size() > 1) c.print("All together: centroid = " + ptStr(sum / whole) + "  (area " + fmt(whole, 4) + ")");
           }});
   add(r, {"VolumeCentroid", {}, "Mark the volume centroid of closed solids with a point", "Analyze", Persona::All,
           {objs("Closed solids or meshes", [](const Object& o) { return isSolid(o) || o.kind() == GeomKind::Mesh; })},
           [](CommandContext& c) {
+            Vec3 sum;
+            double whole = 0;
             for (auto id : c.objects(0)) {
               GProp_GProps g = geom::massProperties(c.doc().get(id)->shape, true);
               Vec3 p = occ::toVec(g.CentreOfMass());
               c.addResult(geom::point(p));
               c.print("Volume centroid = " + ptStr(p) + "  (volume " + fmt(g.Mass(), 4) + ")");
+              sum = sum + p * g.Mass(), whole += g.Mass();
             }
+            if (c.objects(0).size() > 1 && whole > 0) c.print("All together: centroid = " + ptStr(sum / whole) + "  (volume " + fmt(whole, 4) + ")");
           }});
   auto moments = [](CommandContext& c, bool volume) {
     for (auto id : c.objects(0)) {
@@ -385,7 +402,9 @@ void registerEverydayCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- curves
   add(r, {"CurveThroughPt", {}, "Smooth curve through point objects, in the order picked", "Curves", Persona::All,
           {objs("Point objects, in order", isPointObject, 2), choice("Closed", {"No", "Yes"}, "No")},
-          [](CommandContext& c) { c.addResult(geom::interpCurve(pointObjects(c, 0), c.text(1) == "Yes")); }});
+          [](CommandContext& c) {
+            c.addResult(geom::interpCurve(noRepeats(pointObjects(c, 0), c.doc().state().absoluteTolerance), c.text(1) == "Yes"));
+          }});
   add(r, {"CurveThroughPolyline", {}, "Smooth curve through the corners of polylines", "Curves", Persona::All,
           {objs("Polylines", isCurve)},
           [](CommandContext& c) {
@@ -400,7 +419,7 @@ void registerEverydayCommands(CommandRegistry& r) {
               mdl::curveEnds(w, s, e, ts, te);
               bool closed = (s - e).length() < 1e-9;
               if (!closed) pts.push_back(e);
-              c.addResult(geom::interpCurve(pts, closed));
+              c.addResult(geom::interpCurve(noRepeats(pts, c.doc().state().absoluteTolerance), closed));
             }
           }});
   add(r, {"LineThroughPt", {}, "Best-fit line through point objects", "Curves", Persona::All,
@@ -439,10 +458,17 @@ void registerEverydayCommands(CommandRegistry& r) {
           }});
   {
     InputSpec cv = objs("Curve", isCurve, 1, false);
-    add(r, {"SubCrv", {}, "Shorten a curve to the piece between two points on it", "Curves", Persona::All,
-            {cv, pt("Start of piece to keep"), pt("End of piece to keep")},
+    InputSpec shorten = cv;
+    shorten.options = {OptionSpec::toggle("Copy", false, false)};
+    add(r, {"SubCrv", {}, "Shorten a curve to the piece between two points on it (Copy keeps the whole one too)", "Curves", Persona::All,
+            {shorten, pt("Start of piece to keep"), pt("End of piece to keep")},
             [](CommandContext& c) {
-              c.doc().replaceShape(c.object(0), between(c.doc().get(c.object(0))->shape, c.point(1), c.point(2)), {});
+              const TopoDS_Shape part = between(c.doc().get(c.object(0))->shape, c.point(1), c.point(2));
+              if (c.a().on("Copy")) {
+                c.addResult(freshNS(part, "subcrv"));
+                return;
+              }
+              c.doc().replaceShape(c.object(0), part, {});
               c.created.push_back(c.object(0));
             }});
     add(r, {"ExtractSubCrv", {}, "Copy the piece of a curve between two points as a new curve", "Curves",
