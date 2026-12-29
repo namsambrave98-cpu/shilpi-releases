@@ -173,7 +173,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CurveThroughPolyline` |  | All | Smooth curve through the corners of polylines |
 | `CurveThroughPt` |  | All | Smooth curve through point objects, in the order picked |
 | `CurveThroughSrfControlPt` |  | All | Interpolated curve through one row of a surface's control points |
-| `CutPlane` |  | Model | Flat surfaces through objects along a line, to cut with |
+| `CutPlane` |  | Model | Flat surfaces through objects along a line, to cut with; 3Point for a tilted one, Level for one along the construction plane |
 | `CutVolume` |  | Model | The volume a closed solid shares with a box |
 | `Cylinder` | Cyl | Model | Cylinder on a round base (2Point, 3Point, Diameter); BothSides, Solid, Direction (to a point) |
 | `DecimationMaster` | Decimate | All | Fewer triangles with the least change of form |

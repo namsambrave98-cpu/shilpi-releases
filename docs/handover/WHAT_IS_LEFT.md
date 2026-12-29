@@ -153,7 +153,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Ribbon: BothSides works, a click gives the side and passes through it, and it is shown before the distance is given; corners are missing, the Offset command has them [Low] - core/src/surfaces.cpp
 - Drape: a preview, Spacing, SamplesV and Objects=Selected now; depth is missing [Medium] - core/src/surfaces.cpp
 - Heightfield: mesh or interpolated output, texture, colours, separate U and V and a dragged rectangle are missing [Medium] - core/src/surfaces.cpp
-- CutPlane: a preview now; one line a run, no 3Point or CPlane [Medium] - core/src/solid_edit_commands.cpp
+- CutPlane: 3Point, Level (along the construction plane) and a preview work; one line a run [Low] - core/src/solid_edit_commands.cpp
 - Slab is a building floor, not Rhino's wall from an offset curve; keep it as Floor and add Rhino's [Medium] - core/src/builtin_commands.cpp
 
 ### Low

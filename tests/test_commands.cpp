@@ -456,3 +456,18 @@ TEST_CASE("Rectangle from the middle of an edge, a chain by its length, and a hy
   CHECK(geom::boundingBox(d.get(s)->shape).min.z == doctest::Approx(-25).epsilon(1e-3));
   CHECK(CommandSession::runLine(d, "Hyperbola ShowAsymptotes=Yes 0,0 10,0 20,15").size() == 3);
 }
+
+TEST_CASE("CutPlane along a line, through three points, and level") {
+  Document d;
+  const auto box = "#" + std::to_string(CommandSession::runLine(d, "Box 0,0,0 10,10,10 10").at(0));
+  d.clearSelection();
+  auto box3 = [&](const std::string& rest) {
+    d.clearSelection();
+    return geom::boundingBox(d.get(CommandSession::runLine(d, "CutPlane " + box + " enter " + rest).at(0))->shape);
+  };
+  CHECK(box3("0,5 10,5").size().y == doctest::Approx(0).epsilon(1e-6));
+  CHECK(box3("Level 0,0,4").center().z == doctest::Approx(4));
+  const BBox tilted = box3("3Point 0,0,0 10,0,0 0,10,5");
+  CHECK(tilted.size().z > 1);
+  CHECK(tilted.size().y > 1);
+}
