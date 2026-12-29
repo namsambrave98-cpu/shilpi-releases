@@ -449,8 +449,7 @@ void App::menuBar() {
     }
     list({"4 viewports=4View", "3 viewports=3View", "Maximize or restore=MaxViewport", "-"});
     if (ImGui::MenuItem("Tools on the left", nullptr, &leftBar_)) savePrefs();
-    if (ImGui::MenuItem("Panels", nullptr, &rightBar_)) savePrefs();
-    if (ImGui::MenuItem("Panels on the left side", nullptr, &panelsLeft_)) savePrefs();
+    if (ImGui::MenuItem("Panels on the right", nullptr, &rightBar_)) savePrefs();
     if (ImGui::MenuItem("Object snap and filter bar", nullptr, &snapBar_)) savePrefs();
     ImGui::Separator();
     menuCommand("Window layouts", "WindowLayout");
@@ -650,7 +649,7 @@ static const char* panelIcon(const std::string& n) {
 
 std::vector<App::PanelStack> App::usualStacks() { return {{{"Layers", "Materials", "Scenes", "Display"}, 0}, {{"Properties", "Sheets", "Python", "AI"}, 0}}; }
 
-// ---- panels at the side ----------------------------------------------------------------------------
+// ---- panels on the right ----------------------------------------------------------------------------
 
 const std::vector<std::string>& App::panelNames() const {
   static const std::vector<std::string> model = {"Properties", "Layers", "Materials", "Scenes", "Display", "Sheets", "Python", "AI", "Sculpt", "Brushes"};
@@ -687,9 +686,8 @@ void App::panelBody(const std::string& n) {
 }
 
 // Two panels one above the other, each with its tabs as icons down the right edge.
-void App::sidePanel(const ImVec2& at, const ImVec2& size) {
+void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
   const float u = uiPx();
-  const ImVec2 pos{panelsLeft_ ? at.x - 5 * u : at.x, at.y};   // the border one can drag is beside the views
   if (showSideTab_ >= 0) {
     static const char* byNumber[] = {"Properties", "Layers", "Display", "Scenes", "Sheets", "Python", "AI", "Schedule"};
     showPanel(showSideTab_ == kMaterialsTab ? "Materials" : byNumber[std::clamp(showSideTab_, 0, 7)]);
@@ -697,17 +695,17 @@ void App::sidePanel(const ImVec2& at, const ImVec2& size) {
   }
   if (persona_ == Persona::Bim && std::none_of(stacks_.begin(), stacks_.end(), [](auto& s) { return std::count(s.panels.begin(), s.panels.end(), "Schedule"); })) stacks_[0].panels.push_back("Schedule");
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-  ImGui::SetNextWindowPos(at);
+  ImGui::SetNextWindowPos(pos);
   ImGui::SetNextWindowSize(size);
   beginPinned("##side", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
                                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
   ImGui::PopStyleVar();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  // Drag the border beside the views to change the width.
-  ImGui::SetCursorScreenPos(panelsLeft_ ? ImVec2{at.x + size.x - 5 * u, at.y} : at);
+  // Drag the left border to change the width.
+  ImGui::SetCursorScreenPos(pos);
   ImGui::InvisibleButton("##width", {5 * u, size.y});
   if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-  if (ImGui::IsItemActive()) rightWidth_ = std::clamp(rightWidth_ + (panelsLeft_ ? 1 : -1) * double(ImGui::GetIO().MouseDelta.x / u), 180.0, 900.0);
+  if (ImGui::IsItemActive()) rightWidth_ = std::clamp(rightWidth_ - double(ImGui::GetIO().MouseDelta.x / u), 180.0, 900.0);
   if (ImGui::IsItemDeactivated()) savePrefs();
 
   // Sculpting on the new screen, the sculpt tools have the whole side; the panels come back afterwards.
@@ -800,7 +798,6 @@ void App::sidePanel(const ImVec2& at, const ImVec2& size) {
       if (ImGui::MenuItem(k == 0 ? "Move to the lower panel" : "Move to the upper panel")) change = {k, 1 - k, open, -1};
       if (ImGui::MenuItem("Close")) change = {k, -2, open, -1};
       ImGui::Separator();
-      if (ImGui::MenuItem(panelsLeft_ ? "Move the panels to the right side" : "Move the panels to the left side")) panelsLeft_ = !panelsLeft_, changed = true;
       if (ImGui::MenuItem("Hide the panels")) rightBar_ = false, changed = true;
       if (ImGui::MenuItem("Put the panels back as they were")) stacks_ = usualStacks(), panelSplit_ = 0.45, changed = true, change = {};
       ImGui::EndPopup();
@@ -822,7 +819,7 @@ void App::sidePanel(const ImVec2& at, const ImVec2& size) {
       if (ImGui::IsItemActive()) panelSplit_ = std::clamp(double((mouse.y - pos.y) / size.y), 0.15, 0.85);
       if (ImGui::IsItemDeactivated()) changed = true;
     }
-    if (!panelDrag_.empty() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && mouse.x > pos.x && mouse.x < pos.x + size.x && mouse.y >= y - h && mouse.y < y) {
+    if (!panelDrag_.empty() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && mouse.x > pos.x && mouse.y >= y - h && mouse.y < y) {
       int from = -1;
       for (int q = 0; q < int(stacks_.size()); ++q) if (std::count(stacks_[std::size_t(q)].panels.begin(), stacks_[std::size_t(q)].panels.end(), panelDrag_)) from = q;
       change = {from, k, panelDrag_, std::max(0, int((mouse.y - (y - h) - head) / (b + 2 * u)))};

@@ -341,7 +341,7 @@ class App {
   std::optional<bool> themeDue_;
   bool menuCommand(const char* label, const char* command, bool on = false, bool enabled = true);
   std::string shortcutFor(const std::string& command);
-  void sidePanel(const ImVec2& at, const ImVec2& size);
+  void sidePanel(const ImVec2& pos, const ImVec2& size);
   struct PanelStack { std::vector<std::string> panels; int open = 0; };
   static std::vector<PanelStack> usualStacks();
   std::vector<PanelStack> stacks_ = usualStacks();    // always two; one may be empty
@@ -843,7 +843,6 @@ class App {
   std::vector<render::OverlayLine> directionOverlay(const ViewPanel& v);  // ShowDir, ShowEnds
   std::set<ObjectId> showDir_, showEnds_;
   bool leftBar_ = true, rightBar_ = true;
-  bool panelsLeft_ = false;                  // the panels stand on the left, beside the tools
   int refiningAt_ = -10, evenedAt_ = -10;    // the frames in which a view on screen last got better, and was evened out
   bool slowToEven_ = false;                  // that took long
   double lastInput_ = -10;                   // the last key, click or move of the mouse

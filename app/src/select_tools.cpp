@@ -419,7 +419,6 @@ void App::useValues(const std::map<std::string, std::string>& s) {
   b("ui.named", named_);
   b("ui.motion", motion_);
   b("ui.right", rightBar_);
-  b("ui.panelsLeft", panelsLeft_);
   b("ui.scenePictures", scenes_->bigPictures);
   b("ui.world", worldCoords_);
   n("ui.historyRows", cmdRows_);
@@ -528,7 +527,6 @@ std::map<std::string, std::string> App::prefValues() const {
   b("ui.named", named_);
   b("ui.motion", motion_);
   b("ui.right", rightBar_);
-  b("ui.panelsLeft", panelsLeft_);
   b("ui.scenePictures", scenes_->bigPictures);
   b("ui.world", worldCoords_);
   n("ui.historyRows", cmdRows_);

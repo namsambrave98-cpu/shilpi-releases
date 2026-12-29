@@ -339,7 +339,7 @@ bool App::lastCommand(const std::string& line) {
     else if (r == "right") rightBar_ = !rightBar_;
     else leftBar_ = rightBar_ = r == "show" || (r != "hide" && !(leftBar_ && rightBar_));
     savePrefs();
-    return say(std::string("Tools on the left: ") + (leftBar_ ? "shown" : "hidden") + ". Panels: " + (rightBar_ ? "shown" : "hidden"));
+    return say(std::string("Tools on the left: ") + (leftBar_ ? "shown" : "hidden") + ". Panels on the right: " + (rightBar_ ? "shown" : "hidden"));
   }
   if (h == "linetypes") return showLinetypes_ = true, true;
   if (h == "contentfilter") return materialsUi_->showLibrary(rest), true;

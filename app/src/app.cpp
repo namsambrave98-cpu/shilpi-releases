@@ -846,13 +846,12 @@ void App::frame() {
   const float snapH = snapBar_ ? ImGui::GetFrameHeight() + 6 * uiPx() : 0.f;
   float bottom = origin.y + full.y - statusH - snapH;
   float rightW = rightBar_ ? std::clamp(float(rightWidth_) * uiPx(), 180 * uiPx(), full.x * 0.5f) : 0.f;
-  const ImVec4 left = dockedBars({origin.x, y, origin.x + full.x, bottom}, panelsLeft_ ? 0 : rightW);
-  if (panelsLeft_) barsView_.x += rightW;
-  const float leftW = left.x - origin.x + (panelsLeft_ ? rightW : 0);
+  const ImVec4 left = dockedBars({origin.x, y, origin.x + full.x, bottom}, rightW);
+  const float leftW = left.x - origin.x;
   const float foot = std::exchange(bottom, left.w);
   y = left.y;
   at("panels");
-  if (rightBar_) sidePanel({panelsLeft_ ? left.x : origin.x + full.x - rightW, y}, {rightW, bottom - y});
+  if (rightBar_) sidePanel({origin.x + full.x - rightW, y}, {rightW, bottom - y});
   const float viewRight = barsView_.z;                                  // toolbars may be docked beside the panels
   const float top = y;
   float viewH = bottom - top;

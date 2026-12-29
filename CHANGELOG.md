@@ -7,11 +7,10 @@
 - Rendered draws round forms smoothly: finer meshes made while you work, finer the closer you look, with the true
   shading of the surface. A view that stands still is evened out, so lines, highlights and shadow edges lose their steps.
   Shaded looks as it did.
-- Scenes: a panel beside Layers and Materials that keeps how the model looks under a name (the camera, hidden objects,
+- Scenes: a panel on the right, beside Layers and Materials, that keeps how the model looks under a name (the camera, hidden objects,
   layers, clipping planes, display mode, sun and construction plane), with a picture of each. Click one to go to it, put
   them in order, play them one after another. Named views and the scenes of SketchUp files are listed there too.
   Typed: `Scene Save`, `Restore`, `Update`, `Next`, `Previous`, `Play`, `Rename`, `Delete`.
-- The side panels can stand on the left (gear menu of a panel, or View menu).
 - SplitFace takes a cut drawn on a face (Draw), and side walls can be split.
 - Patch can start from a surface (StartingSurface) and take more samples; Sweep2 says how far section ends were moved.
 - Inset works on flat faces of solids and surfaces.

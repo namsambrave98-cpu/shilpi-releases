@@ -321,8 +321,7 @@ void App::optionsWindow() {
       ImGui::SeparatorText("Show");
       changed |= ImGui::Checkbox("Menus", &menus_);
       changed |= ImGui::Checkbox("Tools on the left", &leftBar_);
-      changed |= ImGui::Checkbox("Panels (layers, materials, scenes ...)", &rightBar_);
-      changed |= ImGui::Checkbox("Panels on the left side", &panelsLeft_);
+      changed |= ImGui::Checkbox("Panels on the right", &rightBar_);
       changed |= ImGui::Checkbox("Object snap bar", &snapBar_);
       changed |= ImGui::Checkbox("Viewport tabs", &viewTabs_);
       double rows = historyRows();

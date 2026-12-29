@@ -15,8 +15,8 @@ folder and a few names inside files still say Akriti.
   down the right edge. *Layers*, *Materials*, *Scenes* and *Display* start in the
   upper one, *Properties*, *Sheets*, *Python* and *AI* in the lower one. Drag an
   icon to another place or to the other panel, drag the line between them, and
-  use + for more and the gear to move, close or put them back, or to have them
-  all on the left side. The Window menu shows and hides them.
+  use + for more and the gear to move, close or put them back. The Window menu
+  shows and hides them.
 - **Command line** (bottom): type commands and values here.
 - **Status bar**: cursor coordinates, snap toggles, units, current layer.
   *Osnap* turns every object snap on or off; the single snaps (End, Mid,
@@ -136,7 +136,7 @@ press the button for it in Properties, so that a click on a big object never mak
 
 A scene keeps how the model looks now under a name, as in SketchUp: where the view looks from, which objects are hidden, which layers are on, what the clipping planes cut, the display mode, the sun and the construction plane.
 
-- **Make one:** set up the view, open the *Scenes* panel and press **+**. Type a name, or keep *Scene 1*.
+- **Make one:** set up the view, open the *Scenes* panel on the right and press **+**. Type a name, or keep *Scene 1*.
 - **Go to one:** click it. The view glides there, and Undo takes back what it changed in the model.
 - **Change one:** set the view up again and press the round arrow (Update).
 - **Name and order:** double-click a scene to rename it, drag it up or down, right-click for the rest.
