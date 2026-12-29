@@ -788,3 +788,18 @@ TEST_CASE("Mesh and SubD spheres by two and three points") {
   d.clearSelection();
   CHECK(CommandSession::runLine(d, "SubDSphere 2Point 0,0,0 40,0,0").size() == 1);
 }
+
+TEST_CASE("CurveBoolean SimplifyCurves joins split straight pieces") {
+  Document d;
+  CommandSession::runLine(d, "Rectangle 0,0 10,10");
+  CommandSession::runLine(d, "Rectangle 10,0 20,10");
+  d.clearSelection();
+  auto edges = [&](ObjectId id) {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(id)->shape, TopAbs_EDGE, m);
+    return m.Extent();
+  };
+  const auto made = CommandSession::runLine(d, "CurveBoolean #1 #2 enter SimplifyCurves=Yes AllRegions");
+  REQUIRE(made.size() == 1);
+  CHECK(edges(made[0]) == 4);
+}

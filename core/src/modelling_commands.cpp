@@ -890,7 +890,7 @@ void registerModellingCommands(CommandRegistry& r) {
     auto options = [] {
       return std::vector<OptionSpec>{OptionSpec::action("AllRegions"), OptionSpec::toggle("CombineRegions", true),
                                      OptionSpec::list("DeleteInput", {"None", "All", "Used"}, "None"),
-                                     OptionSpec::list("Output", {"Curves", "Surfaces"}, "Curves")};
+                                     OptionSpec::list("Output", {"Curves", "Surfaces"}, "Curves"), OptionSpec::toggle("SimplifyCurves", false)};
     };
     d.next = [options](const Answers& a) -> std::optional<InputSpec> {
       if (!a.has("obj")) {
@@ -924,7 +924,8 @@ void registerModellingCommands(CommandRegistry& r) {
       if (a.opt("Output") == "Surfaces")
         for (auto& face : geom::planarRegions(out)) c.addResult(freshShape(face, "crvbool"));
       else
-        for (auto& w : out) c.addResult(freshShape(w, "crvbool"));
+        for (auto& w : out)
+          c.addResult(freshShape(a.on("SimplifyCurves") ? simplifiedCurve(w, c.doc().state().absoluteTolerance) : w, "crvbool"));
       for (std::size_t i = 0; i < ids.size(); ++i) {
         if (take == "All" || (left[i] && left[i]->empty())) {
           c.doc().remove(ids[i]);

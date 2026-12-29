@@ -100,11 +100,10 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SimplifyCrv: joins neighbouring straight or round pieces and takes a NURBS of lines and arcs apart now; arcs that meet smoothly inside one NURBS are not split [Medium] - core/src/cleanup_commands.cpp
 - Match: takes the ends you click, Join and Merge now; preview and square to a surface edge are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - CloseCrv: a Tolerance leaves wider gaps open; a choice of line or moved end for each gap is missing [Low] - core/src/modelling_commands.cpp
-- CurveBoolean: Output=Surfaces works; SimplifyCurves is missing [Medium] - core/src/modelling_commands.cpp
 - InsertKnot: Midpoints does what Rhino calls Automatic and Several takes many knots; a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge: by a typed factor on curves only; no dragging, continuity for each end or surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - HBar: one shot, curves only, no preview [Medium] - core/src/shaping_commands.cpp
-- Convert: OutputLayer, DeleteInput and MaxLength work; AngleTolerance, MinLength and SimplifyInput are missing [Medium] - core/src/curve_commands.cpp
+- Convert: OutputLayer, DeleteInput, MaxLength and SimplifyInput work; AngleTolerance and MinLength are missing [Medium] - core/src/curve_commands.cpp
 - SubCrv and ExtractSubCrv: SubCrv has Copy, a typed length, MarkEnds and FromMidpoint; picking segments is missing; `subcrv` cannot be typed inside other commands [Medium] - core/src/everyday_commands.cpp
 - Dir: a text report; no arrows, U and V reverse, SwapUV or click to flip [Medium] - core/src/modelling_commands.cpp
 - DupEdge: OutputLayer works, mesh and SubD edges too; picking loops is missing [Medium] - core/src/builtin_commands.cpp
