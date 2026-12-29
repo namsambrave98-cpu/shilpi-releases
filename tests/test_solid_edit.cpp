@@ -343,7 +343,7 @@ TEST_CASE("Inset splits a flat face of a solid with a smaller copy of its outlin
 TEST_CASE("FilletSrf takes a face of a solid, which comes away as its own surface") {
   Document d;
   run(d, "Box 0,0,0 100,60,0 40");
-  run(d, "Plane 40,-20,20 140,80,20");
+  run(d, "Plane 40,0,20 140,60,20");
   run(d, "FilletSrf 100,30,35 125,30,20 5");
   CHECK(d.objectCount() == 4);
 }
