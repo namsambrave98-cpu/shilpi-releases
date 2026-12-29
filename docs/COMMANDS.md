@@ -705,7 +705,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SelID` |  | All | Select an object by its number |
 | `SelKey` |  | All | Select objects that have a user text key |
 | `SelKeyValue` |  | All | Select objects whose user text key has a value (wildcards allowed) |
-| `SelLast` |  | All | Select what the last command made |
+| `SelLast` |  | All | Select what the last command made or changed |
 | `SelLayer` |  | All | Select every object on a layer |
 | `SelLayerNumber` |  | All | Select objects on a layer by its place in the list |
 | `SelLeader` |  | All | Select all leaders |

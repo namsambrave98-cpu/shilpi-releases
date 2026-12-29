@@ -498,6 +498,10 @@ class Document {
   // Objects the last finished command made (SelLast, and "last" when typing objects).
   const std::vector<ObjectId>& lastCreated() const { return lastCreated_; }
   void setLastCreated(std::vector<ObjectId> ids) { lastCreated_ = std::move(ids); }
+  // What the last command that changed anything made or changed (SelLast): take a mark before it, note after it.
+  std::uint64_t revisionMark() const { return revision_; }
+  void noteChanged(std::uint64_t mark);
+  const std::vector<ObjectId>& lastChanged() const { return lastChanged_; }
 
   // These objects and the rest of their groups: those given first, in order. Members that cannot
   // be picked (hidden, locked) are left out.
@@ -567,7 +571,7 @@ class Document {
   std::map<ObjectId, std::uint64_t> pickedWhen_;  // for each selected object; ids no longer selected may linger
   std::uint64_t pickStamp_ = 0;
   std::set<ObjectId> prevSelection_;
-  std::vector<ObjectId> lastCreated_;
+  std::vector<ObjectId> lastCreated_, lastChanged_;
   ObjectId nextId_ = 1;
   LayerId nextLayerId_ = 1;
   std::uint64_t revision_ = freshCounter();   // no two documents give an object the same revision
