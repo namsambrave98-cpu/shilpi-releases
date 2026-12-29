@@ -12,6 +12,9 @@
   them in order, play them one after another. Named views and the scenes of SketchUp files are listed there too.
   Typed: `Scene Save`, `Restore`, `Update`, `Next`, `Previous`, `Play`, `Rename`, `Delete`.
 - `ToolbarReset` and `Reset` put the panels on the right back as they were too, as they said they did.
+- Cylinder and Cone can point any way (Direction); Divide by equal straight distances (Chord); FitSrf can keep the old surface.
+- Length measures the part between two points (Part); MergeSrf says how far smoothing moved; OffsetSubD has FlipAll.
+- About forty more commands show what they would make.
 - CopyToLayer can take the layer of a clicked object; SubCrv has Copy; CurveBoolean can make surfaces.
 - FitCrv with tolerance 0 uses the file's; MakeHole has Direction=CPlane; Smooth can go by the construction plane's axes.
 - FindText takes a regular expression (Regex); curves through points pass over repeated points.

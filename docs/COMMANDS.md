@@ -122,7 +122,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CommandList` |  | All | Count the commands by group |
 | `Commands` |  | All | Count the commands by group |
 | `ComputeVertexColors` |  | All | Colour a mesh's vertices from its object's colour or a slope |
-| `Cone` |  | Model | Cone with a point on a round base (2Point, 3Point, Diameter); Solid |
+| `Cone` |  | Model | Cone with a point on a round base (2Point, 3Point, Diameter); Solid, Direction (to a point) |
 | `Conic` |  | All | Conic by start, end, apex (where the end tangents meet) and a point it passes through or rho (0.5: a parabola); Apex gives start, apex, end |
 | `Connect` |  | All | Bring two curves to the point where they meet |
 | `ConnectSrf` |  | All | Extend or trim two surfaces so they meet |
@@ -174,7 +174,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CurveThroughSrfControlPt` |  | All | Interpolated curve through one row of a surface's control points |
 | `CutPlane` |  | Model | Flat surfaces through objects along a line, to cut with |
 | `CutVolume` |  | Model | The volume a closed solid shares with a box |
-| `Cylinder` | Cyl | Model | Cylinder on a round base (2Point, 3Point, Diameter); BothSides, Solid |
+| `Cylinder` | Cyl | Model | Cylinder on a round base (2Point, 3Point, Diameter); BothSides, Solid, Direction (to a point) |
 | `DecimationMaster` | Decimate | All | Fewer triangles with the least change of form |
 | `DeformMesh` |  | All | Smooth, polish, inflate, roughen, bend, twist, taper or stretch meshes |
 | `Delete` | Del, Erase | All | Delete objects |
@@ -327,7 +327,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `FindText` |  | All | Select text, dimensions, leaders and dots with given words, and replace the words if you like |
 | `FitCrv` |  | All | Rebuild curves as one smooth curve of a set degree within a tolerance |
 | `FitCurveToSurface` |  | All | Fit curves onto a surface so they lie on it |
-| `FitSrf` |  | All | Refit surfaces with fewer control points within a tolerance |
+| `FitSrf` |  | All | Refit surfaces with fewer control points within a tolerance; DeleteInput=No keeps the old ones |
 | `FitSurfaces` |  | Model | Fit smooth surfaces to a mesh over a patch network, within a tolerance |
 | `FixedLengthCrvEdit` |  | Model | Pull a point of a curve somewhere else; its length and its ends stay |
 | `FlatProfile` | Flatten, LayFlat | Draft | Copy the largest flat face of each object onto the world XY plane |

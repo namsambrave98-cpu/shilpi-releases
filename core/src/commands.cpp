@@ -584,7 +584,13 @@ void CommandRegistry::add(CommandDef def) {
       "OffsetMesh", "ExtrudeMesh", "MultiPipe", "Weld", "Unweld", "SubdivideMesh", "TriangulateNonPlanarQuads",
       "AlignVertices", "SplitMeshEdge", "ShrinkWrap", "ReduceMesh", "CollapseMeshFacesByArea", "CollapseMeshFacesByAspectRatio",
       "CollapseMeshFacesByEdgeLength", "ExtractConnectedMeshFaces", "ExtractMeshFacesByArea",
-      "ExtractMeshFacesByAspectRatio", "ExtractMeshFacesByDraftAngle", "ExtractMeshFacesByEdgeLength"};
+      "ExtractMeshFacesByAspectRatio", "ExtractMeshFacesByDraftAngle", "ExtractMeshFacesByEdgeLength",
+      // drawing by points and sizes
+      "3DFace", "Bounce", "ClosestPt", "Column", "Convert", "CrvSeam", "DrapePt", "ExtractCurvatureGraph", "ExtractIsocurve",
+      "FixedLengthCrvEdit", "HBar", "InfinitePlane", "JoinEdge", "MeshTrim", "Parabola3Pt", "Paraboloid", "Point", "PointGrid",
+      "PointCloudContour", "PointCloudSection", "PointsFromUV", "RebuildCrvNonUniform", "ReducePointCloud", "ReducePolyline",
+      "RemoveControlPoint", "RemoveKnot", "RemoveMicroEdges", "SetSurfaceTangent", "SimplifyCrv", "SphereTangentToThreeSurfaces",
+      "SrfControlPtGrid", "SrfPt", "SrfPtGrid", "Symmetry", "Taper", "TruncatedPyramid", "Wall"};
   if (!def.preview && shownByRunning.count(def.name))
     def.preview = [run = def.run, next = def.next, inputs = def.inputs](CommandContext& c, CommandPreview& out) {
       // Only once every answer is there.

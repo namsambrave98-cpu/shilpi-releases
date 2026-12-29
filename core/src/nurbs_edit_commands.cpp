@@ -864,10 +864,18 @@ void registerNurbsEditCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             const ObjectId a = c.object(0), b = c.object(1);
             if (a == b) throw GeometryError("pick two different surfaces");
-            const TopoDS_Shape s = nurbs::mergeSurfaces(shapeOf(c, 0), shapeOf(c, 1), c.a().on("Smooth"), c.doc().state().absoluteTolerance);
+            const TopoDS_Shape first = shapeOf(c, 0), second = shapeOf(c, 1);
+            const TopoDS_Shape s = nurbs::mergeSurfaces(first, second, c.a().on("Smooth"), c.doc().state().absoluteTolerance);
             put(c, a, s, "merge");
             c.doc().remove(b);
             c.resultMessage = "Merged: " + pointCount(s);
+            if (c.a().on("Smooth")) {   // smoothing the seam can pull the surfaces
+              BRep_Builder both;
+              TopoDS_Compound was;
+              both.MakeCompound(was);
+              both.Add(was, first), both.Add(was, second);
+              sayMoved(c, was, s);
+            }
           }}));
   {
     InputSpec in = objs("Polysurfaces, or two surface edges", hasFaces);
