@@ -3,6 +3,8 @@
 #include <akriti/nurbs.hpp>
 
 #include <doctest.h>
+#include <BRepAdaptor_Curve.hxx>
+#include <TopoDS.hxx>
 #include <TopExp_Explorer.hxx>
 
 using namespace ak;
@@ -266,4 +268,34 @@ TEST_CASE("SelLast takes what the last command changed") {
   const auto picked = d.selection();
   REQUIRE(picked.size() == 1);
   CHECK(*picked.begin() == a);
+}
+
+TEST_CASE("BooleanUnion leaves a solid that meets none as its own object") {
+  Document d;
+  auto box = [&](const char* at) {
+    d.clearSelection();
+    return CommandSession::runLine(d, at).at(0);
+  };
+  const ObjectId a = box("Box 0,0,0 10,10,0 10"), b = box("Box 5,0,0 15,10,0 10"), c = box("Box 40,0,0 50,10,0 10");
+  d.clearSelection();
+  CommandSession::runLine(d, "BooleanUnion #" + std::to_string(a) + " #" + std::to_string(b) + " #" + std::to_string(c) + " enter");
+  CHECK(d.objectCount() == 2);
+  REQUIRE(d.get(c));
+  CHECK(geom::volume(d.get(c)->shape) == doctest::Approx(1000));
+  REQUIRE(d.get(a));
+  CHECK(geom::volume(d.get(a)->shape) == doctest::Approx(1500));
+}
+
+TEST_CASE("SimplifyCrv takes a curve of lines and arcs apart into them") {
+  Document d;
+  const ObjectId curve = CommandSession::runLine(d, "Curve 0,0 10,0 10,10 30,10 Degree=1 enter").at(0);
+  TopExp_Explorer one(d.get(curve)->shape, TopAbs_EDGE);
+  REQUIRE(one.More());
+  CHECK(BRepAdaptor_Curve(TopoDS::Edge(one.Current())).GetType() == GeomAbs_BSplineCurve);   // one piece to begin with
+  d.clearSelection();
+  CommandSession::runLine(d, "SimplifyCrv #" + std::to_string(curve) + " enter 0.001");
+  int lines = 0;
+  for (TopExp_Explorer e(d.get(curve)->shape, TopAbs_EDGE); e.More(); e.Next())
+    if (BRepAdaptor_Curve(TopoDS::Edge(e.Current())).GetType() == GeomAbs_Line) ++lines;
+  CHECK(lines == 3);
 }

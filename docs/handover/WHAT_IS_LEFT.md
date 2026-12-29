@@ -102,7 +102,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Chamfer and Connect: ExtendOtherCurvesBy and a preview are missing [Medium] - core/src/curve_commands.cpp
 - Join: one-by-one picking with Undo, JoinDisjointMeshes=No and joining a surface edge with a curve are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - FitCrv: OutputLayer works and a tolerance of 0 is the file's; AngleTolerance is missing [Low] - core/src/modelling_commands.cpp
-- SimplifyCrv: joins neighbouring straight or round pieces now; it does not break a NURBS made of lines and arcs (common in imported DXF) [Medium] - core/src/cleanup_commands.cpp
+- SimplifyCrv: joins neighbouring straight or round pieces and takes a NURBS of lines and arcs apart now; arcs that meet smoothly inside one NURBS are not split [Medium] - core/src/cleanup_commands.cpp
 - Match: takes the ends you click, Join and Merge now; preview and square to a surface edge are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - CloseCrv: a Tolerance leaves wider gaps open; a choice of line or moved end for each gap is missing [Low] - core/src/modelling_commands.cpp
 - CurveBoolean: Output=Surfaces works; SimplifyCurves is missing [Medium] - core/src/modelling_commands.cpp
@@ -204,7 +204,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Analysis displays apply to every object in every view; choosing objects, mesh density and a window are missing [Medium] - app/src/points_edit.cpp
 - Squish and Smash: one surface, one method; results lie side by side now; deformation modes, material, seams, marks and carried curves are missing [Medium] - core/src/surfaces.cpp
 - Shell: DeleteInput works; EditThickness is missing [Low] - core/src/solid_edit_commands.cpp
-- BooleanUnion: DeleteInput and MergeCoplanarFaces work; when only some of the objects touch, the rest stay in the same object in pieces [Low] - core/src/builtin_commands.cpp
 - Boolean2Objects: InverseIntersection works; results are chosen by a word, not by clicking through them [Low] - core/src/modelling_commands.cpp
 - Many surface tools refuse a face of a polysurface: Rebuild, FilletSrf, Untrim, ExtendSrf [Medium] - core/src/builtin_commands.cpp
 

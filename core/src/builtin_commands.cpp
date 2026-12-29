@@ -861,18 +861,53 @@ void registerBuiltinCommands(CommandRegistry& r) {
               before += n, closed = closed && n > 0;
             }
             if (closed && solids(res.shape) >= before) throw GeometryError("the objects do not meet, so there is nothing to join and nothing was changed");
-            auto first = c.doc().get(ids[0]);
+            const bool keep = c.a().opt("DeleteInput") == "No";
+            // Solids that met none of the others stay the objects they were; what did join becomes its own objects.
+            std::vector<TopoDS_Shape> joined;
+            std::vector<bool> alone(ids.size(), false);
+            if (closed && solids(res.shape) > 1) {
+              for (TopExp_Explorer e(res.shape, TopAbs_SOLID); e.More(); e.Next()) {
+                const TopoDS_Shape piece = e.Current();
+                std::size_t i = 0;
+                for (; i < ids.size(); ++i)
+                  if (!alone[i] && solids(s[i].shape) == 1 && geom::sameExtent(s[i].shape, piece) &&   // the same size, and in the same place
+                      (geom::boundingBox(s[i].shape).center() - geom::boundingBox(piece).center()).length() < 1e-6)
+                    break;
+                if (i < ids.size()) alone[i] = true;
+                else joined.push_back(piece);
+              }
+            }
+            std::vector<std::size_t> used;
+            for (std::size_t i = 0; i < ids.size(); ++i)
+              if (!alone[i]) used.push_back(i);
+            auto first = c.doc().get(ids[used.empty() ? 0 : used.front()]);
             Object o = *first;
             o.shape = res.shape;
             o.names = res.names;
-            if (c.a().opt("DeleteInput") == "No") {
+            // Several pieces come out as several objects.
+            std::vector<Object> extra;
+            if (!joined.empty() && (joined.size() > 1 || used.size() < ids.size())) {
+              o.shape = joined.front();
+              o.names = nameFresh(o.shape, nextTag("union"));
+              for (std::size_t i = 1; i < joined.size(); ++i) {
+                Object more = *first;
+                more.id = kNoObject, more.history.reset(), more.mapping.reset();
+                more.shape = joined[i];
+                more.names = nameFresh(more.shape, nextTag("union"));
+                extra.push_back(std::move(more));
+              }
+            }
+            if (keep) {
               o.id = kNoObject, o.history.reset();
               c.created.push_back(c.doc().add(std::move(o)));
-              return;
+            } else {
+              const ObjectId into = first->id;
+              for (std::size_t i : used)
+                if (ids[i] != into) c.doc().remove(ids[i]);
+              c.doc().replace(into, o);
+              c.created.push_back(into);
             }
-            for (std::size_t i = 1; i < ids.size(); ++i) c.doc().remove(ids[i]);
-            c.doc().replace(ids[0], o);
-            c.created.push_back(ids[0]);
+            for (auto& more : extra) c.created.push_back(c.doc().add(std::move(more)));
           }});
   {
     InputSpec del = choice("Delete the cutters", {"Yes", "No"}, "Yes");
