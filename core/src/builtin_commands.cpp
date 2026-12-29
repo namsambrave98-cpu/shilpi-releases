@@ -15,6 +15,7 @@
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
+#include <BRepTools.hxx>
 #include <GProp_GProps.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <gp_Pln.hxx>
@@ -1696,8 +1697,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
                           // a picked edge is looked at as a curve of no object
                           [](const Object& o) { return o.kind() == GeomKind::Surface || (o.id == kNoObject && o.kind() == GeomKind::Curve); });
       in.acceptEdges = true;
-      in.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
-      add(r, {"Untrim", {}, "Remove the picked trim of a surface, or all of them (KeepTrimObjects)", "Surfaces", Persona::All, {in},
+      in.options = {OptionSpec::toggle("KeepTrimObjects", false, false), OptionSpec::toggle("AllSimilar", false, false)};
+      add(r, {"Untrim", {}, "Remove the picked trim of a surface, or all of them (KeepTrimObjects, AllSimilar)", "Surfaces", Persona::All, {in},
               [](CommandContext& c) {
                 std::map<ObjectId, std::vector<TopoDS_Shape>> edges;   // picked, per surface
                 std::set<ObjectId> whole;
@@ -1719,6 +1720,31 @@ void registerBuiltinCommands(CommandRegistry& r) {
                       if (loop.IsNull()) continue;   // that loop went with an edge picked before
                       s = next;
                       loops.push_back(loop);
+                      if (c.a().opt("AllSimilar") != "Yes") continue;
+                      // The other holes of the same length and number of edges go too.
+                      auto measure = [](const TopoDS_Shape& w) {
+                        GProp_GProps g;
+                        BRepGProp::LinearProperties(w, g);
+                        int n = 0;
+                        for (TopExp_Explorer ed(w, TopAbs_EDGE); ed.More(); ed.Next()) ++n;
+                        return std::pair{g.Mass(), n};
+                      };
+                      const auto [length, count] = measure(loop);
+                      for (bool more = true; more;) {
+                        more = false;
+                        for (TopExp_Explorer f(s, TopAbs_FACE); f.More() && !more; f.Next()) {
+                          const TopoDS_Wire outer = BRepTools::OuterWire(TopoDS::Face(f.Current()));
+                          for (TopExp_Explorer w(f.Current(), TopAbs_WIRE); w.More() && !more; w.Next()) {
+                            if (w.Current().IsSame(outer)) continue;
+                            const auto [other, edgesOfIt] = measure(w.Current());
+                            if (edgesOfIt != count || std::abs(other - length) > 1e-3 * length) continue;
+                            TopExp_Explorer first(w.Current(), TopAbs_EDGE);
+                            auto [after, gone] = srf::untrimLoop(s, first.Current());
+                            if (gone.IsNull()) continue;
+                            s = after, loops.push_back(gone), more = true;
+                          }
+                        }
+                      }
                     }
                   o.shape = s;
                   o.names = nameFresh(o.shape, nextTag("edit"));

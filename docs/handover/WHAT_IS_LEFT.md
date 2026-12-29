@@ -174,7 +174,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MatchSrf: a preview now; MultipleMatches, OnSurface, Flip and own tolerances are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - ExtendSrf: acts on the surface under the cursor now, Type and Merge too; edge picking, shrinking, keeping trims and a preview of the added part alone are missing [Medium] - core/src/builtin_commands.cpp
 - Trim and Split of surfaces: see Curves: editing; Split has Isocurve and Shrink now, without a moving preview [Medium] - core/src/builtin_commands.cpp
-- Untrim removes the picked trim now; AllSimilar is missing [Low] - core/src/builtin_commands.cpp
 - RebuildUV: trims and counts are right now, and DeleteInput; one direction cannot be left as it is, and Type, layer and degree for each direction are missing [Medium] - core/src/builtin_commands.cpp
 - CurvatureAnalysis in the view is a screen estimate without sign; Gaussian, Mean and the radii come as a painted copy (ExtractAnalysisMesh Colours=, with Range), not yet as a live view [Medium] - render/src/shaders.hpp, app/src/points_edit.cpp
 - DraftAngleAnalysis: two angles and a pull direction now; draft curves are missing [Low] - app/src/points_edit.cpp
@@ -284,10 +283,9 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MoveFace: Points and a preview now; several faces, ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
 - SplitFace: isocurves, a cut drawn on the face (Draw), Pull and curves lying on a side wall work now [Low] - core/src/builtin_commands.cpp
 - WireCut: Depth (closed curves), Line and keeping a picked piece work now; a second direction and AlongCurve are missing [Medium] - core/src/solid_edit_commands.cpp
-- RoundHole: several places, Diameter, DrillPointAngle, Direction=CPlane and a preview work; a direction by two points is missing [Low] - core/src/hole_commands.cpp
 - MakeHole: BothSides, DeleteInput, Direction=CPlane or two Points and a preview now; a dragged depth is missing [Medium] - core/src/hole_commands.cpp
 - Hole tools other than RoundHole and MakeHole: one hole a run; none has Undo inside it [Medium] - core/src/hole_commands.cpp
-- ArrayHole: holes that fall off the part are counted and the grid can be turned (Angle); slanted grids and picking are missing [Low] - core/src/hole_commands.cpp
+- ArrayHole: holes that fall off the part are counted and the grid can be turned (Angle); a slanted grid works (GridAngle); picking the spacing is missing [Low] - core/src/hole_commands.cpp
 - Sphere: 4Point and FitPoints work now; Tangent and AroundCurve are missing [Medium] - core/src/primitive_commands.cpp
 
 ### Medium

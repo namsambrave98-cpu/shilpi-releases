@@ -43,7 +43,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Array` | ArrayRect | All | Copies in rows, columns and levels along the construction plane's axes |
 | `ArrayCrv` |  | All | Copies spaced along a curve, turning with it |
 | `ArrayCrvOnSrf` |  | All | Copies along a curve on a surface, standing on the surface's normal |
-| `ArrayHole` |  | Model | Copy a hole in rows and columns (Angle turns them) |
+| `ArrayHole` |  | Model | Copy a hole in rows and columns (Angle turns them, GridAngle slants them) |
 | `ArrayHolePolar` |  | Model | Copy a hole round a centre point |
 | `ArrayLinear` |  | All | Copies spaced along a line |
 | `ArrayPolar` | PolarArray | All | Copies turned around a centre or an axis |
@@ -640,7 +640,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RotateCamera` |  | All | Turn the camera Left, Right, Up or Down by some degrees |
 | `RotateHole` |  | Model | Turn a hole round a centre point, about its own direction |
 | `RotateView` |  | All | Turn the active view Left, Right, Up or Down by some degrees |
-| `RoundHole` |  | Model | Drill round holes into a surface, polysurface or solid (Diameter, DrillPointAngle) |
+| `RoundHole` |  | Model | Drill round holes into a surface, polysurface or solid (Diameter, DrillPointAngle, Direction=Normal, CPlane or two Points) |
 | `SaveAnnotationStyle` |  | All | Make a new annotation style from a text or dimension as it is |
 | `Scale` | Sc, Scale3D | All | Scale objects equally in all three directions |
 | `Scale1D` |  | All | Scale objects in one direction, any direction; a factor of 0 flattens them |
@@ -924,7 +924,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `UnlockSelected` |  | All | Unlock some of the locked objects |
 | `UnpackTextures` |  | All | Every face shows the whole picture again |
 | `UnrollSrf` | Unroll, UnrollSrfUV | All | Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them; faces stay joined unless Explode=Yes; Labels=Yes puts the same number on each edge and on its flat copy |
-| `Untrim` |  | All | Remove the picked trim of a surface, or all of them (KeepTrimObjects) |
+| `Untrim` |  | All | Remove the picked trim of a surface, or all of them (KeepTrimObjects, AllSimilar) |
 | `UntrimAll` |  | All | Remove every trim from every face of surfaces and polysurfaces (KeepTrimObjects) |
 | `UntrimBorder` |  | Model | Take away one trimmed border of a surface: a hole, or the outside |
 | `UntrimHoles` |  | Model | Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects |

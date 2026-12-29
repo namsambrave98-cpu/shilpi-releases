@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Untrim AllSimilar takes every hole of the picked size; RoundHole can drill along two points; ArrayHole can slant its grid.
 - DraftCurve: curves where surfaces turn through a draft angle (0 is the parting line).
 - AddToGroup can name the group; RemoveFromGroup has Copy.
 - Stretch has Length, to type the new length.

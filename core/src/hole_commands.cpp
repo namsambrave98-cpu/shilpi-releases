@@ -112,11 +112,29 @@ void registerHoleCommands(CommandRegistry& r) {
   {
     InputSpec radius = num("Radius", "5");
     radius.options = {OptionSpec::toggle("Diameter", false, false), OptionSpec::number("DrillPointAngle", "180"),
-                      OptionSpec::list("Direction", {"Normal", "CPlane"}, "Normal")};
+                      OptionSpec::list("Direction", {"Normal", "CPlane", "Points"}, "Normal")};
     InputSpec more = pts("More centres for the same hole (Enter: done)", 0);
-    CommandDef d{"RoundHole", {}, "Drill round holes into a surface, polysurface or solid (Diameter, DrillPointAngle)", "Solid tools",
+    CommandDef d{"RoundHole", {}, "Drill round holes into a surface, polysurface or solid (Diameter, DrillPointAngle, Direction=Normal, CPlane or two Points)", "Solid tools",
                  Persona::Model, {obj1("Object to drill", hasFaces), onSurface("Centre of the hole, on the surface", 0), radius,
                                   num("Depth (0 goes right through)", "0"), more}, {}};
+    // The two points of Direction=Points are asked for last, so the answers before them keep their places.
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i)
+        if (const std::string key = std::to_string(i); !a.has(key)) {
+          InputSpec s = in[i];
+          s.key = key;
+          return s;
+        }
+      if (a.opt("Direction") == "Points") {
+        for (const auto& [prompt, key] : {std::pair{"Start of the drilling direction", "from"}, std::pair{"End of the drilling direction", "to"}})
+          if (!a.has(key)) {
+            InputSpec s = pt(prompt);
+            s.key = key, s.options = in[2].options;
+            return s;
+          }
+      }
+      return std::nullopt;
+    };
     shown(std::move(d), [](CommandContext& c) {
       const ObjectId id = c.object(0);
       const double size = c.number(2), r = c.a().on("Diameter") ? size / 2 : size;
@@ -127,8 +145,13 @@ void registerHoleCommands(CommandRegistry& r) {
       TopoDS_Shape s = c.doc().get(id)->shape;
       for (auto& p : at) {
         const TopoDS_Shape before = s;
-        const Vec3 down = -c.cplane().normal();
-        s = mdl::drillCylinder(s, p, r, c.number(3), nullptr, nullptr, angle, c.a().opt("Direction") == "CPlane" ? &down : nullptr);
+        Vec3 down = -c.cplane().normal();
+        if (c.a().opt("Direction") == "Points") {
+          down = c.a().point("to") - c.a().point("from");
+          if (down.length() < 1e-9) throw GeometryError("the direction needs two different points");
+          down = down.normalized();
+        }
+        s = mdl::drillCylinder(s, p, r, c.number(3), nullptr, nullptr, angle, c.a().opt("Direction") != "Normal" && !c.a().opt("Direction").empty() ? &down : nullptr);
         if (!cutSomething(before, s) && at.size() == 1) throw GeometryError("the hole would land off the object; nothing was changed");
       }
       return std::pair{id, s};
@@ -265,8 +288,9 @@ void registerHoleCommands(CommandRegistry& r) {
             finish(c, p.id, cutOrRefuse(c.doc().get(p.id)->shape, moved(p.parts.hole, t)), "hole");
           }});
   InputSpec grid = rimEdge();
-  grid.options = {OptionSpec::number("Angle", "0", false)};   // turns the rows and columns about the hole's axis
-  add(r, {"ArrayHole", {}, "Copy a hole in rows and columns (Angle turns them)", "Solid tools", Persona::Model,
+  grid.options = {OptionSpec::number("Angle", "0", false),     // turns the rows and columns about the hole's axis
+                  OptionSpec::number("GridAngle", "90", false)};   // between the two directions: 90 is square
+  add(r, {"ArrayHole", {}, "Copy a hole in rows and columns (Angle turns them, GridAngle slants them)", "Solid tools", Persona::Model,
           {grid, num("Number in the first direction", "3"), num("Number in the second direction", "1"),
            num("Spacing in the first direction", "20"), num("Spacing in the second direction", "20")},
           [](CommandContext& c) {
@@ -284,6 +308,10 @@ void registerHoleCommands(CommandRegistry& r) {
               const Vec3 x = xa;
               xa = x * std::cos(turn) + ya * std::sin(turn);
               ya = ya * std::cos(turn) - x * std::sin(turn);
+            }
+            if (const double slant = c.a().num("GridAngle", 90) * kPi / 180; std::abs(slant - kPi / 2) > 1e-9) {
+              if (std::abs(std::sin(slant)) < 0.02) throw GeometryError("the two directions of the grid are too nearly the same");
+              ya = xa * std::cos(slant) + ya * std::sin(slant);
             }
             TopoDS_Shape s = c.doc().get(p.id)->shape;
             int off = 0;

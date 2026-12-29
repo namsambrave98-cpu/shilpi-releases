@@ -184,3 +184,19 @@ TEST_CASE("Mesh booleans take solids; Split at picked points; Taper Flat and Inf
   // Flat round an upright axis: only the x size narrows towards the top.
   CHECK(geom::volume(f.get(box)->shape) == doctest::Approx(10 * 10 * (10 + 5) / 2.0).epsilon(1e-3));
 }
+
+TEST_CASE("Untrim AllSimilar takes every hole of the picked size") {
+  Document d;
+  auto srf = run(d, "Plane 0,0 100,100")[0];
+  auto a = run(d, "Circle 20,20 5")[0];
+  auto b = run(d, "Circle 70,70 5")[0];
+  auto big = run(d, "Circle 70,20 12")[0];
+  run(d, "Trim " + ref(a) + " " + ref(b) + " " + ref(big) + " enter 20,20 70,70 70,20 enter");
+  REQUIRE(wires(d, srf) == 4);
+  int small = -1, n = 0;
+  for (TopExp_Explorer e(d.get(srf)->shape, TopAbs_EDGE); e.More(); e.Next(), ++n)
+    if (small < 0 && std::abs(geom::length(e.Current()) - 10 * 3.14159265358979) < 0.1) small = n + 1;
+  REQUIRE(small > 0);
+  run(d, "Untrim " + ref(srf) + ".e" + std::to_string(small) + " AllSimilar=Yes enter");
+  CHECK(wires(d, srf) == 2);
+}

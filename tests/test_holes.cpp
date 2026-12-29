@@ -171,3 +171,16 @@ TEST_CASE("MakeHole can go the way two points do") {
   CHECK(!solidAt(d, b, {75, 25, 10}));    // 30 further along where the cut has leant to
   CHECK(solidAt(d, b, {30, 25, 10}));
 }
+
+TEST_CASE("ArrayHole on a slant, and RoundHole along two points") {
+  Document d;
+  auto p = run(d, "Box 0,0,0 100,100,10 10")[0];
+  run(d, "RoundHole #1 10,10,10 3 0 enter");
+  run(d, "ArrayHole " + rim(d, p, {10, 10, 10}) + " GridAngle=60 2 2 40 40");
+  CHECK(!solidAt(d, p, {30, 10 + 40 * std::sin(kPi / 3), 5}));
+  CHECK(solidAt(d, p, {10, 50, 5}));
+  // At 45 degrees the hole goes in at (60, 80) and comes out 10 further along X.
+  run(d, "RoundHole #1 60,80,10 Direction=Points 3 0 enter 0,0,10 10,0,0");
+  CHECK(!solidAt(d, p, {65, 80, 5}));
+  CHECK(solidAt(d, p, {60, 80, 2}));
+}
