@@ -1,5 +1,9 @@
 # Changes
 
+## Next
+- Added: display quality for curved surfaces: **Jagged**, **Normal**, **Smooth** or your own numbers, for the whole file
+  (View, Display quality, or `DisplayQuality`) or one object (Properties, or `ObjectDisplayQuality`).
+
 ## 0.6.2 (28 Dec 2026)
 - Sculpt: has its own tab and screen: brush families with new icons down the left, the brush and mesh tools along the
   top, and the sculpt panel on the whole right side. F and Shift+F drag the size and strength; Shift+W shows the faces.

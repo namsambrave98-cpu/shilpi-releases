@@ -220,6 +220,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
       a->GetUserStrings(us);
       for (int i = 0; i < us.Count(); ++i)
         if (utf8(us[i].m_key) == "AkritiIsocurves") o.isocurves = std::clamp(std::atoi(utf8(us[i].m_string_value).c_str()), 0, 50);
+        else if (utf8(us[i].m_key) == "AkritiDisplayQuality") o.displayQuality = utf8(us[i].m_string_value);
         else if (utf8(us[i].m_key) != "Akriti" && utf8(us[i].m_key) != "AkritiByLayer") o.userText[utf8(us[i].m_key)] = utf8(us[i].m_string_value);
       o.castsShadows = a->m_rendering_attributes.m_bCastsShadows;
       o.receivesShadows = a->m_rendering_attributes.m_bReceivesShadows;
@@ -558,6 +559,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
       attr->m_wire_density = o->isocurves;
       attr->SetUserString(L"AkritiIsocurves", wide(std::to_string(o->isocurves)).Array());
     }
+    if (!o->displayQuality.empty()) attr->SetUserString(L"AkritiDisplayQuality", wide(o->displayQuality).Array());
     looks.object(*o, *attr, geom);
     for (auto* g : more) {
       auto* part = new ON_3dmObjectAttributes(*attr);

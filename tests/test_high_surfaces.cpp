@@ -2,6 +2,8 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
+#include <akriti/tessellate.hpp>
+#include <BRepTools.hxx>
 #include <akriti/units.hpp>
 
 #include <doctest.h>
@@ -568,4 +570,41 @@ TEST_CASE("FilletSrf can join the result, and FlowAlongSrf can keep heights upri
   const BBox b = geom::boundingBox(d.get(pin)->shape, true);
   CHECK(b.size().x == doctest::Approx(0).epsilon(1e-3));
   CHECK(b.size().z == doctest::Approx(2).epsilon(1e-3));
+}
+
+TEST_CASE("Display quality: jagged, normal, smooth and custom, for the file or one object") {
+  Document d;
+  auto ball = run(d, "Sphere 0,0,0 10")[0];
+  auto triangles = [&](const std::string& quality) {
+    const auto s = d.get(ball)->shape;
+    BRepTools::Clean(s);
+    return tessellate(s, displayQuality(quality)).triangleCount();
+  };
+  const auto jagged = triangles("Jagged"), normal = triangles("Normal"), smooth = triangles("Smooth");
+  CHECK(jagged * 2 < normal);
+  CHECK(normal * 3 < smooth);
+  CHECK(triangles("Custom 40 5") < normal);
+  CHECK(triangles("") == normal);   // nothing chosen draws as before
+
+  run(d, "DisplayQuality Smooth");
+  CHECK(d.state().notes.at("displayquality") == "Smooth");
+  run(d, "DisplayQuality Custom Angle=5 Distance=0.02");
+  CHECK(d.state().notes.at("displayquality") == "Custom 5 0.02");
+  d.clearSelection();
+  run(d, "ObjectDisplayQuality " + ref(ball) + " enter Jagged");
+  CHECK(d.get(ball)->displayQuality == "Jagged");
+
+  for (const char* ext : {"akr", "3dm"}) {
+    const std::string file = (std::filesystem::temp_directory_path() / ("quality." + std::string(ext))).string();
+    io::exportFile(d, file);
+    Document back;
+    io::importFile(back, file);
+    REQUIRE(back.objectCount() == 1);
+    CHECK(back.get(back.objectIds()[0])->displayQuality == "Jagged");
+    std::filesystem::remove(file);
+    if (std::string(ext) == "akr") CHECK(back.state().notes.at("displayquality") == "Custom 5 0.02");
+  }
+  d.clearSelection();
+  run(d, "ObjectDisplayQuality " + ref(ball) + " enter File");
+  CHECK(d.get(ball)->displayQuality.empty());
 }

@@ -336,6 +336,7 @@ struct Object {
   std::optional<ParametricComponent> parametric;
   PlotAttributes plot;                // linetype, print colour and width, section style
   int isocurves = 0;                  // lines along a surface in the views: 0 none, else Rhino's density
+  std::string displayQuality;         // how finely it is drawn (tessellate.hpp); empty = as the file says
   bool castsShadows = true;           // in Rendered views and Render
   bool receivesShadows = true;
   LayoutId space = 0;                 // 0 = in the model, else on this layout's page

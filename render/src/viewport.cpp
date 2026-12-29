@@ -1,3 +1,4 @@
+#include <BRepTools.hxx>
 #include <akriti/trace.hpp>
 #include <optional>
 #include <akriti/subd.hpp>
@@ -347,6 +348,13 @@ void withoutSpokes(DisplayMesh& m, const SubDForm& f) {
 
 void SceneCache::sync(const Document& doc) {
   if (syncedWith_ == &doc && syncedAt_ == doc.changeCounter()) return;
+  // Another display quality for the file: everything is meshed again.
+  const auto note = doc.state().notes.find("displayquality");
+  const std::string quality = note == doc.state().notes.end() ? std::string() : note->second;
+  if (quality != quality_) {
+    clear(), quality_ = quality;
+    for (auto& [id, o] : doc.state().objects) BRepTools::Clean(o->shape);
+  }
   auto t0 = std::chrono::steady_clock::now();
   const auto& objs = doc.state().objects;
   auto drop = [&](ObjectId id) {   // with the members of blocks drawn for it
@@ -368,11 +376,16 @@ void SceneCache::sync(const Document& doc) {
   synced_.differences(objs, [&](ObjectId id, const ObjectPtr*, const ObjectPtr* now) {
     if (!now) return drop(id);
     const ObjectPtr& o = *now;
+    const std::string fine = o->displayQuality.empty() ? quality_ : o->displayQuality;
     if (auto it = entries_.find(id); it != entries_.end()) {
       if (it->second.mesh && it->second.revision == o->revision) return;
+      if (it->second.quality != fine) BRepTools::Clean(o->shape);   // the triangles kept in the shape are the old ones
       drop(id);
+    } else if (!o->displayQuality.empty()) {
+      BRepTools::Clean(o->shape);
     }
     auto& e = entries_[id];
+    e.quality = fine;
     e.id = id;
     e.revision = o->revision;
     e.taken = o->block.has_value();
@@ -383,7 +396,7 @@ void SceneCache::sync(const Document& doc) {
       for (auto& m : blocks::drawn(doc, *o)) {
         auto& p = entries_[partId(id, n++)];
         p.id = id, p.revision = o->revision, p.part = m;
-        auto t = std::make_shared<DisplayMesh>(tessellate(m->shape, {.isocurves = m->isocurves}));
+        auto t = std::make_shared<DisplayMesh>(tessellate(m->shape, displayQuality(m->displayQuality.empty() ? fine : m->displayQuality, {.isocurves = m->isocurves})));
         upload(p, t, m->kind() == GeomKind::Curve);
         if (m->annotation) p.pointCount = 0;
         all.push_back(*t);
@@ -391,7 +404,7 @@ void SceneCache::sync(const Document& doc) {
       e.mesh = std::make_shared<DisplayMesh>(together(all));
       return;
     }
-    auto t = std::make_shared<DisplayMesh>(tessellate(o->shape, {.isocurves = o->isocurves}));
+    auto t = std::make_shared<DisplayMesh>(tessellate(o->shape, displayQuality(fine, {.isocurves = o->isocurves})));
     // The colours of ThicknessAnalysis are cut into very small pieces: their wires would cover them.
     // The same goes for the deviation colours laid on a fine mesh.
     if (o->userText.count("Thickness") || o->userText.count("Deviation")) t->edgePoints.clear(), t->segmentEdge.clear();

@@ -1752,7 +1752,9 @@ void CommandSession::meshNewShapes() {
     auto o = doc_.get(id);
     if (!o || o->block) continue;
     try {
-      meshForDisplay(o->shape);
+      const auto note = doc_.state().notes.find("displayquality");
+      const std::string file = note == doc_.state().notes.end() ? std::string() : note->second;
+      meshForDisplay(o->shape, displayQuality(o->displayQuality.empty() ? file : o->displayQuality));
     } catch (const work::Cancelled&) {
       throw;
     } catch (...) {  // a shape the mesher chokes on is for the view to deal with, not a failed command
