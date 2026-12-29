@@ -22,7 +22,7 @@ std::string lower(std::string s) {
   return s;
 }
 std::string gFile;
-const std::vector<std::string> kUnits{"ModelUnits", "Millimetres", "Centimetres", "Metres", "Inches", "Feet"};
+const std::vector<std::string> kUnits{"ModelUnits", "Millimetres", "Centimetres", "Metres", "Inches", "Feet", "Yards", "Miles"};
 const std::vector<std::string> kLengthFormats{"Decimal", "Fractional", "FeetInches", "FeetDecimalInches"};
 const std::vector<std::string> kFractions{"1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64"};
 }  // namespace
@@ -510,11 +510,11 @@ double unitMm(const Annotation& a, std::string u) {
     auto it = a.styled.find("DocumentUnits");
     u = it == a.styled.end() ? "Millimetres" : it->second;
   }
-  return u == "Centimetres" ? 10 : u == "Metres" ? 1000 : u == "Inches" ? 25.4 : u == "Feet" ? 304.8 : 1;
+  return u == "Centimetres" ? 10 : u == "Metres" ? 1000 : u == "Inches" ? 25.4 : u == "Feet" ? 304.8 : u == "Yards" ? 914.4 : u == "Miles" ? 1609344 : 1;
 }
 namespace {
 double mmOf(const Annotation& a, const std::string& u) { return unitMm(a, u); }
-const char* shortUnit(double mm) { return mm == 10 ? " cm" : mm == 1000 ? " m" : mm == 25.4 ? "\"" : mm == 304.8 ? "'" : " mm"; }
+const char* shortUnit(double mm) { return mm == 10 ? " cm" : mm == 1000 ? " m" : mm == 25.4 ? "\"" : mm == 304.8 ? "'" : mm == 914.4 ? " yd" : mm == 1609344 ? " mi" : " mm"; }
 
 }  // namespace
 
@@ -589,10 +589,15 @@ std::string formatAngle(const Annotation& a, double deg) {
   if (how == "Radians") return decimal(a, deg * std::acos(-1.0) / 180, places) + "r";
   if (how == "Gradians") return decimal(a, deg / 0.9, places) + "g";
   if (how == "DegMinSec") {
-    long long s = std::llround(std::abs(deg) * 3600);
+    // The decimal places are those of the seconds.
+    const double step = std::pow(10.0, std::clamp(places, 0, 6));
+    const double total = double(std::llround(std::abs(deg) * 3600 * step)) / step;
+    const long long s = (long long)total;
+    const double part = total - double(s);
     std::string out = (deg < 0 ? "-" : "") + std::to_string(s / 3600) + "\xC2\xB0";
-    if (s % 3600) out += std::to_string(s / 60 % 60) + "'";
-    if (s % 60) out += std::to_string(s % 60) + "\"";
+    if (s % 3600 || part > 0) out += std::to_string(s / 60 % 60) + "'";
+    if (part > 0) out += decimal(a, double(s % 60) + part, places) + "\"";
+    else if (s % 60) out += std::to_string(s % 60) + "\"";
     return out;
   }
   return decimal(a, deg, places) + "\xC2\xB0";

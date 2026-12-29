@@ -230,7 +230,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - Twist and Bend: PreserveStructure is missing; Twist does not blend in and out at the ends of its axis [Medium] - core/src/review_commands.cpp
-- Blocks stop every bending command; Rhino moves them rigidly [Medium] - core/src/surfaces.cpp, `deform`
 - Rigid works in Taper, Stretch and Maelstrom now; RigidGroups has no option of its own [Low] - core/src/transform_commands.cpp
 - Scale1D by 0 on a solid or polysurface is refused; Rhino flattens it [Medium] - core/src/xform.cpp
 - OrientOnSrf: Scale=Prompt and Rotation=Prompt are missing; Rigid=No is likely slow, as in Splop [Medium] - core/src/transform_commands.cpp
@@ -451,7 +450,7 @@ a real Windows PC, printed on a printer, or opened in Rhino itself.
 ## Styles
 - Done: stacked fractions and height, underline, line between when arrows are outside, tolerance in second units, faces view, reads from behind.
 - Not done: arrow from a block, Thinner arrow (still read as Long), adjusted height shown, scale all sizes, match one style to another,
-  own zero settings for second units, decimal places in degrees-minutes-seconds, yards and miles.
+  own zero settings for second units.
 
 ## Exchange
 - .3dm: ties, hatch sources, gradients, outlines, dot sizes, mixed words and stacked figures go both ways.

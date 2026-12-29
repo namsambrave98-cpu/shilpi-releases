@@ -216,3 +216,18 @@ TEST_CASE("Insert can take its rotation from a picked point") {
   CHECK(b.max.y == doctest::Approx(10).epsilon(1e-4));
   CHECK(b.size().x < 1e-3);
 }
+
+TEST_CASE("Bending commands carry blocks along unbent") {
+  Document d;
+  CommandSession::runLine(d, "Line 0,0 10,0");
+  d.clearSelection();
+  CommandSession::runLine(d, "Box 100,0 110,10 10");
+  d.clearSelection();
+  const ObjectId block = CommandSession::runLine(d, "Block #2 enter 100,0,0 Lump").at(0);
+  REQUIRE(d.get(block)->block);
+  d.clearSelection();
+  CommandSession::runLine(d, "Twist #1 #" + std::to_string(block) + " enter 0,0,0 200,0,0 90");
+  bool still = false;
+  for (auto id : d.objectIds()) still |= bool(d.get(id)->block);
+  CHECK(still);
+}
