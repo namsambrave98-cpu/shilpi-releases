@@ -71,6 +71,7 @@
 #include <gp_Sphere.hxx>
 
 #include <algorithm>
+#include <deque>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -247,6 +248,7 @@ Vec3 loopNormal(const std::vector<Vec3>& p) {
 struct Count {
   int solids = 0, surfaces = 0, curves = 0, meshes = 0, round = 0;
   int brokenFaces = 0, hiddenFaces = 0;
+  int joined = 0;  // lines taken out of flat faces
   int components = 0, uses = 0, groups = 0, pictures = 0, views = 0, sections = 0, guides = 0, notes = 0, missing = 0;
 };
 
@@ -270,15 +272,13 @@ struct Part {
 class Geometry {
  public:
   // `at` takes the definition's millimetres to where the parts are wanted.
-  Geometry(const openskp::Definition& d, const Map& at, Count& count) : def_(d), at_(at), count_(count) {
+  Geometry(const openskp::Definition& d, const Map& at, Count& count, const SkpOptions& options) : def_(d), at_(at), count_(count), options_(options) {
     for (auto& [id, v] : def_.vertices) points_[id] = blocks::apply(at_, Vec3{v.x, v.y, v.z} * kInch);
     for (auto& [id, f] : def_.faces) {
       (void)id;
       faces_.push_back(&f);
     }
-    for (std::size_t i = 0; i < faces_.size(); ++i)
-      for (auto& loop : faces_[i]->loops)
-        for (auto& c : loop) edgeFaces_[c.edge_id].push_back(int(i));
+    mapEdges();
     BBox box;
     for (auto& [id, p] : points_) box.add(p);
     size_ = box.valid() ? box.diagonal() : 1;
@@ -293,6 +293,8 @@ class Geometry {
 
   std::vector<Part> parts() {
     findRound();
+    mendSlits();
+    joinFlat();
     findArcs();
     buildFaces();
     looseEdges();
@@ -303,6 +305,9 @@ class Geometry {
   const openskp::Definition& def_;
   const Map at_;
   Count& count_;
+  const SkpOptions& options_;
+  std::deque<openskp::Face> joined_;  // faces put together from several of the file's
+  std::set<EntityId> gone_;           // edges that lay inside them
   double size_ = 1, tol_ = 0.002;
   std::map<EntityId, Vec3> points_;
   std::map<EntityId, EntityId> same_;
@@ -330,6 +335,233 @@ class Geometry {
   bool soft(EntityId id) const {
     const auto* e = edge(id);
     return e && (e->soft || e->smooth);
+  }
+
+  void mapEdges() {
+    edgeFaces_.clear();
+    for (std::size_t i = 0; i < faces_.size(); ++i)
+      for (auto& loop : faces_[i]->loops)
+        for (auto& c : loop) edgeFaces_[c.edge_id].push_back(int(i));
+  }
+
+  // ---- flat faces cut up by lines --------------------------------------------------------------
+  // SketchUp files often hold one flat face as many: parts split by hidden or softened edges, which
+  // SketchUp does not show, and the triangles of a model that came from a mesh. They become one face.
+  // A line that SketchUp does show between two faces that are not both triangles stays.
+  struct Flat {
+    Vec3 centre, normal;
+    bool ok = false;
+  };
+  Flat flatOf(const openskp::Face& f) const {
+    Flat out;
+    if (f.loops.empty()) return out;
+    const auto p = at(loopPoints(f.loops[0]));
+    if (p.size() < 3) return out;
+    const Vec3 n = loopNormal(p);
+    if (n.length() < 0.5) return out;
+    for (const Vec3& q : p) out.centre = out.centre + q;
+    out.centre = out.centre * (1.0 / double(p.size()));
+    out.normal = n, out.ok = true;
+    return out;
+  }
+  bool onPlane(const openskp::Face& f, const Flat& plane) const {
+    const double play = std::max(0.005, tol_);
+    for (auto& loop : f.loops)
+      for (auto id : loopPoints(loop))
+        if (std::abs((points_.at(id) - plane.centre).dot(plane.normal)) > play) return false;
+    return true;
+  }
+  // Three corners, counting points on a straight side as none.
+  bool triangle(const openskp::Face& f) const {
+    if (f.loops.size() != 1) return false;
+    const auto p = at(loopPoints(f.loops[0]));
+    int corners = 0;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+      const Vec3 a = p[i] - p[(i + p.size() - 1) % p.size()], b = p[(i + 1) % p.size()] - p[i];
+      if (a.cross(b).length() > 1e-6 * a.length() * b.length()) ++corners;
+    }
+    return corners == 3;
+  }
+  static bool sameLook(const openskp::Face& a, const openskp::Face& b) {
+    // A placed picture is kept face by face: two placements would not survive being one face.
+    return a.layer == b.layer && a.hidden == b.hidden && a.material_id == b.material_id && a.back_material_id == b.back_material_id &&
+           a.uv_transform == b.uv_transform && a.uv_transform_back == b.uv_transform_back && a.uv_projected == b.uv_projected &&
+           a.uv_projected_back == b.uv_projected_back;
+  }
+
+  void joinFlat() {
+    if (!options_.joinFlatFaces && !options_.joinTriangles) return;
+    const std::size_t n = faces_.size();
+    std::vector<int> group(n, -1);
+    std::vector<const openskp::Face*> faces;
+    std::vector<int> round;
+    std::vector<std::vector<int>> moved(shapes_.size());
+    for (std::size_t i = 0; i < n; ++i) {
+      if (group[i] >= 0) continue;
+      group[i] = int(i);
+      std::vector<int> members{int(i)};
+      const Flat plane = roundOf_[i] < 0 ? flatOf(*faces_[i]) : Flat{};
+      for (std::size_t k = 0; plane.ok && k < members.size(); ++k) {
+        const auto& f = *faces_[std::size_t(members[k])];
+        for (auto& loop : f.loops)
+          for (auto& c : loop) {
+            const auto* e = edge(c.edge_id);
+            const auto& two = edgeFaces_[c.edge_id];
+            if (!e || two.size() != 2 || two[0] == two[1]) continue;
+            const int o = two[0] == members[k] ? two[1] : two[0];
+            if (group[std::size_t(o)] >= 0 || roundOf_[std::size_t(o)] >= 0) continue;
+            const auto& g = *faces_[std::size_t(o)];
+            if (!sameLook(f, g) || !onPlane(g, plane)) continue;
+            const bool unseen = options_.joinFlatFaces && (e->soft || e->hidden);
+            if (!unseen && !(options_.joinTriangles && triangle(f) && triangle(g))) continue;
+            group[std::size_t(o)] = int(i);
+            members.push_back(o);
+          }
+      }
+      if (members.size() > 1) {
+        openskp::Face whole;
+        std::vector<EntityId> inside;
+        std::vector<const openskp::Face*> parts;
+        for (int m : members) parts.push_back(faces_[std::size_t(m)]);
+        if (outline(parts, plane.normal, whole, inside) && sound(whole)) {
+          joined_.push_back(std::move(whole));
+          faces.push_back(&joined_.back());
+          round.push_back(-1);
+          gone_.insert(inside.begin(), inside.end());
+          count_.joined += int(inside.size());
+          continue;
+        }
+      }
+      for (int m : members) {
+        const int g = roundOf_[std::size_t(m)];
+        if (g >= 0) moved[std::size_t(g)].push_back(int(faces.size()));
+        faces.push_back(faces_[std::size_t(m)]);
+        round.push_back(g);
+      }
+    }
+    vertices_.clear(), lines_.clear();  // made while trying faces, before the arcs are known
+    for (std::size_t g = 0; g < shapes_.size(); ++g) shapes_[g].faces = std::move(moved[g]);
+    faces_ = std::move(faces);
+    roundOf_ = std::move(round);
+    mapEdges();
+  }
+
+  // Only a joined face the kernel accepts replaces its parts: nothing is lost where one does not.
+  bool sound(const openskp::Face& f) {
+    try {
+      const TopoDS_Face face = flatFace(f);
+      return !face.IsNull() && BRepCheck_Analyzer(face).IsValid();
+    } catch (const Standard_Failure&) {
+      return false;
+    }
+  }
+
+  // A face with a hole is now and then written as one loop that runs in along a line, round the hole
+  // and back along the same line. Such a line is taken out, and the hole is a loop of its own.
+  void mendSlits() {
+    bool mended = false;
+    for (std::size_t i = 0; i < faces_.size(); ++i) {
+      bool twice = false;
+      for (auto& loop : faces_[i]->loops) {
+        std::set<EntityId> seen;
+        for (auto& c : loop) twice = !seen.insert(c.edge_id).second || twice;
+      }
+      if (!twice) continue;
+      const Flat plane = flatOf(*faces_[i]);
+      openskp::Face whole;
+      std::vector<EntityId> inside;
+      if (!plane.ok || !outline({faces_[i]}, plane.normal, whole, inside)) continue;
+      joined_.push_back(std::move(whole));
+      faces_[i] = &joined_.back();
+      gone_.insert(inside.begin(), inside.end());
+      mended = true;
+    }
+    if (mended) mapEdges();
+  }
+
+  // The border of faces that together make one flat face: its outer loop, then its holes. False
+  // where they overlap or the border does not close into one face with holes.
+  bool outline(const std::vector<const openskp::Face*>& members, const Vec3& normal, openskp::Face& whole, std::vector<EntityId>& inside) const {
+    struct Side {
+      EntityId edge, from, to;
+      int orientation;
+    };
+    std::map<EntityId, std::vector<Side>> used;
+    for (const openskp::Face* m : members) {
+      const auto& f = *m;
+      for (std::size_t l = 0; l < f.loops.size(); ++l) {
+        const auto p = at(loopPoints(f.loops[l]));
+        if (p.size() < 3) return false;
+        // Outer loops run one way about the normal and holes the other, so the face is on the left.
+        double turn = 0;
+        for (std::size_t i = 0; i < p.size(); ++i) turn += (p[i] - p[0]).cross(p[(i + 1) % p.size()] - p[0]).dot(normal);
+        const bool flip = (turn < 0) == (l == 0);
+        for (auto& c : f.loops[l]) {
+          const auto* e = edge(c.edge_id);
+          if (!e || !points_.count(e->v1_id) || !points_.count(e->v2_id)) return false;
+          const bool ahead = (c.orientation == 1) != flip;
+          const Side side{c.edge_id, ahead ? e->v1_id : e->v2_id, ahead ? e->v2_id : e->v1_id, ahead ? 1 : -1};
+          if (same(side.from) != same(side.to)) used[c.edge_id].push_back(side);
+        }
+      }
+    }
+    std::map<EntityId, std::vector<Side>> leaving;
+    std::size_t sides = 0;
+    for (auto& [id, s] : used) {
+      if (s.size() == 1) leaving[same(s[0].from)].push_back(s[0]), ++sides;
+      else if (s.size() == 2 && same(s[0].from) == same(s[1].to)) inside.push_back(id);
+      else return false;  // two faces on the same side of a line lie over one another
+    }
+    std::vector<std::vector<Side>> loops;
+    while (sides) {
+      auto first = leaving.begin();
+      while (first->second.empty()) ++first;
+      std::vector<Side> loop{first->second.back()};
+      first->second.pop_back(), --sides;
+      const EntityId start = same(loop[0].from);
+      while (same(loop.back().to) != start) {
+        auto it = leaving.find(same(loop.back().to));
+        if (it == leaving.end() || it->second.empty()) return false;
+        // Where loops touch, take the sharpest turn to the left, which keeps to the same one.
+        const Vec3 here = points_.at(loop.back().to), back = (points_.at(loop.back().from) - here).normalized();
+        const Vec3 across = normal.cross(back);
+        std::size_t best = 0;
+        double least = 10;
+        for (std::size_t i = 0; i < it->second.size(); ++i) {
+          const Vec3 d = (points_.at(it->second[i].to) - here).normalized();
+          double a = std::atan2(-d.dot(across), d.dot(back));  // clockwise from the way back
+          if (a <= 1e-9) a += 2 * kPi;
+          if (a < least) least = a, best = i;
+        }
+        loop.push_back(it->second[best]);
+        it->second.erase(it->second.begin() + long(best)), --sides;
+      }
+      loops.push_back(std::move(loop));
+    }
+    int outer = -1;
+    for (std::size_t l = 0; l < loops.size(); ++l) {
+      double turn = 0;
+      const Vec3 o = points_.at(loops[l][0].from);
+      for (auto& s : loops[l]) turn += (points_.at(s.from) - o).cross(points_.at(s.to) - o).dot(normal);
+      if (turn > 0) {
+        if (outer >= 0) return false;
+        outer = int(l);
+      }
+    }
+    if (outer < 0) return false;
+    std::swap(loops[0], loops[std::size_t(outer)]);
+    whole = *members[0];
+    whole.loops.clear();
+    for (auto& loop : loops) {
+      std::vector<openskp::CoEdge> co;
+      for (auto& s : loop) {
+        openskp::CoEdge c;
+        c.edge_id = s.edge, c.orientation = s.orientation;
+        co.push_back(c);
+      }
+      whole.loops.push_back(std::move(co));
+    }
+    return true;
   }
 
   std::vector<EntityId> loopPoints(const std::vector<openskp::CoEdge>& loop) const {
@@ -521,6 +753,7 @@ class Geometry {
 
   // Is an edge gone, because it only divides the facets of one round face?
   bool dissolved(EntityId id) const {
+    if (gone_.count(id)) return true;
     auto it = edgeFaces_.find(id);
     if (it == edgeFaces_.end() || it->second.size() != 2) return false;
     const int a = roundOf_[std::size_t(it->second[0])], b = roundOf_[std::size_t(it->second[1])];
@@ -744,7 +977,8 @@ class Geometry {
     c = c * (1.0 / double(outer.size()));
     // SketchUp keeps faces that are a little uneven: their edges are then given that much play.
     double off = 0;
-    for (const Vec3& p : outer) off = std::max(off, std::abs((p - c).dot(n)));
+    for (auto& loop : f.loops)
+      for (auto id : loopPoints(loop)) off = std::max(off, std::abs((points_.at(id) - c).dot(n)));
     if (off > std::max(0.3, size_ * 2e-5)) return {};
     const TopoDS_Wire ow = wire(f.loops[0]);
     if (ow.IsNull()) return {};
@@ -757,10 +991,10 @@ class Geometry {
     ShapeFix_Face fix(make.Face());
     fix.FixOrientation();
     const TopoDS_Face face = fix.Face();
-    if (off > tol_) {
+    if (off > 5e-8) {  // an edge made from two points allows none of this by itself
       BRep_Builder b;
-      for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) b.UpdateEdge(TopoDS::Edge(e.Current()), off * 1.5);
-      for (TopExp_Explorer v(face, TopAbs_VERTEX); v.More(); v.Next()) b.UpdateVertex(TopoDS::Vertex(v.Current()), off * 1.6);
+      for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) b.UpdateEdge(TopoDS::Edge(e.Current()), off * 2);
+      for (TopExp_Explorer v(face, TopAbs_VERTEX); v.More(); v.Next()) b.UpdateVertex(TopoDS::Vertex(v.Current()), off * 2.2);
     }
     return face;
   }
@@ -1077,7 +1311,7 @@ class Geometry {
     std::vector<EntityId> loose;
     std::map<EntityId, std::vector<EntityId>> meet;
     for (auto& [id, e] : def_.edges) {
-      if (edgeFaces_.count(id) || e.hidden || edgeShape(id).IsNull()) continue;
+      if (!options_.looseLines || edgeFaces_.count(id) || gone_.count(id) || e.hidden || edgeShape(id).IsNull()) continue;
       loose.push_back(id);
       meet[e.v1_id].push_back(id), meet[e.v2_id].push_back(id);
     }
@@ -1113,7 +1347,7 @@ class Geometry {
 // ---- the whole file -----------------------------------------------------------------------------
 class Import {
  public:
-  Import(Document& doc, const openskp::SkpModel& m, ImportReport& rep) : doc_(doc), model_(m), rep_(rep) {
+  Import(Document& doc, const openskp::SkpModel& m, ImportReport& rep, const SkpOptions& options) : doc_(doc), model_(m), rep_(rep), options_(options) {
     for (auto& x : model_.materials)
       if (x.id) byId_[*x.id] = &x;
   }
@@ -1153,6 +1387,7 @@ class Import {
   Document& doc_;
   const openskp::SkpModel& model_;
   ImportReport& rep_;
+  const SkpOptions options_;
   Count count_;
   BBox all_;
   std::map<std::string, LayerId> layers_;
@@ -1309,7 +1544,7 @@ class Import {
   // The objects of one definition's own geometry, placed by `at`.
   std::vector<Object> objects(const openskp::Definition& d, const Map& at, const openskp::Material* inherited, bool inBlock) {
     std::vector<Object> made;
-    Geometry g(d, at, count_);
+    Geometry g(d, at, count_, options_);
     for (Part& part : g.parts()) {
       Object o;
       o.shape = part.shape;
@@ -1367,6 +1602,7 @@ class Import {
   }
 
   void put(Object o, const std::vector<std::string>& groups, std::vector<Object>* into) {
+    if (o.hidden && !options_.hidden) return;
     o.groups = groups;
     if (into) {
       into->push_back(std::move(o));
@@ -1416,7 +1652,8 @@ class Import {
         place(child, to, inside, own, into, inBlock, depth + 1, paintOf ? paintOf : inherited);
         if ((into ? into->size() : std::size_t(rep_.objects)) > before) ++count_.groups;
         if (i.hidden) {
-          if (into)
+          if (into && !options_.hidden) into->resize(before);
+          else if (into)
             for (std::size_t k = before; k < into->size(); ++k) (*into)[k].hidden = 1;
           else hideNewest(std::size_t(rep_.objects) - before);
         }
@@ -1442,6 +1679,11 @@ class Import {
     const auto ids = doc_.objectIds();
     for (std::size_t k = 0; k < n && k < ids.size(); ++k)
       if (auto o = doc_.get(ids[ids.size() - 1 - k])) {
+        if (!options_.hidden) {
+          doc_.remove(ids[ids.size() - 1 - k]);
+          --rep_.objects;
+          continue;
+        }
         Object c = *o;
         c.hidden = 1;
         doc_.replace(ids[ids.size() - 1 - k], c);
@@ -1470,7 +1712,7 @@ class Import {
     for (auto& [id, v] : d.vertices) own.add(Vec3{v.x, v.y, v.z} * kInch);
     const double letters = std::clamp(own.valid() ? own.diagonal() / 150 : 100.0, 2.5, 250.0);
     for (auto& t : d.texts) {
-      if (t.hidden || t.text.empty()) continue;
+      if (!options_.notes || t.hidden || t.text.empty()) continue;
       const auto anchor = t.point ? t.point : t.label_point;
       if (!anchor) continue;  // text pinned to the screen has no place in the model
       Annotation a;
@@ -1489,7 +1731,7 @@ class Import {
       note(a, t.layer, groups, into);
     }
     for (auto& m : d.dimensions) {
-      if (m.hidden || !m.a || !m.b) continue;
+      if (!options_.notes || m.hidden || !m.a || !m.b) continue;
       const Vec3 p = world(*m.a), q = world(*m.b);
       if ((q - p).length() < 1e-6) continue;
       Vec3 off = m.offset_vector ? turned(at, vec(*m.offset_vector) * kInch) : Vec3{0, 0, 0};
@@ -1509,6 +1751,9 @@ class Import {
       note(a, m.layer, groups, into);
     }
     if (into) return;  // guides and section planes are the model's, not a block's
+    if (options_.sectionPlanes)
+      for (auto& s : d.section_planes) sections_.push_back({s, at});
+    if (!options_.guides) return;
     std::ostringstream guides;
     guides.precision(17);
     for (auto& g : d.construction_lines) {
@@ -1532,7 +1777,6 @@ class Import {
       put(std::move(o), groups, into);
       ++count_.guides;
     }
-    for (auto& s : d.section_planes) sections_.push_back({s, at});
   }
   std::vector<std::pair<openskp::SectionPlane, Map>> sections_;
 
@@ -1567,7 +1811,9 @@ class Import {
       o.shape = w.Wire();
       o.userText[clip::kKey] = "off";  // switched off: it would cut the model as soon as it came in
       o.name = s.name.empty() ? "Section" : s.name;
-      o.layer = layer("");
+      // Their own layer, switched off: as lines round the model they would only be in the way.
+      o.layer = layer("SketchUp section planes");
+      if (Layer l = *doc_.layer(o.layer); l.visible) l.visible = false, doc_.setLayer(l);
       put(std::move(o), {}, nullptr);
       ++count_.sections;
     }
@@ -1605,6 +1851,7 @@ class Import {
     std::vector<std::string> in;
     if (count_.solids) in.push_back(many(count_.solids, "solid", "solids"));
     if (count_.surfaces) in.push_back(many(count_.surfaces, "surface", "surfaces"));
+    if (count_.joined) in.push_back(many(count_.joined, "line taken out of flat faces", "lines taken out of flat faces"));
     if (count_.round) in.push_back(many(count_.round, "round face made exact", "round faces made exact"));
     if (count_.meshes) in.push_back(many(count_.meshes, "mesh", "meshes"));
     if (count_.curves) in.push_back(many(count_.curves, "curve", "curves"));
@@ -1629,7 +1876,7 @@ class Import {
 
 }  // namespace
 
-ImportReport importSkp(Document& doc, const std::string& path) {
+ImportReport importSkp(Document& doc, const std::string& path, const SkpOptions& options) {
   std::ifstream in(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
   if (!in) throw std::runtime_error("could not open " + path);
   const std::streamoff size = in.tellg();
@@ -1644,7 +1891,7 @@ ImportReport importSkp(Document& doc, const std::string& path) {
   }
   ImportReport rep;
   Transaction tx(doc, "Import");
-  Import import(doc, model, rep);
+  Import import(doc, model, rep, options);
   import.run();
   import.report();
   return rep;

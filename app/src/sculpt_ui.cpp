@@ -166,11 +166,13 @@ void App::sculptAlphaGrid(float width) {
     ImGui::PushID(i);
     const sculpt::Alpha* a = s.alphaAt(i);
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    if (pictureButton("alpha", alphaView(gpu_, s, i), side, s.set.alpha[b] == i)) s.set.alpha[b] = i;
+    if (pictureButton("alpha", alphaView(gpu_, s, i), side, s.set.alpha[b] == i)) s.set.pickAlpha(i);
     if (!a) ImGui::GetWindowDrawList()->AddText({p.x + 16 * u, p.y + side / 2 - ImGui::GetFontSize() / 2}, IM_COL32(210, 210, 210, 255), "Off");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", a ? a->name.c_str() : "No alpha");
     ImGui::PopID();
   }
+  if (ImGui::Checkbox("One alpha for every brush", &s.set.oneAlpha) && s.set.oneAlpha) s.set.pickAlpha(s.set.alpha[b]);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Off: each brush keeps an alpha of its own");
   if (ImGui::Button("Import a picture as alpha...")) {
     const std::string path = openFileDialog("Alpha picture", {{"Pictures", {"png", "jpg", "jpeg", "bmp", "tga", "psd"}}});
     if (!path.empty()) {
@@ -179,7 +181,7 @@ void App::sculptAlphaGrid(float width) {
         const auto slash = path.find_last_of("/\\");
         s.loaded.push_back(sculpt::alphaFromGrey(path.substr(slash == std::string::npos ? 0 : slash + 1), w, h, grey));
         stbi_image_free(grey);
-        s.set.alpha[b] = s.alphaCount() - 1;
+        s.set.pickAlpha(s.alphaCount() - 1);
       } else {
         print("That picture could not be read");
       }

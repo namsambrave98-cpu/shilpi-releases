@@ -3,6 +3,15 @@
 ## Next
 - MeshSplit and MeshTrim can cut with curves. SetAnnotationStyle can copy another style (CopyFrom) and scale all sizes (ScaleSizes).
 - Paraboloid has MarkFocus. New materials: more metals and a few cut stones.
+- Push Pull mode, closer to SketchUp: Ctrl works when held through the click; Move stretches a face, edge or corner;
+  Offset repeats on double-click; Rotate makes arrays; Ctrl draws rectangles and scales from the middle; the arrow
+  keys no longer turn the view while they lock a direction.
+- SketchUp files: flat faces come in whole (no more lines across them from hidden edges or triangles), section planes
+  go on a layer that is off, faces that reach a hole along a slit are rebuilt, and a window asks what to bring in.
+- Sculpt brushes follow a pen's pressure on every tablet: with Windows Ink, and now without it (Wintab), as many tablets
+  are set. Move, Elastic Move, Move Topological and Twist follow it too, and Snake Hook pulls a thinner horn with a lighter
+  press. Pressure changes evenly along a fast stroke. New under Brush: *Pen softness*, and a bar that shows the pressure.
+- An alpha picked in Sculpt is used by every brush. *One alpha for every brush* off gives each brush its own again.
 - SelBoundary and SelVolumePipe can select what is not inside.
 - SimplifyCrv joins pieces that carry straight on or follow one circle; UntrimAll keeps meeting faces joined.
 - OffsetMultiple takes several curves; Rebuild, RebuildUV and FitSrf have OutputLayer.

@@ -295,3 +295,65 @@ TEST_CASE("skp: scenes come in with their order") {
   CHECK(scenes::get(d, "Camera")->keep == scenes::kCamera);
 }
 #endif
+
+TEST_CASE("skp: a face cut into triangles comes in whole") {
+  auto make = [](openskp::SkpBuilder& b) {
+    const double S = 10;
+    b.add_face({{0, 0, 0}, {0, S, 0}, {S, S, 0}, {S, 0, 0}});
+    b.add_face({{0, 0, S}, {S, 0, S}, {S, S, S}});  // the top, as two triangles
+    b.add_face({{0, 0, S}, {S, S, S}, {0, S, S}});
+    b.add_face({{0, 0, 0}, {S, 0, 0}, {S, 0, S}, {0, 0, S}});
+    b.add_face({{S, 0, 0}, {S, S, 0}, {S, S, S}, {S, 0, S}});
+    b.add_face({{S, S, 0}, {0, S, 0}, {0, S, S}, {S, S, S}});
+    b.add_face({{0, S, 0}, {0, 0, 0}, {0, 0, S}, {0, S, S}});
+  };
+  {
+    openskp::SkpBuilder b;
+    make(b);
+    Document d;
+    load(d, b);
+    REQUIRE(d.objectCount() == 1);
+    CHECK(all(d)[0]->kind() == GeomKind::Solid);
+    CHECK(count(all(d)[0]->shape, TopAbs_FACE) == 6);
+    CHECK(BRepCheck_Analyzer(all(d)[0]->shape).IsValid());
+  }
+  openskp::SkpBuilder b;
+  make(b);
+  const auto path = std::filesystem::temp_directory_path() / "akriti-test-tri.skp";
+  b.save(path);
+  Document d;
+  io::SkpOptions as;
+  as.joinTriangles = false;
+  io::importFile(d, path.string(), as);
+  std::filesystem::remove(path);
+  REQUIRE(d.objectCount() == 1);
+  CHECK(count(all(d)[0]->shape, TopAbs_FACE) == 7);
+}
+
+TEST_CASE("skp: a hidden split goes, a line that is seen stays") {
+  for (const bool hidden : {true, false}) {
+    openskp::SkpBuilder b;
+    openskp::FaceOptions o;
+    o.soft_edges = hidden;
+    b.add_face({{0, 0, 0}, {5, 0, 0}, {5, 10, 0}, {0, 10, 0}}, o);
+    b.add_face({{5, 0, 0}, {10, 0, 0}, {10, 10, 0}, {5, 10, 0}}, o);
+    Document d;
+    load(d, b);
+    REQUIRE(d.objectCount() == 1);
+    const auto shape = all(d)[0]->shape;
+    CHECK(count(shape, TopAbs_FACE) == (hidden ? 1 : 2));
+    CHECK(area(shape) == doctest::Approx(100 * kIn * kIn).epsilon(1e-6));
+  }
+}
+
+TEST_CASE("skp: a hole reached along a slit is a hole, and the slit is no line") {
+  openskp::SkpBuilder b;
+  b.add_face({{0, 0, 0}, {10, 0, 0}, {10, 10, 0}, {0, 10, 0}, {0, 0, 0.0}, {3, 3, 0}, {3, 6, 0}, {6, 6, 0}, {6, 3, 0}, {3, 3, 0}});
+  Document d;
+  const auto rep = load(d, b);
+  CHECK(rep.skipped == 0);
+  REQUIRE(d.objectCount() == 1);
+  const auto shape = all(d)[0]->shape;
+  CHECK(count(shape, TopAbs_WIRE) == 2);
+  CHECK(area(shape) == doctest::Approx((100 - 9) * kIn * kIn).epsilon(1e-6));
+}

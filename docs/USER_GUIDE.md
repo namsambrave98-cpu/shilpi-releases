@@ -192,8 +192,8 @@ back. The left panel holds its tools. One key starts a tool with no Enter, and i
 | Key | Tool | Key | Tool |
 |---|---|---|---|
 | Space | Select | P | Push/Pull (double-click repeats the last distance) |
-| E | Eraser | F | Offset |
-| B | Paint | M | Move (tap Ctrl to copy, then type `x5` or `/5`) |
+| E | Eraser | F | Offset (double-click repeats) |
+| B | Paint | M | Move |
 | L | Line | Q | Rotate |
 | R | Rectangle | S | Scale |
 | C | Circle | T | Tape measure and guides |
@@ -205,6 +205,22 @@ that close a flat outline make a surface, a line drawn across a face splits it, 
 an edge joins the faces beside it. The cursor snaps to ends, middles, edges and faces; the arrow keys lock a direction,
 Shift holds the one you are on, and Esc cancels. The middle button orbits, with Shift it pans, and the wheel zooms at
 the cursor. Everything drawn is ordinary Design Studio geometry and saves to `.3dm` as usual.
+
+**Move** takes what is selected. With nothing selected it takes the face, edge or corner under the cursor, and what
+joins it stretches to follow, so that dragging a ridge line up makes a roof.
+
+**Ctrl**, tapped or held through the click, gives a tool its other way:
+
+| Tool | With Ctrl |
+|---|---|
+| Push/Pull | Starts a new face: the old outline stays, to build storey on storey |
+| Move, Rotate | Copies; then type `x5` for five in a row, or `/5` to share five over the distance or angle |
+| Rectangle | Draws from the centre |
+| Scale | Scales about the middle |
+| Tape | Measures without placing a guide |
+| Paint | Paints the whole object; Shift paints everything that looks the same |
+
+With Select, Ctrl adds to the selection and Shift adds or takes away.
 
 ## Mouse
 
@@ -441,6 +457,9 @@ ShrinkWrap makes one closed mesh round anything, open or overlapping, for printi
   *Close holes* off leaves an open surface open, *Extra detail* adds smaller faces where fine detail needs them.
 - Sculpting on levels: *Divide* (Ctrl+D) adds a finer level. Shift+D goes down to shape the large forms, D up again to
   the detail, which follows. *Keep the detail as levels* builds levels over a DynaMesh, ZRemesher or Decimate result.
+- *Pen:* pressure sets how strong a stroke is, or also its size. *Pen softness* sets how light a touch is enough. If the
+  pressure bar stays empty while you press, choose another *Pen driver* below it.
+- *Alpha:* the one you pick is used by every brush, unless *One alpha for every brush* is off.
 - *ZRemesher* makes new four-sided faces in rows that run along the form. *Half*, *Same* and *Double* set the target from
   what there is. *Adaptive size* puts smaller faces where the form bends. Paint a mask to have more faces there, or
   fewer. *Draw guide lines*, then draw on the form where rows should run. With symmetry on, both sides come out the same.
@@ -650,7 +669,14 @@ STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
 **SketchUp files** (`.skp`) are read and rebuilt: faces become flat surfaces and closed ones solids, circles and arcs
 true curves, smoothed round shapes true cylinders, cones and spheres, components blocks, groups groups, tags layers,
 and materials and their pictures materials placed as they were. Scenes become named views, section planes clipping
-planes (switched off), and guides, text and dimensions come too. The command line says what came in and what did not.
+planes (switched off, on a layer of their own), and guides, text and dimensions come too. The command line says what
+came in and what did not.
+
+A flat face comes in as one face, also where the file holds it as several: parts split by lines SketchUp hides or
+softens, and the triangles of models made from meshes. Lines you can see in SketchUp between larger faces stay. On
+opening a `.skp`, a small window lets you turn either off, and leave out loose lines, text and dimensions, guides,
+section planes or hidden things. It remembers your choice.
+
 Design Studio does not write `.skp`. The reader is [OpenSKP](https://github.com/iamahsanmehmood/openskp), an open-source
 reading of the format that is not from or endorsed by Trimble, so keep the original file.
 

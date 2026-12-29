@@ -64,11 +64,11 @@ const ToolInfo kTools[] = {
     {PpTool::Circle, "Circle", "C", "Circle", "Click the centre, then the radius"},
     {PpTool::Polygon, "Polygon", "G", "Polygon", "Click the centre, then a corner; type 8s for eight sides"},
     {PpTool::Arc, "Arc", "A", "Arc", "Click the two ends, then the bulge"},
-    {PpTool::PushPull, "Push/Pull", "P", "PushPull", "Click a face, move, click; double-click repeats; Ctrl keeps the old outline"},
+    {PpTool::PushPull, "Push/Pull", "P", "PushPull", "Click a face, move, click; double-click repeats; Ctrl starts a new face"},
     {PpTool::Offset, "Offset", "F", "Offset", "Click a face, then how far inside or outside"},
     {PpTool::FollowMe, "Follow Me", "", "Sweep1", "Click the line to follow, then the face"},
-    {PpTool::Move, "Move", "M", "Move", "Click a point, then where it goes; Ctrl copies, then x5 or /5 for more"},
-    {PpTool::Rotate, "Rotate", "Q", "Rotate", "Click the centre, a direction, then the new one; Ctrl copies"},
+    {PpTool::Move, "Move", "M", "Move", "Click a point, then where it goes; a face, edge or corner stretches; Ctrl copies, then x5 or /5"},
+    {PpTool::Rotate, "Rotate", "Q", "Rotate", "Click the centre, a direction, then the new one; Ctrl copies, then x5 or /5"},
     {PpTool::Scale, "Scale", "S", "Scale", "Click the fixed point, a point, then where it goes; or type a factor"},
     {PpTool::Tape, "Tape", "T", "Distance", "Click two points to measure; from an edge it leaves a parallel guide"},
     {PpTool::Protractor, "Protractor", "", "Angle", "Click the corner, the base direction, then the angle of the guide"},
@@ -231,12 +231,27 @@ void App::ppTool(PpTool t) {
   ppCancel();
   s.tool = t;
   s.retype = {};
+  s.copy = s.keep = s.centre = s.measureOnly = false;
 }
 
 void App::ppCancel() {
   PushPullState& s = ppState();
   s.points.clear(), s.plane.reset(), s.typed.clear(), s.measure.clear(), s.ghost.clear(), s.ids.clear();
   s.face = kNoObject, s.faceAt.reset(), s.value = 0, s.path = kNoObject, s.pressed = false, s.shiftLock.reset();
+  if (s.onParts) s.onParts = false, subSel_.clear();
+}
+
+void App::ppSwitch() {
+  PushPullState& s = ppState();
+  switch (s.tool) {
+    case PpTool::Move:
+    case PpTool::Rotate: s.copy = !s.copy, print(s.copy ? "Copying" : "No copy"); break;
+    case PpTool::PushPull: s.keep = !s.keep, print(s.keep ? "Push/Pull starts a new face: the old outline stays" : "Push/Pull moves the face"); break;
+    case PpTool::Rectangle:
+    case PpTool::Scale: s.centre = !s.centre, print(s.centre ? "From the centre" : "From the corner"); break;
+    case PpTool::Tape: s.measureOnly = !s.measureOnly, print(s.measureOnly ? "Measuring only" : "Measuring and placing guides"); break;
+    default: break;
+  }
 }
 
 std::string App::ppPrompt() const {
@@ -414,9 +429,10 @@ void App::ppShape(const Vec3& end) {
   const Plane pl = *s.plane;
   const PpTool tool = s.tool;
   const int sides = s.sides;
-  auto make = [this, tool, a, pl, sides](const Vec3& b) {
+  const bool centre = s.centre;
+  auto make = [this, tool, a, pl, sides, centre](const Vec3& b) {
     const double r = ((b - a) - pl.normal() * (b - a).dot(pl.normal())).length();
-    if (tool == PpTool::Rectangle) ppDraw(pp::rectangleEdges(pl, a, b), pl);
+    if (tool == PpTool::Rectangle) ppDraw(pp::rectangleEdges(pl, centre ? a - (b - a) : a, b), pl);
     else if (tool == PpTool::Circle) ppDraw(pp::circleEdges(a, pl.normal(), r), pl);
     else if (tool == PpTool::Polygon) ppDraw(pp::polygonEdges(a, pl.normal(), a + (b - a - pl.normal() * (b - a).dot(pl.normal())), sides), pl);
   };
@@ -424,14 +440,15 @@ void App::ppShape(const Vec3& end) {
   make(end);
   s.points.clear(), s.plane.reset();
   if (doc_.contentCounter() == before) return;
-  ppRemember([this, make, tool, a, pl, end](const std::string& text) {
+  ppRemember([this, make, tool, a, pl, end, centre](const std::string& text) {
     Vec3 b;
     if (tool == PpTool::Rectangle) {
       const auto comma = text.find_first_of(",;");
       double w, h;
       if (comma == std::string::npos || !ppLength(text.substr(0, comma), w) || !ppLength(text.substr(comma + 1), h)) return false;
       const double sx = (end - a).dot(pl.xAxis) < 0 ? -1 : 1, sy = (end - a).dot(pl.yAxis) < 0 ? -1 : 1;
-      b = a + pl.xAxis * (w * sx) + pl.yAxis * (h * sy);
+      const double k = centre ? 0.5 : 1;
+      b = a + pl.xAxis * (w * sx * k) + pl.yAxis * (h * sy * k);
     } else {
       double r;
       if (!ppLength(text, r) || (end - a).length() < 1e-9) return false;
@@ -495,6 +512,7 @@ void App::ppOffset(ObjectId face, double distance) {
   ppTry([&] { pp::offsetFace(doc_, face, distance); });
   doc_.clearSelection();
   if (doc_.contentCounter() == before) return;
+  ppState().lastOffset = distance;
   ppRemember([this, face, distance](const std::string& text) {
     double d;
     if (!ppLength(text, d)) return false;
@@ -504,6 +522,21 @@ void App::ppOffset(ObjectId face, double distance) {
   });
 }
 
+namespace {
+// "x5", "5x", "*5": that many copies in a row. "/5", "5/": that many shared out over the step.
+std::optional<std::pair<int, bool>> arrayAsked(std::string t) {
+  std::erase(t, ' ');
+  if (t.size() < 2) return std::nullopt;
+  auto mark = [](char c) { return c == 'x' || c == 'X' || c == '*' || c == '/'; };
+  if (!mark(t.front()) && !mark(t.back())) return std::nullopt;
+  const bool split = t.front() == '/' || t.back() == '/';
+  std::erase_if(t, [](char c) { return !std::isdigit((unsigned char)c); });
+  const int n = t.empty() || t.size() > 4 ? 0 : std::stoi(t);
+  if (n < 2 || n > 500) return std::nullopt;
+  return std::make_pair(n, split);
+}
+}  // namespace
+
 void App::ppMove(const std::vector<ObjectId>& ids, const Vec3& delta, bool copy) {
   if (ids.empty() || delta.length() < 1e-9) return;
   const std::uint64_t before = doc_.contentCounter();
@@ -511,13 +544,9 @@ void App::ppMove(const std::vector<ObjectId>& ids, const Vec3& delta, bool copy)
   if (made.empty() || doc_.contentCounter() == before) return;
   ppRemember([this, ids, delta, copy](const std::string& text) {
     // "x5" or "5x": that many copies in a row. "/5" or "5/": that many shared out over the distance.
-    std::string t = text;
-    std::erase(t, ' ');
-    if (copy && t.size() > 1 && (t.front() == 'x' || t.back() == 'x' || t.front() == '*' || t.back() == '*' || t.front() == '/' || t.back() == '/')) {
-      const bool split = t.front() == '/' || t.back() == '/';
-      std::erase_if(t, [](char c) { return !std::isdigit((unsigned char)c); });
-      const int n = t.empty() || t.size() > 4 ? 0 : std::stoi(t);
-      if (n < 2 || n > 500) return false;
+    const std::string& t = text;
+    if (const auto asked = arrayAsked(text); copy && asked) {
+      const auto [n, split] = *asked;
       doc_.undo();
       doc_.begin("Copy");
       std::vector<ObjectId> all;
@@ -546,6 +575,21 @@ void App::ppRotate(const std::vector<ObjectId>& ids, const Plane& at, double deg
   ppTransform("Rotate", ids, at, at.origin, amount, std::nullopt, copy);
   if (doc_.contentCounter() == before) return;
   ppRemember([this, ids, at, degrees, copy](const std::string& text) {
+    if (const auto asked = arrayAsked(text); copy && asked) {  // copies round the centre
+      const auto [n, split] = *asked;
+      doc_.undo();
+      doc_.begin("Copy");
+      std::vector<ObjectId> all;
+      for (int i = 1; i <= n; ++i) {
+        char amount[48];
+        std::snprintf(amount, sizeof amount, "%.12g", split ? degrees * i / n : degrees * i);
+        for (ObjectId id : ppTransform("Rotate", ids, at, at.origin, amount, std::nullopt, true)) all.push_back(id);
+      }
+      doc_.commit();
+      doc_.selectOnly(all);
+      ppState().retype = {};
+      return true;
+    }
     double d;
     std::istringstream in(text);
     if (!(in >> d)) return false;
@@ -606,6 +650,49 @@ void App::ppPaint(ObjectId face) {
     if (f > 0 && o.kind() != GeomKind::Surface) o.color = doc_.get(id)->color;
     doc_.replace(id, o);
     doc_.commit();
+  });
+}
+
+// The face, edge or corner of a shape under the mouse, for Move to stretch.
+ObjectId App::ppPartAt(const PpInference& h, const render::PickHit& near) const {
+  auto shape = [&](ObjectId ref) -> ObjectPtr {
+    const auto o = ref == kNoObject ? nullptr : doc_.get(refObject(ref));
+    if (!o || !pickable(*o) || !selectable(*o) || (o->kind() != GeomKind::Solid && o->kind() != GeomKind::Surface && o->kind() != GeomKind::PolySurface)) return nullptr;
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(o->shape, TopAbs_FACE, faces);
+    return faces.Extent() > 1 ? o : nullptr;
+  };
+  // The edge right under the mouse comes before the face behind it.
+  const ObjectId edge = h.edge != kNoObject ? h.edge : near && near.edge > 0 ? edgeRef(near.id, near.edge) : kNoObject;
+  const auto o = shape(edge != kNoObject ? edge : h.face);
+  if (!o) return kNoObject;
+  if (h.kind == "Endpoint") {
+    TopTools_IndexedMapOfShape corners;
+    TopExp::MapShapes(o->shape, TopAbs_VERTEX, corners);
+    for (int i = 1; i <= corners.Extent(); ++i) {
+      const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(corners(i)));
+      if ((Vec3{p.X(), p.Y(), p.Z()} - h.point).length() < 1e-4) return vertexRef(o->id, i);
+    }
+  }
+  return edge != kNoObject ? edge : h.face;
+}
+
+void App::ppStretch(const Vec3& delta) {
+  const std::vector<ObjectId> parts = subSel_;
+  gp_Trsf t;
+  t.SetTranslation(gp_Vec(delta.x, delta.y, delta.z));
+  const bool done = changeParts("Move", [delta](const Vec3& p) { return p + delta; }, t);
+  ppCancel();
+  doc_.clearSelection();
+  if (!done) return;
+  ppRemember([this, parts, delta](const std::string& text) {
+    double len;
+    if (!ppLength(text, len) || delta.length() < 1e-9) return false;
+    doc_.undo();
+    subSel_ = parts;
+    ppState().onParts = true;
+    ppStretch(delta.normalized() * len);
+    return true;
   });
 }
 
@@ -684,7 +771,19 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
     }
     case PpTool::Paint:
       if (down) {
-        if (const auto hit = under(render::PickFirst::Faces); hit && hit.face > 0) ppPaint(faceRef(hit.id, hit.face));
+        if (const auto hit = under(render::PickFirst::Faces); hit && hit.face > 0) {
+          const auto o = doc_.get(hit.id);
+          if (io.KeyShift && o) {
+            doc_.begin("Paint");
+            const std::string was = o->material;
+            const auto colour = o->color;
+            for (ObjectId id : doc_.objectIds())
+              if (const auto x = doc_.get(id); x && pickable(*x) && selectable(*x) && x->kind() != GeomKind::Curve && x->material == was && x->color == colour) ppPaint(id);
+            doc_.commit();
+          } else {
+            ppPaint(io.KeyCtrl ? hit.id : faceRef(hit.id, hit.face));
+          }
+        }
       }
       return true;
     case PpTool::Line: {
@@ -723,7 +822,8 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
       if (!s.points.empty() && s.plane) {
         const Vec3 d = h.point - s.points[0];
         if (s.tool == PpTool::Rectangle)
-          s.measure = numberText(std::abs(d.dot(s.plane->xAxis)), doc_.state().units) + " , " + numberText(std::abs(d.dot(s.plane->yAxis)), doc_.state().units);
+          s.measure = numberText(std::abs(d.dot(s.plane->xAxis)) * (s.centre ? 2 : 1), doc_.state().units) + " , " +
+                      numberText(std::abs(d.dot(s.plane->yAxis)) * (s.centre ? 2 : 1), doc_.state().units);
         else
           s.measure = "radius " + numberText((d - s.plane->normal() * d.dot(s.plane->normal())).length(), doc_.state().units) +
                       (s.tool == PpTool::Polygon ? "  (" + std::to_string(s.sides) + " sides)" : "");
@@ -788,7 +888,11 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
       return true;
     }
     case PpTool::Offset: {
-      if (s.face == kNoObject) {
+      if (down && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && std::abs(s.lastOffset) > 0 && h.face != kNoObject) {
+        const ObjectId face = s.face != kNoObject ? s.face : h.face;
+        ppCancel();
+        ppOffset(face, s.lastOffset);
+      } else if (s.face == kNoObject) {
         if (down && h.face != kNoObject) s.face = h.face, s.faceAt = h.facePlane, s.value = 0, s.retype = {};
       } else if (s.faceAt) {
         if (const auto p = meet(ray, *s.faceAt)) {
@@ -838,16 +942,35 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
     }
     case PpTool::Move: {
       if (s.points.empty()) {
-        if (down && h.valid && takeSelection()) s.points = {h.point}, s.retype = {};
+        // With nothing selected, a face, edge or corner of a shape is moved and what joins it follows,
+        // as in SketchUp. Blocks, lines, meshes and lone faces move whole.
+        ObjectId part = kNoObject;
+        if (h.valid && doc_.selection().empty() && subSel_.empty() && !s.copy) part = ppPartAt(h, under(render::PickFirst::Edges));
+        s.hoverPart = part;
+        if (!down || !h.valid) return true;
+        s.hoverPart = kNoObject;
+        if (part != kNoObject) {
+          subSel_ = {part};
+          s.onParts = true;
+          s.ids.clear(), s.ghost.clear();
+          s.points = {h.point}, s.retype = {};
+        } else if (takeSelection()) {
+          s.points = {h.point}, s.retype = {};
+        }
       } else if (h.valid) {
         const Vec3 d = h.point - s.points[0];
         s.value = d.length();
         s.measure = numberText(s.value, doc_.state().units) + (s.copy ? "  (copy)" : "");
         if ((down || dragEnd) && s.value > 1e-6) {
-          const auto ids = s.ids;
-          const bool copy = s.copy;
-          ppCancel();
-          ppMove(ids, d, copy);
+          if (s.onParts) {
+            ppStretch(d);
+          } else {
+            const auto ids = s.ids;
+            const bool copy = s.copy;
+            ppCancel();
+            s.copy = false;
+            ppMove(ids, d, copy);
+          }
         }
       }
       return true;
@@ -880,6 +1003,7 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
             const double deg = s.value;
             const bool copy = s.copy;
             ppCancel();
+            s.copy = false;
             ppRotate(ids, pl, deg, copy);
           }
         }
@@ -889,7 +1013,15 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
     case PpTool::Scale: {
       if (!h.valid) return true;
       if (s.points.empty()) {
-        if (down && takeSelection()) s.points = {h.point}, s.retype = {};
+        if (down && takeSelection()) {
+          s.points = {h.point}, s.retype = {};
+          if (s.centre) {  // about the middle: the point clicked is the one dragged
+            BBox box;
+            for (auto& line : s.ghost)
+              for (auto& p : line) box.add(p);
+            if (const Vec3 c = (box.min + box.max) * 0.5; box.valid() && (h.point - c).length() > 1e-6) s.points = {c, h.point};
+          }
+        }
       } else if (s.points.size() == 1) {
         if (down && (h.point - s.points[0]).length() > 1e-6) s.points.push_back(h.point);
         s.measure = "Click a point to drag";
@@ -919,7 +1051,7 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
           s.value = 0;
           if (h.edge != kNoObject) s.shiftLock.reset(), s.plane = levelPlane(h.point, h.edgeDir);
         } else {
-          if (s.path != kNoObject) {
+          if (s.path != kNoObject && !s.measureOnly) {
             ppTry([&] {
               const TopoDS_Edge e = TopoDS::Edge(shapeOfRef(doc_, s.path));
               BRepAdaptor_Curve c(e);
@@ -1017,7 +1149,7 @@ void App::ppEnter() {
       const auto comma = text.find_first_of(",;");
       double w, h;
       if (comma != std::string::npos && ppLength(text.substr(0, comma), w) && ppLength(text.substr(comma + 1), h))
-        ppShape(a + pl.xAxis * (to.dot(pl.xAxis) < 0 ? -w : w) + pl.yAxis * (to.dot(pl.yAxis) < 0 ? -h : h));
+        ppShape(a + (pl.xAxis * (to.dot(pl.xAxis) < 0 ? -w : w) + pl.yAxis * (to.dot(pl.yAxis) < 0 ? -h : h)) * (s.centre ? 0.5 : 1));
       else
         print("Type width,height");
     } else if (ppLength(text, len)) {
@@ -1053,9 +1185,14 @@ void App::ppEnter() {
   }
   if (tool == PpTool::Move && !s.points.empty() && ppLength(text, len)) {
     const Vec3 d = s.hover.valid ? s.hover.point - s.points[0] : Vec3{1, 0, 0};
+    if (s.onParts) {
+      if (d.length() > 1e-9) ppStretch(d.normalized() * len);
+      return;
+    }
     const auto ids = s.ids;
     const bool copy = s.copy;
     ppCancel();
+    s.copy = false;
     if (d.length() > 1e-9) ppMove(ids, d.normalized() * len, copy);
     return;
   }
@@ -1066,6 +1203,7 @@ void App::ppEnter() {
     const bool copy = s.copy;
     const double d = s.value < 0 ? -value : value;
     ppCancel();
+    s.copy = false;
     ppRotate(ids, pl, d, copy);
     return;
   }
@@ -1089,11 +1227,10 @@ void App::ppKeys(bool cmdFree) {
   PushPullState& s = *pp_;
   ImGuiIO& io = ImGui::GetIO();
   if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) || !cmdFree) return;
-  // Ctrl on its own: copy (Move, Rotate) or keep the outline (Push/Pull).
-  if (ctrlTapped_) {
-    if (s.tool == PpTool::Move || s.tool == PpTool::Rotate) s.copy = !s.copy, print(s.copy ? "Copying" : "Moving");
-    if (s.tool == PpTool::PushPull) s.keep = !s.keep, print(s.keep ? "Push/Pull keeps the old outline" : "Push/Pull joins faces");
-  }
+  // Ctrl switches as it goes down, so that it may be tapped or held through the click. When it turns
+  // out to be part of a shortcut (Ctrl+Z), the switch goes back.
+  if (ImGui::IsKeyPressed(ImGuiKey_LeftCtrl, false) || ImGui::IsKeyPressed(ImGuiKey_RightCtrl, false)) ppSwitch(), s.switched = true;
+  else if (!io.KeyCtrl && !ImGui::IsKeyDown(ImGuiKey_LeftCtrl) && !ImGui::IsKeyDown(ImGuiKey_RightCtrl)) s.switched = false;
   // Shift holds the direction from the last point while it is down.
   if (ImGui::IsKeyPressed(ImGuiKey_LeftShift, false) || ImGui::IsKeyPressed(ImGuiKey_RightShift, false)) {
     if (!s.points.empty() && s.hover.valid && (s.hover.point - s.points.back()).length() > 1e-9) s.shiftLock = (s.hover.point - s.points.back()).normalized();
@@ -1205,6 +1342,17 @@ void App::ppOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float sc
       }
     }
   }
+  // What Move would take: the face's border, the edge, or the corner.
+  if (s.tool == PpTool::Move && s.points.empty() && s.hoverPart != kNoObject && here) {
+    try {
+      const TopoDS_Shape part = shapeOfRef(doc_, s.hoverPart);
+      ImVec2 q;
+      if (part.ShapeType() != TopAbs_VERTEX) shapeLines(part, kPick, 3);
+      else if (const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(part)); at({p.X(), p.Y(), p.Z()}, q))
+        dl->AddCircleFilled(q, 6 * u, kPick);
+    } catch (const std::exception&) {
+    }
+  }
   // What is being drawn.
   if (!s.points.empty() && h.valid && here) {
     const Vec3 a = s.points.back();
@@ -1213,7 +1361,7 @@ void App::ppOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float sc
       const Plane pl = *s.plane;
       const Vec3 d = h.point - s.points[0], flat = d - pl.normal() * d.dot(pl.normal());
       std::vector<TopoDS_Edge> edges;
-      if (s.tool == PpTool::Rectangle) edges = pp::rectangleEdges(pl, s.points[0], s.points[0] + flat);
+      if (s.tool == PpTool::Rectangle) edges = pp::rectangleEdges(pl, s.centre ? s.points[0] - flat : s.points[0], s.points[0] + flat);
       else if (s.tool == PpTool::Circle) edges = pp::circleEdges(s.points[0], pl.normal(), flat.length());
       else edges = pp::polygonEdges(s.points[0], pl.normal(), s.points[0] + flat, s.sides);
       for (auto& e : edges) poly(polyline(e), kDraft);
@@ -1223,7 +1371,12 @@ void App::ppOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float sc
       else
         for (auto& e : pp::arcEdges(s.points[0], s.points[1], h.point)) poly(polyline(e), kDraft);
     }
-    if (s.tool == PpTool::Move)
+    if (s.tool == PpTool::Move && s.onParts) {
+      std::vector<render::OverlayLine> lines;
+      const Vec3 by = h.point - s.points[0];
+      partsMoved(lines, [by](const Vec3& p) { return p + by; }, Color{0, 110, 230});
+      for (auto& l : lines) line(l.a, l.b, kPick, 1.4f);
+    } else if (s.tool == PpTool::Move)
       for (auto l : s.ghost) {
         for (auto& p : l) p = p + (h.point - s.points[0]);
         poly(l, kPick, 1.2f);
@@ -1270,6 +1423,12 @@ void App::ppOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float sc
   // The label and the value beside the mouse.
   if (here && ImGui::IsMouseHoveringRect(p0, {p0.x + float(pw) / scale, p0.y + float(ph) / scale})) {
     std::string text = pointing ? h.kind : "";
+    const char* mode = (s.tool == PpTool::Move || s.tool == PpTool::Rotate) && s.copy ? "+ copy"
+                       : s.tool == PpTool::PushPull && s.keep                        ? "+ new face"
+                       : (s.tool == PpTool::Rectangle || s.tool == PpTool::Scale) && s.centre ? "from centre"
+                       : s.tool == PpTool::Tape && s.measureOnly                      ? "measure only"
+                                                                                      : "";
+    if (*mode) text = mode + (text.empty() ? std::string() : "   " + text);
     const std::string value = s.typed.empty() ? (!s.points.empty() || s.face != kNoObject ? s.measure : "") : s.typed + "_";
     if (!value.empty()) text += (text.empty() ? "" : "   ") + value;
     if (!text.empty()) {

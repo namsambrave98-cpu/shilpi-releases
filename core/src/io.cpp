@@ -257,7 +257,7 @@ std::vector<std::string> exportExtensions() {
   return v;
 }
 
-ImportReport importFile(Document& doc, const std::string& path) {
+ImportReport importFile(Document& doc, const std::string& path, const SkpOptions& skp) {
   std::string e = extOf(path);
   if (e == "akr" || e == "ish") {
     loadAkr(doc, path);
@@ -274,7 +274,7 @@ ImportReport importFile(Document& doc, const std::string& path) {
   Transaction tx(doc, "Import");
   ImportReport r;
   if (e == "step" || e == "stp") r = importStep(doc, path);
-  else if (e == "skp") r = importSkp(doc, path);
+  else if (e == "skp") r = importSkp(doc, path, skp);
   else if (e == "iges" || e == "igs") r = importIges(doc, path);
   else if (e == "3dm") r = import3dm(doc, path);
   else if (e == "stl" || e == "obj" || e == "ply") r = meshio::importFile(doc, path, e);
