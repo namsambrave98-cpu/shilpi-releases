@@ -230,7 +230,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - Twist and Bend: PreserveStructure is missing; Twist does not blend in and out at the ends of its axis [Medium] - core/src/review_commands.cpp
-- Blocks stop every bending command; Rhino moves them rigidly [Medium] - core/src/surfaces.cpp, `deform`
 - Rigid works in Taper, Stretch and Maelstrom now; RigidGroups has no option of its own [Low] - core/src/transform_commands.cpp
 - Scale1D by 0 on a solid or polysurface is refused; Rhino flattens it [Medium] - core/src/xform.cpp
 - OrientOnSrf: Scale=Prompt and Rotation=Prompt are missing; Rigid=No is likely slow, as in Splop [Medium] - core/src/transform_commands.cpp
@@ -327,7 +326,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Crease and RemoveCrease: mesh edges now; single points are missing [Low] - core/src/subd_commands.cpp
 - MergeFaces and MergeCoplanarFace: SubDs stay SubDs now; meshes are refused [Medium] - core/src/solid_edit_commands.cpp
 - OffsetSubD: BothSides, DeleteInput and FlipAll work now; arrows are missing [Low] - core/src/subd_commands.cpp
-- QuadRemesh gives even quads that do not follow the form; an edge length and a look before Enter work now; a field-aligned method, adaptive size, symmetry and guide curves are missing [High] - core/src/mesh_quad.cpp
+- QuadRemesh runs along the form now (Method=AlongForm, the sculpting remesher); adaptive size, symmetry and guide curves are not on this command (ZRemesher has them) [Medium] - core/src/subd_commands.cpp
 - Mesh: a Density from coarse to fine exists now; presets with a preview, minimum edge and aspect ratio are missing [Medium] - core/src/mesh_commands.cpp
 - ShrinkWrap: points, inward offset and a size from the objects now; optimisation and a preview are missing [Medium] - core/src/mesh_wrap.cpp
 - OffsetMesh: a preview now; direction by picking and clicks to flip are missing [Medium] - core/src/mesh_edit_commands.cpp
@@ -451,7 +450,7 @@ a real Windows PC, printed on a printer, or opened in Rhino itself.
 ## Styles
 - Done: stacked fractions and height, underline, line between when arrows are outside, tolerance in second units, faces view, reads from behind.
 - Not done: arrow from a block, Thinner arrow (still read as Long), adjusted height shown, scale all sizes, match one style to another,
-  own zero settings for second units, decimal places in degrees-minutes-seconds, yards and miles.
+  own zero settings for second units.
 
 ## Exchange
 - .3dm: ties, hatch sources, gradients, outlines, dot sizes, mixed words and stacked figures go both ways.
