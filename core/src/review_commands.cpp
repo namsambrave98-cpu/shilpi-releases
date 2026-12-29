@@ -74,6 +74,33 @@ TopoDS_Shape prepared(const TopoDS_Shape& x, const Answers& a) {
   return x;
 }
 
+// The curves picked that are edges of surfaces, each with its face: what a result can be matched to.
+std::vector<nurbs::EdgeOf> surfaceEdges(const Document& doc, const std::vector<ObjectId>& ids) {
+  std::vector<nurbs::EdgeOf> out;
+  for (auto& [edge, face] : surfaceEdgesOf(doc, ids)) out.push_back({edge, face});
+  return out;
+}
+// Offered when some of the curves are surface edges; asked for each time.
+void matchOption(std::vector<Opt>& o, bool edges) {
+  if (!edges) return;
+  Opt m = Opt::list("Match", {"Position", "Tangency", "Curvature"}, "Position").as("At surface edges");
+  m.remember = false;
+  o.push_back(m);
+}
+TopoDS_Shape matchedToEdges(CommandContext& c, const TopoDS_Shape& made, const std::vector<ObjectId>& ids) {
+  const std::string level = c.a().opt("Match");
+  if (level != "Tangency" && level != "Curvature") return made;
+  int matched = 0;
+  nurbs::Continuity worst;
+  std::string why;
+  const TopoDS_Shape out = nurbs::matchNeighbours(made, surfaceEdges(c.doc(), ids), level == "Curvature" ? nurbs::Match::Curvature : nurbs::Match::Tangency,
+                                                  &matched, &worst, &why);
+  if (matched)
+    c.print(std::to_string(matched) + (matched == 1 ? " side" : " sides") + " matched to the surfaces there: " + worst.grade());
+  if (!why.empty()) c.print("Not matched: " + why);
+  return out;
+}
+
 InputSpec curves(const std::string& prompt, int minCount, bool repeat, bool edges = true) {
   InputSpec s = objs(prompt, isCurve, minCount, repeat);
   s.acceptEdges = edges;
@@ -245,6 +272,7 @@ void registerReviewCommands(CommandRegistry& r) {
                                            Opt::list("Seams", {"Automatic", "AsDrawn"}, "Automatic").as("Seams and directions"),
                                            Opt::number("FlipCurve", "0").as("Turn round curve number")};
                         sectionExtras(o, a);
+                        matchOption(o, a.has("obj") && !surfaceEdges(a.doc, a.objects("obj")).empty());
                         return o;
                       },
                       {"CapEnds", "Style"}, "Choose how the loft runs, then press Enter");
@@ -269,7 +297,7 @@ void registerReviewCommands(CommandRegistry& r) {
       o.flip = int(std::lround(a.num("FlipCurve", 0)));
       const bool cap = a.on("CapEnds") && !o.closed;
       if (cap && open) throw GeometryError("only lofts of closed curves have ends to cap");
-      const TopoDS_Shape made = solidIfClosed(nurbs::loftSurface(s, o, toleranceOf(c.doc())));
+      const TopoDS_Shape made = solidIfClosed(matchedToEdges(c, nurbs::loftSurface(s, o, toleranceOf(c.doc())), a.objects("obj")));
       return cap && !TopExp_Explorer(made, TopAbs_SOLID).More() ? capped(made) : made;
     }, "loft");
   }
@@ -291,6 +319,11 @@ void registerReviewCommands(CommandRegistry& r) {
                         sectionExtras(o, a);
                         if (a.has("rail") && a.objects("obj").size() > 1 && drawnClosed(shapeOfRef(a.doc, a.object("rail")))) o.push_back(Opt::toggle("Closed", false).as("Closed, back to the first section"));
                         o.push_back(Opt::toggle("Point", false, false).as("End at a point"));
+                        if (a.has("rail") && a.has("obj")) {
+                          auto ids = a.objects("obj");
+                          ids.push_back(a.object("rail"));
+                          matchOption(o, !surfaceEdges(a.doc, ids).empty());
+                        }
                         return o;
                       },
                       {"CapEnds"}, "Choose how the sections travel, then press Enter");
@@ -317,7 +350,9 @@ void registerReviewCommands(CommandRegistry& r) {
       o.roadlike = a.opt("Frame") == "Roadlike", o.up = a.cplane.normal(), o.closed = a.on("Closed");
       o.asDrawn = a.opt("Seams") == "AsDrawn";
       if (a.on("Point") && a.isPoint("tip")) o.tips = {a.point("tip")};
-      TopoDS_Shape made = nurbs::sweepOneRail(rail, s, o, toleranceOf(c.doc()));
+      std::vector<ObjectId> picked = a.objects("obj");
+      picked.push_back(a.object("rail"));
+      TopoDS_Shape made = matchedToEdges(c, nurbs::sweepOneRail(rail, s, o, toleranceOf(c.doc())), picked);
       if (!closed) return made;
       made = solidIfClosed(made);
       if (a.on("CapEnds") && !TopExp_Explorer(made, TopAbs_SOLID).More()) try {
@@ -341,6 +376,11 @@ void registerReviewCommands(CommandRegistry& r) {
                         std::vector<Opt> o{Opt::toggle("MaintainHeight", false).as("Keep the height of the sections"),
                                            Opt::list("Sections", {"AsDrawn", "Rebuild", "Refit"}, "AsDrawn").as("Curves")};
                         sectionExtras(o, a);
+                        if (a.has("rail") && a.has("rail2") && a.has("obj")) {
+                          auto ids = a.objects("obj");
+                          ids.push_back(a.object("rail")), ids.push_back(a.object("rail2"));
+                          matchOption(o, !surfaceEdges(a.doc, ids).empty());
+                        }
                         return o;
                       },
                       {"MaintainHeight"},
@@ -349,7 +389,9 @@ void registerReviewCommands(CommandRegistry& r) {
       const Answers a = c.a();
       std::vector<TopoDS_Shape> s;
       for (auto id : a.objects("obj")) s.push_back(prepared(shapeOfRef(c.doc(), id), a));
-      return srf::sweep2(shapeOfRef(c.doc(), a.object("rail")), shapeOfRef(c.doc(), a.object("rail2")), s, a.on("MaintainHeight"));
+      std::vector<ObjectId> picked = a.objects("obj");
+      picked.push_back(a.object("rail")), picked.push_back(a.object("rail2"));
+      return matchedToEdges(c, srf::sweep2(shapeOfRef(c.doc(), a.object("rail")), shapeOfRef(c.doc(), a.object("rail2")), s, a.on("MaintainHeight")), picked);
     }, "sweep2");
   }
 

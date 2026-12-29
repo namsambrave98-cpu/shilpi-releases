@@ -498,7 +498,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MultiPipe` |  | Model | One smooth SubD pipe round a network of curves |
 | `NamedPosition` |  | All | Remember where objects are under a name, and put them back there |
 | `NamedView` |  | All | Save, Restore, Delete or List named views (kept in the file) |
-| `NetworkSrf` |  | All | Surface through a network of curves in two directions |
+| `NetworkSrf` |  | All | Surface through a network of curves in two directions; with Match=Tangency or Curvature the sides on surface edges blend into them |
 | `NewAnnotationStyle` |  | All | Add a ready-made style: millimetres, metres or feet and inches at a drawing scale |
 | `NewMaterial` | RenderAddMaterial | All | Make a new render material |
 | `NextViewport` |  | All | Make the next view active |

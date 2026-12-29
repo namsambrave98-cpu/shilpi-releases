@@ -2,6 +2,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
+#include <akriti/nurbs.hpp>
 #include <akriti/tessellate.hpp>
 #include <BRepTools.hxx>
 #include <akriti/units.hpp>
@@ -607,4 +608,78 @@ TEST_CASE("Display quality: jagged, normal, smooth and custom, for the file or o
   d.clearSelection();
   run(d, "ObjectDisplayQuality " + ref(ball) + " enter File");
   CHECK(d.get(ball)->displayQuality.empty());
+}
+
+TEST_CASE("Loft can blend into the surface whose edge it starts from") {
+  // A sloped surface, and a loft from its top edge to a line further on.
+  double angle[2] = {0, 0};
+  int k = 0;
+  for (const char* match : {"", "Match=Tangency "}) {
+    Document d;
+    auto slope = run(d, "SrfPt 0,0,0 10,0,0 10,10,5 0,10,5")[0];
+    auto line = run(d, "Line 0,20,5 10,20,5")[0];
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(d.get(slope)->shape, TopAbs_EDGE, edges);
+    int top = 0;
+    for (int i = 1; i <= edges.Extent(); ++i)
+      if (const BBox b = geom::boundingBox(edges(i), true); b.min.y > 9.9) top = i;
+    REQUIRE(top > 0);
+    d.clearSelection();
+    auto made = run(d, "Loft " + ref(slope) + ".e" + std::to_string(top) + " " + ref(line) + " enter " + match + "enter");
+    REQUIRE(made.size() == 1);
+    TopExp_Explorer f(d.get(made[0])->shape, TopAbs_FACE);
+    BRepAdaptor_Surface s(TopoDS::Face(f.Current()));
+    // The normal of the loft where it starts, against that of the slope.
+    double best = 1e300;
+    gp_Vec normal;
+    for (int i = 0; i <= 1; ++i)
+      for (int j = 0; j <= 1; ++j) {
+        const double u = i ? s.LastUParameter() : s.FirstUParameter(), v = j ? s.LastVParameter() : s.FirstVParameter();
+        gp_Pnt p;
+        gp_Vec du, dv;
+        s.D1(u, v, p, du, dv);
+        if (const double away = std::abs(p.Y() - 10); away < best) best = away, normal = du.Crossed(dv);
+      }
+    const double c = std::abs(normal.Dot(gp_Vec(0, -5, 10))) / (normal.Magnitude() * std::sqrt(125.0));
+    angle[k++] = std::acos(std::min(1.0, c)) * 180 / M_PI;
+  }
+  CHECK(angle[0] > 20);    // position only: a crease
+  CHECK(angle[1] < 0.1);   // tangent
+}
+
+TEST_CASE("Sweep2 and NetworkSrf can blend into a surface at their edge") {
+  for (const std::string cmd : {"Sweep2", "NetworkSrf"}) {
+    CAPTURE(cmd);
+    Document d;
+    auto slope = run(d, "SrfPt 0,0,0 10,0,0 10,10,5 0,10,5")[0];
+    auto far = run(d, "Line 0,20,5 10,20,5")[0];
+    auto left = run(d, "Line 0,10,5 0,20,5")[0];
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(d.get(slope)->shape, TopAbs_EDGE, edges);
+    int top = 0;
+    for (int i = 1; i <= edges.Extent(); ++i)
+      if (const BBox b = geom::boundingBox(edges(i), true); b.min.y > 9.9) top = i;
+    REQUIRE(top > 0);
+    const std::string edge = ref(slope) + ".e" + std::to_string(top);
+    std::vector<ObjectId> made;
+    d.clearSelection();
+    if (cmd == "Sweep2") {
+      made = run(d, "Sweep2 " + edge + " " + ref(far) + " " + ref(left) + " enter Match=Tangency enter");
+    } else {
+      auto right = run(d, "Line 10,10,5 10,20,5")[0];
+      d.clearSelection();
+      made = run(d, "NetworkSrf " + edge + " " + ref(far) + " " + ref(left) + " " + ref(right) + " Match=Tangency enter");
+    }
+    REQUIRE(made.size() == 1);
+    TopExp_Explorer f(d.get(made[0])->shape, TopAbs_FACE);
+    int checked = 0;
+    for (TopExp_Explorer e(f.Current(), TopAbs_EDGE); e.More(); e.Next())
+      if (const BBox b = geom::boundingBox(e.Current(), true); b.max.y < 10.01) {
+        const auto k = nurbs::edgeContinuity(e.Current(), f.Current(), edges(top), TopExp_Explorer(d.get(slope)->shape, TopAbs_FACE).Current());
+        CHECK(k.distance < 0.001);
+        CHECK(k.angle < 0.1);
+        ++checked;
+      }
+    CHECK(checked == 1);
+  }
 }

@@ -487,6 +487,18 @@ double Answers::num(const std::string& name, double otherwise) const {
   return parseDouble(opt(name), d) ? d : otherwise;
 }
 
+std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> surfaceEdgesOf(const Document& doc, const std::vector<ObjectId>& ids) {
+  std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> out;
+  for (auto id : ids) {
+    if (!isEdgeRef(id)) continue;
+    const TopoDS_Shape edge = shapeOfRef(doc, id);
+    TopTools_IndexedDataMapOfShapeListOfShape of;
+    TopExp::MapShapesAndAncestors(doc.get(refObject(id))->shape, TopAbs_EDGE, TopAbs_FACE, of);
+    if (of.Contains(edge) && !of.FindFromKey(edge).IsEmpty()) out.push_back({edge, of.FindFromKey(edge).First()});
+  }
+  return out;
+}
+
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id) {
   auto o = doc.get(refObject(id));
   if (!o) throw GeometryError("object " + std::to_string(refObject(id)) + " is gone");
