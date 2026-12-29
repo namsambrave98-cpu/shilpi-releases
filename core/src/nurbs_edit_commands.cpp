@@ -1,5 +1,6 @@
 // Commands that edit curves and surfaces as NURBS: knots, control points, weights, degree, seams,
 // matching, blending, merging and joining. The geometry is in nurbs_*.cpp.
+#include <BRepAdaptor_Curve.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
@@ -134,6 +135,19 @@ std::string pointCount(const TopoDS_Shape& s) {
 }
 void sayPoints(CommandContext& c, const TopoDS_Shape& was, const TopoDS_Shape& now) {
   c.resultMessage = "Now " + pointCount(now) + " (was " + pointCount(was).substr(0, pointCount(was).find(" control")) + ")";
+}
+// The furthest a place of the old curve or surface lies from the new one.
+void sayMoved(CommandContext& c, const TopoDS_Shape& was, const TopoDS_Shape& now) {
+  double far = 0;
+  auto look = [&](const gp_Pnt& p) {
+    const Vec3 q{p.X(), p.Y(), p.Z()};
+    far = std::max(far, (geom::closestPoint(now, q) - q).length());
+  };
+  for (TopExp_Explorer e(was, TopAbs_EDGE); e.More(); e.Next()) {
+    const BRepAdaptor_Curve k(TopoDS::Edge(e.Current()));
+    for (int i = 0; i <= 64; ++i) look(k.Value(k.FirstParameter() + (k.LastParameter() - k.FirstParameter()) * i / 64));
+  }
+  c.resultMessage += "; the shape moved by up to " + fmt(far, 4) + " " + unitName(c.doc().state().units);
 }
 
 std::string describe(const Document& doc, const nurbs::Continuity& k) {
@@ -570,6 +584,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::removeKnot(was, c.point(1), dirOf(opt(c, "Direction")));
             put(c, c.object(0), now, "knot");
             sayPoints(c, was, now);
+            sayMoved(c, was, now);
           }}));
   add(r, with({direction()}, {"InsertControlPoint", {}, "Add a control point to a curve, or a row of them to a surface, where you pick", group, Persona::All,
           {obj1("Curve or surface", curveOrSurface), ptOn("Place for the control point")},
@@ -585,6 +600,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::removeControlPoint(was, c.point(1), dirOf(opt(c, "Direction")));
             put(c, c.object(0), now, "points");
             sayPoints(c, was, now);
+            sayMoved(c, was, now);
           }}));
   add(r, {"RemoveMultiKnot", {}, "Bring repeated knots down to one; where they are not a kink the shape stays", group, Persona::All,
           {objs("Curves or surfaces", curveOrSurface), choice("Remove kinks too", {"No", "Yes"}, "No"),
