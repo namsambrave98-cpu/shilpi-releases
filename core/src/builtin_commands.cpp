@@ -1927,7 +1927,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
         const Answers a = c.a();
         const bool loose = a.on("Loose"), drop = a.on("DeleteInput");
         const std::string where = a.opt("OutputLayer");
-        const Vec3 dir = c.cplane().normal();
+        Vec3 dir = c.cplane().normal();
+        if (!pull && a.on("Direction")) {
+          dir = a.point("to") - a.point("from");
+          if (dir.length() < 1e-9) throw GeometryError("the direction needs two different points");
+          dir = dir.normalized();
+        }
         std::vector<std::pair<ObjectId, TopoDS_Shape>> targets;
         for (auto id : c.objects(1)) {
           const TopoDS_Shape s = shapeOfRef(c.doc(), id);
@@ -1990,9 +1995,30 @@ void registerBuiltinCommands(CommandRegistry& r) {
       };
       InputSpec onto = objs("Surfaces or meshes to project onto", [](const Object& o) { return hasFaces(o) || o.kind() == GeomKind::Mesh; });
       onto.options = options;
-      add(r, {"Project", {}, "Project curves and points onto surfaces or meshes along the construction plane normal (Loose, DeleteInput, OutputLayer)",
-              "Surfaces", Persona::All, {what("Curves and points to project"), onto},
-              [putOn](CommandContext& c) { putOn(c, false); }});
+      {
+        InputSpec first = what("Curves and points to project");
+        onto.options.push_back(OptionSpec::toggle("Direction", false, false));
+        CommandDef d{"Project", {}, "Project curves and points onto surfaces or meshes along the construction plane normal, or two points (Direction); Loose, DeleteInput, OutputLayer",
+                     "Surfaces", Persona::All, {first, onto}, [putOn](CommandContext& c) { putOn(c, false); }};
+        // The two points of Direction are asked for last, so the objects keep their places.
+        d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+          for (std::size_t i = 0; i < in.size(); ++i)
+            if (const std::string key = std::to_string(i); !a.has(key)) {
+              InputSpec s = in[i];
+              s.key = key;
+              return s;
+            }
+          if (a.on("Direction"))
+            for (const auto& [prompt, key] : {std::pair{"Start of the direction", "from"}, std::pair{"End of the direction", "to"}})
+              if (!a.has(key)) {
+                InputSpec s = pt(prompt);
+                s.key = key, s.options = in[1].options;
+                return s;
+              }
+          return std::nullopt;
+        };
+        add(r, std::move(d));
+      }
       InputSpec target = srfIn("Surface or mesh to pull onto", false);
       target.filter = [](const Object& o) { return hasFaces(o) || o.kind() == GeomKind::Mesh; };
       target.options = options;

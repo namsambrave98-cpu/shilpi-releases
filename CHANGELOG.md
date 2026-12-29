@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Project can go along two points (Direction); HandleCurve shows the curve while drawn and can close it; Spiral takes diameters.
 - A block can be copied under a new name (DuplicateBlock) and written to a file of its own (ExportBlock), from the block manager too.
 - OrientCrvToEdge keeps the angle of a curve that already stands on the edge.
 - ExtrudeCrv and ExtrudeSrf can go up to a surface (ToBoundary).

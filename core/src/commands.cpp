@@ -600,7 +600,7 @@ void CommandRegistry::add(CommandDef def) {
   // Only ones that do nothing but work on the model: they are run on a copy of it.
   static const std::set<std::string> shownByRunning{
       // surfaces and solids
-      "Patch", "RailRevolve", "DraftCurve", "Drape", "Fin", "Ribbon", "DevLoft", "ExtrudeCrvToPoint", "ExtrudeSrfToPoint",
+      "Patch", "RailRevolve", "DraftCurve", "HandleCurve", "Drape", "Fin", "Ribbon", "DevLoft", "ExtrudeCrvToPoint", "ExtrudeSrfToPoint",
       "ExtrudeCrvTapered", "ExtrudeSrfTapered", "ExtrudeSrfAlongCrv", "ExtrudeCrvAlongCrv", "ExtrudeAlong", "Boss", "Rib",
       "BlendEdge", "Shell", "PushPull", "FoldFace", "MoveEdge", "MoveUntrimmedEdge", "MoveUntrimmedFace", "Slab",
       "ConnectSrf", "CutPlane", "FitSrf", "RebuildUV", "Rebuild", "RibbonOffset", "TweenSurfaces", "VariableOffsetSrf",

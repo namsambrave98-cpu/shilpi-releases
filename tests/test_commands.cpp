@@ -1,6 +1,7 @@
 #include <akriti/blocks.hpp>
 #include <akriti/io.hpp>
 #include <filesystem>
+#include <akriti/modelling.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
@@ -566,4 +567,22 @@ TEST_CASE("A block can be copied under a new name and written to its own file") 
   CHECK(back.state().objects.size() == 1);
   CHECK(geom::volume(back.state().objects.begin()->second->shape) == doctest::Approx(1000));
   std::filesystem::remove(file);
+}
+
+TEST_CASE("Project along two points, a closed handle curve, a spiral by diameters") {
+  Document d;
+  const auto plane = CommandSession::runLine(d, "Plane -50,-50 50,50").at(0);
+  const auto line = CommandSession::runLine(d, "Line 0,0,10 5,0,10").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Project #" + std::to_string(line) + " enter Direction=Yes #" + std::to_string(plane) + " enter 0,0,10 10,0,0");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::boundingBox(d.get(made[0])->shape).center().x == doctest::Approx(12.5).epsilon(1e-3));
+  d.clearSelection();
+  const auto ring = CommandSession::runLine(d, "HandleCurve Closed=Yes 0,0 0,10 10,0 10,-10 enter").at(0);
+  Vec3 s, e, ts, te;
+  mdl::curveEnds(d.get(ring)->shape, s, e, ts, te);
+  CHECK((s - e).length() < 1e-9);
+  d.clearSelection();
+  const auto spiral = CommandSession::runLine(d, "Spiral Diameter=Yes 0,0 0,0 20 40 2").at(0);
+  CHECK(geom::boundingBox(d.get(spiral)->shape).max.x == doctest::Approx(20).epsilon(0.02));
 }

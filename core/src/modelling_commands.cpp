@@ -160,7 +160,8 @@ TopoDS_Shape spiralOf(CommandContext& c) {
   const Answers a = c.a();
   const double pitch = a.num("Pitch", 0), length = (c.point(1) - c.point(0)).length();
   if (pitch > 0 && length < 1e-9) throw GeometryError("a flat spiral has no pitch; give it turns (Pitch=0)");
-  return mdl::spiral(c.point(0), c.point(1), c.number(2), c.number(3), pitch > 0 ? length / pitch : c.number(4), c.cplane().normal(),
+  const double half = a.on("Diameter") ? 0.5 : 1;   // the two sizes are given across
+  return mdl::spiral(c.point(0), c.point(1), c.number(2) * half, c.number(3) * half, pitch > 0 ? length / pitch : c.number(4), c.cplane().normal(),
                      c.cplane().xAxis, a.on("ReverseTwist"));
 }
 
@@ -273,7 +274,7 @@ void registerModellingCommands(CommandRegistry& r) {
           {pt("Start of axis"), pt("End of axis (same point for a flat spiral)"), num("First radius", "10"),
            num("Second radius", "20"), num("Turns", "5")},
           [](CommandContext& c) { c.addResult(freshShape(spiralOf(c), "spiral")); }};
-    d.inputs[0].options = {OptionSpec::toggle("ReverseTwist", false, false), OptionSpec::number("Pitch", "0", false)};
+    d.inputs[0].options = {OptionSpec::toggle("ReverseTwist", false, false), OptionSpec::number("Pitch", "0", false), OptionSpec::toggle("Diameter", false, false)};
     for (std::size_t i = 1; i < d.inputs.size(); ++i) d.inputs[i].options = d.inputs[0].options;
     d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(spiralOf(c)); };
     add(r, std::move(d));
