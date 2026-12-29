@@ -239,7 +239,8 @@ void addOutputOptions(CommandRegistry& r) {
   for (const Wants& w : {Wants{"Convert", false, true}, {"CurveThroughPolyline", true, true}, {"CurveThroughPt", true, true}, {"FitCrv", true, true},
                          {"DupEdge", false, true, true}, {"DupBorder", false, true, true}, {"DupFaceBorder", false, true}, {"Intersect", false, true, true},
                          {"IntersectTwoSets", false, true}, {"Contour", false, true, true}, {"Section", false, true, true}, {"TweenCurves", false, true},
-                         {"ExtrudeCrvToPoint", true, false}, {"ExtrudeSrfToPoint", true, false}, {"ExtractIsocurve", false, true}, {"CSec", false, true}, {"ExtractSrf", false, true}}) {
+                         {"ExtrudeCrvToPoint", true, false}, {"ExtrudeSrfToPoint", true, false}, {"ExtractIsocurve", false, true}, {"CSec", false, true}, {"ExtractSrf", false, true},
+                         {"Rebuild", false, true}, {"RebuildUV", false, true}, {"FitSrf", false, true}}) {
     const CommandDef* found = r.find(w.name);
     if (!found || found->inputs.empty() || found->inputs[0].kind != InputKind::Objects) continue;
     CommandDef d = *found;

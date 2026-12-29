@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- SelBoundary and SelVolumePipe can select what is not inside.
+- SimplifyCrv joins pieces that carry straight on or follow one circle; UntrimAll keeps meeting faces joined.
+- OffsetMultiple takes several curves; Rebuild, RebuildUV and FitSrf have OutputLayer.
 - Bending commands (Twist, Bend, Taper, Flow ...) carry blocks along instead of stopping.
 - Dimensions can be in yards or miles; degrees-minutes-seconds shows decimals of a second.
 - QuadRemesh runs its faces along the form (Method=Even gives the old even ones).
