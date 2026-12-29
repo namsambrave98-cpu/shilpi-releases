@@ -329,3 +329,13 @@ TEST_CASE("SplitFace takes a cut drawn on a face, a side wall included") {
   CHECK(faces(d, 1) == 7);
   CHECK(vol(d, 1) == doctest::Approx(240000));
 }
+
+TEST_CASE("Inset splits a flat face of a solid with a smaller copy of its outline") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "Inset " + part(d, 1, 'f', {50, 30, 40}) + " enter 10");
+  CHECK(faces(d, 1) == 7);
+  CHECK(vol(d, 1) == doctest::Approx(240000));
+  const std::string in = part(d, 1, 'f', {50, 30, 40});
+  CHECK(geom::area(shapeOfRef(d, faceRef(1, std::stoi(in.substr(in.find(".f") + 2))))) == doctest::Approx(80 * 40).epsilon(1e-6));
+}

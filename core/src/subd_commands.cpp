@@ -1,6 +1,10 @@
 // Commands for SubD objects; those that change faces and edges work on meshes too.
 #include "mesh_cmd.hpp"
 
+#include <gp_Pln.hxx>
+#include <BRepOffsetAPI_MakeOffset.hxx>
+#include <BRepFeat_SplitShape.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
 #include <akriti/annotation.hpp>
 #include <akriti/modelling.hpp>
 #include <akriti/subd.hpp>
@@ -733,12 +737,89 @@ void registerSubDCommands(CommandRegistry& r) {
                   const Vec3 fixed = way == "X" ? a.cplane.xAxis : way == "Y" ? a.cplane.yAxis : a.cplane.normal();
                   return subd::extruded(h.cage, h.faces, open, [&](int k, const Vec3& p) { return p + (way == "Normal" ? (nrm[S(k)].length() > 0 ? nrm[S(k)].normalized() : Vec3{}) : fixed) * d; });
                 }));
-  add(r, change("Inset", "A smaller copy of faces inside them, joined to their sides", {facesIn("Faces to inset"), num("Distance", "5")}, {Opt::list("Faces", {"Together", "Each"}, "Together")}, [](const Host& h, const Answers& a) {
+  CommandDef inset = change("Inset", "A smaller copy of faces inside them, joined to their sides", {facesIn("Faces to inset"), num("Distance", "5")}, {Opt::list("Faces", {"Together", "Each"}, "Together")}, [](const Host& h, const Answers& a) {
         const double d = a.has("a1") ? a.number("a1") : 0;
         if (h.faces.empty()) throw GeometryError("pick faces");
         if (h.faces.size() == h.cage.f.size() && a.opt("Faces") == "Together" && subd::closed(h.cage)) throw GeometryError("all faces of a closed object have no rim; use Faces=Each");
         return subd::inset(h.cage, h.faces, d, a.opt("Faces") == "Each");
-      }));
+      });
+  // A flat face of a solid or a surface is inset too: a copy of its outline that far inside splits it, ready for PushPull.
+  inset.inputs[0] = [] {
+    InputSpec s = facesIn("Faces to inset");
+    s.filter = [](const Object& o) { return partOrWhole(o) || o.kind() == GeomKind::PolySurface || o.kind() == GeomKind::Solid; };
+    return s;
+  }();
+  inset.next = [first = inset.inputs[0], second = inset.inputs[1], options = std::vector<Opt>{Opt::list("Faces", {"Together", "Each"}, "Together")}](const Answers& a) -> std::optional<InputSpec> {
+    InputSpec s;
+    if (!a.has("a0")) s = first, s.key = "a0";
+    else if (!a.has("a1")) s = second, s.key = "a1";
+    else return std::nullopt;
+    s.options = options;
+    return s;
+  };
+  // The faces of solids among the picks, inset; `made` takes what each object becomes and the new faces inside.
+  auto insetSolid = [](const Document& doc, const std::vector<ObjectId>& refs, double d) {
+    std::map<ObjectId, std::pair<TopoDS_Shape, std::vector<TopoDS_Shape>>> made;
+    for (auto ref : refs) {
+      const ObjectId id = refObject(ref);
+      const auto o = doc.get(id);
+      if (!o || netted(*o)) continue;
+      if (!isFaceRef(ref)) throw GeometryError("on a solid or a surface pick the flat faces to inset");
+      if (!(d > 0)) throw GeometryError("the distance must be more than zero");
+      auto& [shape, inner] = made[id];
+      if (shape.IsNull()) shape = o->shape;
+      const TopoDS_Face face = TopoDS::Face(shapeOfRef(doc, ref));
+      if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane) throw GeometryError("only flat faces of solids and surfaces can be inset");
+      BRepOffsetAPI_MakeOffset off(BRepBuilderAPI_MakeFace(BRepAdaptor_Surface(face).Plane(), BRepTools::OuterWire(face), Standard_True).Face(), GeomAbs_Intersection);
+      off.Perform(-d);
+      if (!off.IsDone() || off.Shape().IsNull() || !TopExp_Explorer(off.Shape(), TopAbs_WIRE).More()) throw GeometryError("the face is too small for that distance");
+      BRepFeat_SplitShape split(shape);
+      for (TopExp_Explorer w(off.Shape(), TopAbs_WIRE); w.More(); w.Next()) {
+        double area = 0;
+        const BRepBuilderAPI_MakeFace inside(BRepAdaptor_Surface(face).Plane(), TopoDS::Wire(w.Current()), Standard_True);
+        if (inside.IsDone()) area = std::abs(geom::area(inside.Face()));
+        if (area < 1e-9 || area >= std::abs(geom::area(face))) throw GeometryError("the face is too small for that distance");
+        split.Add(TopoDS::Wire(w.Current()), face);
+        inner.push_back(inside.Face());
+      }
+      split.Build();
+      if (!split.IsDone()) throw GeometryError("that face could not be inset");
+      shape = split.Shape();
+    }
+    return made;
+  };
+  inset.run = [insetSolid, cages = inset.run](CommandContext& c) {
+    const Answers a = c.a();
+    const auto refs = a.objects("a0");
+    const auto made = insetSolid(c.doc(), refs, a.has("a1") ? a.number("a1") : 0);
+    if (made.empty()) return cages(c);
+    for (auto ref : refs)
+      if (const auto o = c.doc().get(refObject(ref)); o && netted(*o)) throw GeometryError("inset SubD and mesh faces by themselves, not along with solids");
+    for (auto& [id, what] : made) {
+      Object o = *c.doc().get(id);
+      o.shape = what.first;
+      o.names = nameFresh(o.shape, nextTag("inset"));
+      c.doc().replace(id, o);
+      c.created.push_back(id);
+      // The faces inside are left picked, for PushPull or Delete next.
+      TopTools_IndexedMapOfShape faces;
+      TopExp::MapShapes(o.shape, TopAbs_FACE, faces);
+      for (auto& in : what.second) {
+        const Vec3 at = geom::centroid(in);
+        const double size = geom::area(in);
+        for (int i = 1; i <= faces.Extent(); ++i)
+          if ((geom::centroid(faces(i)) - at).length() < 1e-6 && std::abs(geom::area(faces(i)) - size) < 1e-6 * size) c.parts.push_back(faceRef(id, i));
+      }
+    }
+  };
+  inset.preview = [insetSolid, cages = inset.preview](CommandContext& c, CommandPreview& out) {
+    const Answers a = c.a();
+    const auto made = insetSolid(c.doc(), a.objects("a0"), a.has("a1") ? a.number("a1") : 0);
+    if (made.empty()) return cages(c, out);
+    for (auto& [id, what] : made)
+      for (auto& in : what.second) out.shapes.push_back(in);
+  };
+  add(r, std::move(inset));
   add(r, change("DeleteFaces", "Take faces out of SubD objects and meshes", {facesIn("Faces to delete")}, {}, [](const Host& h, const Answers&) { return subd::withoutFaces(h.cage, h.faces); }));
   add(r, change("SubDivide", "Split every face, or the picked ones, into four", {facesIn("Faces, or whole objects")}, {}, [](const Host& h, const Answers&) {
         if (h.mesh && h.faces.size() == h.cage.f.size()) {   // a mesh keeps its form
