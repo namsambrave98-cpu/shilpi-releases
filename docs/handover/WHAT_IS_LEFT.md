@@ -112,7 +112,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Convert: OutputLayer and DeleteInput work; AngleTolerance, MinLength, MaxLength and SimplifyInput are missing [Medium] - core/src/curve_commands.cpp
 - SubCrv and ExtractSubCrv: SubCrv has Copy and a typed length; MarkEnds, FromMidpoint and picking segments are missing; `subcrv` cannot be typed inside other commands [Medium] - core/src/everyday_commands.cpp
 - Dir: a text report; no arrows, U and V reverse, SwapUV or click to flip [Medium] - core/src/modelling_commands.cpp
-- DupEdge: OutputLayer works; mesh and SubD edges and picking loops are missing [Medium] - core/src/builtin_commands.cpp
+- DupEdge: OutputLayer works, mesh and SubD edges too; picking loops is missing [Medium] - core/src/builtin_commands.cpp
 - Intersect and IntersectTwoSets: OutputLayer works; the tolerance is fixed [Low] - core/src/surfaces.cpp
 - Contour: OutputLayer, GroupOutput, Range and curves as input (points) work; output as hatches is missing [Medium] - core/src/builtin_commands.cpp
 - Surface edges are not taken as curves in OffsetMultiple, Fillet, Chamfer, Connect and Extend (Offset and Trim cutters take them now) [Medium] - core/src/curve_commands.cpp
@@ -151,7 +151,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - DevLoft: a preview now; ruling density, added rulings and untwist are missing [Medium] - core/src/surfaces.cpp
 - Fin: a preview now; heights at several places, Tangent direction and SetBasePoint are missing [Medium] - core/src/surfaces.cpp
 - Ribbon: BothSides works and it is shown before the distance is given; side by click, ThroughPoint and corners are missing; the Offset command has them [Low] - core/src/surfaces.cpp
-- Drape: a preview now; spacing, separate U and V, depth and a choice of objects are missing [Medium] - core/src/surfaces.cpp
+- Drape: a preview, Spacing, SamplesV and Objects=Selected now; depth is missing [Medium] - core/src/surfaces.cpp
 - Heightfield: mesh or interpolated output, texture, colours, separate U and V and a dragged rectangle are missing [Medium] - core/src/surfaces.cpp
 - CutPlane: a preview now; one line a run, no 3Point or CPlane [Medium] - core/src/solid_edit_commands.cpp
 - Slab is a building floor, not Rhino's wall from an offset curve; keep it as Floor and add Rhino's [Medium] - core/src/builtin_commands.cpp
@@ -272,7 +272,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Low
 
-- spherical input in odd units, elevator in a second view, longer snap names (Midpoint, Center), Alt to toggle Copy in a command, DragMode by UVN or polygon
+- spherical input in odd units, elevator in a second view, Alt to toggle Copy in a command, DragMode by UVN or polygon
 
 ## Solids
 
@@ -373,9 +373,9 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SelVisible selects everything visible, not what is in front; SelLast means created, not changed [Medium] - core/src/selection_commands.cpp
 - Selection filter: see Command behaviour [Medium] - app/src/select_tools.cpp
 - Hide, Show, Lock and Unlock: named sets are missing [Medium] - core/src/visibility_commands.cpp
-- BlockEdit: set base point, remove an object and By Parent colour, linetype and print settings are missing (By Parent material works) [Medium] - core/src/block_commands.cpp, core/src/blocks.cpp
+- BlockEdit (BlockBasePoint sets the base point): remove an object and By Parent colour, linetype and print settings are missing (By Parent material works) [Medium] - core/src/block_commands.cpp, core/src/blocks.cpp
 - Block manager: search, preview, nested tree, Duplicate, Export and changing a link are missing [Medium] - app/src/block_panel.cpp
-- Angle by two objects works (TwoObjects); live Radius and Diameter, and the curvature circle are missing [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
+- Angle by two objects works (TwoObjects); live Radius and Diameter are missing (Curvature has MarkCurvature) [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
 - AreaCentroid and VolumeCentroid give a combined value now; the moments work one object at a time; Units and world axes are missing [Low] - core/src/everyday_commands.cpp
 - What gives type and counts only; the Details window has the rest [Medium] - core/src/builtin_commands.cpp
 

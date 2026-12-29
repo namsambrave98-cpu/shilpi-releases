@@ -65,6 +65,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `BlendMaterials` |  | All | Make a material that mixes two others, evenly or by a picture or pattern |
 | `BlendSrf` |  | All | Smooth surface joining two surface edges, with handles for its shape |
 | `Block` | B, BlockDefinition | All | Make a block from objects: kept once, used in many places |
+| `BlockBasePoint` |  | All | Set a block's base point where you click on one of its uses; every use stays where it is |
 | `BlockEdit` | EditBlock, Refedit | All | Edit a block in place; every use of it follows |
 | `BlockEditEnd` | Refclose | All | Finish editing a block in place |
 | `BlockResetScale` | ResetBlock | All | Give blocks back the size they were made with |
@@ -162,7 +163,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CSec` |  | Model | Cross-section curves through profile curves, where a line cuts across them |
 | `CullDegenerateMeshFaces` |  | All | Remove mesh faces without an area |
 | `CurrentLevel` | SetLevel | All | Choose the level new walls, slabs and columns go on |
-| `Curvature` |  | All | Report the curvature of a curve or surface at a point |
+| `Curvature` |  | All | Report the curvature of a curve or surface at a point; MarkCurvature=Yes draws the circle of a curve's bend |
 | `CurvatureAnalysis` |  | All | Colour surfaces by curvature (give the radius to show red) |
 | `CurvatureAnalysisOff` |  | All | Turn curvature colours off |
 | `CurvatureGraph` |  | All | Curvature comb on the selected curves |
@@ -230,7 +231,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DraftAngleAnalysis` |  | All | Colour faces by their draft angle to the construction plane (give the angles, or Direction=X) |
 | `DraftAngleAnalysisOff` |  | All | Turn draft angle colours off |
 | `DraftAnglePoint` |  | All | The draft angle of a surface at a point, against the construction plane |
-| `Drape` |  | All | Lay a surface over the objects below a rectangle, like a sheet dropped on them |
+| `Drape` |  | All | Lay a surface over the objects below a rectangle, like a sheet dropped on them (SamplesV, Spacing, Objects=Selected) |
 | `DrapePt` |  | Model | Points of a grid dropped onto objects |
 | `DupAnnotationStyle` | DupDimStyle | All | Copy an annotation style under a new name |
 | `DupBorder` |  | All | Copy the open border of surfaces and polysurfaces as curves |
