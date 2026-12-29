@@ -91,3 +91,19 @@ TEST_CASE("SelLast, SelPrev, Invert and the word last") {
   CHECK(d.selection().size() == 4);
   CHECK_FALSE(d.selection().count(1));
 }
+
+TEST_CASE("SelBoundary and SelVolumePipe can select what is not inside") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId loop = run("Rectangle 0,0 10,10").at(0);
+  run("Line 2,2 8,8");
+  run("Line 5,5 20,5");
+  run("Line 30,0 40,0");
+  run("SelBoundary #" + std::to_string(loop) + " InvertWindow");
+  CHECK(d.selection().size() == 1);
+  run("SelBoundary #" + std::to_string(loop) + " InvertCrossing");
+  CHECK(d.selection().size() == 2);
+}

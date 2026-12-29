@@ -359,7 +359,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- SelVolumePipe and SelBoundary have only part of SelectionMode (the other volume selections have it all) [Low] - core/src/selection_commands.cpp
 - Block and Insert: a linked file is kept in the model and can be read again; LayerStyle=Reference keeps its layers locked under one of their own; linking without keeping a copy in the model is missing [Low] - core/src/block_commands.cpp
 - Properties: hyperlink, display quality per object and units work now; display mode per view and By Parent colour are missing [Medium] - app/src/properties_panel.cpp
 - Distance and Length have Units, and Length measures a part (Part); neither works inside another command [Low] - core/src/builtin_commands.cpp

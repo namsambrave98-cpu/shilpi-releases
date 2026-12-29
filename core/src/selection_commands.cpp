@@ -836,7 +836,7 @@ void registerSelectionCommands(CommandRegistry& r) {
   }
   add(r, {"SelBoundary", {}, "Select objects inside a closed flat curve, seen along the curve's plane normal",
           "Select", Persona::All,
-          {obj1("Closed boundary curve", isClosedCurveObj), choice("Mode", {"Window", "Crossing"}, "Window")},
+          {obj1("Closed boundary curve", isClosedCurveObj), choice("Mode", {"Window", "Crossing", "InvertWindow", "InvertCrossing"}, "Window")},
           [](CommandContext& c) {
             auto bo = c.doc().get(c.object(0));
             BRepLib_FindSurface fs(bo->shape, 1e-6, true);
@@ -846,10 +846,11 @@ void registerSelectionCommands(CommandRegistry& r) {
             TopExp_Explorer fe(fill, TopAbs_FACE);
             if (!fe.More()) throw GeometryError("could not make a region from that curve");
             TopoDS_Face region = TopoDS::Face(fe.Current());
-            bool crossing = c.text(1) == "Crossing";
+            // InvertWindow: nothing of it is inside; InvertCrossing: not all of it is.
+            const bool invert = c.text(1) == "InvertWindow" || c.text(1) == "InvertCrossing";
+            bool crossing = c.text(1) == "Crossing" || c.text(1) == "InvertWindow";
             ObjectId bid = bo->id;
-            selectWhere(c, [region, pln, crossing, bid](const Document&, const Object& o) {
-              if (o.id == bid) return false;
+            const std::function<bool(const Object&)> inside = [region, pln, crossing](const Object& o) {
               if (crossing && meetsRegion(o.shape, region, pln)) return true;
               auto pts = samplePoints(o.shape);
               if (pts.empty()) return false;
@@ -863,7 +864,8 @@ void registerSelectionCommands(CommandRegistry& r) {
                 if (fc.State() != TopAbs_OUT) ++in;
               }
               return crossing ? in > 0 : in == int(pts.size());
-            });
+            };
+            selectWhere(c, [inside, invert, bid](const Document&, const Object& o) { return o.id != bid && inside(o) != invert; });
           },
           false});
   InputSpec start = obj1("Curve in the chain", isCurve);
