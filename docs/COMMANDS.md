@@ -839,7 +839,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SoftTransform` |  | All | Move, turn or scale objects with a falloff: those near the point change most |
 | `Sphere` | Sph | Model | Sphere by centre and radius (or Diameter), through 2Point, 3Point or 4Point, or FitPoints |
 | `SphereTangentToThreeSurfaces` |  | Model | Sphere of a radius that touches three surfaces |
-| `Spiral` |  | All | Spiral from one radius to another along an axis; a zero-length axis makes a flat spiral |
+| `Spiral` |  | All | Spiral from one radius to another along an axis (a zero-length axis makes a flat one), or AroundCurve |
 | `Split` |  | All | Cut curves, surfaces or solids into pieces where cutting objects cross them, or curves at picked Points |
 | `SplitByPlane` |  | Model | Cut objects into pieces with a vertical plane through a line |
 | `SplitDisjointMesh` |  | All | Make separate meshes of parts that do not touch |

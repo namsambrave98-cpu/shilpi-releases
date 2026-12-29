@@ -59,11 +59,10 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Parabola: Half and MarkFocus work; only vertex, focus, end, no Focus way; the curve is shown while the last point is given [Medium] - core/src/modelling_commands.cpp
 - Hyperbola: FromFoci, FromVertex, MarkFoci and BothBranches work; ShowAsymptotes works; FromCoefficient is missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Conic: curvature cannot be picked; Tangent, Perpendicular are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
-- Spiral: Pitch and ReverseTwist work; Vertical, AroundCurve and the start point are missing (Diameter works; give the same axis point for a flat one); the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
+- Spiral: Pitch and ReverseTwist work; Vertical and the start point are missing (AroundCurve and Diameter work; give the same axis point for a flat one); the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Catenary: by sag, Length or ThroughPoint; Parameter and an axis direction are missing [Low] - core/src/modelling_commands.cpp
 - CurveThroughPt has CurveType and Degree now; Knots are missing, and CurveThroughPolyline has none of the three [Low] - core/src/everyday_commands.cpp
 - TweenCurves: Refit and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
-- AroundCurve on spirals (winding along a curve) is missing; helices have it [Low] - core/src/modelling_commands.cpp
 - Numbers go back to fixed defaults each run in the older commands; Circle offers none [Medium] - core/src/commands.cpp
 
 ### Low

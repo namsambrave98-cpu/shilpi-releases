@@ -740,3 +740,14 @@ TEST_CASE("Helix around a curve") {
   CHECK(b.max.x == doctest::Approx(55).epsilon(0.02));
   CHECK(b.size().z == doctest::Approx(10).epsilon(0.05));
 }
+
+TEST_CASE("Spiral around a curve") {
+  Document d;
+  const auto line = CommandSession::runLine(d, "Line 0,0,0 0,0,100").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Spiral AroundCurve #" + std::to_string(line) + " 2 12 10");
+  REQUIRE(made.size() == 1);
+  const BBox b = geom::boundingBox(d.get(made[0])->shape);
+  CHECK(b.size().x == doctest::Approx(23).epsilon(0.05));
+  CHECK(b.max.z == doctest::Approx(100).epsilon(0.01));
+}

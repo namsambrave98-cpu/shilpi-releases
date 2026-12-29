@@ -158,6 +158,11 @@ TopoDS_Shape halfFrom(const TopoDS_Shape& s, const Vec3& vertex, const Vec3& end
 // Spiral as asked: Pitch (0: by the number of turns) and ReverseTwist.
 TopoDS_Shape spiralOf(CommandContext& c) {
   const Answers a = c.a();
+  if (a.on("AroundCurve")) {
+    const TopoDS_Shape path = c.doc().get(a.object("path"))->shape;
+    const double half = a.on("Diameter") ? 0.5 : 1, pitch = a.num("Pitch", 0);
+    return mdl::coil(path, a.number("2") * half, a.number("3") * half, pitch > 0 ? geom::length(path) / pitch : a.number("4"), a.on("ReverseTwist"));
+  }
   const double pitch = a.num("Pitch", 0), length = (c.point(1) - c.point(0)).length();
   if (pitch > 0 && length < 1e-9) throw GeometryError("a flat spiral has no pitch; give it turns (Pitch=0)");
   const double half = a.on("Diameter") ? 0.5 : 1;   // the two sizes are given across
@@ -260,7 +265,7 @@ void registerModellingCommands(CommandRegistry& r) {
         const TopoDS_Shape path = c.doc().get(a.object("path"))->shape;
         const double radius = a.number("r") * (a.on("Diameter") ? 0.5 : 1);
         const double turns = a.opt("Mode") == "Pitch" ? geom::length(path) / std::max(1e-9, a.num("Pitch", 10)) : a.num("Turns", 10);
-        return freshShape(mdl::coil(path, radius, turns, a.opt("Twist") == "Left"), "helix");
+        return freshShape(mdl::coil(path, radius, radius, turns, a.opt("Twist") == "Left"), "helix");
       }
       const Vec3 from = a.point("a"), up = c.cplane().normal();
       Vec3 to;
@@ -288,13 +293,35 @@ void registerModellingCommands(CommandRegistry& r) {
     add(r, std::move(d));
   }
   {
-    CommandDef d{"Spiral", {}, "Spiral from one radius to another along an axis; a zero-length axis makes a flat spiral",
+    CommandDef d{"Spiral", {}, "Spiral from one radius to another along an axis (a zero-length axis makes a flat one), or AroundCurve",
           "Curves", Persona::All,
           {pt("Start of axis"), pt("End of axis (same point for a flat spiral)"), num("First radius", "10"),
            num("Second radius", "20"), num("Turns", "5")},
           [](CommandContext& c) { c.addResult(freshShape(spiralOf(c), "spiral")); }};
     d.inputs[0].options = {OptionSpec::toggle("ReverseTwist", false, false), OptionSpec::number("Pitch", "0", false), OptionSpec::toggle("Diameter", false, false)};
     for (std::size_t i = 1; i < d.inputs.size(); ++i) d.inputs[i].options = d.inputs[0].options;
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      auto keyed = [&](std::size_t i) {
+        InputSpec s = in[i];
+        s.key = std::to_string(i);
+        return s;
+      };
+      if (a.on("AroundCurve")) {
+        if (!a.has("path")) {
+          InputSpec s = obj1("Curve to wind round", [](const Object& o) { return o.kind() == GeomKind::Curve; });
+          s.key = "path", s.fresh = true, s.options = in[0].options;
+          return s;
+        }
+      } else if (!a.has("0")) {
+        InputSpec s = keyed(0);
+        s.options.push_back(OptionSpec::action("AroundCurve"));
+        return s;
+      } else if (!a.has("1"))
+        return keyed(1);
+      for (std::size_t i = 2; i < in.size(); ++i)
+        if (!a.has(std::to_string(i))) return keyed(i);
+      return std::nullopt;
+    };
     d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(spiralOf(c)); };
     add(r, std::move(d));
   }
