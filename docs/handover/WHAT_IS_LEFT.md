@@ -62,7 +62,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Conic: curvature cannot be picked; Tangent, Perpendicular are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Spiral: Pitch and ReverseTwist work; Vertical, AroundCurve and the start point are missing (Diameter works; give the same axis point for a flat one); the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Catenary: by sag, Length or ThroughPoint; Parameter and an axis direction are missing [Low] - core/src/modelling_commands.cpp
-- Points: nothing is made until Enter, and Esc loses them [Medium] - core/src/modelling_commands.cpp
 - CurveThroughPt has CurveType and Degree now; Knots are missing, and CurveThroughPolyline has none of the three [Low] - core/src/everyday_commands.cpp
 - TweenCurves: Refit and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
 - AroundCurve on helices and spirals (winding along a curve) is missing [Low] - core/src/modelling_commands.cpp
@@ -81,7 +80,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Trim: what each click takes away is drawn over the curve before Enter (curves only), ApparentIntersections and a drawn line work; Shift to extend is missing [Medium] - core/src/builtin_commands.cpp
-- Split: ApparentIntersections, Isocurve and Shrink are missing [Medium] - core/src/builtin_commands.cpp
 - Fillet: a preview, surface edges and going on to the next pair are missing [Medium] - core/src/curve_commands.cpp
 - BlendCrv: takes the ends you click, G0 to G3 for each end and Join now; G4, draggable handles, Trim, Flip and Edit are missing. `Blend` is only another name for it [Medium] - core/src/modelling_commands.cpp
 - Extend: several ends a run (Several) and arcs about a centre (Center) work now; Undo and surface edges are missing [Medium] - core/src/curve_commands.cpp
@@ -89,7 +87,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - CrvSeam: several selected curves and Flip now; no arrows or seam points to drag, no Automatic or Natural. Needed before Loft and Sweep [Medium] - core/src/nurbs_edit_commands.cpp
 - Project and Pull: points, Loose, DeleteInput and OutputLayer work now, and Project goes onto meshes; Project has Direction; SubD targets and a preview are missing [Medium] - core/src/builtin_commands.cpp
 - Section: ExtendSection, OutputLayer and GroupOutput work; several lines a run and output as hatches are missing; curves give points now [Medium] - core/src/builtin_commands.cpp
-- ExtractIsocurve: the pick stays on the surface, ExtractAll and IgnoreTrims now; no moving preview, repeated picks or Toggle [Medium] - core/src/builtin_commands.cpp
+- ExtractIsocurve: the pick stays on the surface, ExtractAll, IgnoreTrims and Several now; no moving preview or Toggle [Medium] - core/src/builtin_commands.cpp
 - PointsOn, SolidPtOn and EditPtOn: joined curves work and the commands ask for objects now; the control polygon cannot be clicked or double-clicked [Medium] - app/src/points_edit.cpp
 
 ### Medium

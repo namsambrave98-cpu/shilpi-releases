@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- ExtractIsocurve can take several places in one run (Several).
+- Split can cut curves where they only seem to cross (ApparentIntersections).
 - MoveEdge can move several edges and keep to one axis (Along).
 - Project can go along two points (Direction); HandleCurve shows the curve while drawn and can close it; Spiral takes diameters.
 - A block can be copied under a new name (DuplicateBlock) and written to a file of its own (ExportBlock), from the block manager too.

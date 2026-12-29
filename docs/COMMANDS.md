@@ -286,7 +286,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExtractCurvatureGraph` |  | All | The curvature graph of curves as lines and a curve |
 | `ExtractCustomMappingObject` |  | All | Get back the surface kept in a custom mapping |
 | `ExtractDuplicateMeshFaces` |  | All | Take out mesh faces that lie twice in the same place |
-| `ExtractIsocurve` | Isocurve | All | Copy the U or V isocurve of a surface through a point; ExtractAll=Yes takes every knot line |
+| `ExtractIsocurve` | Isocurve | All | Copy the U or V isocurve of a surface through a point; ExtractAll=Yes takes every knot line, Several takes more places |
 | `ExtractLineTypeSegments` | ExplodeLinetype | All | Turn the dashes of curves into separate curves |
 | `ExtractMeshEdges` |  | All | Copy mesh edges as curves: unwelded, open, or bent more than an angle |
 | `ExtractMeshFaces` |  | All | Take picked faces out of meshes |
