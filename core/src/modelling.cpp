@@ -584,7 +584,7 @@ struct OffsetRun {
 };
 
 // The wire cut where its direction jumps.
-std::vector<std::vector<TopoDS_Edge>> smoothRuns(const TopoDS_Wire& w) {
+std::vector<std::vector<TopoDS_Edge>> smoothRuns(const TopoDS_Wire& w, double kinkDegrees = 1.0) {
   std::vector<std::vector<TopoDS_Edge>> runs;
   Vec3 before;
   auto tangents = [](const TopoDS_Edge& e, Vec3& start, Vec3& end) {
@@ -596,7 +596,7 @@ std::vector<std::vector<TopoDS_Edge>> smoothRuns(const TopoDS_Wire& w) {
     start = toVec(a).normalized(), end = toVec(b).normalized();
     if (e.Orientation() == TopAbs_REVERSED) std::swap(start, end), start = -start, end = -end;
   };
-  const double smooth = std::cos(1.0 * M_PI / 180.0);
+  const double smooth = std::cos(kinkDegrees * M_PI / 180.0);
   Vec3 firstTangent;
   for (BRepTools_WireExplorer ex(w); ex.More(); ex.Next()) {
     if (BRep_Tool::Degenerated(ex.Current())) continue;
@@ -641,6 +641,25 @@ bool meet(const std::vector<Vec3>& a, const std::vector<Vec3>& b, const Vec3& ne
 }
 
 }  // namespace
+
+TopoDS_Shape fitCrvKeeping(const TopoDS_Shape& c, int degree, double tol, double kinkDegrees, int* poleCount) {
+  const auto runs = smoothRuns(wireOf(c), kinkDegrees);
+  if (runs.size() < 2) return fitCrv(c, degree, tol, poleCount);
+  BRepBuilderAPI_MakeWire whole;
+  int poles = 0;
+  for (const auto& run : runs) {
+    BRepBuilderAPI_MakeWire part;
+    for (const auto& e : run) part.Add(e);
+    require(part.IsDone(), "the curve's pieces do not join");
+    int n = 0;
+    const TopoDS_Shape fitted = fitCrv(part.Wire(), degree, tol, &n);
+    for (TopExp_Explorer x(fitted, TopAbs_EDGE); x.More(); x.Next()) whole.Add(TopoDS::Edge(x.Current()));
+    poles += n;
+  }
+  require(whole.IsDone(), "the fitted pieces no longer meet; allow less tolerance");
+  if (poleCount) *poleCount = poles;
+  return whole.Wire();
+}
 
 TopoDS_Shape offsetCrvOnSrf(const TopoDS_Shape& curve, const TopoDS_Shape& surface, double distance) {
   require(std::abs(distance) > 1e-12, "the distance must not be zero");

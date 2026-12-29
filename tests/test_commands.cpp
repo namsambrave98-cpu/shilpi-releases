@@ -858,3 +858,13 @@ TEST_CASE("Pyramid standing upright") {
   CHECK(b.size().z > 10);
   CHECK(b.size().y == doctest::Approx(30).epsilon(0.01));
 }
+
+TEST_CASE("FitCrv keeps corners sharper than its angle tolerance") {
+  Document d;
+  const auto poly = CommandSession::runLine(d, "Polyline 0,0 10,0 10,10 enter").at(0);
+  d.clearSelection();
+  const auto kept = CommandSession::runLine(d, "FitCrv AngleTolerance=5 #" + std::to_string(poly) + " enter 3 0.01 No").at(0);
+  CHECK(geom::length(d.get(kept)->shape) == doctest::Approx(20).epsilon(0.001));
+  d.clearSelection();
+  CHECK(CommandSession::runLine(d, "TweenCurves Refit=Yes #" + std::to_string(poly) + " #" + std::to_string(kept) + " enter").size() == 1);
+}

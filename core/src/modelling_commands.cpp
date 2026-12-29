@@ -654,15 +654,19 @@ void registerModellingCommands(CommandRegistry& r) {
     };
     add(r, std::move(d));
   }
-  add(r, {"FitCrv", {}, "Rebuild curves as one smooth curve of a set degree within a tolerance", "Curves", Persona::All,
-          {objs("Curves to fit", isCurve), num("Degree", "3"), num("Tolerance", "0.01"),
+  InputSpec toFit = objs("Curves to fit", isCurve);
+  toFit.options = {OptionSpec::number("AngleTolerance", "0", false).as("Keep corners sharper than (degrees; 0: none)")};
+  add(r, {"FitCrv", {}, "Rebuild curves as one smooth curve of a set degree within a tolerance (AngleTolerance: keep sharp corners)", "Curves", Persona::All,
+          {toFit, num("Degree", "3"), num("Tolerance", "0.01"),
            choice("Delete input", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               int poles = 0;
               // A tolerance of 0 is the file's own.
               const double within = c.number(2) > 0 ? c.number(2) : c.doc().state().absoluteTolerance;
-              auto res = mdl::fitCrv(c.doc().get(id)->shape, c.integer(1), within, &poles);
+              const double kink = c.a().num("AngleTolerance", 0);
+              const TopoDS_Shape in = c.doc().get(id)->shape;
+              auto res = kink > 0 ? mdl::fitCrvKeeping(in, c.integer(1), within, kink, &poles) : mdl::fitCrv(in, c.integer(1), within, &poles);
               if (c.text(3) == "Yes") {
                 c.doc().replaceShape(id, res, {});
                 c.created.push_back(id);

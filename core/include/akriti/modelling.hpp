@@ -53,6 +53,8 @@ TopoDS_Shape coil(const TopoDS_Shape& path, double radius, double radius1, doubl
 std::vector<Vec3> divideLength(const TopoDS_Shape& c, double length);
 // One smooth NURBS curve of the given degree within `tol` of the original.
 TopoDS_Shape fitCrv(const TopoDS_Shape& c, int degree, double tol, int* poleCount = nullptr);
+// The same, but corners sharper than `kinkDegrees` stay corners: each smooth stretch is fitted on its own.
+TopoDS_Shape fitCrvKeeping(const TopoDS_Shape& c, int degree, double tol, double kinkDegrees, int* poleCount = nullptr);
 // Offset a curve that lies on a surface, across the surface, by distance (negative: other side).
 TopoDS_Shape offsetCrvOnSrf(const TopoDS_Shape& curve, const TopoDS_Shape& surface, double distance);
 // Curve with its direction reversed (the geometry itself is rebuilt).

@@ -1,5 +1,6 @@
 // More commands for curves: joining corners, extending, tweening, converting, taking curves
 // apart, and finding points and shapes from them.
+#include <akriti/modelling.hpp>
 #include "command_helpers.hpp"
 #include "curve_chain.hpp"
 #include "nurbs_core.hpp"
@@ -779,15 +780,21 @@ void registerCurveCommands(CommandRegistry& r) {
     CommandDef d;
     d.name = "TweenCurves", d.group = "Curves", d.help = "Curves in between two curves", d.inputs = {obj1("First curve", isCrv), obj1("Second curve", isCrv), num("Number of curves", "1")};
     d.next = [](const Answers& a) -> Next {
-      const std::vector<Opt> o{Opt::number("Number", "1"), Opt::list("MatchMethod", {"None", "SamplePoints"}, "None"), Opt::number("Samples", "20"), Opt::toggle("Flip", false, false)};
+      const std::vector<Opt> o{Opt::number("Number", "1"), Opt::list("MatchMethod", {"None", "SamplePoints"}, "None"), Opt::number("Samples", "20"), Opt::toggle("Flip", false, false),
+                               Opt::toggle("Refit", false)};
       if (!a.has("one")) return curvePick("First curve", "one", o);
       if (!a.has("two")) return curvePick("Second curve", "two", o);
       if (!a.has("accept")) return xf::accept(o);
       return std::nullopt;
     };
     auto make = [](const Answers& a, const Document& d) {
-      const Chain x(d.get(a.object("one"))->shape);
-      Chain y(d.get(a.object("two"))->shape);
+      // Refit: both are first made plain cubics, so curves built very differently blend evenly.
+      auto taken = [&](const char* key) {
+        const TopoDS_Shape s = d.get(a.object(key))->shape;
+        return a.on("Refit") ? mdl::fitCrv(s, 3, std::max(1e-6, d.state().absoluteTolerance)) : s;
+      };
+      const Chain x(taken("one"));
+      Chain y(taken("two"));
       const bool ring = x.closed() && y.closed();
       if (ring) {
         // Start the second where it is nearest the start of the first, and go round the same way.
