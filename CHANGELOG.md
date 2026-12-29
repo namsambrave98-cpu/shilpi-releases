@@ -9,6 +9,8 @@
 - BIM opens Revit families (.rfa, saved by Revit 2020 or later) with their materials, types and sizes.
 - AI apps: a box in the connection's settings, not ticked, lets the app work in Design Studio without asking at each step; pictures of
   BIM plans; the time BIM takes to start no longer counts against a script. Coming back from BIM to 3D is quicker.
+- AreaMoments and VolumeMoments give a total for several objects and the figures about the world axes.
+- Section and SectionZ take curves too and give the points where they are crossed.
 - SimplifyCrv takes a curve made of lines and arcs (as imported drawings often are) apart into real lines and arcs.
 - BooleanUnion leaves solids that meet none of the others as their own objects.
 - SelLast takes what the last command changed, not only what it made.

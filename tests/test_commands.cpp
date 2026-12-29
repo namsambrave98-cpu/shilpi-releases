@@ -299,3 +299,28 @@ TEST_CASE("SimplifyCrv takes a curve of lines and arcs apart into them") {
     if (BRepAdaptor_Curve(TopoDS::Edge(e.Current())).GetType() == GeomAbs_Line) ++lines;
   CHECK(lines == 3);
 }
+
+TEST_CASE("Section of a curve gives the points where the plane crosses it") {
+  Document d;
+  const ObjectId line = CommandSession::runLine(d, "Line 0,0 100,0").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Section #" + std::to_string(line) + " enter 30,-10 30,10");
+  REQUIRE(made.size() == 1);
+  CHECK(d.get(made[0])->kind() == GeomKind::Point);
+  CHECK(geom::boundingBox(d.get(made[0])->shape).center().x == doctest::Approx(30));
+}
+
+TEST_CASE("Moments are given for several objects together too") {
+  Document d;
+  auto box = [&](const char* at) {
+    d.clearSelection();
+    return CommandSession::runLine(d, at).at(0);
+  };
+  const ObjectId a = box("Box 0,0,0 10,10,0 10"), b = box("Box 30,0,0 40,10,0 10");
+  d.clearSelection();
+  std::string said;
+  CommandSession s(d, [&](const std::string& m) { said += m + "\n"; });
+  s.start("VolumeMoments #" + std::to_string(a) + " #" + std::to_string(b) + " enter");
+  CHECK(said.find("All 2 together: volume 2000") != std::string::npos);
+  CHECK(said.find("about the world axes") != std::string::npos);
+}

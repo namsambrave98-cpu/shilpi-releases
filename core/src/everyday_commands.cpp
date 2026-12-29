@@ -223,6 +223,8 @@ void registerEverydayCommands(CommandRegistry& r) {
             if (c.objects(0).size() > 1 && whole > 0) c.print("All together: centroid = " + ptStr(sum / whole) + "  (volume " + fmt(whole, 4) + ")");
           }});
   auto moments = [](CommandContext& c, bool volume) {
+    GProp_GProps all(gp_Pnt(0, 0, 0));   // every object together
+    int counted = 0;
     for (auto id : c.objects(0)) {
       auto o = c.doc().get(id);
       TopoDS_Shape sh = o->shape;
@@ -237,10 +239,20 @@ void registerEverydayCommands(CommandRegistry& r) {
       c.print("  inertia about the centroid: Ixx " + fmt(in(1, 1), 4) + ", Iyy " + fmt(in(2, 2), 4) + ", Izz " +
               fmt(in(3, 3), 4) + ", Ixy " + fmt(in(1, 2), 4) + ", Ixz " + fmt(in(1, 3), 4) + ", Iyz " + fmt(in(2, 3), 4));
       c.print("  principal moments: " + fmt(i1, 4) + ", " + fmt(i2, 4) + ", " + fmt(i3, 4));
-      double m = g.Mass();
+      const double m = g.Mass();
+      const gp_Pnt at = g.CentreOfMass();
+      c.print("  about the world axes: Ixx " + fmt(in(1, 1) + m * (at.Y() * at.Y() + at.Z() * at.Z()), 4) + ", Iyy " +
+              fmt(in(2, 2) + m * (at.X() * at.X() + at.Z() * at.Z()), 4) + ", Izz " + fmt(in(3, 3) + m * (at.X() * at.X() + at.Y() * at.Y()), 4));
+      all.Add(g), ++counted;
       if (m > 0)
         c.print("  radii of gyration: " + fmt(std::sqrt(i1 / m), 4) + ", " + fmt(std::sqrt(i2 / m), 4) + ", " +
                 fmt(std::sqrt(i3 / m), 4));
+    }
+    if (counted > 1) {
+      const gp_Mat in = all.MatrixOfInertia();
+      c.print("All " + std::to_string(counted) + " together: " + (volume ? "volume " : "area ") + fmt(all.Mass(), 4) + ", centroid " +
+              ptStr(occ::toVec(all.CentreOfMass())));
+      c.print("  inertia about the centroid: Ixx " + fmt(in(1, 1), 4) + ", Iyy " + fmt(in(2, 2), 4) + ", Izz " + fmt(in(3, 3), 4));
     }
   };
   add(r, {"AreaMoments", {}, "Report area, centroid, moments of inertia and radii of gyration", "Analyze",
