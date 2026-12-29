@@ -441,6 +441,9 @@ ShrinkWrap makes one closed mesh round anything, open or overlapping, for printi
   *Close holes* off leaves an open surface open, *Extra detail* adds smaller faces where fine detail needs them.
 - Sculpting on levels: *Divide* (Ctrl+D) adds a finer level. Shift+D goes down to shape the large forms, D up again to
   the detail, which follows. *Keep the detail as levels* builds levels over a DynaMesh, ZRemesher or Decimate result.
+- *Pen:* pressure sets how strong a stroke is, or also its size. *Pen softness* sets how light a touch is enough. If the
+  pressure bar stays empty while you press, choose another *Pen driver* below it.
+- *Alpha:* the one you pick is used by every brush, unless *One alpha for every brush* is off.
 - *ZRemesher* makes new four-sided faces in rows that run along the form. *Half*, *Same* and *Double* set the target from
   what there is. *Adaptive size* puts smaller faces where the form bends. Paint a mask to have more faces there, or
   fewer. *Draw guide lines*, then draw on the form where rows should run. With symmetry on, both sides come out the same.

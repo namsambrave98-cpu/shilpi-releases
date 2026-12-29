@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Sculpt brushes follow a pen's pressure on every tablet: with Windows Ink, and now without it (Wintab), as many tablets
+  are set. Move, Elastic Move, Move Topological and Twist follow it too, and Snake Hook pulls a thinner horn with a lighter
+  press. Pressure changes evenly along a fast stroke. New under Brush: *Pen softness*, and a bar that shows the pressure.
+- An alpha picked in Sculpt is used by every brush. *One alpha for every brush* off gives each brush its own again.
 - ZRemesher is new: only four-sided faces, in rows that run along the form, with sharp edges, creases and open rims
   kept. It is quicker on large meshes. New on its panel: Half, Same and Double, adaptive size, more or fewer faces
   where masked, polygroup borders, both sides alike, and guide lines drawn on the form.

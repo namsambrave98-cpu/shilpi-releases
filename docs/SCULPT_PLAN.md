@@ -162,6 +162,11 @@ Not done, or different:
 - Settings of a brush last while the program runs; only saved brushes are written to disk.
 - New brushes were not tried with a real mouse or pen; strengths are a first guess. Windows not tried.
 
+After it: every brush but Paint group follows `Dab::strength`, which is the pen's pressure (`app/src/pen_pressure.hpp`:
+softness, and even steps along a stroke). `pen_touch.cpp` hears pens through Windows Ink and, while a mesh is sculpted,
+through Wintab. `AKRITI_PEN_TEST=0.3` makes the mouse a pen on Linux. An alpha is shared by all brushes unless
+`SculptSettings::oneAlpha` is off. Not tried with a real tablet yet.
+
 ## Stage 6. The screen  (done)
 
 - Brush icons: 64 px pictures drawn by our own code: a small clay form with the stroke on it in the accent colour, one
