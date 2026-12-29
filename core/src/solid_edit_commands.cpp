@@ -129,6 +129,13 @@ std::map<ObjectId, std::vector<TopoDS_Edge>> edgesOf(CommandContext& c, const st
     needFaces(c.doc(), ref);
     auto& v = out[refObject(ref)];
     if (isEdgeRef(ref)) v.push_back(TopoDS::Edge(shapeOfRef(c.doc(), ref)));
+    if (isFaceRef(ref)) {   // a face stands for all the edges round it
+      TopTools_IndexedMapOfShape round;
+      TopExp::MapShapes(shapeOfRef(c.doc(), ref), TopAbs_EDGE, round);
+      for (int i = 1; i <= round.Extent(); ++i)
+        if (std::none_of(v.begin(), v.end(), [&](const TopoDS_Edge& e) { return e.IsSame(round(i)); }))
+          if (const TopoDS_Edge e = TopoDS::Edge(round(i)); !BRep_Tool::Degenerated(e)) v.push_back(e);
+    }
   }
   return out;
 }
@@ -156,6 +163,30 @@ NamedShape bevelled(const NamedShape& s, const std::vector<TopoDS_Edge>& edges, 
   m.Build();
   if (!m.IsDone()) throw GeometryError("the fillet failed; try a smaller radius");
   return {m.Shape(), propagateNames({s}, m.Shape(), &m, tag)};
+}
+
+// Every edge with its own radius or distance.
+NamedShape bevelledEach(const NamedShape& s, const std::vector<std::pair<TopoDS_Edge, double>>& edges, bool chamfer) {
+  for (auto& [e, r] : edges)
+    if (!(r > 0)) throw GeometryError(chamfer ? "the distances must be more than zero" : "the radii must be more than zero");
+  const std::string tag = nextTag(chamfer ? "chamfer" : "fillet");
+  auto done = [&](BRepBuilderAPI_MakeShape& m) -> NamedShape {
+    m.Build();
+    if (!m.IsDone()) throw GeometryError(chamfer ? "the chamfer failed; try smaller distances" : "the fillet failed; try smaller radii");
+    return {m.Shape(), propagateNames({s}, m.Shape(), &m, tag)};
+  };
+  if (chamfer) {
+    BRepFilletAPI_MakeChamfer m(s.shape);
+    for (auto& [e, r] : edges) m.Add(r, e);
+    return done(m);
+  }
+  BRepFilletAPI_MakeFillet m(s.shape);
+  for (auto& [e, r] : edges) {
+    // Edges that run on from one another share one rounding: give the pieces one radius each through the law.
+    if (const int ic = m.Contour(e); ic > 0) m.SetRadius(r, ic, e);
+    else m.Add(r, e);
+  }
+  return done(m);
 }
 
 // Merging faces of a SubD works on its cage, so that it stays a SubD. `picked` are cage faces;
@@ -494,13 +525,25 @@ void registerSolidEditCommands(CommandRegistry& r) {
     d.inputs = {edgesInput(chamfer ? "Edges to bevel, or whole solids" : "Edges to round, or whole solids"), num(chamfer ? "Distance" : "Radius", "1"), text("Edge names, or all", "all")};
     d.next = [chamfer](const Answers& a) -> Next {
       const std::string next = chamfer ? "NextDistance" : "NextRadius";
-      std::vector<Opt> o{chamfer ? Opt::number("OtherDistance", "0", false) : Opt::number("EndRadius", "0", false), Opt::text("Names", "all", false)};
+      std::vector<Opt> o{chamfer ? Opt::number("OtherDistance", "0", false) : Opt::number("EndRadius", "0", false), Opt::text("Names", "all", false),
+                         Opt::toggle("EachEdge", false, false), Opt::toggle("FaceEdges", false, false)};
       if (!a.has("edges")) {
         // As in Rhino, a number typed here is the size to use.
         o.insert(o.begin(), Opt::text(next, "ask", false));
         InputSpec s = keyed(edgesInput(chamfer ? "Edges to bevel, or whole solids (a number sets the distance)" : "Edges to round, or whole solids (a number sets the radius)"), "edges", o);
         s.numberOption = next;
+        s.acceptFaces = a.on("FaceEdges");   // a click on a face then takes the edges round it, not the whole solid
         return s;
+      }
+      // EachEdge: a size for every edge or face picked, one after another.
+      if (a.on("EachEdge")) {
+        const auto picked = a.objects("edges");
+        for (std::size_t k = 0; k < picked.size(); ++k) {
+          const std::string key = "size" + std::to_string(k);
+          if (!a.has(key))
+            return keyed(num(std::string(chamfer ? "Distance" : "Radius") + " for pick " + std::to_string(k + 1) + " of " + std::to_string(picked.size()), "1"), key, o);
+        }
+        return std::nullopt;
       }
       const std::string set = a.opt(next);
       if (!a.has("size") && (set.empty() || set == "ask"))
@@ -519,8 +562,28 @@ void registerSolidEditCommands(CommandRegistry& r) {
         while (std::getline(ss, n, ';'))
           if (!n.empty()) names.push_back(n);
       }
+      // With EachEdge every pick has its own size; an edge picked twice takes the later one.
+      std::map<ObjectId, std::vector<std::pair<TopoDS_Edge, double>>> own;
+      if (a.on("EachEdge")) {
+        const auto picked = a.objects("edges");
+        for (std::size_t k = 0; k < picked.size(); ++k) {
+          const std::string key = "size" + std::to_string(k);
+          if (!a.isNumber(key)) return out;
+          for (auto& [id, es] : edgesOf(c, {picked[k]})) {
+            if (es.empty()) throw GeometryError("with EachEdge pick edges or faces, not whole solids");
+            for (auto& e : es) {
+              std::erase_if(own[id], [&](auto& q) { return q.first.IsSame(e); });
+              own[id].push_back({e, a.number(key)});
+            }
+          }
+        }
+      }
       for (auto& [id, picked] : edgesOf(c, a.objects("edges"))) {
         const NamedShape s = named(c.doc(), id);
+        if (a.on("EachEdge")) {
+          out.push_back({id, bevelledEach(s, own[id], chamfer)});
+          continue;
+        }
         std::vector<TopoDS_Edge> es = picked;
         for (auto& n : names) {
           const TopoDS_Shape e = findEdge(s.shape, s.names, n);
@@ -532,7 +595,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
       return out;
     };
     d.preview = [make, chamfer](CommandContext& c, CommandPreview& out) {
-      if (!c.a().has("size") && c.a().opt(chamfer ? "NextDistance" : "NextRadius") == "ask") return;
+      if (!c.a().on("EachEdge") && !c.a().has("size") && c.a().opt(chamfer ? "NextDistance" : "NextRadius") == "ask") return;
       for (auto& [id, s] : make(c.a(), c)) out.shapes.push_back(s.shape);
     };
     d.run = [make](CommandContext& c) {

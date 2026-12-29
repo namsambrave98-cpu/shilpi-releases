@@ -283,3 +283,17 @@ TEST_CASE("Document text, base point, display modes and pictures") {
   run(q, "SelPicture", &said);
   CHECK(said == "1 picture selected");
 }
+
+TEST_CASE("FilletEdge takes a face for the edges round it, and a radius for each pick") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "FilletEdge FaceEdges=Yes " + part(d, 1, 'f', {50, 30, 40}) + " enter 5");
+  CHECK(faces(d, 1) == 10);   // the four edges of the top, mitred at the corners
+  d.undo();
+  const std::string a = part(d, 1, 'e', {0, 0, 20}), b = part(d, 1, 'e', {100, 60, 20});
+  run(d, "FilletEdge EachEdge=Yes " + a + " " + b + " enter 10 20");
+  CHECK(vol(d, 1) == doctest::Approx(240000 - (1 - kPi / 4) * (100 + 400) * 40).epsilon(1e-6));
+  d.undo();
+  run(d, "ChamferEdge EachEdge=Yes " + a + " " + b + " enter 10 20");
+  CHECK(vol(d, 1) == doctest::Approx(240000 - (50 + 200) * 40));
+}

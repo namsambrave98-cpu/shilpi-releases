@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: `FilletEdge` and `ChamferEdge` have `EachEdge` (a size for each pick) and `FaceEdges` (click a face for the edges
+  round it).
 - Added: `Trim` shows what each click will take away, and has `ApparentIntersections` for curves that only look as if they
   cross. `Extend` has `Several` (one length, many ends) and `Center` (grow an arc about a centre). `Fillet` and `Chamfer`
   have `ExtendOtherCurvesBy`.
