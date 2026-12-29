@@ -140,7 +140,11 @@ TEST_CASE("Move, Rotate and Scale act on picked faces, edges and vertices") {
   CHECK(std::abs(geom::volume(d.get(box)->shape)) == doctest::Approx(1500));
   CHECK(d.get(box)->kind() == GeomKind::Solid);
   d.clearSelection();
-  CHECK_THROWS(run(d, "Copy " + ref(box) + ".f1 enter 0,0,0 0,0,5 enter"));
+  // Copying a face makes a surface of its own and leaves the solid as it was.
+  const auto copied = run(d, "Copy " + ref(box) + ".f1 enter 0,0,0 0,0,5 enter");
+  REQUIRE(copied.size() == 1);
+  CHECK(d.get(copied[0])->kind() == GeomKind::Surface);
+  CHECK(std::abs(geom::volume(d.get(box)->shape)) == doctest::Approx(1500));
 
   auto soft = run(d, "SubDBox 60,0 70,10 10")[0];
   const double before = geom::boundingBox(d.get(soft)->shape).max.z;
