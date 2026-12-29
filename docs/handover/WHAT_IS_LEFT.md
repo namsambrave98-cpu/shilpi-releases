@@ -255,7 +255,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Many commands still ask their settings one by one, with no preview and no look before Enter; review_commands.cpp shows the pattern to follow [High] - core/src/review_commands.cpp
+- Many commands still ask their settings one by one, with no look before Enter (most drawing and editing ones show a preview now); review_commands.cpp shows the pattern to follow [Medium] - core/src/review_commands.cpp
 - Commands with fixed questions do not remember their choices [Medium] - core/src/commands.cpp, `rememberedOptions`
 - SelChain: ChainContinuity works now; it takes whole curves and all branches; surface edges, Direction, tolerances and use inside commands are missing [Medium] - core/src/selection_commands.cpp
 - The file's tolerance reaches joins, Loft, Sweep1 and curve tools; curve Trim and Split too now; Sweep2, NetworkSrf, Patch and Booleans still use fixed figures [Medium] - core/src/geometry.cpp

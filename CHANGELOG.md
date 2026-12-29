@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- About forty more commands show what they would make; at a number that Enter would answer, the result shows before you type.
 - CopyToLayer can take the layer of a clicked object; SubCrv has Copy; CurveBoolean can make surfaces.
 - FitCrv with tolerance 0 uses the file's; MakeHole has Direction=CPlane; Smooth can go by the construction plane's axes.
 - FindText takes a regular expression (Regex); curves through points pass over repeated points.

@@ -584,7 +584,13 @@ void CommandRegistry::add(CommandDef def) {
       "OffsetMesh", "ExtrudeMesh", "MultiPipe", "Weld", "Unweld", "SubdivideMesh", "TriangulateNonPlanarQuads",
       "AlignVertices", "SplitMeshEdge", "ShrinkWrap", "ReduceMesh", "CollapseMeshFacesByArea", "CollapseMeshFacesByAspectRatio",
       "CollapseMeshFacesByEdgeLength", "ExtractConnectedMeshFaces", "ExtractMeshFacesByArea",
-      "ExtractMeshFacesByAspectRatio", "ExtractMeshFacesByDraftAngle", "ExtractMeshFacesByEdgeLength"};
+      "ExtractMeshFacesByAspectRatio", "ExtractMeshFacesByDraftAngle", "ExtractMeshFacesByEdgeLength",
+      // drawing by points and sizes
+      "3DFace", "Bounce", "ClosestPt", "Column", "Convert", "CrvSeam", "DrapePt", "ExtractCurvatureGraph", "ExtractIsocurve",
+      "FixedLengthCrvEdit", "HBar", "InfinitePlane", "JoinEdge", "MeshTrim", "Parabola3Pt", "Paraboloid", "Point", "PointGrid",
+      "PointCloudContour", "PointCloudSection", "PointsFromUV", "RebuildCrvNonUniform", "ReducePointCloud", "ReducePolyline",
+      "RemoveControlPoint", "RemoveKnot", "RemoveMicroEdges", "SetSurfaceTangent", "SimplifyCrv", "SphereTangentToThreeSurfaces",
+      "SrfControlPtGrid", "SrfPt", "SrfPtGrid", "Symmetry", "Taper", "TruncatedPyramid", "Wall"};
   if (!def.preview && shownByRunning.count(def.name))
     def.preview = [run = def.run, next = def.next, inputs = def.inputs](CommandContext& c, CommandPreview& out) {
       // Only once every answer is there.
@@ -1093,10 +1099,17 @@ std::optional<CommandPreview> CommandSession::preview(const std::optional<Vec3>&
 std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<InputValue>& next) const {
   std::vector<std::string> keys = keys_;
   std::vector<InputValue> values = values_;
-  if (next) {
+  // At a number that Enter would answer, what Enter would make is shown before anything is typed.
+  std::optional<InputValue> shown = next;
+  if (const InputSpec* in = currentInput(); !shown && in && !in->review && !in->defaultValue.empty() &&
+                                            (in->kind == InputKind::Number || in->kind == InputKind::Integer)) {
+    double d;
+    if (parseDouble(usual(*in), d)) shown = d;
+  }
+  if (shown) {
     // A fixed list of prompts has a place for each answer already; the one being asked is filled in.
     if (!def_->next && index_ < values.size()) {
-      values[index_] = *next;
+      values[index_] = *shown;
       for (std::size_t i = index_ + 1; i < values.size() && i < def_->inputs.size(); ++i) {   // the rest as Enter would answer
         const InputSpec& in = def_->inputs[i];
         double d;
@@ -1105,7 +1118,7 @@ std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<I
         else if (in.kind == InputKind::Choice) values[i] = in.defaultValue;
       }
     }
-    else keys.push_back(step_ ? step_->key : ""), values.push_back(*next);
+    else keys.push_back(step_ ? step_->key : ""), values.push_back(*shown);
   }
   CommandContext ctx(doc_, workPlane(), std::move(values), {});
   ctx.setFlow(std::move(keys), options_, startCPlane_, view);

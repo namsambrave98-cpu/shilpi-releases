@@ -562,3 +562,20 @@ TEST_CASE("History keeps the options and the clicked ends") {
   run1(d, "Move " + ref(p) + " enter 0,0,0 10,0,0");
   CHECK(away(at(d, flowed), {0, 380, 5}) < 1e-6);
 }
+
+TEST_CASE("Preview: more commands show what they would make, also at a number that Enter would answer") {
+  Desk k;
+  auto shows = [&](const char* start, std::optional<Vec3> cursor) {
+    k.s.start(start);
+    const auto p = k.s.preview(cursor);
+    const std::size_t n = p ? p->shapes.size() : 0;
+    k.s.cancel();
+    return n;
+  };
+  CHECK(shows("Paraboloid", Vec3{0, 0, 0}) == 1);
+  CHECK(shows("Paraboloid 0,0", std::nullopt) == 1);
+  CHECK(shows("SrfPt 0,0 10,0", Vec3{10, 10, 0}) == 1);
+  CHECK(shows("TruncatedPyramid 0,0", std::nullopt) == 1);
+  CHECK(shows("PointGrid 0,0", std::nullopt) > 1);
+  CHECK(k.d.objectIds().empty());   // only shown
+}
