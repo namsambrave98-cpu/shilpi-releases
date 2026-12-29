@@ -2067,7 +2067,31 @@ void registerBuiltinCommands(CommandRegistry& r) {
                         const std::string way = c.a().opt("Direction").empty() ? "U" : c.a().opt("Direction");
                         o.shape = srf::splitFaceAtIsocurves(o.shape, shapeOfRef(c.doc(), ref), c.points(1), way);
                       } else {
-                        o.shape = srf::splitFace(o.shape, shapeOfRef(c.doc(), ref), c.shapes(1), c.cplane().normal());
+                        const TopoDS_Shape face = shapeOfRef(c.doc(), ref);
+                        std::vector<TopoDS_Shape> cutters;
+                        if (c.a().on("Draw")) {
+                          std::vector<Vec3> at = c.points(1);
+                          const bool closed = at.size() > 2 && (at.front() - at.back()).length() < 1e-6;
+                          if (closed) at.pop_back();
+                          if (at.size() < 2) throw GeometryError("draw the cut with two points or more");
+                          cutters.push_back(geom::polyline(at, closed).shape);
+                        } else
+                          cutters = c.shapes(1);
+                        // Curves that lie on a flat face cut it where they are, so that a side wall can be split too.
+                        Vec3 along = c.cplane().normal();
+                        const BRepAdaptor_Surface under(TopoDS::Face(face));
+                        if (under.GetType() == GeomAbs_Plane) {
+                          const gp_Pln pl = under.Plane();
+                          bool on = true;
+                          for (auto& curve : cutters)
+                            for (TopExp_Explorer e(curve, TopAbs_EDGE); e.More(); e.Next()) {
+                              const BRepAdaptor_Curve k(TopoDS::Edge(e.Current()));
+                              for (int i = 0; i <= 8; ++i)
+                                on = on && pl.Distance(k.Value(k.FirstParameter() + (k.LastParameter() - k.FirstParameter()) * i / 8)) < 1e-5;
+                            }
+                          if (on) along = occ::toVec(pl.Axis().Direction());
+                        }
+                        o.shape = srf::splitFace(o.shape, face, cutters, along);
                       }
                       o.names = nameFresh(o.shape, nextTag("splitface"));
                       c.doc().replace(id, o);
@@ -2080,10 +2104,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
           return s;
         }
         if (a.has("1")) return std::nullopt;
-        InputSpec s = a.on("Isocurve") ? pts("Points on the face to split through", 1) : cutters;
+        InputSpec s = a.on("Isocurve") ? pts("Points on the face to split through", 1) : a.on("Draw") ? pts("Points of the cut on the face", 2) : cutters;
         s.key = "1";
         if (a.on("Isocurve")) s.options = {OptionSpec::list("Direction", {"U", "V", "Both"}, "U")};
-        else s.options = {OptionSpec::action("Isocurve")};
+        else s.options = {OptionSpec::action("Isocurve"), OptionSpec::toggle("Draw", a.on("Draw"), false)};
         return s;
       };
       add(r, std::move(sf));

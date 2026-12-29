@@ -289,7 +289,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Pyramid: Circumscribed, Edge, Star, Solid=No and a preview now; Vertical and AroundCurve are missing [Low] - core/src/primitive_commands.cpp
 - PushPull: a live preview while dragging or typing, and Direction by two points, work now; Extend mode, regions, curved faces and SetBasePoint are missing [Medium] - core/src/solid_edit_commands.cpp
 - MoveFace: Points and a preview now; several faces, ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
-- SplitFace: isocurves now (Isocurve, Direction); drawing the cut on the face and Pull are missing; a side wall cannot be split by a curve on it [High] - core/src/builtin_commands.cpp
+- SplitFace: isocurves, a cut drawn on the face (Draw) and curves lying on a side wall work now; Pull is missing [Low] - core/src/builtin_commands.cpp
 - WireCut: Depth (closed curves), Line and keeping a picked piece work now; a second direction and AlongCurve are missing [Medium] - core/src/solid_edit_commands.cpp
 - RoundHole: several places, Diameter, DrillPointAngle and a preview now; Direction is missing [Medium] - core/src/hole_commands.cpp
 - MakeHole: BothSides, DeleteInput and a preview now; Direction and a dragged depth are missing [Medium] - core/src/hole_commands.cpp

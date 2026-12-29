@@ -320,3 +320,12 @@ TEST_CASE("WireCut to a depth cuts a pocket, and PushPull shows what it will mak
   REQUIRE(shown->shapes.size() == 1);
   CHECK(geom::volume(shown->shapes[0]) > 240000);
 }
+
+TEST_CASE("SplitFace takes a cut drawn on a face, a side wall included") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  const std::string wall = part(d, 1, 'f', {50, 0, 20});
+  run(d, "SplitFace " + wall + " Draw=Yes 0,0,20 100,0,20 enter");
+  CHECK(faces(d, 1) == 7);
+  CHECK(vol(d, 1) == doctest::Approx(240000));
+}
