@@ -44,7 +44,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - InterpCrvOnSrf: Closed and a true preview now; there is no Edit [Low] - core/src/builtin_commands.cpp
 - Arc: Tangent, Tilted and Deformable are missing [Medium] - core/src/builtin_commands.cpp
 - Circle: Deformable, and Tangent from one point or curves outside the construction plane, are missing [Low] - core/src/builtin_commands.cpp
-- Polygon: no Vertical, AroundCurve, Edge Flip or automatic star radius [Medium] - core/src/primitive_commands.cpp
+- Polygon: Vertical and AroundCurve work; Edge Flip and an automatic star radius are missing [Low] - core/src/primitive_commands.cpp
 - Helix: no AroundCurve [Medium] - core/src/modelling_commands.cpp
 - Divide: by length it can measure from the other end (Reverse) and the points are shown before; EqualChordLength is missing [Low] - core/src/modelling_commands.cpp
 - ArcBlend: takes the ends you click, Ratio and Join now; AlternateSolution, RadiusDifference, Trim and a preview are missing [Medium] - core/src/modelling_commands.cpp
@@ -54,10 +54,10 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - Curve: SubDFriendly is missing [Medium] - core/src/primitive_commands.cpp
-- Rectangle: EdgeMidpoint, AroundCurve and conic corners are missing; 3Point stays level, so a tilted rectangle cannot be drawn [Medium] - core/src/primitive_commands.cpp, `rectangleOf`
+- Rectangle: AroundCurve works; EdgeMidpoint and conic corners are missing; 3Point stays level, so a tilted rectangle cannot be drawn [Medium] - core/src/primitive_commands.cpp, `rectangleOf`
 - HandleCurve: preview shows points and handles, not the curve; no kink and no closing options [Medium] - core/src/curve_commands.cpp
 - Sketch: one stroke a run, no Undo inside it, no click-to-sketch; not in the core, so scripts cannot use it [Medium] - app/src/window_commands.cpp
-- Ellipse: Vertical, AroundCurve, MarkFoci as an option and Deformable are missing [Medium] - core/src/primitive_commands.cpp
+- Ellipse: Vertical and AroundCurve work; MarkFoci as an option and Deformable are missing [Low] - core/src/primitive_commands.cpp
 - Parabola: only vertex, focus, end; no Focus way, Half or MarkFocus; the curve is shown while the last point is given [Medium] - core/src/modelling_commands.cpp
 - Hyperbola: FromCoefficient, FromFoci, FromVertex, MarkFoci, BothBranches, ShowAsymptotes are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Conic: curvature cannot be picked; Tangent, Perpendicular are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
@@ -66,7 +66,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Points: nothing is made until Enter, and Esc loses them [Medium] - core/src/modelling_commands.cpp
 - CurveThroughPt and CurveThroughPolyline: Degree, CurveType, Knots and DeleteInput are missing; repeated points are not removed [Medium] - core/src/everyday_commands.cpp
 - TweenCurves: Refit, OutputLayer and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
-- AroundCurve and Vertical are missing on circles, ellipses, polygons, helices and spirals; one shared piece would serve all [Medium] - core/src/primitive_commands.cpp
+- AroundCurve on helices and spirals (winding along a curve) is missing [Low] - core/src/modelling_commands.cpp
 - Numbers go back to fixed defaults each run in the older commands; Circle offers none [Medium] - core/src/commands.cpp
 - Menus and toolbar flyouts do not list the ways to draw: Circle, Ellipse, Rectangle and Polygon have empty flyouts [Medium] - app/src/toolbars.cpp, app/src/shell.cpp
 
@@ -147,7 +147,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - The file's tolerance is used by Loft and Sweep1 now; Sweep2, NetworkSrf and Patch still have fixed figures [Medium] - core/src/surfaces.cpp
 - EdgeSrf: curves must meet within 0.1 % of the first one's size, and everything becomes degree 3 [Medium] - core/src/surfaces.cpp
-- Plane: EdgeMidpoint, AroundCurve and Deformable are missing [Medium] - core/src/primitive_commands.cpp
+- Plane: AroundCurve works; EdgeMidpoint and Deformable are missing [Low] - core/src/primitive_commands.cpp
 - ExtrudeSrf: shown while dragging now; Direction, Solid=No, ToBoundary and SetBasePoint are missing, and it goes along the construction plane normal [Medium] - core/src/builtin_commands.cpp
 - ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput and a preview are missing [Medium] - core/src/builtin_commands.cpp
 - DevLoft: ruling density, added rulings, untwist and a preview are missing [Medium] - core/src/surfaces.cpp

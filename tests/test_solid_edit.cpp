@@ -486,3 +486,14 @@ TEST_CASE("Small options: union keeping the originals, boxes one each, copies of
   run(ball, "SelSrf");
   CHECK(ball.selection().size() == 1);
 }
+
+TEST_CASE("Polygon, Ellipse and Rectangle can stand up or face along a curve") {
+  Document d;
+  run(d, "Polygon Vertical=Yes 0,0,0 10 6");
+  CHECK(geom::boundingBox(d.get(1)->shape).size().z > 10);
+  run(d, "Line 100,0,0 200,0,0");
+  run(d, "Ellipse AroundCurve=Yes 150,0,0 10 5");
+  const Vec3 size = geom::boundingBox(d.get(d.objectIds().back())->shape).size();
+  CHECK(size.x < 1e-3);
+  CHECK(size.z > 5);
+}

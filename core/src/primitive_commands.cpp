@@ -2,6 +2,9 @@
 // centre, from three points, standing up, by a diameter and so on. An option is picked at the
 // prompt that offers it, by its name or its underlined letter. The plain path asks what it always
 // did, in the same order, so scripts go on working.
+#include <gp_Ax1.hxx>
+#include <gp_Trsf.hxx>
+#include <TopLoc_Location.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
@@ -116,6 +119,72 @@ void command(CommandRegistry& r, const std::string& name, std::vector<std::strin
     for (auto& s : make(c)) out.shapes.push_back(s.shape);
   };
   add(r, std::move(d));
+}
+
+// Flat curves drawn on the construction plane that may also be turned afterwards: Vertical stands the
+// shape up on its first direction, AroundCurve turns it to face along the curve at its first point.
+void orientable(CommandRegistry& r, const std::string& name, bool upright) {
+  CommandDef d = *r.find(name);
+  auto turned = [](CommandContext& c) -> std::optional<gp_Trsf> {
+    const Answers a = c.a();
+    const bool stand = a.on("Vertical"), around = a.on("AroundCurve");
+    const char* first = a.isPoint("centre") ? "centre" : a.isPoint("a") ? "a" : nullptr;
+    if (!first || (!stand && !around)) return std::nullopt;
+    const Vec3 at = a.point(first), n = c.cplane().normal();
+    Vec3 axis;
+    double angle = 0;
+    if (around) {
+      ObjectId id = a.pointObject(first);
+      if (id == kNoObject) {   // a typed point: the curve nearest to it
+        double best = 1e300;
+        for (auto i : c.doc().objectIds()) {
+          const auto o = c.doc().get(i);
+          if (!o || o->annotation || o->kind() != GeomKind::Curve || !c.doc().isVisible(*o)) continue;
+          if (const double q = (geom::closestPoint(o->shape, at) - at).length(); q < best) best = q, id = i;
+        }
+      }
+      if (id == kNoObject) throw GeometryError("there is no curve to draw around");
+      const Vec3 t = geom::tangentAt(c.doc().get(id)->shape, at).normalized();
+      axis = n.cross(t), angle = std::atan2(axis.length(), n.dot(t));
+    } else {
+      Vec3 dir = c.cplane().xAxis;
+      for (const char* key : {"r", "r1", "b"})
+        if (a.isPoint(key)) {
+          const Vec3 off = a.point(key) - at;
+          if (const Vec3 flat = off - n * off.dot(n); flat.length() > 1e-9) dir = flat.normalized();
+          break;
+        }
+      axis = dir, angle = kPi / 2;
+    }
+    if (axis.length() < 1e-9) return std::nullopt;
+    axis = axis.normalized();
+    gp_Trsf t;
+    t.SetRotation(gp_Ax1(gp_Pnt(at.x, at.y, at.z), gp_Dir(axis.x, axis.y, axis.z)), angle);
+    return t;
+  };
+  std::vector<OptionSpec> ways{OptionSpec::toggle("AroundCurve", false, false)};
+  if (upright) ways.push_back(OptionSpec::toggle("Vertical", false, false));
+  d.next = [next = d.next, ways](const Answers& a) -> std::optional<InputSpec> {
+    auto in = next(a);
+    if (in) in->options.insert(in->options.end(), ways.begin(), ways.end());
+    return in;
+  };
+  d.run = [run = d.run, turned](CommandContext& c) {
+    const auto t = turned(c);
+    const std::size_t before = c.created.size();
+    run(c);
+    if (!t) return;
+    for (std::size_t i = before; i < c.created.size(); ++i) {
+      const auto o = c.doc().get(c.created[i]);
+      c.doc().replaceShape(c.created[i], o->shape.Moved(TopLoc_Location(*t)), o->names);
+    }
+  };
+  d.preview = [preview = d.preview, turned](CommandContext& c, CommandPreview& out) {
+    preview(c, out);
+    if (const auto t = turned(c))
+      for (auto& sh : out.shapes) sh = sh.Moved(TopLoc_Location(*t));
+  };
+  r.add(std::move(d));
 }
 
 // ---- the round base of circles and round solids -----------------------------------------------
@@ -1217,6 +1286,10 @@ void registerPrimitiveCommands(CommandRegistry& r) {
   command(r, "Ellipse", {"El"}, "Ellipse by centre and radii, or by Diameter, Corner or FromFoci", "Curves", Persona::All,
           {pt("Centre of ellipse"), num("First radius"), num("Second radius")}, askEllipse,
           [](CommandContext& c) { return std::vector<NamedShape>{ellipseOf(c.a())}; });
+  orientable(r, "Polygon", true);
+  orientable(r, "Ellipse", true);
+  orientable(r, "Rectangle", false);
+  orientable(r, "Plane", false);
 
   command(r, "Box", {"B"}, "Box: two corners of its base and a height (Enter: as the width), or 3Point, Diagonal, Center, "
           "Vertical, EdgeMidpoint or Cube", "Solids", Persona::Model,
