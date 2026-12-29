@@ -297,7 +297,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExtractPt` |  | All | Place point objects at the corners (vertices) of curves, surfaces and solids |
 | `ExtractRenderMesh` |  | All | Copy the mesh that shaded views show |
 | `ExtractSrf` |  | All | Separate faces from a polysurface or solid |
-| `ExtractSubCrv` |  | All | Copy the piece of a curve between two points as a new curve |
+| `ExtractSubCrv` |  | All | Copy the piece of a curve between two points, or from a point for a length, as a new curve |
 | `ExtractUVMesh` |  | All | Flat mesh of the texture coordinates of objects, one unit square large or at real size |
 | `ExtractWireframe` |  | Model | Curves where a wireframe view draws lines on surfaces and solids |
 | `ExtrudeAlong` |  | Model | Extrude objects along a direction given by two points |
@@ -856,7 +856,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `StepUnitsAndTolerance` |  | All | Tell the units and the tolerance a STEP file is written in |
 | `Stitch` |  | Model | Join two rows of open edges, meeting half way |
 | `Stretch` |  | All | Lengthen the part of objects between two points; the rest keeps its shape |
-| `SubCrv` |  | All | Shorten a curve to the piece between two points on it (Copy keeps the whole one too) |
+| `SubCrv` |  | All | Shorten a curve to the piece between two points on it, or a start and a length (Copy keeps the whole one too) |
 | `SubDBox` |  | Model | Box as a SubD: rounded, or with sharp edges |
 | `SubDCone` |  | Model | Cone as a SubD |
 | `SubDCrease` |  | Model | Turn smooth edges of a SubD sharp and sharp ones smooth |

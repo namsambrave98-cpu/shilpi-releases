@@ -164,3 +164,17 @@ TEST_CASE("Contour of a curve gives points, and Range stops at the two points gi
   const auto some = run("Contour #" + std::to_string(line) + " enter 0,0,5 0,0,45 Range=Yes 10");
   CHECK(some.size() == 5);   // 5, 15, 25, 35, 45
 }
+
+TEST_CASE("SubCrv takes a length instead of the end point") {
+  Document d;
+  const ObjectId line = CommandSession::runLine(d, "Line 0,0 100,0").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "ExtractSubCrv #" + std::to_string(line) + " 20,0 30");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::length(d.get(made[0])->shape) == doctest::Approx(30));
+  CHECK(geom::boundingBox(d.get(made[0])->shape).min.x == doctest::Approx(20));
+  d.clearSelection();
+  CommandSession::runLine(d, "SubCrv #" + std::to_string(line) + " 50,0 -10");
+  CHECK(geom::length(d.get(line)->shape) == doctest::Approx(10));
+  CHECK(geom::boundingBox(d.get(line)->shape).min.x == doctest::Approx(40));
+}

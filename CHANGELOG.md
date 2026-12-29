@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- SubCrv and ExtractSubCrv take a length instead of the end point. Cylinders, cones, tubes and tori can fit their base to points.
 - ToSubD, SubDLoft, the SubD sweeps and Stitch show the result and wait for Enter.
 - Contour gives points on curves, and Range=Yes stops at the two points given.
 - The selection filter has blocks, hatches, SubD, point clouds and lights too, and SelAll follows it.
