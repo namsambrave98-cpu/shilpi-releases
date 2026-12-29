@@ -868,3 +868,24 @@ TEST_CASE("FitCrv keeps corners sharper than its angle tolerance") {
   d.clearSelection();
   CHECK(CommandSession::runLine(d, "TweenCurves Refit=Yes #" + std::to_string(poly) + " #" + std::to_string(kept) + " enter").size() == 1);
 }
+
+TEST_CASE("Offset a piece of a curve") {
+  Document d;
+  const auto line = CommandSession::runLine(d, "Line 0,0 100,0").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Offset SubCrv=Yes #" + std::to_string(line) + " 20,0 60,0 40,10");
+  REQUIRE(made.size() == 1);
+  const BBox b = geom::boundingBox(d.get(made[0])->shape);
+  CHECK(b.min.x == doctest::Approx(20).epsilon(0.001));
+  CHECK(b.max.x == doctest::Approx(60).epsilon(0.001));
+}
+
+TEST_CASE("SoftEditSrf held to the vertical") {
+  Document d;
+  const auto srf = CommandSession::runLine(d, "Plane 0,0 100,100").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "SoftEditSrf Direction=Vertical #" + std::to_string(srf) + " 50,50,0 80,50,15");
+  const BBox b = geom::boundingBox(d.get(srf)->shape);
+  CHECK(b.max.z > 10);
+  CHECK(b.max.x == doctest::Approx(100).epsilon(0.001));
+}

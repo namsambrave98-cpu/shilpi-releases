@@ -188,6 +188,8 @@ bool nearestOnEdges(const TopoDS_Shape& s, const Vec3& p, TopoDS_Edge& edge, dou
 
 }  // namespace
 
+TopoDS_Shape curvePiece(const TopoDS_Shape& curve, const Vec3& from, const Vec3& to) { return between(curve, from, to); }
+
 void registerEverydayCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- measuring
   add(r, {"AreaCentroid", {}, "Mark the area centroid of surfaces or closed flat curves with a point", "Analyze",

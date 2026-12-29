@@ -1150,7 +1150,8 @@ double away(const TopoDS_Shape& curve, const Vec3& p) { return geom::distance(cu
 
 std::vector<NamedShape> offsetsOf(CommandContext& c) {
   const Answers a = c.a();
-  const TopoDS_Shape curve = shapeOfRef(c.doc(), a.object("obj"));   // a curve, or an edge of a surface
+  TopoDS_Shape curve = shapeOfRef(c.doc(), a.object("obj"));   // a curve, or an edge of a surface
+  if (a.on("SubCrv")) curve = curvePiece(curve, a.point("s1"), a.point("s2"));
   const bool both = a.on("BothSides");
   geom::OffsetStyle style;
   using Corner = geom::OffsetStyle::Corner;
@@ -1312,9 +1313,12 @@ void registerPrimitiveCommands(CommandRegistry& r) {
       if (!a.has("obj")) {
         InputSpec s = obj1("Curve to offset", isCurve);
         s.key = "obj", s.numberOption = "Distance", s.options = options, s.acceptEdges = true;
+        s.options.push_back(Opt::toggle("SubCrv", false, false));
         return s;
       }
       if (a.has("side")) return std::nullopt;
+      if (a.on("SubCrv") && !a.has("s1")) return point("Start of the piece to offset", "s1", options);
+      if (a.on("SubCrv") && !a.has("s2")) return point("End of the piece to offset", "s2", options);
       const bool through = a.on("ThroughPoint");
       if (through) options.erase(options.begin(), options.begin() + 2);
       InputSpec s = either(through ? "Point to offset through" : "Side to offset", "side", std::move(options));

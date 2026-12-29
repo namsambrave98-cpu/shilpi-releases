@@ -30,6 +30,8 @@
 
 namespace ak {
 // The curve with pieces that are really straight or circular made true lines and arcs, and neighbours joined.
+// The piece of a curve from one place on it to another.
+TopoDS_Shape curvePiece(const TopoDS_Shape& curve, const Vec3& from, const Vec3& to);
 TopoDS_Shape simplifiedCurve(const TopoDS_Shape& shape, double tolerance, int* lines = nullptr, int* arcs = nullptr, int* joined = nullptr);
 }
 
