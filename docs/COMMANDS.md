@@ -92,7 +92,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ChamferEdge` |  | Model | Bevel edges of solids: the ones you pick, or all of them |
 | `ChamferSrf` |  | All | Bevel between two crossing surfaces, trimming them back; SecondDistance gives the second surface its own |
 | `ChangeDegree` |  | All | Change the degree of curves or surfaces |
-| `ChangeLayer` |  | All | Move objects to a layer |
+| `ChangeLayer` |  | All | Move objects to a layer, named or that of another object (FromObject) |
 | `ChangeSpace` |  | All | Move objects from the model to the page through the active detail, or the other way |
 | `ChangeToCurrentLayer` |  | All | Move objects to the current layer |
 | `Check` |  | All | Check objects for bad geometry: validity, tolerance and open edges |
@@ -511,8 +511,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `OffsetNormal` |  | Model | Lift a curve off a surface by a distance |
 | `OffsetSrf` |  | Model | Offset surfaces or solids by a distance; Corner=Sharp or Round, BothSides, Solid=Yes gives a surface thickness, DeleteInput |
 | `OffsetSubD` |  | Model | A second skin at a distance; closed at the rims when solid |
-| `OneLayerOff` |  | All | Hide one layer |
-| `OneLayerOn` |  | All | Show only one layer and hide every other |
+| `OneLayerOff` |  | All | Hide one layer; FromObject picks the layer by an object |
+| `OneLayerOn` |  | All | Show only one layer and hide every other; FromObject picks the layer by an object |
 | `OneView` |  | All | Show the active view alone, or all four again |
 | `Orient` |  | All | Move, turn and scale objects so two reference points land on two target points |
 | `Orient3Pt` |  | All | Move and turn objects so three reference points land on three target points |
@@ -920,9 +920,9 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `UnpackTextures` |  | All | Every face shows the whole picture again |
 | `UnrollSrf` | Unroll, UnrollSrfUV | All | Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them; faces stay joined unless Explode=Yes; Labels=Yes puts the same number on each edge and on its flat copy |
 | `Untrim` |  | All | Remove the picked trim of a surface, or all of them (KeepTrimObjects) |
-| `UntrimAll` |  | All | Remove every trim from every face of surfaces and polysurfaces |
+| `UntrimAll` |  | All | Remove every trim from every face of surfaces and polysurfaces (KeepTrimObjects) |
 | `UntrimBorder` |  | Model | Take away one trimmed border of a surface: a hole, or the outside |
-| `UntrimHoles` |  | Model | Remove the holes from surfaces (their inner trim boundaries) |
+| `UntrimHoles` |  | Model | Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects |
 | `Unweld` |  | All | Make mesh edges sharper than an angle crisp, by giving each face its own vertices |
 | `UnweldEdge` |  | All | Make picked mesh edges crisp |
 | `UnweldVertex` |  | All | Give each face its own vertex at picked places |

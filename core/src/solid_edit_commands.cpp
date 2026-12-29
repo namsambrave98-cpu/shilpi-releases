@@ -887,6 +887,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
   add(r, {"UntrimBorder", {}, "Take away one trimmed border of a surface: a hole, or the outside", "Surfaces", Persona::Model, {[] {
              InputSpec s = objs("Edge of the border to take away", edgeOrFaces, 1, false);
              s.acceptEdges = true, s.fresh = true;
+             s.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
              return s;
            }()},
           [](CommandContext& c) {
@@ -899,11 +900,12 @@ void registerSolidEditCommands(CommandRegistry& r) {
             const TopoDS_Face f = TopoDS::Face(faces[0].Oriented(TopAbs_FORWARD));
             const TopoDS_Wire outer = BRepTools::OuterWire(f);
             std::vector<TopoDS_Wire> keep;
+            std::vector<TopoDS_Shape> taken;
             bool isOuter = false;
             for (TopExp_Explorer w(f, TopAbs_WIRE); w.More(); w.Next()) {
               TopTools_IndexedMapOfShape m;
               TopExp::MapShapes(w.Current(), TopAbs_EDGE, m);
-              if (m.Contains(e)) isOuter = w.Current().IsSame(outer);
+              if (m.Contains(e)) isOuter = w.Current().IsSame(outer), taken.push_back(w.Current());
               else keep.push_back(TopoDS::Wire(w.Current()));
             }
             // The same surface, so that the borders that stay keep fitting it.
@@ -927,6 +929,8 @@ void registerSolidEditCommands(CommandRegistry& r) {
             for (auto& w : keep) b.Add(made, w);
             if (faces[0].Orientation() == TopAbs_REVERSED) made.Reverse();
             put(c, id, made, "untrim");
+            if (c.a().opt("KeepTrimObjects") == "Yes")
+              for (auto& w : taken) c.addResult({w, {}});
           }});
   add(r, {"ConvertToSingleSpans", {}, "Split surfaces at their knots into pieces of one span each", "Surfaces", Persona::Model,
           {objs("Surfaces", faceOne), choice("Direction", {"Both", "U", "V"}, "Both"), choice("Delete input", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {

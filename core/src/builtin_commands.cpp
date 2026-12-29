@@ -2149,9 +2149,20 @@ void registerBuiltinCommands(CommandRegistry& r) {
         c.created.push_back(id);
       }
     };
-    add(r, {"UntrimAll", {}, "Remove every trim from every face of surfaces and polysurfaces", "Surfaces", Persona::All,
-            {srfIn("Surfaces or polysurfaces")},
-            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::untrimAll, "untrim"); }});
+    {
+      InputSpec in = srfIn("Surfaces or polysurfaces");
+      in.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
+      add(r, {"UntrimAll", {}, "Remove every trim from every face of surfaces and polysurfaces (KeepTrimObjects)", "Surfaces",
+              Persona::All, {in},
+              [replaceEach](CommandContext& c) {
+                std::vector<TopoDS_Shape> loops;
+                if (c.a().opt("KeepTrimObjects") == "Yes")
+                  for (auto id : c.objects(0))
+                    for (TopExp_Explorer w(c.doc().get(id)->shape, TopAbs_WIRE); w.More(); w.Next()) loops.push_back(w.Current());
+                replaceEach(c, 0, srf::untrimAll, "untrim");
+                for (auto& w : loops) c.addResult({w, {}});
+              }});
+    }
     InputSpec degree = num("Degree", "3");
     degree.options = {OptionSpec::toggle("DeleteInput", true)};
     add(r, {"RebuildUV", {}, "Rebuild a surface with its own point count in each direction; DeleteInput=No keeps the old one", "Surfaces", Persona::All,
@@ -2854,21 +2865,46 @@ void registerBuiltinCommands(CommandRegistry& r) {
             LayerId id = c.doc().addLayer(c.text(0), Color::fromHex(c.text(1)));
             c.doc().setCurrentLayer(id);
           }});
-  add(r, {"ChangeLayer", {}, "Move objects to a layer", "General", Persona::All,
+  CommandDef change{"ChangeLayer", {}, "Move objects to a layer, named or that of another object (FromObject)", "General", Persona::All,
           {objs("Objects to move to a layer"), text("Layer name")},
           [](CommandContext& c) {
             // A new layer gets a clear colour of its own; the default light grey vanishes on the grey viewport.
             static const Color palette[] = {{200, 40, 40}, {30, 110, 200}, {30, 150, 60}, {200, 120, 20},
                                             {130, 60, 170}, {20, 150, 150}, {160, 100, 60}, {200, 50, 140}};
-            const Layer* found = c.doc().layerByName(c.text(1));
-            const LayerId lid = found ? found->id : c.doc().addLayer(c.text(1), palette[c.doc().state().layers.size() % 8]);
-            if (!found) c.resultMessage = "There was no layer called " + c.text(1) + ", so a new one was made (Undo takes it back)";
-            for (auto id : c.objects(0)) {
+            const Answers a = c.a();
+            LayerId lid;
+            if (a.on("FromObject"))
+              lid = c.doc().get(refObject(a.object("like")))->layer;
+            else {
+              const std::string wanted = a.text("layer");
+              const Layer* found = c.doc().layerByName(wanted);
+              lid = found ? found->id : c.doc().addLayer(wanted, palette[c.doc().state().layers.size() % 8]);
+              if (!found) c.resultMessage = "There was no layer called " + wanted + ", so a new one was made (Undo takes it back)";
+            }
+            for (auto id : a.objects("objs")) {
               Object o = *c.doc().get(id);
               o.layer = lid;
               c.doc().replace(id, o);
             }
-          }});
+          }};
+  change.next = [](const Answers& a) -> std::optional<InputSpec> {
+    if (!a.has("objs")) {
+      InputSpec s = objs("Objects to move to a layer");
+      s.key = "objs";
+      return s;
+    }
+    if (a.on("FromObject")) {
+      if (a.has("like")) return std::nullopt;
+      InputSpec s = obj1("Object on the layer");
+      s.key = "like";
+      return s;
+    }
+    if (a.has("layer")) return std::nullopt;
+    InputSpec s = text("Layer name");
+    s.key = "layer", s.options = {OptionSpec::action("FromObject")};
+    return s;
+  };
+  add(r, std::move(change));
   add(r, {"SetName", {"Name"}, "Name an object", "General", Persona::All, {obj1("Object to name"), text("Name")},
           [](CommandContext& c) {
             Object o = *c.doc().get(c.object(0));

@@ -191,7 +191,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MergeSrf: Roundness, Tolerance and going on are missing; Smooth does not say how far the shape moved [Medium] - core/src/nurbs_match.cpp
 - VariableOffsetSrf: four typed corner distances, no handles or preview [Medium] - core/src/solid_edit_commands.cpp
 - ConnectSrf: asks four questions instead of two picks and loses the trims of its inputs [Medium] - core/src/builtin_commands.cpp
-- UntrimAll, UntrimBorder and UntrimHoles: KeepTrimObjects is missing; UntrimAll leaves the faces of a polysurface unjoined [Medium] - core/src/surfaces.cpp; core/src/solid_edit_commands.cpp; core/src/hole_commands.cpp
+- UntrimAll, UntrimBorder and UntrimHoles: KeepTrimObjects works; UntrimAll leaves the faces of a polysurface unjoined [Medium] - core/src/surfaces.cpp; core/src/solid_edit_commands.cpp; core/src/hole_commands.cpp
 - ReplaceEdge only repairs an edge from its own curve; Rhino re-trims with a line, extended neighbours or a chosen curve [Medium] - core/src/builtin_commands.cpp
 - FitSrf: checked and trimmed now; U and V degree, DeleteInput, layer and a report are missing [Medium] - core/src/builtin_commands.cpp
 - InsertKnot, RemoveKnot, InsertControlPoint and RemoveControlPoint: one a run; removing says how far the shape moved [Low] - core/src/nurbs_edit_commands.cpp
@@ -372,8 +372,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Medium
 
-- OneLayerOff and OneLayerOn ask for a typed name; Rhino lets you click an object [Medium] - core/src/cleanup_commands.cpp
-- ChangeLayer and CopyToLayer: a list with New and Select from object is missing [Medium] - core/src/builtin_commands.cpp
+- ChangeLayer takes a layer from an object now (FromObject); CopyToLayer does not, and there is no layer list [Medium] - core/src/builtin_commands.cpp
 - SelColor, SelLayer, SelName, SelGroup and fonts take typed text only; lists are missing [Medium] - core/src/selection_commands.cpp
 - SelVisible selects everything visible, not what is in front; SelLast means created, not changed [Medium] - core/src/selection_commands.cpp
 - Selection filter: see Command behaviour [Medium] - app/src/select_tools.cpp

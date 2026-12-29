@@ -6,6 +6,10 @@
 
 #include "command_helpers.hpp"
 
+#include <BRepTools.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Wire.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
@@ -283,12 +287,27 @@ void registerHoleCommands(CommandRegistry& r) {
             if (off) c.print(std::to_string(off) + (off == 1 ? " hole falls" : " holes fall") + " off the part and cut nothing");
             finish(c, p.id, s, "hole");
           }});
-  add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries)", "Surfaces", Persona::Model,
-          {objs("Surfaces or open polysurfaces", [](const Object& o) {
-            return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface;
-          })},
+  InputSpec holed = objs("Surfaces or open polysurfaces", [](const Object& o) {
+    return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface;
+  });
+  holed.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
+  add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects", "Surfaces", Persona::Model,
+          {holed},
           [](CommandContext& c) {
-            for (auto id : c.objects(0)) finish(c, refObject(id), mdl::untrimHoles(c.doc().get(refObject(id))->shape), "untrim");
+            const bool keep = c.a().opt("KeepTrimObjects") == "Yes";
+            for (auto id : c.objects(0)) {
+              const TopoDS_Shape s = c.doc().get(refObject(id))->shape;
+              std::vector<TopoDS_Shape> loops;
+              if (keep)
+                for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next()) {
+                  const TopoDS_Face face = TopoDS::Face(f.Current());
+                  const TopoDS_Wire outer = BRepTools::OuterWire(face);
+                  for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
+                    if (!w.Current().IsSame(outer)) loops.push_back(w.Current());
+                }
+              finish(c, refObject(id), mdl::untrimHoles(s), "untrim");
+              for (auto& w : loops) c.addResult({w, {}});
+            }
           }});
 }
 
