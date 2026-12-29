@@ -131,7 +131,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Sweep2: preview, MaintainHeight and tangency or curvature to surface-edge rails (Match) work now, and it says how far section ends were moved; closed sweep, slash lines, preserve ends, points, seam and chain edges are missing [Medium] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
 - NetworkSrf: tangency or curvature to surface edges exists now (Match); tolerances, manual sorting and a preview are missing [Medium] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
 - Patch: a starting surface, samples along the curves, meshes and tangency to picked surface edges work now; Stiffness and separate U and V are missing [Medium] - core/src/surfaces.cpp
-- ExtrudeCrv: Direction and SetBasePoint work now; ToBoundary and SplitAtTangents are missing [Medium] - core/src/builtin_commands.cpp
+- ExtrudeCrv: Direction, SetBasePoint and ToBoundary work now; SplitAtTangents is missing [Low] - core/src/builtin_commands.cpp
 - ExtrudeCrvTapered and ExtrudeSrfTapered: the distance can be dragged with a preview, open curves and FlipAngle work; corner styles are missing [Medium] - core/src/builtin_commands.cpp
 - RailRevolve: Enter for the axis and a preview now; ScaleHeight is missing [Medium] - core/src/builtin_commands.cpp
 - Revolve: Enter at the end of the axis and StartAngle work now; Deformable is missing [Low] - core/src/builtin_commands.cpp
@@ -145,7 +145,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - The file's tolerance is used by Loft and Sweep1 now; Sweep2, NetworkSrf and Patch still have fixed figures [Medium] - core/src/surfaces.cpp
 - EdgeSrf: curves must meet within 0.1 % of the first one's size, and everything becomes degree 3 [Medium] - core/src/surfaces.cpp
 - Plane: AroundCurve and EdgeMidpoint work; Deformable is missing [Low] - core/src/primitive_commands.cpp
-- ExtrudeSrf: shown while dragging, Direction, Solid=No and SetBasePoint work; ToBoundary is missing [Low] - core/src/builtin_commands.cpp
 - ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput works and the result is shown while the point is picked [Low] - core/src/builtin_commands.cpp
 - DevLoft: a preview now; ruling density, added rulings and untwist are missing [Medium] - core/src/surfaces.cpp
 - Fin: a preview now; heights at several places, Tangent direction and SetBasePoint are missing [Medium] - core/src/surfaces.cpp
@@ -230,7 +229,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Rigid works in Taper, Stretch and Maelstrom now; RigidGroups has no option of its own [Low] - core/src/transform_commands.cpp
 - Scale1D by 0 on a solid or polysurface is refused; Rhino flattens it [Medium] - core/src/xform.cpp
 - OrientOnSrf: Scale=Prompt and Rotation=Prompt are missing; Rigid=No is likely slow, as in Splop [Medium] - core/src/transform_commands.cpp
-- OrientCrvToEdge: goes by the clicked end now; a curve already on the edge should keep its own angle [Medium] - core/src/transform_commands.cpp
 - ProjectToCPlane turns a solid, polysurface or block into its edges only [Medium] - core/src/transform_commands.cpp
 - ArrayCrv: starts at the clicked end now; with Basepoint the first copy is turned too (compare with Rhino) [Medium] - core/src/array_commands.cpp
 - ArrayHole: directions are fixed to the construction plane [Medium] - core/src/hole_commands.cpp
@@ -368,7 +366,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Selection filter: see Command behaviour [Medium] - app/src/select_tools.cpp
 - Hide, Show, Lock and Unlock: named sets are missing [Medium] - core/src/visibility_commands.cpp
 - BlockEdit (BlockBasePoint sets the base point): remove an object and By Parent colour, linetype and print settings are missing (By Parent material works) [Medium] - core/src/block_commands.cpp, core/src/blocks.cpp
-- Block manager: search, preview, nested tree, Duplicate, Export and changing a link are missing [Medium] - app/src/block_panel.cpp
+- Block manager: Duplicate and Export work now; search, preview, a nested tree and changing a link are missing [Low] - app/src/block_panel.cpp
 - Angle by two objects works (TwoObjects); live Radius and Diameter are missing (Curvature has MarkCurvature) [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
 - AreaCentroid and VolumeCentroid give a combined value now; the moments give a total and world-axis figures now; Units is missing [Low] - core/src/everyday_commands.cpp
 

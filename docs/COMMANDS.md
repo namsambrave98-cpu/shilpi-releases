@@ -239,6 +239,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DupEdge` |  | All | Copy edges as curves |
 | `DupFaceBorder` |  | All | Copy the borders of faces as curves |
 | `DupLayer` |  | All | Make a copy of a layer, with or without its objects |
+| `DuplicateBlock` |  | All | Make a second block with the same contents under a new name |
 | `DupMeshEdge` |  | All | Copy picked mesh edges as curves |
 | `DupMeshHoleBoundary` |  | All | Copy the border of mesh holes as curves: pick an edge of each |
 | `DynaMesh` |  | All | Make meshes again as even quads, joining overlapping parts into one (ZBrush DynaMesh) |
@@ -264,6 +265,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Explode` | X | All | Break polysurfaces into faces and polycurves into segments |
 | `ExplodeBlock` |  | All | Take blocks apart down to plain objects |
 | `ExportBitmaps` |  | All | Save the pictures kept in the document as files |
+| `ExportBlock` |  | All | Write what a block holds to a file of its own |
 | `ExportClippingDrawings` |  | All | Export the drawings of clipping planes to a file |
 | `ExportClippingSectionInfo` |  | All | Save what clipping planes cut as a table: object, layer, area and outline length |
 | `ExportIFC` | IFC | All | Write the model as an IFC4 file for other BIM software |

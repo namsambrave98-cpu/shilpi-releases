@@ -3240,6 +3240,49 @@ std::vector<TopoDS_Shape> draftCurves(const TopoDS_Shape& shape, const Vec3& pul
   return out;
 }
 
+TopoDS_Shape extrudeToBoundary(const TopoDS_Shape& profile, const Vec3& direction, const TopoDS_Shape& boundary, bool cap) {
+  Vec3 way = direction.normalized();
+  require(way.length() > 0.5, "the direction is missing");
+  const BBox from = geom::boundingBox(profile), to = geom::boundingBox(boundary);
+  if ((to.center() - from.center()).dot(way) < 0) way = way * -1.0;
+  BBox both = from;
+  both.add(to.min), both.add(to.max);
+  const double far = 2 * both.diagonal() + 1;
+  const bool surface = TopExp_Explorer(profile, TopAbs_FACE).More();
+  const TopoDS_Shape whole = surface ? extrudeSrf(profile, way * far) : geom::extrude({profile, {}}, way * far, cap).shape;
+  BRepAlgoAPI_Splitter split;
+  TopTools_ListOfShape arguments, tools;
+  arguments.Append(whole), tools.Append(boundary);
+  split.SetArguments(arguments), split.SetTools(tools);
+  split.Build();
+  require(split.IsDone(), "the extrusion could not be cut by that surface");
+  const bool solid = TopExp_Explorer(whole, TopAbs_SOLID).More();
+  // What still stands on the profile is kept.
+  std::vector<TopoDS_Shape> kept;
+  for (TopExp_Explorer x(split.Shape(), solid ? TopAbs_SOLID : TopAbs_FACE); x.More(); x.Next()) {
+    BRepExtrema_DistShapeShape d(x.Current(), profile);
+    if (d.IsDone() && d.Value() < 1e-6) kept.push_back(x.Current());
+  }
+  require(!kept.empty(), "nothing of the extrusion is left");
+  for (auto& k : kept) {
+    const BBox b = geom::boundingBox(k);
+    const double reach = std::max((b.max - from.center()).dot(way), (b.min - from.center()).dot(way));
+    require(reach < 0.75 * far, "the extrusion does not meet that surface all the way round");
+  }
+  if (kept.size() == 1) return kept[0];
+  if (solid) {
+    BRep_Builder add;
+    TopoDS_Compound all;
+    add.MakeCompound(all);
+    for (auto& k : kept) add.Add(all, k);
+    return all;
+  }
+  BRepBuilderAPI_Sewing sew(1e-6);
+  for (auto& k : kept) sew.Add(k);
+  sew.Perform();
+  return sew.SewedShape();
+}
+
 TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const TopoDS_Shape& b, const Vec3& nearEdgeB,
                         TopoDS_Shape& bOut) {
   Bnd_Box box;

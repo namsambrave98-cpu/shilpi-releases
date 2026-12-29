@@ -7,6 +7,7 @@
 #include <akriti/io.hpp>
 #include <akriti/layers.hpp>
 #include <akriti/materials.hpp>
+#include <akriti/units.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -394,6 +395,58 @@ void registerBlockCommands(CommandRegistry& r) {
       const std::string to = c.a().text("to");
       blocks::edit(c.doc(), b->id, [&](BlockDef& x) { x.name = to; });
       c.resultMessage = b->name + " is now " + to;
+    };
+    add(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "DuplicateBlock", d.group = "Blocks", d.help = "Make a second block with the same contents under a new name";
+    d.inputs = {text("Block to copy"), text("Name of the copy")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      needBlocks(a.doc);
+      if (!a.has("name")) return blockChoice(a.doc, "Block to copy", "name");
+      if (!a.has("to")) return keyed(text("Name of the copy", blocks::freeName(a.doc, a.text("name") + " 01")), "to");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto b = blockNamed(c.doc(), c.a().text("name"));
+      const std::string to = c.a().text("to");
+      if (blocks::find(c.doc(), to)) throw GeometryError("there is a block called " + to + " already");
+      std::vector<Object> parts;
+      for (auto& m : b->objects) parts.push_back(*m);
+      blocks::define(c.doc(), to, parts, Plane::worldXY(), b->description, b->url);
+      c.resultMessage = to + " is a copy of " + b->name;
+    };
+    add(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "ExportBlock", d.group = "Blocks", d.help = "Write what a block holds to a file of its own";
+    d.inputs = {text("Block to export"), text("File to write")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      needBlocks(a.doc);
+      if (!a.has("name")) return blockChoice(a.doc, "Block to export", "name");
+      if (!a.has("file")) return keyed(text("File to write (.3dm, .step ...)"), "file");
+      return std::nullopt;
+    };
+    d.modifiesDocument = false;
+    d.run = [](CommandContext& c) {
+      auto b = blockNamed(c.doc(), c.a().text("name"));
+      const std::string file = c.a().text("file");
+      // A model of its own with the block's parts in it, their layers, materials and inner blocks too.
+      Document other;
+      units::change(other, c.doc().state().units, false);
+      std::map<int, int> done;
+      const int brought = blocks::bring(other, c.doc().state(), b->id, done);
+      const auto parts = blocks::find(other, brought)->objects;
+      blocks::remove(other, brought);
+      for (auto& part : parts) {
+        Object o = *part;
+        o.id = kNoObject;
+        other.add(o);
+      }
+      io::exportFile(other, file);
+      c.resultMessage = "Wrote " + b->name + " to " + file;
     };
     add(r, d);
   }
