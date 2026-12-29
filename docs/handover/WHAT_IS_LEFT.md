@@ -98,18 +98,18 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Joined curves: HBar and FixedLengthCrvEdit still do not work piece by piece (not run) [Medium] - core/src/shaping_commands.cpp
 - Offset: InCPlane, SubCrv and surface edges as input are missing [Medium] - core/src/primitive_commands.cpp
 - OffsetMultiple: several curves and a preview now; no side click or corner choice [Low] - core/src/cleanup_commands.cpp
-- OffsetCrvOnSrf: ThroughPoint, Number and a preview are missing [Medium] - core/src/modelling_commands.cpp
+- OffsetCrvOnSrf: Flip and Number work; ThroughPoint is missing [Medium] - core/src/modelling_commands.cpp
 - Chamfer and Connect: ExtendOtherCurvesBy and a preview are missing [Medium] - core/src/curve_commands.cpp
 - Join: one-by-one picking with Undo, JoinDisjointMeshes=No and joining a surface edge with a curve are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - FitCrv: OutputLayer works and a tolerance of 0 is the file's; AngleTolerance is missing [Low] - core/src/modelling_commands.cpp
 - SimplifyCrv: joins neighbouring straight or round pieces now; it does not break a NURBS made of lines and arcs (common in imported DXF) [Medium] - core/src/cleanup_commands.cpp
-- Match: takes the ends you click now; Merge, preview and square to a surface edge are missing [Medium] - core/src/nurbs_edit_commands.cpp
+- Match: takes the ends you click, Join and Merge now; preview and square to a surface edge are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - CloseCrv: a Tolerance leaves wider gaps open; a choice of line or moved end for each gap is missing [Low] - core/src/modelling_commands.cpp
 - CurveBoolean: Output=Surfaces works; SimplifyCurves is missing [Medium] - core/src/modelling_commands.cpp
 - InsertKnot: Midpoints does what Rhino calls Automatic and Several takes many knots; a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge: by a typed factor on curves only; no dragging, continuity for each end or surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - HBar: one shot, curves only, no preview [Medium] - core/src/shaping_commands.cpp
-- Convert: OutputLayer and DeleteInput work; AngleTolerance, MinLength, MaxLength and SimplifyInput are missing [Medium] - core/src/curve_commands.cpp
+- Convert: OutputLayer, DeleteInput and MaxLength work; AngleTolerance, MinLength and SimplifyInput are missing [Medium] - core/src/curve_commands.cpp
 - SubCrv and ExtractSubCrv: SubCrv has Copy and a typed length; MarkEnds, FromMidpoint and picking segments are missing; `subcrv` cannot be typed inside other commands [Medium] - core/src/everyday_commands.cpp
 - Dir: a text report; no arrows, U and V reverse, SwapUV or click to flip [Medium] - core/src/modelling_commands.cpp
 - DupEdge: OutputLayer works, mesh and SubD edges too; picking loops is missing [Medium] - core/src/builtin_commands.cpp
@@ -286,7 +286,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SplitFace: isocurves, a cut drawn on the face (Draw) and curves lying on a side wall work now; Pull is missing [Low] - core/src/builtin_commands.cpp
 - WireCut: Depth (closed curves), Line and keeping a picked piece work now; a second direction and AlongCurve are missing [Medium] - core/src/solid_edit_commands.cpp
 - RoundHole: several places, Diameter, DrillPointAngle, Direction=CPlane and a preview work; a direction by two points is missing [Low] - core/src/hole_commands.cpp
-- MakeHole: BothSides, DeleteInput, Direction=CPlane and a preview now; a direction by two points and a dragged depth are missing [Medium] - core/src/hole_commands.cpp
+- MakeHole: BothSides, DeleteInput, Direction=CPlane or two Points and a preview now; a dragged depth is missing [Medium] - core/src/hole_commands.cpp
 - Hole tools other than RoundHole and MakeHole: one hole a run; none has Undo inside it [Medium] - core/src/hole_commands.cpp
 - ArrayHole: holes that fall off the part are counted and the grid can be turned (Angle); slanted grids and picking are missing [Low] - core/src/hole_commands.cpp
 - Sphere: 4Point and FitPoints work now; Tangent and AroundCurve are missing [Medium] - core/src/primitive_commands.cpp
@@ -319,7 +319,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - ToSubD: creases by fold angle or by weld now; control points or passing through cannot be chosen, and solids are always remeshed [Medium] - core/src/subd_commands.cpp
 - Bridge: rows of open edges work now, with Seam, Join=No, Straightness, and the result shown before Enter; flip is missing [Low] - core/src/subd_commands.cpp
 - Inset: flat faces of solids and surfaces work now; a distance by two points is missing [Low] - core/src/subd_commands.cpp
-- ExtrudeSubD and ExtrudeMesh: ExtrudeMesh goes along X, Y or Z now; a direction by two points, square to an open face, EdgeLoop and SetBasePoint are missing; ExtrudeMesh takes faces only [Medium] - core/src/subd_commands.cpp, core/src/mesh_edit_commands.cpp
+- ExtrudeSubD and ExtrudeMesh: ExtrudeMesh goes along X, Y, Z or two points now; square to an open face, EdgeLoop and SetBasePoint are missing; ExtrudeMesh takes faces only [Medium] - core/src/subd_commands.cpp, core/src/mesh_edit_commands.cpp
 - InsertEdge: a Distance now, and it says when the row stops short; Range, several edges, choosing the side and picking the place are missing [Medium] - core/src/subd_commands.cpp
 - Slide: a Distance now; vertices, Smoothness, Along and dragging are missing [Medium] - core/src/subd_commands.cpp
 - Crease and RemoveCrease: mesh edges now; single points are missing [Low] - core/src/subd_commands.cpp

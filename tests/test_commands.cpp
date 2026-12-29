@@ -3,6 +3,7 @@
 #include <akriti/nurbs.hpp>
 
 #include <doctest.h>
+#include <TopExp_Explorer.hxx>
 
 using namespace ak;
 
@@ -209,4 +210,45 @@ TEST_CASE("Drape takes a spacing, and can drape over the selected objects alone"
   const auto made = CommandSession::runLine(d, "Drape 2,2 8,8 Spacing=2 Objects=Selected 40");
   REQUIRE(made.size() == 1);
   CHECK(geom::boundingBox(d.get(made[0])->shape).max.z == doctest::Approx(5).epsilon(1e-3));
+}
+
+TEST_CASE("Convert keeps new pieces under MaxLength, and OffsetCrvOnSrf makes several") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId curve = run("Curve 0,0 10,10 20,0 30,10 enter").at(0);
+  run("Convert #" + std::to_string(curve) + " enter Lines MaxLength=2 0.1");
+  int pieces = 0;
+  for (TopExp_Explorer e(d.get(curve)->shape, TopAbs_EDGE); e.More(); e.Next(), ++pieces) CHECK(geom::length(e.Current()) <= 2.0001);
+  CHECK(pieces > 15);
+  const ObjectId plate = run("Plane 0,100 50,150").at(0);
+  const ObjectId line = run("Line 0,110 50,110").at(0);
+  const auto made = run("OffsetCrvOnSrf #" + std::to_string(line) + " #" + std::to_string(plate) + " Number=3 5");
+  CHECK(made.size() == 3);
+}
+
+TEST_CASE("Match can merge the two curves into one") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId a = run("Curve 0,0 5,5 10,0 enter").at(0);
+  const ObjectId b = run("Curve 12,0 17,-5 22,0 enter").at(0);
+  run("Match #" + std::to_string(a) + " #" + std::to_string(b) + " Merge=Yes Curvature");
+  CHECK(!d.get(b));
+  int edges = 0;
+  for (TopExp_Explorer e(d.get(a)->shape, TopAbs_EDGE); e.More(); e.Next()) ++edges;
+  CHECK(edges == 1);
+}
+
+TEST_CASE("ExtrudeMesh goes along two points") {
+  Document d;
+  const ObjectId m = CommandSession::runLine(d, "MeshPlane 0,0 10,10 XCount=1 YCount=1").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "ExtrudeMesh #" + std::to_string(m) + ".f1 enter Direction=Points 0,0,0 10,0,10 5");
+  const BBox b = geom::boundingBox(d.get(m)->shape);
+  CHECK(b.max.z == doctest::Approx(5 / std::sqrt(2.0)).epsilon(1e-3));
 }

@@ -1,5 +1,6 @@
 // Commands that edit curves and surfaces as NURBS: knots, control points, weights, degree, seams,
 // matching, blending, merging and joining. The geometry is in nurbs_*.cpp.
+#include <Geom_BSplineCurve.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Trsf.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
@@ -11,6 +12,7 @@
 #include <akriti/nurbs.hpp>
 #include <akriti/subd.hpp>
 
+#include "nurbs_core.hpp"
 #include "command_helpers.hpp"
 
 #include <BRepTools_History.hxx>
@@ -783,15 +785,15 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             c.print("The curves meet with " + describe(c.doc(), nurbs::curveContinuity(a, p, b, q)));
           },
           false});
-  add(r, with({OptionSpec::toggle("PreserveOtherEnd", true), OptionSpec::toggle("Average", false), OptionSpec::toggle("Join", false)}, {"Match", {}, "Change the end of a curve so it carries on from another curve or edge", "Curves", Persona::All,
+  add(r, with({OptionSpec::toggle("PreserveOtherEnd", true), OptionSpec::toggle("Average", false), OptionSpec::toggle("Join", false), OptionSpec::toggle("Merge", false)}, {"Match", {}, "Change the end of a curve so it carries on from another curve or edge (Join, or Merge into one curve)", "Curves", Persona::All,
           {objs("Curve to change, open (near the end)", isCurve, 1, false), edgeOrCurve("Curve or edge to match (near the end)"),
            choice("Continuity", {"Position", "Tangency", "Curvature"}, "Curvature")},
           [](CommandContext& c) {
             const ObjectId ia = c.object(0), ib = c.object(1);
             if (ia == ib) throw GeometryError("pick two different curves");
             const TopoDS_Shape a = c.shapes(0)[0], b = c.shapes(1)[0];
-            const bool average = c.a().on("Average"), join = c.a().on("Join");
-            if (isEdgeRef(ib) && (average || join)) throw GeometryError("Average and Join need two curves, not a surface edge");
+            const bool average = c.a().on("Average"), merge = c.a().on("Merge"), join = c.a().on("Join") || merge;
+            if (isEdgeRef(ib) && (average || join)) throw GeometryError("Average, Join and Merge need two curves, not a surface edge");
             Vec3 p, q;
             clickedEnds(c, a, b, p, q);
             TopoDS_Shape b2 = b;
@@ -799,7 +801,15 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             if (average) nearestEnds(a2, b2, p, q);
             else p = q;
             c.resultMessage = "Matched. " + describe(c.doc(), nurbs::curveContinuity(a2, p, b2, q));
-            put(c, ia, join ? geom::joinCurves({a2, b2}, 1e-4).shape : a2, "match");
+            TopoDS_Shape made = join ? geom::joinCurves({a2, b2}, 1e-4).shape : a2;
+            if (merge) {   // one curve without a joint; where the two only touch, a corner stays
+              Handle(Geom_BSplineCurve) one = nurbs::wholeCurve(made);
+              for (int i = one->LastUKnotIndex() - 1; i > one->FirstUKnotIndex(); --i)
+                for (int m = one->Multiplicity(i) - 1; m >= 1; --m)
+                  if (!one->RemoveKnot(i, m, c.doc().state().absoluteTolerance)) break;
+              made = nurbs::curveShape(one);
+            }
+            put(c, ia, made, "match");
             if (join) c.doc().remove(ib);
             else if (average) put(c, ib, b2, "match");
           }}));

@@ -311,7 +311,7 @@ void registerParts(CommandRegistry& r) {
     };
     add(r, std::move(d));
   }
-  add(r, flow({"ExtrudeMesh", {}, "Pull picked mesh faces out, with walls along their border", "Mesh", Persona::All,
+  CommandDef pull = flow({"ExtrudeMesh", {}, "Pull picked mesh faces out, with walls along their border", "Mesh", Persona::All,
                {keyed(parts("Mesh faces to extrude", Part::Face), "faces"),
                 [] {
                   auto s = keyed(num("Distance, along the faces' average direction", "10"), "by");
@@ -326,14 +326,30 @@ void registerParts(CommandRegistry& r) {
                    if (way == "X") n = a.cplane.xAxis;
                    else if (way == "Y") n = a.cplane.yAxis;
                    else if (way == "Z") n = a.cplane.normal();
+                   else if (way == "Points") n = a.point("to") - a.point("from");
                    else
                      for (int f : k) n += mesh::faceNormal(*m, f) * mesh::faceArea(*m, f);
                    if (n.length() < 1e-12) throw GeometryError("the picked faces have no common direction");
                    replaceMesh(c, id, mesh::extruded(*m, k, n.normalized() * a.number("by"), a.on("KeepBase")));
                  }
                }},
-              {Opt::list("Direction", {"Average", "X", "Y", "Z"}, "Average").as("Direction (X, Y, Z of the construction plane)"),
-               Opt::toggle("KeepBase", false)}));
+              {Opt::list("Direction", {"Average", "X", "Y", "Z", "Points"}, "Average").as("Direction (X, Y, Z of the construction plane, or two points)"),
+               Opt::toggle("KeepBase", false)});
+  // Direction=Points asks for its two points before the distance.
+  pull.next = [next = pull.next](const Answers& a) -> std::optional<InputSpec> {
+    auto in = next(a);
+    if (in && in->key == "by" && a.opt("Direction") == "Points") {
+      auto point = [&](const char* prompt, const char* key) {
+        InputSpec s = pt(prompt);
+        s.key = key, s.options = in->options;
+        return s;
+      };
+      if (!a.has("from")) return point("Start of the direction", "from");
+      if (!a.has("to")) return point("End of the direction", "to");
+    }
+    return in;
+  };
+  add(r, std::move(pull));
   change(r, "TriangulateMesh", {}, "Divide every quad of meshes into two triangles", {}, {}, [](const Mesh& m, const Answers&, std::string&) { return mesh::triangulated(m); });
   change(r, "TriangulateNonPlanarQuads", {}, "Divide mesh quads that are not flat into two triangles", {keyed(num("How far out of flat is allowed", "0.01"), "tol")}, {},
          [](const Mesh& m, const Answers& a, std::string& note) {
