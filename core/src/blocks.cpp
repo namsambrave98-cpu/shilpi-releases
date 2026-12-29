@@ -459,8 +459,10 @@ void endEdit(Document& doc, bool keep) {
   Transaction tx(doc, keep ? "Edit block" : "Leave block");
   std::vector<Object> now;
   std::set<ObjectId> mine(e.members.begin(), e.members.end());
+  const std::set<ObjectId> out(e.left.begin(), e.left.end());
   for (auto id : doc.objectIds())
-    if (auto o = doc.get(id); mine.count(id) || (id >= e.first && o->space == e.use->space && !o->detail && !o->clip)) {
+    if (auto o = doc.get(id); (!out.count(id) || (!keep && mine.count(id))) &&   // what was taken out stays in the model
+                              (mine.count(id) || (id >= e.first && o->space == e.use->space && !o->detail && !o->clip))) {
       now.push_back(*o);
       doc.remove(id);
     }

@@ -604,6 +604,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RemoveCrease` |  | Model | Make sharp edges of a SubD or a mesh smooth again |
 | `RemoveDecal` |  | All | Take decals off objects (0 = all of them) |
 | `RemoveFaceMaterials` |  | All | Take away the materials given to single faces |
+| `RemoveFromBlock` |  | All | While editing a block in place, take objects out of it; they stay in the model |
 | `RemoveFromGroup` |  | All | Take objects out of their outermost group, leaving the rest of it (Copy leaves them in and takes copies out) |
 | `RemoveGuide` |  | All | Take away guide lines |
 | `RemoveKnot` |  | All | Remove the knot of a curve or surface nearest a point |

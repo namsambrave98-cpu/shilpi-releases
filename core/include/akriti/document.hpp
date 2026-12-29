@@ -372,6 +372,7 @@ struct BlockEditing {
   ObjectPtr use;
   std::vector<ObjectId> members;
   ObjectId first = 0;                 // objects made from here on belong to the block too
+  std::vector<ObjectId> left;         // taken out of the block while editing (RemoveFromBlock)
 };
 
 class Document {

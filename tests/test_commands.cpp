@@ -635,3 +635,23 @@ TEST_CASE("Layer states can be taken from another file") {
   CHECK(e.state().layerStates[0].name == "plans");
   std::filesystem::remove(file);
 }
+
+TEST_CASE("RemoveFromBlock takes an object out of the block being edited") {
+  for (const std::string keep : {"Save", "Cancel"}) {
+    Document d;
+    CommandSession::runLine(d, "Line 0,0 10,0");
+    CommandSession::runLine(d, "Line 0,5 10,5");
+    d.clearSelection();
+    const auto use = CommandSession::runLine(d, "Block #1 #2 enter 0,0,0 pair").at(0);
+    d.clearSelection();
+    CommandSession::runLine(d, "BlockEdit #" + std::to_string(use));
+    REQUIRE(d.state().blockEdit);
+    const auto one = d.state().blockEdit->members.at(1);
+    CommandSession::runLine(d, "RemoveFromBlock #" + std::to_string(one) + " enter");
+    d.clearSelection();
+    CommandSession::runLine(d, "BlockEditEnd " + keep);
+    CAPTURE(keep);
+    CHECK(blocks::find(d, "pair")->objects.size() == (keep == "Save" ? 1 : 2));
+    CHECK(d.state().objects.size() == (keep == "Save" ? 2 : 1));
+  }
+}

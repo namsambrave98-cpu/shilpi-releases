@@ -185,6 +185,10 @@ void App::blockWindows() {
       bool save = ImGui::Button("Save");
       ImGui::SameLine();
       bool drop = ImGui::Button("Cancel");
+      ImGui::SameLine();
+      ImGui::BeginDisabled(doc_.selection().empty());
+      if (ImGui::Button("Take selected out")) runCommandLine("RemoveFromBlock"), focusInput_ = true;
+      ImGui::EndDisabled();
       if (save || drop) runCommandLine(save ? "BlockEditEnd Save" : "BlockEditEnd Cancel");
     }
     ImGui::End();

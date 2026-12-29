@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- While editing a block in place, RemoveFromBlock takes objects out of it and leaves them in the model.
 - LayerState can take the layer states of another file (Import).
 - ExtractIsocurve can take several places in one run (Several).
 - Split can cut curves where they only seem to cross (ApparentIntersections).

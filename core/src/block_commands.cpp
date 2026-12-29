@@ -266,6 +266,19 @@ void registerBlockCommands(CommandRegistry& r) {
     blocks::beginEdit(c.doc(), c.object(0));
     c.resultMessage = "Editing " + name + ". What you draw now joins it. BlockEditEnd Save keeps the changes, BlockEditEnd Cancel drops them.";
   });
+  put(r, "RemoveFromBlock", {}, "While editing a block in place, take objects out of it; they stay in the model", {objs("Objects to take out of the block")}, [](CommandContext& c) {
+    const auto edit = c.doc().state().blockEdit;
+    if (!edit) throw GeometryError("edit the block first (BlockEdit)");
+    BlockEditing e = *edit;
+    int n = 0;
+    for (auto id : c.objects(0)) {
+      const bool part = std::find(e.members.begin(), e.members.end(), refObject(id)) != e.members.end() || refObject(id) >= e.first;
+      if (part && std::find(e.left.begin(), e.left.end(), refObject(id)) == e.left.end()) e.left.push_back(refObject(id)), ++n;
+    }
+    if (!n) throw GeometryError("those objects are not part of the block being edited");
+    c.doc().editState("Remove from block", [&](Document::State& s) { s.blockEdit = e; });
+    c.resultMessage = many(std::size_t(n), "object") + " taken out of the block";
+  });
   put(r, "BlockEditEnd", {"Refclose"}, "Finish editing a block in place", {choice("Keep the changes", {"Save", "Cancel"}, "Save")}, [](CommandContext& c) {
     const bool keep = c.text(0) != "Cancel";
     const auto e = c.doc().state().blockEdit;
