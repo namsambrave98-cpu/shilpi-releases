@@ -41,13 +41,34 @@ InputSpec anyStateObjs(const std::string& prompt, std::function<bool(const Objec
 
 }  // namespace
 
+// A set hidden or locked under a name is remembered on its objects, so it is saved with the file.
+void markSet(Object& o, const char* key, const std::string& name) {
+  if (name.empty()) o.userText.erase(key);
+  else o.userText[key] = name;
+}
+
+InputSpec setNamed(const std::string& prompt) {
+  InputSpec s = objs(prompt);
+  s.options = {OptionSpec::text("Name", "", false)};
+  return s;
+}
+
 void registerVisibilityCommands(CommandRegistry& r) {
-  add(r, {"Hide", {}, "Hide objects (Show brings them back)", "Visibility", Persona::All, {objs("Objects to hide")},
+  add(r, {"Hide", {}, "Hide objects (Show brings them back; Name= keeps them as a set for ShowNamed)", "Visibility", Persona::All, {setNamed("Objects to hide")},
           [](CommandContext& c) {
             std::set<ObjectId> ids;
             for (auto id : c.objects(0)) ids.insert(refObject(id));
-            int n = change(c, [&](const Object& o) { return ids.count(o.id) > 0; }, [](Object& o) { o.hidden = 1; });
-            c.resultMessage = "Hid " + count(n, "object") + ". Show brings them back.";
+            const std::string name = c.a().opt("Name");
+            int n = change(c, [&](const Object& o) { return ids.count(o.id) > 0; }, [&](Object& o) { o.hidden = 1, markSet(o, "HiddenSet", name); });
+            c.resultMessage = "Hid " + count(n, "object") + (name.empty() ? ". Show brings them back." : " as " + name + ". ShowNamed brings them back.");
+          }});
+  add(r, {"ShowNamed", {}, "Show the objects that were hidden under a name", "Visibility", Persona::All, {InputSpec{InputKind::Text, "Name of the hidden set"}},
+          [](CommandContext& c) {
+            const std::string name = c.text(0);
+            int n = change(c, [&](const Object& o) { return o.hidden != 0 && o.userText.count("HiddenSet") && o.userText.at("HiddenSet") == name; },
+                           [](Object& o) { o.hidden = 0; });
+            if (!n) throw GeometryError("nothing hidden has the name " + name);
+            c.resultMessage = "Showed " + count(n, "object");
           }});
   add(r, {"Show", {}, "Show every hidden object", "Visibility", Persona::All, {},
           [](CommandContext& c) {
@@ -84,13 +105,22 @@ void registerVisibilityCommands(CommandRegistry& r) {
             }
             c.resultMessage = "Showed " + count(shown, "object") + ", hid " + count(hid, "object");
           }});
-  add(r, {"Lock", {}, "Lock objects: you still see and snap to them, but cannot pick them", "Visibility",
-          Persona::All, {objs("Objects to lock")},
+  add(r, {"Lock", {}, "Lock objects: you still see and snap to them, but cannot pick them (Name= keeps them as a set for UnlockNamed)", "Visibility",
+          Persona::All, {setNamed("Objects to lock")},
           [](CommandContext& c) {
             std::set<ObjectId> ids;
             for (auto id : c.objects(0)) ids.insert(refObject(id));
-            int n = change(c, [&](const Object& o) { return ids.count(o.id) > 0; }, [](Object& o) { o.locked = 1; });
-            c.resultMessage = "Locked " + count(n, "object") + ". Unlock frees them.";
+            const std::string name = c.a().opt("Name");
+            int n = change(c, [&](const Object& o) { return ids.count(o.id) > 0; }, [&](Object& o) { o.locked = 1, markSet(o, "LockedSet", name); });
+            c.resultMessage = "Locked " + count(n, "object") + (name.empty() ? ". Unlock frees them." : " as " + name + ". UnlockNamed frees them.");
+          }});
+  add(r, {"UnlockNamed", {}, "Unlock the objects that were locked under a name", "Visibility", Persona::All, {InputSpec{InputKind::Text, "Name of the locked set"}},
+          [](CommandContext& c) {
+            const std::string name = c.text(0);
+            int n = change(c, [&](const Object& o) { return o.locked != 0 && o.userText.count("LockedSet") && o.userText.at("LockedSet") == name; },
+                           [](Object& o) { o.locked = 0; });
+            if (!n) throw GeometryError("nothing locked has the name " + name);
+            c.resultMessage = "Unlocked " + count(n, "object");
           }});
   add(r, {"Unlock", {}, "Unlock every locked object", "Visibility", Persona::All, {},
           [](CommandContext& c) {

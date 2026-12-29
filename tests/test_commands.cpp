@@ -817,3 +817,20 @@ TEST_CASE("OffsetCrvOnSrf through a point") {
   const auto other = CommandSession::runLine(d, "OffsetCrvOnSrf #" + std::to_string(line) + " #" + std::to_string(srf) + " ThroughPoint 40,35,0");
   CHECK(geom::boundingBox(d.get(other.at(0))->shape).min.y == doctest::Approx(35).epsilon(0.001));
 }
+
+TEST_CASE("Hide and lock under a name") {
+  Document d;
+  const auto a = CommandSession::runLine(d, "Line 0,0 10,0").at(0);
+  d.clearSelection();
+  const auto b = CommandSession::runLine(d, "Line 0,5 10,5").at(0);
+  d.clearSelection();
+  CommandSession::runLine(d, "Hide Name=walls #" + std::to_string(a) + " enter");
+  CommandSession::runLine(d, "Hide #" + std::to_string(b) + " enter");
+  CommandSession::runLine(d, "ShowNamed walls");
+  CHECK(d.get(a)->hidden == 0);
+  CHECK(d.get(b)->hidden != 0);
+  CommandSession::runLine(d, "Lock Name=grid #" + std::to_string(a) + " enter");
+  CHECK(d.get(a)->locked != 0);
+  CommandSession::runLine(d, "UnlockNamed grid");
+  CHECK(d.get(a)->locked == 0);
+}

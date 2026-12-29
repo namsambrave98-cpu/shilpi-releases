@@ -363,7 +363,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Heightfield` |  | All | A surface from an image's brightness (white is high) |
 | `Helix` |  | All | Helix by axis and radius (click where it starts): Vertical, AroundCurve, Diameter, Turns or Pitch, Twist |
 | `Help` |  | All | Explain a command: Help <name> |
-| `Hide` |  | All | Hide objects (Show brings them back) |
+| `Hide` |  | All | Hide objects (Show brings them back; Name= keeps them as a set for ShowNamed) |
 | `HideInDetail` |  | All | Hide objects in the active detail only |
 | `HideInOtherDetails` |  | All | Hide objects in every other detail of the page, so that they show in the active one only |
 | `HideLayersInDetail` |  | All | Turn off the layers of the picked objects in the active detail only |
@@ -419,7 +419,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `LineThroughPt` |  | All | Best-fit line through point objects |
 | `Linetype` |  | All | Make or change a linetype: dash, gap, dash, gap ... in mm (0 is a dot) |
 | `List` |  | All | Everything about the geometry: degrees, control points, knots, weights, trims |
-| `Lock` |  | All | Lock objects: you still see and snap to them, but cannot pick them |
+| `Lock` |  | All | Lock objects: you still see and snap to them, but cannot pick them (Name= keeps them as a set for UnlockNamed) |
 | `LockSwap` |  | All | Lock what is free and free what is locked |
 | `LockViewport` |  | All | Stop the active view from being turned, moved or zoomed |
 | `Loft` |  | Model | Surface over curves in the order picked: Style Normal, Loose, Tight, Straight or Uniform; Closed comes back to the first curve, CapEnds fills flat ends |
@@ -818,6 +818,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ShowEndsOff` |  | All | Hide curve ends |
 | `ShowInDetail` |  | All | Show again everything hidden in the active detail |
 | `ShowLayersInDetail` |  | All | Turn layers on again in the active detail |
+| `ShowNamed` |  | All | Show the objects that were hidden under a name |
 | `ShowSelected` |  | All | Show some of the hidden objects |
 | `ShowSelectedInDetail` |  | All | Show some of the objects hidden in the active detail |
 | `ShrinkTrimmedSrf` |  | All | Shrink a trimmed surface's underlying surface to its trims |
@@ -924,6 +925,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Units` | ChangeUnits | All | Change the file's unit (mm, cm, m, in, ft), keeping sizes or keeping numbers |
 | `UnjoinEdge` |  | All | Let the surfaces on both sides of joined edges go |
 | `Unlock` |  | All | Unlock every locked object |
+| `UnlockNamed` |  | All | Unlock the objects that were locked under a name |
 | `UnlockSelected` |  | All | Unlock some of the locked objects |
 | `UnpackTextures` |  | All | Every face shows the whole picture again |
 | `UnrollSrf` | Unroll, UnrollSrfUV | All | Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them; faces stay joined unless Explode=Yes; Labels=Yes puts the same number on each edge and on its flat copy |
