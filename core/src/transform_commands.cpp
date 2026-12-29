@@ -855,15 +855,25 @@ void registerTransformCommands(CommandRegistry& r) {
       Vec3 start = rev ? s1 : s0, dir = rev ? -t1 : t0;
       auto pl = drafting::planeOf(a.doc.get(refObject(a.object("obj")))->shape, a.cplane);
       Vec3 side = sideways(dir, pl ? pl->normal() : a.cplane.normal());
+      const double step = std::max(1e-3, xf::boxOf(a.doc, refObject(ref)).diagonal() * 1e-4);
+      // Along the edge, and in the surface square to it, away from the surface.
+      auto frameAt = [&](const Vec3& p) {
+        const Vec3 t = tangentAt(edgeShape, p);
+        Vec3 off = srf::frameAt(face, p).normal.cross(t).normalized();
+        if (geom::distance(face, geom::point(p + off * step).shape) < step * 0.5) off = -off;
+        return std::pair{t, off};
+      };
+      // A curve that already stands on the edge keeps the angle it has to it.
+      const bool there = geom::distance(edgeShape, geom::point(start).shape) <= std::max(1e-6, a.doc.state().absoluteTolerance);
       std::vector<Placement> out;
       for (auto& p : a.points("to")) {
-        Vec3 t = tangentAt(edgeShape, p);
-        auto f = srf::frameAt(face, p);
-        Vec3 off = f.normal.cross(t).normalized();  // in the surface, square to the edge
-        double step = std::max(1e-3, xf::boxOf(a.doc, refObject(ref)).diagonal() * 1e-4);
-        if (geom::distance(face, geom::point(p + off * step).shape) < step * 0.5) off = -off;  // point away from the surface
+        auto [t, off] = frameAt(p);
         if (a.on("FlipSurface")) off = -off;
-        out.push_back({Map::frames(start, dir, side, dir.cross(side), p, off, t, off.cross(t))});
+        if (there) {
+          const auto [t0e, off0] = frameAt(start);
+          out.push_back({Map::frames(start, off0, t0e, off0.cross(t0e), p, off, t, off.cross(t))});
+        } else
+          out.push_back({Map::frames(start, dir, side, dir.cross(side), p, off, t, off.cross(t))});
       }
       return out;
     };

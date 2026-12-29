@@ -528,3 +528,22 @@ TEST_CASE("ExtrudeCrv and ExtrudeSrf up to a surface") {
   const auto block = CommandSession::runLine(d, "ExtrudeSrf #" + std::to_string(disc) + " enter ToBoundary #" + std::to_string(roof)).at(0);
   CHECK(geom::volume(d.get(block)->shape) == doctest::Approx(3.14159265358979 * 25 * 25).epsilon(1e-4));
 }
+
+TEST_CASE("OrientCrvToEdge: a curve already on the edge keeps its angle") {
+  Document d;
+  const auto plane = CommandSession::runLine(d, "Plane 0,0 20,10").at(0);
+  // Leaves the near edge at 45 degrees to it.
+  const auto line = CommandSession::runLine(d, "Line 5,0 8,-3").at(0);
+  d.clearSelection();
+  int near = 0, n = 0;
+  for (TopExp_Explorer e(d.get(plane)->shape, TopAbs_EDGE); e.More(); e.Next()) {
+    ++n;
+    if (std::abs(geom::boundingBox(e.Current()).max.y) < 1e-6) near = n;
+  }
+  REQUIRE(near > 0);
+  const auto made = CommandSession::runLine(d, "OrientCrvToEdge #" + std::to_string(line) + " #" + std::to_string(plane) + ".e" + std::to_string(near) + " 15,0 enter");
+  REQUIRE(!made.empty());
+  const BBox b = geom::boundingBox(d.get(made.back())->shape);
+  CHECK(b.size().x == doctest::Approx(3).epsilon(1e-4));
+  CHECK(b.size().y == doctest::Approx(3).epsilon(1e-4));
+}
