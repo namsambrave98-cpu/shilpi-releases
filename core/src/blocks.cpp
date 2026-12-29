@@ -332,7 +332,7 @@ void remove(Document& doc, int id) {
   if (!changed.empty()) rebuild(doc, changed);
 }
 
-LayerId bringLayer(Document& doc, const Document::State& from, LayerId id) {
+LayerId bringLayer(Document& doc, const Document::State& from, LayerId id, const std::string& under) {
   std::vector<const Layer*> chain;   // the layer and its parents, the top one first
   int guard = 0;
   for (LayerId l = id; l != kNoLayer && guard++ < 64;) {
@@ -342,8 +342,9 @@ LayerId bringLayer(Document& doc, const Document::State& from, LayerId id) {
     l = it->parent;
   }
   if (chain.empty()) return doc.state().currentLayer;
-  std::string path;
+  std::string path = under;
   LayerId at = kNoLayer;
+  if (!under.empty() && !doc.layerAt(under)) doc.addLayer(under, Color{128, 128, 128});
   for (const Layer* src : chain) {
     path += (path.empty() ? "" : "::") + src->name;
     if (auto* here = doc.layerAt(path)) {
@@ -390,7 +391,7 @@ int bring(Document& doc, const Document::State& from, int id, std::map<int, int>
   return done[id] = d->id;
 }
 
-int fromFile(Document& doc, const std::string& path, const std::string& name, bool linked) {
+int fromFile(Document& doc, const std::string& path, const std::string& name, bool linked, bool reference) {
   Document other;
   io::importFile(other, path);
   // A Design Studio file keeps its own unit, and other files arrive in mm: bring the parts to this file's unit,
@@ -403,7 +404,7 @@ int fromFile(Document& doc, const std::string& path, const std::string& name, bo
   for (auto& [id, o] : other.state().objects) {
     if (o->space != 0 || o->detail || o->clip || o->hidden) continue;
     Object n = *o;
-    n.layer = bringLayer(doc, other.state(), n.layer);
+    n.layer = bringLayer(doc, other.state(), n.layer, reference ? name : std::string());
     bringLooks(doc, other.state(), n);
     n.groups.clear();
     if (n.block) n.block->block = bring(doc, other.state(), n.block->block, done);
@@ -414,14 +415,22 @@ int fromFile(Document& doc, const std::string& path, const std::string& name, bo
   if (auto it = other.state().notes.find("basepoint"); it != other.state().notes.end())
     std::sscanf(it->second.c_str(), "%lf,%lf,%lf", &at.origin.x, &at.origin.y, &at.origin.z);
   at.origin = at.origin * fit;
-  return define(doc, name, parts, at, "", "", linked ? path : "");
+  if (reference)
+    if (const Layer* top = doc.layerAt(name)) {
+      Layer l = *top;
+      l.locked = true;
+      doc.setLayer(l);
+    }
+  const int made = define(doc, name, parts, at, "", "", linked ? path : "");
+  edit(doc, made, [reference](BlockDef& b) { b.reference = reference; });
+  return made;
 }
 
 void update(Document& doc, int id) {
   auto b = find(doc, id);
   if (!b) throw GeometryError("that block is gone");
   if (b->file.empty()) throw GeometryError(b->name + " is kept in this document, not linked to a file");
-  fromFile(doc, b->file, b->name, true);
+  fromFile(doc, b->file, b->name, true, b->reference);
 }
 
 void beginEdit(Document& doc, ObjectId id) {

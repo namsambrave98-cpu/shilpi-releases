@@ -579,6 +579,7 @@ void CommandRegistry::add(CommandDef def) {
       "EndBulge", "ExtractSubCrv", "SubCrv", "Fair", "FilletCorners", "FilletCrv", "FitCrv", "InsertControlPoint",
       "InsertEditPoint", "InsertKink", "InsertKnot", "InsertLineIntoCrv", "ModifyRadius", "MoveCrv", "MoveUVN",
       "OffsetCrvOnSrf", "OffsetMultiple", "OffsetNormal", "ShortPath", "Smooth", "Weight", "ArraySrf",
+      "Divide", "Parabola", "Hyperbola", "Conic", "Spiral", "Catenary",
       // meshes and SubD
       "OffsetMesh", "ExtrudeMesh", "MultiPipe", "Weld", "Unweld", "SubdivideMesh", "TriangulateNonPlanarQuads",
       "AlignVertices", "SplitMeshEdge", "ShrinkWrap", "ReduceMesh", "CollapseMeshFacesByArea", "CollapseMeshFacesByAspectRatio",

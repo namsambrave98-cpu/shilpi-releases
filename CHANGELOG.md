@@ -13,6 +13,11 @@
 - Faces and edges of solids can be scaled one way more than another with the gumball.
 - Sweep1 takes a rail of several pieces (ChainEdges) and can keep the angle to the rail's surface (AlignWithSurface).
 - BooleanSplit says where a cut stops short.
+- Insert with LayerStyle=Reference keeps an inserted file's layers locked under a layer of its own.
+- Flow has Up, to choose which way stays up.
+- QuadRemesh takes an edge length (EdgeLength) and shows the result before Enter.
+- Divide by length can measure from the other end (Reverse); CloseCrv has Tolerance.
+- Divide, Parabola, Hyperbola, Conic, Spiral and Catenary show their result before the last answer.
 - Added: `ExtractAnalysisMesh` with `Colours=Gaussian`, `Mean`, `MaxRadius` or `MinRadius` makes a copy painted by curvature.
 - Added: `Mesh` has `Density` (0 coarse to 1 fine); Properties has a Hyperlink field.
 - Added: with control points picked, `Move`, `Rotate`, `Scale`, `SetPt` and the other transforms act on those points.

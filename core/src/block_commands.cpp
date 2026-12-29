@@ -183,7 +183,7 @@ void registerBlockCommands(CommandRegistry& r) {
     d.next = [](const Answers& a) -> std::optional<InputSpec> {
       if (!a.has("name")) {
         InputSpec s = a.doc.state().blocks.empty() ? keyed(text("File to insert"), "name") : blockChoice(a.doc, "Block to insert, or a file", "name", true);
-        s.options = {Opt::toggle("LinkFile", false), Opt::list("IfNameTaken", {"Rename", "Replace", "Keep"}, "Rename")};
+        s.options = {Opt::toggle("LinkFile", false), Opt::list("LayerStyle", {"Active", "Reference"}, "Active"), Opt::list("IfNameTaken", {"Rename", "Replace", "Keep"}, "Rename")};
         s.options.back().remember = false;   // replacing is asked for each time
         return s;
       }
@@ -222,7 +222,8 @@ void registerBlockCommands(CommandRegistry& r) {
         auto same = blocks::find(c.doc(), stem);
         const std::string taken = a.opt("IfNameTaken");
         if (same && (taken == "Keep" || (same->file == name && taken != "Replace"))) id = same->id;   // the block there is
-        else id = blocks::fromFile(c.doc(), name, taken == "Replace" ? stem : blocks::freeName(c.doc(), stem), a.on("LinkFile"));
+        else id = blocks::fromFile(c.doc(), name, taken == "Replace" ? stem : blocks::freeName(c.doc(), stem), a.on("LinkFile"),
+                                  a.opt("LayerStyle") == "Reference");
       } else throw GeometryError("there is no block called " + name);
       auto def = blocks::find(c.doc(), id);
       lastInserted = def->name;

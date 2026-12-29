@@ -45,9 +45,9 @@ void rebuild(Document& doc, const std::set<int>& changed);  // the shapes of the
 // Bring a block of another document in, with the blocks inside it and the layers they need. A block that is
 // here already with the same contents is used; one with the same name and other contents gets a new name.
 int bring(Document& doc, const Document::State& from, int id, std::map<int, int>& done);
-LayerId bringLayer(Document& doc, const Document::State& from, LayerId id);
+LayerId bringLayer(Document& doc, const Document::State& from, LayerId id, const std::string& under = "");
 // A whole file as a block. `linked`: remember the file, for update().
-int fromFile(Document& doc, const std::string& path, const std::string& name, bool linked);
+int fromFile(Document& doc, const std::string& path, const std::string& name, bool linked, bool reference = false);
 void update(Document& doc, int id);     // read its file again
 
 // Editing in place.
