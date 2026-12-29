@@ -1,5 +1,6 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/nurbs.hpp>
 
 #include <doctest.h>
 
@@ -177,4 +178,14 @@ TEST_CASE("SubCrv takes a length instead of the end point") {
   CommandSession::runLine(d, "SubCrv #" + std::to_string(line) + " 50,0 -10");
   CHECK(geom::length(d.get(line)->shape) == doctest::Approx(10));
   CHECK(geom::boundingBox(d.get(line)->shape).min.x == doctest::Approx(40));
+}
+
+TEST_CASE("InsertKnot takes several places in one go") {
+  Document d;
+  const ObjectId curve = CommandSession::runLine(d, "Curve 0,0 10,10 20,0 30,10 enter").at(0);
+  auto poles = [&] { return nurbs::controlPoints(d.get(curve)->shape).at.size(); };
+  const auto before = poles();
+  d.clearSelection();
+  CommandSession::runLine(d, "InsertKnot #" + std::to_string(curve) + " Several=Yes 5,5 25,5 enter");
+  CHECK(poles() == before + 2);
 }

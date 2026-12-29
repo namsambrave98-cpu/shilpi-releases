@@ -106,7 +106,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Match: takes the ends you click now; Merge, preview and square to a surface edge are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - CloseCrv: a Tolerance leaves wider gaps open; a choice of line or moved end for each gap is missing [Low] - core/src/modelling_commands.cpp
 - CurveBoolean: Output=Surfaces works; SimplifyCurves is missing [Medium] - core/src/modelling_commands.cpp
-- InsertKnot: Midpoints does what Rhino calls Automatic; several knots a run, a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
+- InsertKnot: Midpoints does what Rhino calls Automatic and Several takes many knots; a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge: by a typed factor on curves only; no dragging, continuity for each end or surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - HBar: one shot, curves only, no preview [Medium] - core/src/shaping_commands.cpp
 - Convert: OutputLayer and DeleteInput work; AngleTolerance, MinLength, MaxLength and SimplifyInput are missing [Medium] - core/src/curve_commands.cpp
@@ -193,7 +193,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - UntrimAll, UntrimBorder and UntrimHoles: KeepTrimObjects works and UntrimAll keeps meeting faces joined [Low] - core/src/surfaces.cpp; core/src/solid_edit_commands.cpp; core/src/hole_commands.cpp
 - ReplaceEdge only repairs an edge from its own curve; Rhino re-trims with a line, extended neighbours or a chosen curve [Medium] - core/src/builtin_commands.cpp
 - FitSrf: checked and trimmed now, DeleteInput and OutputLayer work; U and V degree and a report are missing [Low] - core/src/builtin_commands.cpp
-- InsertKnot, RemoveKnot, InsertControlPoint and RemoveControlPoint: one a run; removing says how far the shape moved [Low] - core/src/nurbs_edit_commands.cpp
+- InsertKnot (with Several) takes many; RemoveKnot, InsertControlPoint and RemoveControlPoint: one a run; removing says how far the shape moved [Low] - core/src/nurbs_edit_commands.cpp
 - MoveUVN: typed distances and tangent directions only; no panel, Scale, symmetry or smoothing [Medium] - core/src/nurbs_edit_commands.cpp
 - Smooth: World or CPlane axes work; Object axes, free borders, factors outside 0 to 1 and picked points are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge does not take surface edges [Medium] - core/src/nurbs_edit_commands.cpp

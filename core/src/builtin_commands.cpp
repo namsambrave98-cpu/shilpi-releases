@@ -1601,7 +1601,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"ExtractIsocurve", {"Isocurve"}, "Copy the U or V isocurve of a surface through a point; ExtractAll=Yes takes every knot line", "Surface",
             Persona::All, {srfIn("Surface", false), onPicked(pt("Isocurve location")), way},
             [](CommandContext& c) {
-              for (auto& s : srf::extractIsocurve(c.shapes(0)[0], c.point(1), c.text(2), c.a().on("ExtractAll"), c.a().on("IgnoreTrims")))
+              const TopoDS_Shape on = c.shapes(0)[0];
+              for (auto& s : srf::extractIsocurve(on, c.point(1), c.text(2), c.a().on("ExtractAll"), c.a().on("IgnoreTrims")))
                 c.addResult({s, {}});
             }});
     {

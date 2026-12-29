@@ -105,6 +105,8 @@ CommandDef with(std::vector<OptionSpec> options, CommandDef d) {
       InputSpec s = inputs[i];
       s.key = key;
       s.options = options;
+      // Several: the places are clicked one after another until Enter.
+      if (s.kind == InputKind::Point && a.on("Several")) s.repeat = true, s.minCount = 1, s.prompt += " (Enter: done)";
       if (s.onObject >= 0) s.onShape = shapeOfRef(a.doc, a.object(std::to_string(s.onObject))), s.onObject = -1;
       return s;
     }
@@ -571,13 +573,15 @@ void registerNurbsEditCommands(CommandRegistry& r) {
   // ---- knots and control points
   for (auto [name, help] : {std::pair{"InsertKnot", "Add a knot to a curve or surface where you pick (the shape stays)"},
                             std::pair{"InsertEditPoint", "Add an edit point to a curve or surface where you pick (the shape stays)"}})
-    add(r, with({direction(), OptionSpec::toggle("Symmetrical", false), OptionSpec::toggle("Midpoints", false)}, {name, {}, help, group, Persona::All,
+    add(r, with({direction(), OptionSpec::toggle("Symmetrical", false), OptionSpec::toggle("Midpoints", false), OptionSpec::toggle("Several", false)}, {name, {}, help, group, Persona::All,
             {obj1("Curve or surface", curveOrSurface), ptOn("Place for the knot")},
             [](CommandContext& c) {
               const TopoDS_Shape was = shapeOf(c, 0);
-              const TopoDS_Shape now = c.a().on("Midpoints")
-                                           ? nurbs::insertMidKnots(was, dirOf(opt(c, "Direction")))
-                                           : nurbs::insertKnot(was, c.point(1), dirOf(opt(c, "Direction")), c.a().on("Symmetrical"));
+              TopoDS_Shape now = was;
+              if (c.a().on("Midpoints")) now = nurbs::insertMidKnots(was, dirOf(opt(c, "Direction")));
+              else
+                for (const Vec3& p : c.a().on("Several") ? c.points(1) : std::vector<Vec3>{c.point(1)})
+                  now = nurbs::insertKnot(now, p, dirOf(opt(c, "Direction")), c.a().on("Symmetrical"));
               put(c, c.object(0), now, "knot");
               sayPoints(c, was, now);
             }}));
