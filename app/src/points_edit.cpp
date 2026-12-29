@@ -232,6 +232,22 @@ bool App::pickedPointsCommand(const std::string& l) {
           step(way == 'u' ? d : 0, way == 'v' ? d : 0, add);
           return true;
         }
+  // Move, Rotate, Scale, SetPt and the other transforms take the picked points in place of whole objects.
+  if (const auto* def = CommandRegistry::instance().find(cmd); def && !def->inputs.empty() && def->inputs[0].takesParts) {
+    std::vector<ObjectId> refs;
+    for (auto& [id, i] : cpSel_)
+      if (auto o = doc_.get(id); o && !editPoints_.count(id) && !o->cage && annotation::grips(*o).empty() && (o->subd || mesh::isMesh(o->shape) || !corners::holds(*o)))
+        refs.push_back(vertexRef(id, i + 1));
+    if (refs.empty()) return print("These points can be dragged or moved with the gumball, not by command"), true;
+    doc_.clearSelection();
+    session_.cplane = views_[activeView_].cam.cplane();
+    session_.start(cmd);
+    const auto before = session_.answered();
+    session_.feedObjects(refs);
+    if (session_.answered() == before) session_.enter();
+    for (std::string t; ss >> t;) session_.feedText(t);
+    return true;
+  }
   if (cmd != "weight" && cmd != "moveuvn" && cmd != "delete") return false;
   for (auto& [id, i] : cpSel_)
     if (auto o = doc_.get(id); o && !annotation::grips(*o).empty()) {

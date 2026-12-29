@@ -6,6 +6,7 @@
 #include <akriti/subd.hpp>
 #include <akriti/corners.hpp>
 #include <akriti/surfaces.hpp>
+#include <akriti/nurbs.hpp>
 
 #include <BRepBuilderAPI_GTransform.hxx>
 #include <ShapeFix_Shape.hxx>
@@ -256,6 +257,18 @@ Object withParts(const Document& doc, ObjectId id, const std::vector<ObjectId>& 
       if (at.count(top->at[i])) made.v[i] = f(made.v[i]);
     made.n.clear();
     o.shape = mesh::toShape(std::move(made));
+  } else if (!corners::holds(o) && std::all_of(refs.begin(), refs.end(), [](ObjectId r) { return isVertexRef(r); }) && srf::hasControlPoints(o.shape)) {
+    // Control points of a curve or a single surface, by their place in the net.
+    const auto net = nurbs::controlPoints(o.shape);
+    std::vector<int> which;
+    std::vector<Vec3> to;
+    for (auto r : refs) {
+      const std::size_t i = std::size_t(refEdge(r) - 1);
+      if (i < net.at.size()) which.push_back(int(i)), to.push_back(f(net.at[i]));
+    }
+    if (which.empty()) throw GeometryError("those points are not there");
+    o.shape = nurbs::setControlPoints(o.shape, which, to);
+    o.names = nameFresh(o.shape, nextTag("points"));
   } else {
     if (!corners::holds(o)) throw GeometryError("faces and edges can be moved on solids, joined surfaces, meshes and SubD");
     const auto rigid = f.similarity();
