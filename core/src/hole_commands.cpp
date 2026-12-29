@@ -136,8 +136,10 @@ void registerHoleCommands(CommandRegistry& r) {
   }
   {
     InputSpec depth = num("Depth (0 goes right through)", "0");
-    depth.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false, false)};
-    CommandDef d{"MakeHole", {}, "Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput)",
+    depth.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false, false),
+                     OptionSpec::list("Direction", {"Curve", "CPlane"}, "Curve")};
+    CommandDef d{"MakeHole", {}, "Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput, "
+                 "Direction=Curve or CPlane)",
                  "Solid tools", Persona::Model,
                  {objs("Closed curves for the holes", isClosedCurveObj), obj1("Object to cut", hasFaces), depth}, {}};
     auto make = [](CommandContext& c) {
@@ -151,7 +153,7 @@ void registerHoleCommands(CommandRegistry& r) {
       const Vec3 cc = occ::toVec(g.CentreOfMass());
       Vec3 n = c.cplane().normal();
       BRepLib_FindSurface fs(curves[0], 1e-4, true);
-      if (fs.Found())
+      if (fs.Found() && c.a().opt("Direction") != "CPlane")   // CPlane: straight along it, however the curve leans
         if (auto pl = Handle(Geom_Plane)::DownCast(fs.Surface())) n = occ::toVec(pl->Axis().Direction());
       if ((centreOf(body) - cc).dot(n) < 0) n = n * -1.0;
       const double depth = c.number(2);

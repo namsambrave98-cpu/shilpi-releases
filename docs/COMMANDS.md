@@ -142,7 +142,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CopyHole` |  | Model | Copy a hole to other places |
 | `CopyLayout` |  | All | A copy of a page with everything on it |
 | `CopyLinkedBlockDefinition` |  | All | Make a block of the document's own from one linked to a file |
-| `CopyToLayer` |  | All | Copy objects onto another layer (made if needed) |
+| `CopyToLayer` |  | All | Copy objects onto another layer, named (made if needed) or that of another object (FromObject) |
 | `CPlane` | CP0 | All | Set the active view's construction plane: an origin, an object, a surface, a curve, three points, the view and more |
 | `CPlane3Pt` | CP3 | All | Construction plane through an origin, an x-axis point and a y-direction point |
 | `CPlaneElevation` | CPE | All | Raise or lower the construction plane along its normal |
@@ -421,7 +421,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Loft` |  | Model | Surface over curves in the order picked: Style Normal, Loose, Tight, Straight or Uniform; Closed comes back to the first curve, CapEnds fills flat ends |
 | `Maelstrom` |  | All | Swirl objects in a spiral about a centre |
 | `Make2D` | M2D | Draft | Flat line drawing of objects as seen in a view, with hidden lines, on its own layers |
-| `MakeHole` |  | Model | Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput) |
+| `MakeHole` |  | Model | Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput, Direction=Curve or CPlane) |
 | `MakeNonPeriodic` |  | All | Give closed smooth curves and surfaces a fixed start that can be kinked (the shape stays) |
 | `MakePeriodic` |  | All | Make closed curves and surfaces smooth all the way round |
 | `MakeSubDFriendly` |  | Model | Rebuild curves as SubD edges run, for lofts and sweeps that fit exactly |
@@ -854,7 +854,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `StepUnitsAndTolerance` |  | All | Tell the units and the tolerance a STEP file is written in |
 | `Stitch` |  | Model | Join two rows of open edges, meeting half way |
 | `Stretch` |  | All | Lengthen the part of objects between two points; the rest keeps its shape |
-| `SubCrv` |  | All | Shorten a curve to the piece between two points on it |
+| `SubCrv` |  | All | Shorten a curve to the piece between two points on it (Copy keeps the whole one too) |
 | `SubDBox` |  | Model | Box as a SubD: rounded, or with sharp edges |
 | `SubDCone` |  | Model | Cone as a SubD |
 | `SubDCrease` |  | Model | Turn smooth edges of a SubD sharp and sharp ones smooth |

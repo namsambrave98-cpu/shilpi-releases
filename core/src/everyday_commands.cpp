@@ -458,10 +458,17 @@ void registerEverydayCommands(CommandRegistry& r) {
           }});
   {
     InputSpec cv = objs("Curve", isCurve, 1, false);
-    add(r, {"SubCrv", {}, "Shorten a curve to the piece between two points on it", "Curves", Persona::All,
-            {cv, pt("Start of piece to keep"), pt("End of piece to keep")},
+    InputSpec shorten = cv;
+    shorten.options = {OptionSpec::toggle("Copy", false, false)};
+    add(r, {"SubCrv", {}, "Shorten a curve to the piece between two points on it (Copy keeps the whole one too)", "Curves", Persona::All,
+            {shorten, pt("Start of piece to keep"), pt("End of piece to keep")},
             [](CommandContext& c) {
-              c.doc().replaceShape(c.object(0), between(c.doc().get(c.object(0))->shape, c.point(1), c.point(2)), {});
+              const TopoDS_Shape part = between(c.doc().get(c.object(0))->shape, c.point(1), c.point(2));
+              if (c.a().on("Copy")) {
+                c.addResult(freshNS(part, "subcrv"));
+                return;
+              }
+              c.doc().replaceShape(c.object(0), part, {});
               c.created.push_back(c.object(0));
             }});
     add(r, {"ExtractSubCrv", {}, "Copy the piece of a curve between two points as a new curve", "Curves",
