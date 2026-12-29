@@ -214,6 +214,11 @@ struct RemeshOptions {
   float sharpAngle = 40;     // folds sharper than this (degrees) stay
   // quadFlow only
   float followForm = 1;      // how much the faces lean to the way the form bends; 0: not at all
+  float adapt = 0;           // 0: all faces one size; 1: down to half that where the form bends most
+  float maskDensity = 1;     // held (masked) places get this many times the faces, 0.25 .. 4
+  bool keepGroups = true;    // borders between polygroups are lines the faces run along
+  int mirror = 0;            // axes (1 x, 2 y, 4 z) about whose plane through mirrorAt both sides come out the
+  V3 mirrorAt{};             // same; an axis the form is not already alike about is left out
   std::vector<std::vector<V3>> guides;  // lines drawn on the surface for the faces to run along
 };
 // ZRemesher: only four-sided faces, in rows that follow the form, its sharp edges, creases and guides.

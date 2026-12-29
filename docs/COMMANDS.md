@@ -954,7 +954,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ZoomDetail` |  | All | Fit the model in details, at a usual scale |
 | `ZoomLens` |  | All | Set the active perspective view's lens length in mm |
 | `ZoomNaked` |  | All | Zoom to the naked edges of the selected objects |
-| `ZRemesher` |  | All | Remesh to even quads that keep the form and its folds |
+| `ZRemesher` |  | All | Remesh to four-sided faces that run along the form and keep its folds |
 
 ## Typed while sculpting
 

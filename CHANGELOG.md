@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- ZRemesher is new: only four-sided faces, in rows that run along the form, with sharp edges, creases and open rims
+  kept. It is quicker on large meshes. New on its panel: Half, Same and Double, adaptive size, more or fewer faces
+  where masked, polygroup borders, both sides alike, and guide lines drawn on the form.
+- The DynaMesh and ZRemesher buttons on the right sculpt panel work again; they clashed with their headings.
 - SplitFace takes a cut drawn on a face (Draw), and side walls can be split.
 - Patch can start from a surface (StartingSurface) and take more samples; Sweep2 says how far section ends were moved.
 - Inset works on flat faces of solids and surfaces.
