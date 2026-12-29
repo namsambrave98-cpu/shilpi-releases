@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Section and SectionZ take curves too and give the points where they are crossed.
 - SimplifyCrv takes a curve made of lines and arcs (as imported drawings often are) apart into real lines and arcs.
 - BooleanUnion leaves solids that meet none of the others as their own objects.
 - SelLast takes what the last command changed, not only what it made.

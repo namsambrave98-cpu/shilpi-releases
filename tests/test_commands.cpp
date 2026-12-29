@@ -299,3 +299,13 @@ TEST_CASE("SimplifyCrv takes a curve of lines and arcs apart into them") {
     if (BRepAdaptor_Curve(TopoDS::Edge(e.Current())).GetType() == GeomAbs_Line) ++lines;
   CHECK(lines == 3);
 }
+
+TEST_CASE("Section of a curve gives the points where the plane crosses it") {
+  Document d;
+  const ObjectId line = CommandSession::runLine(d, "Line 0,0 100,0").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Section #" + std::to_string(line) + " enter 30,-10 30,10");
+  REQUIRE(made.size() == 1);
+  CHECK(d.get(made[0])->kind() == GeomKind::Point);
+  CHECK(geom::boundingBox(d.get(made[0])->shape).center().x == doctest::Approx(30));
+}
