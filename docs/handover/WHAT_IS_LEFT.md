@@ -263,7 +263,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SelChain: ChainContinuity works now; it takes whole curves and all branches; surface edges, Direction, tolerances and use inside commands are missing [Medium] - core/src/selection_commands.cpp
 - The file's tolerance reaches joins, Loft, Sweep1 and curve tools; curve Trim and Split too now; Sweep2, NetworkSrf, Patch and Booleans still use fixed figures [Medium] - core/src/geometry.cpp
 - Display quality: Jagged, Normal, Smooth and Custom for the file and per object exist now (DisplayQuality, ObjectDisplayQuality); Rhino's finer settings (aspect ratio, simple planes, edge length) are missing [Medium] - core/src/tessellate.cpp
-- Preview: bent and rebuilt shapes are drawn as lines only, and the reason a preview fails shows only in the window of the review commands [High] - app/src/command_options.cpp
+- Preview: the reason a size does not work shows beside the cursor now; bent and rebuilt shapes are still drawn as lines only [Medium] - app/src/command_options.cpp
 
 ### Medium
 
