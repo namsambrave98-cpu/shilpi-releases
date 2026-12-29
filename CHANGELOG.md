@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- ExtrudeSrf has Direction, SetBasePoint and Solid=No; ArrayHole can turn its grid (Angle).
+- OneLayerOn, OneLayerOff and ChangeLayer can take the layer of a clicked object (FromObject).
+- UntrimAll, UntrimHoles and UntrimBorder can keep the trim curves (KeepTrimObjects).
 - Round solids take a Circumference or an Area for their base; Torus takes TubeDiameter and FixInnerDimension.
 - Ellipse and Ellipsoid can mark their foci (MarkFoci); Parabola has Half and MarkFocus.
 - Hyperbola has BothBranches and MarkFoci; Spiral has Pitch and ReverseTwist.

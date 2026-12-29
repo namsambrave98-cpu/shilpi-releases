@@ -43,7 +43,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Array` | ArrayRect | All | Copies in rows, columns and levels along the construction plane's axes |
 | `ArrayCrv` |  | All | Copies spaced along a curve, turning with it |
 | `ArrayCrvOnSrf` |  | All | Copies along a curve on a surface, standing on the surface's normal |
-| `ArrayHole` |  | Model | Copy a hole in rows and columns |
+| `ArrayHole` |  | Model | Copy a hole in rows and columns (Angle turns them) |
 | `ArrayHolePolar` |  | Model | Copy a hole round a centre point |
 | `ArrayLinear` |  | All | Copies spaced along a line |
 | `ArrayPolar` | PolarArray | All | Copies turned around a centre or an axis |
@@ -306,7 +306,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExtrudeCrvTapered` |  | All | Extrude flat curves with a draft angle: closed ones narrow, open ones lean to one side |
 | `ExtrudeCrvToPoint` |  | All | Extrude curves to a single point (cones and pyramids) |
 | `ExtrudeMesh` |  | All | Pull picked mesh faces out, with walls along their border |
-| `ExtrudeSrf` |  | All | Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput |
+| `ExtrudeSrf` |  | All | Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput, Direction, SetBasePoint, Solid=No for the sides alone |
 | `ExtrudeSrfAlongCrv` |  | All | Extrude surfaces along a path curve into solids |
 | `ExtrudeSrfTapered` |  | All | Extrude flat surfaces with a draft angle |
 | `ExtrudeSrfToPoint` |  | All | Extrude a surface to a point (a closed pyramid or cone) |

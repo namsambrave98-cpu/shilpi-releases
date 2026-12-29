@@ -123,3 +123,12 @@ TEST_CASE("UntrimHoles fills a surface's holes") {
   BRepGProp::SurfaceProperties(d.get(s)->shape, g);
   CHECK(g.Mass() == doctest::Approx(2500).epsilon(1e-6));
 }
+
+TEST_CASE("ArrayHole turns its rows by an angle") {
+  Document d;
+  auto p = run(d, "Box 0,0,0 100,100,10 10")[0];
+  run(d, "RoundHole #1 10,10,10 3 0");
+  run(d, "ArrayHole " + rim(d, p, {10, 10, 10}) + " Angle=90 3 1 20 30");
+  CHECK(!solidAt(d, p, {10, 50, 5}));
+  CHECK(solidAt(d, p, {50, 10, 5}));
+}

@@ -634,3 +634,18 @@ TEST_CASE("A layer can be picked by an object on it, and untrimming can keep the
   run("UntrimAll #" + std::to_string(sheet) + " enter KeepTrimObjects=Yes");
   CHECK(d.objectIds().size() == before + 2);
 }
+
+TEST_CASE("Surfaces extrude along a direction or as walls alone") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const std::string sheet = "#" + std::to_string(run("Plane 0,0 10,10").at(0));
+  const auto walls = run("ExtrudeSrf " + sheet + " enter Solid=No 5");
+  CHECK(geom::area(d.get(walls.at(0))->shape) == doctest::Approx(200));
+  const auto slanted = run("ExtrudeSrf " + sheet + " enter Direction 0,0,0 5,0,5 10");
+  const BBox b = geom::boundingBox(d.get(slanted.at(0))->shape);
+  CHECK(b.max.x == doctest::Approx(10 + 10 / std::sqrt(2.0)));
+  CHECK(b.max.z == doctest::Approx(10 / std::sqrt(2.0)));
+}

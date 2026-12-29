@@ -1406,7 +1406,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
     {
       CommandDef d;
       d.name = "ExtrudeSrf", d.group = "Surface", d.persona = Persona::All;
-      d.help = "Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput";
+      d.help = "Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput, Direction, SetBasePoint, "
+               "Solid=No for the sides alone";
       d.inputs = {srfIn("Surfaces to extrude"), num("Extrusion distance", "100")};
       d.next = [srfIn](const Answers& a) -> std::optional<InputSpec> {
         if (!a.has("obj")) {
@@ -1415,30 +1416,52 @@ void registerBuiltinCommands(CommandRegistry& r) {
           return s;
         }
         if (a.has("distance")) return std::nullopt;
-        // Shown by a drag along the normal from the middle of the surfaces, or typed.
+        auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+        if (a.on("Direction")) {
+          if (!a.has("d1")) return point("Start of the direction", "d1");
+          if (!a.has("d2")) return point("End of the direction", "d2");
+        }
+        if (a.on("SetBasePoint") && !a.has("base")) return point("Base point the distance is measured from", "base");
+        // Shown by a drag along the way from the middle of the surfaces (or the base point), or typed.
         BBox b;
         for (auto id : a.objects("obj")) b.add(geom::boundingBox(shapeOfRef(a.doc, id)));
+        const Vec3 from = a.has("base") ? a.point("base") : b.center();
+        const Vec3 way = a.has("d2") ? (a.point("d2") - a.point("d1")).normalized() : a.cplane.normal();
         InputSpec s = pt("Extrusion distance", "100");
-        s.key = "distance", s.orNumber = true, s.from = b.center();
-        s.alongLine = std::pair<Vec3, Vec3>{b.center(), a.cplane.normal()};
-        s.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false)};
+        s.key = "distance", s.orNumber = true, s.from = from;
+        s.alongLine = std::pair<Vec3, Vec3>{from, way};
+        s.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false),
+                     OptionSpec::toggle("Solid", true, false)};
+        if (!a.on("Direction")) s.options.push_back(OptionSpec::action("Direction"));
+        if (!a.on("SetBasePoint")) s.options.push_back(OptionSpec::action("SetBasePoint"));
         return s;
       };
       auto make = [fresh](CommandContext& c) {
         const Answers a = c.a();
-        const Vec3 n = c.cplane().normal();
+        Vec3 n = c.cplane().normal();
+        if (a.has("d2")) {
+          const Vec3 v = a.point("d2") - a.point("d1");
+          if (v.length() < 1e-9) throw GeometryError("the direction needs two different points");
+          n = v.normalized();
+        }
         double h = 0;
         if (a.isNumber("distance")) h = a.number("distance");
         else {
           BBox b;
           for (auto id : a.objects("obj")) b.add(geom::boundingBox(shapeOfRef(c.doc(), id)));
-          h = (a.point("distance") - b.center()).dot(n);
+          h = (a.point("distance") - (a.has("base") ? a.point("base") : b.center())).dot(n);
         }
         std::vector<NamedShape> out;
         for (auto id : a.objects("obj")) {
           TopoDS_Shape s = shapeOfRef(c.doc(), id);
           if (a.on("BothSides")) s = geom::move({s, {}}, n * -h).shape;
-          out.push_back(fresh(srf::extrudeSrf(s, n * (a.on("BothSides") ? 2 * h : h)), "extrudesrf"));
+          const Vec3 by = n * (a.on("BothSides") ? 2 * h : h);
+          if (a.opt("Solid") == "No") {   // the walls alone, standing on the border
+            const auto border = srf::dupBorder(s);
+            if (border.empty()) throw GeometryError("a closed surface has no border to stand walls on");
+            for (auto& w : border) out.push_back(fresh(geom::extrude({w, {}}, by, false).shape, "extrudesrf"));
+          } else
+            out.push_back(fresh(srf::extrudeSrf(s, by), "extrudesrf"));
         }
         return out;
       };

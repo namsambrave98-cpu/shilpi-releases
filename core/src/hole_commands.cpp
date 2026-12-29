@@ -239,8 +239,10 @@ void registerHoleCommands(CommandRegistry& r) {
             t.SetMirror(gp_Ax2(occ::P(a), occ::D(n.normalized())));
             finish(c, p.id, cutOrRefuse(c.doc().get(p.id)->shape, moved(p.parts.hole, t)), "hole");
           }});
-  add(r, {"ArrayHole", {}, "Copy a hole in rows and columns", "Solid tools", Persona::Model,
-          {rimEdge(), num("Number in the first direction", "3"), num("Number in the second direction", "1"),
+  InputSpec grid = rimEdge();
+  grid.options = {OptionSpec::number("Angle", "0", false)};   // turns the rows and columns about the hole's axis
+  add(r, {"ArrayHole", {}, "Copy a hole in rows and columns (Angle turns them)", "Solid tools", Persona::Model,
+          {grid, num("Number in the first direction", "3"), num("Number in the second direction", "1"),
            num("Spacing in the first direction", "20"), num("Spacing in the second direction", "20")},
           [](CommandContext& c) {
             auto p = pickHole(c, 0);
@@ -253,6 +255,11 @@ void registerHoleCommands(CommandRegistry& r) {
             xa = xa.normalized();
             Vec3 ya = d.cross(xa).normalized();
             if (ya.dot(c.cplane().yAxis) < 0) ya = ya * -1.0;
+            if (const double turn = c.a().num("Angle", 0) * kPi / 180; turn != 0) {
+              const Vec3 x = xa;
+              xa = x * std::cos(turn) + ya * std::sin(turn);
+              ya = ya * std::cos(turn) - x * std::sin(turn);
+            }
             TopoDS_Shape s = c.doc().get(p.id)->shape;
             int off = 0;
             for (int i = 0; i < na; ++i)
