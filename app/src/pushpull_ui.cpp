@@ -67,7 +67,7 @@ const ToolInfo kTools[] = {
     {PpTool::Arc, "Arc", "A", "Arc", "Click the two ends, then the bulge"},
     {PpTool::PushPull, "Push/Pull", "P", "PushPull", "Click a face, move, click; double-click repeats; Ctrl starts a new face"},
     {PpTool::Offset, "Offset", "F", "Offset", "Click a face, then how far inside or outside"},
-    {PpTool::FollowMe, "Follow Me", "", "Sweep1", "Click the line to follow, then the face"},
+    {PpTool::FollowMe, "Follow Me", "", "Sweep1", "Click the line to follow (or Alt+click a face to go round), then the shape"},
     {PpTool::Move, "Move", "M", "Move", "Click a point, then where it goes; a face, edge or corner stretches; Ctrl copies, then x5 or /5"},
     {PpTool::Rotate, "Rotate", "Q", "Rotate", "Click the centre, a direction, then the new one; Ctrl copies, then x5 or /5"},
     {PpTool::Scale, "Scale", "S", "Scale", "Click the fixed point, a point, then where it goes; or type a factor"},
@@ -697,6 +697,84 @@ void App::ppStretch(const Vec3& delta) {
   });
 }
 
+bool App::ppPickMore(const render::PickHit& hit, int clicks, bool add) {
+  const auto o = doc_.get(hit.id);
+  if (!o || !selectable(*o)) return false;
+  if (clicks >= 3) {
+    // Everything that shares a corner with the shape, and what shares one with that.
+    using Key = std::array<long long, 3>;
+    std::map<Key, std::vector<ObjectId>> at;
+    std::map<ObjectId, std::vector<Key>> corners;
+    for (ObjectId id : doc_.objectIds()) {
+      const auto x = doc_.get(id);
+      if (!x || !pickable(*x) || !selectable(*x) || x->shape.IsNull()) continue;
+      for (TopExp_Explorer v(x->shape, TopAbs_VERTEX); v.More(); v.Next()) {
+        const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(v.Current()));
+        const Key k{std::llround(p.X() * 1000), std::llround(p.Y() * 1000), std::llround(p.Z() * 1000)};
+        at[k].push_back(id), corners[id].push_back(k);
+      }
+    }
+    std::set<ObjectId> joined{hit.id};
+    for (std::vector<ObjectId> next{hit.id}; !next.empty();) {
+      const ObjectId id = next.back();
+      next.pop_back();
+      for (const Key& k : corners[id])
+        for (ObjectId other : at[k])
+          if (joined.insert(other).second) next.push_back(other);
+    }
+    subSel_.clear();
+    std::vector<ObjectId> ids;
+    for (ObjectId id : joined)
+      for (ObjectId g : withGroups({id})) ids.push_back(g);
+    if (add) for (ObjectId id : ids) doc_.select(id);
+    else doc_.selectOnly(ids);
+    return true;
+  }
+  if (!pickable(*o) || (o->kind() != GeomKind::Solid && o->kind() != GeomKind::Surface && o->kind() != GeomKind::PolySurface)) return false;
+  TopTools_IndexedMapOfShape faces, edges;
+  TopExp::MapShapes(o->shape, TopAbs_FACE, faces);
+  TopExp::MapShapes(o->shape, TopAbs_EDGE, edges);
+  std::vector<ObjectId> parts;
+  if (hit.edge > 0 && hit.edge <= edges.Extent()) {
+    parts.push_back(edgeRef(hit.id, hit.edge));
+    for (int f = 1; f <= faces.Extent(); ++f)
+      for (TopExp_Explorer x(faces(f), TopAbs_EDGE); x.More(); x.Next())
+        if (x.Current().IsSame(edges(hit.edge))) {
+          parts.push_back(faceRef(hit.id, f));
+          break;
+        }
+  } else if (hit.face > 0 && hit.face <= faces.Extent()) {
+    parts.push_back(faceRef(hit.id, hit.face));
+    for (TopExp_Explorer x(faces(hit.face), TopAbs_EDGE); x.More(); x.Next()) {
+      const int e = edges.FindIndex(x.Current());
+      if (e > 0 && !BRep_Tool::Degenerated(TopoDS::Edge(x.Current()))) parts.push_back(edgeRef(hit.id, e));
+    }
+  } else {
+    return false;
+  }
+  if (!add) subSel_.clear();
+  for (ObjectId r : parts)
+    if (std::find(subSel_.begin(), subSel_.end(), r) == subSel_.end()) subSel_.push_back(r);
+  doc_.clearSelection();
+  return true;
+}
+
+bool App::ppDeleteParts() {
+  if (!pushPulling() || !doc_.selection().empty() || subSel_.empty()) return false;
+  std::vector<ObjectId> faces, edges;
+  for (ObjectId r : subSel_) {
+    const auto o = doc_.get(refObject(r));
+    if (!o || !pickable(*o) || (o->kind() != GeomKind::Solid && o->kind() != GeomKind::Surface && o->kind() != GeomKind::PolySurface)) return false;
+    if (isFaceRef(r)) faces.push_back(r);
+    else if (isEdgeRef(r)) edges.push_back(r);
+  }
+  if (!faces.empty()) ppTry([&] { pp::removeFaces(doc_, subSel_); });
+  else if (edges.size() == 1) ppTry([&] { pp::erase(doc_, edges[0]); });
+  else print("Pick one edge at a time to delete, or drag the Eraser over them");
+  subSel_.clear();
+  return true;
+}
+
 // ---- the mouse -----------------------------------------------------------------------------
 
 bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, std::uint32_t pw, std::uint32_t ph, float scale) {
@@ -744,8 +822,12 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
   };
 
   switch (s.tool) {
-    case PpTool::Select:
-      return false;
+    case PpTool::Select: {
+      const int clicks = down ? ImGui::GetMouseClickedCount(ImGuiMouseButton_Left) : 0;
+      if (clicks < 2) return false;  // a single click selects as usual
+      const auto hit = under(render::PickFirst::Edges);
+      return hit && ppPickMore(hit, clicks, io.KeyShift);
+    }
     case PpTool::Orbit:
     case PpTool::Pan:
     case PpTool::Zoom: {
@@ -929,11 +1011,19 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
       if (s.path == kNoObject) {
         for (ObjectId id : doc_.selection())
           if (const auto o = doc_.get(id); o && o->kind() == GeomKind::Curve) s.path = id;
-        if (s.path != kNoObject && h.face != kNoObject) {
+        // A face picked beforehand (double-click), or clicked with Alt, is gone round.
+        for (ObjectId r : subSel_)
+          if (s.path == kNoObject && isFaceRef(r)) s.path = r;
+        if (s.path != kNoObject && h.face != kNoObject && h.face != s.path) {
           const ObjectId face = h.face, path = s.path;
-          ppTry([&] { pp::followMe(doc_, face, path); });
+          if (isFaceRef(path)) ppTry([&] { pp::followMeRound(doc_, face, path); });
+          else ppTry([&] { pp::followMe(doc_, face, path); });
           ppCancel();
+          subSel_.clear();
           doc_.clearSelection();
+        } else if (io.KeyAlt && h.face != kNoObject) {
+          s.path = h.face;
+          print("Now click the shape to take round that face");
         } else if (const auto hit = under(render::PickFirst::Edges); hit && doc_.get(hit.id) && doc_.get(hit.id)->kind() == GeomKind::Curve) {
           s.path = hit.id;
           doc_.selectOnly({hit.id});
@@ -943,8 +1033,10 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
         }
       } else if (h.face != kNoObject) {
         const ObjectId face = h.face, path = s.path;
-        ppTry([&] { pp::followMe(doc_, face, path); });
+        if (isFaceRef(path)) ppTry([&] { pp::followMeRound(doc_, face, path); });
+        else ppTry([&] { pp::followMe(doc_, face, path); });
         ppCancel();
+        subSel_.clear();
         doc_.clearSelection();
       }
       return true;
@@ -955,11 +1047,12 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
         // as in SketchUp. Blocks, lines, meshes and lone faces move whole.
         ObjectId part = kNoObject;
         if (h.valid && doc_.selection().empty() && subSel_.empty() && !s.copy) part = ppPartAt(h, under(render::PickFirst::Edges));
+        const bool picked = doc_.selection().empty() && !subSel_.empty() && !s.copy;  // parts chosen beforehand
         s.hoverPart = part;
         if (!down || !h.valid) return true;
         s.hoverPart = kNoObject;
-        if (part != kNoObject) {
-          subSel_ = {part};
+        if (part != kNoObject || picked) {
+          if (part != kNoObject) subSel_ = {part};
           s.onParts = true;
           s.ids.clear(), s.ghost.clear();
           s.points = {h.point}, s.retype = {};
@@ -1349,6 +1442,13 @@ void App::ppOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float sc
         } catch (const std::exception&) {
         }
       }
+    }
+  }
+  // The face Follow Me goes round.
+  if (s.tool == PpTool::FollowMe && s.path != kNoObject && isFaceRef(s.path) && here) {
+    try {
+      shapeLines(shapeOfRef(doc_, s.path), kPick, 3);
+    } catch (const std::exception&) {
     }
   }
   // What Move would take: the face's border, the edge, or the corner.

@@ -51,6 +51,9 @@ Drawn offsetFace(Document& doc, ObjectId faceRef, double distance);
 // Erases an edge reference, a whole line, or a whole object. An edge between two faces in
 // one plane joins them; any other edge takes its faces with it and leaves their other edges.
 void erase(Document& doc, ObjectId ref);
+// Takes the referred faces out of their shapes and leaves the rest. A shape left with no face
+// keeps its edges as lines, unless one of those edges is in `refs` too.
+void removeFaces(Document& doc, const std::vector<ObjectId>& refs);
 
 // Follow Me: the face swept along a line. The face's own surface goes when it stood alone.
 ObjectId followMe(Document& doc, ObjectId faceRef, ObjectId path);

@@ -207,6 +207,7 @@ TEST_CASE("push pull: a small face follows the border of a face") {
   CHECK(made == box);
   CHECK(BRepCheck_Analyzer(d.get(box)->shape).IsValid());
   CHECK(volume(d.get(box)->shape) == doctest::Approx(100 * 60 * 40 - (100 * 60 - 90 * 50) * 5));
+  CHECK(count(d.get(box)->shape, TopAbs_FACE) == 11);  // flat faces come out whole, with no seam across them
 }
 
 TEST_CASE("push pull: a face turns about a circle's axis") {
@@ -244,4 +245,19 @@ TEST_CASE("push pull: a hidden edge is not drawn and comes back") {
   CHECK(count(d.get(box)->shape, TopAbs_EDGE) == 12);
   CommandSession::runLine(d, "UnhideEdges");
   CHECK(drawn(3));
+}
+
+TEST_CASE("push pull: taking a face out leaves the rest") {
+  Document d;
+  rectangle(d, {0, 0, 0}, {100, 60, 0});
+  pp::pushPull(d, d.objectIds()[0], 40);
+  const ObjectId box = ofKind(d, GeomKind::Solid).at(0);
+  pp::removeFaces(d, {faceNear(d, box, {50, 30, 40})});
+  CHECK(count(d.get(box)->shape, TopAbs_FACE) == 5);
+  CHECK(d.objectCount() == 1);
+  Document e;
+  rectangle(e, {0, 0, 0}, {10, 10, 0});
+  pp::removeFaces(e, {faceRef(e.objectIds()[0], 1)});
+  CHECK(ofKind(e, GeomKind::Surface).empty());
+  CHECK(ofKind(e, GeomKind::Curve).size() == 4);
 }

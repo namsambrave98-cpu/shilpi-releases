@@ -787,6 +787,38 @@ Drawn offsetFace(Document& doc, ObjectId ref, double distance) {
   return draw(doc, edgesOf(line), *plane);
 }
 
+void removeFaces(Document& doc, const std::vector<ObjectId>& refs) {
+  std::map<ObjectId, std::set<int>> picked;
+  std::set<ObjectId> withEdges;
+  for (ObjectId r : refs)
+    if (isFaceRef(r)) picked[refObject(r)].insert(refFace(r));
+    else if (isEdgeRef(r)) withEdges.insert(refObject(r));
+  Step step(doc, "Erase");
+  for (const auto& [id, gone] : picked) {
+    const auto o = doc.get(id);
+    if (!o || o->block) continue;
+    const Object was = *o;
+    TopTools_IndexedMapOfShape all;
+    TopExp::MapShapes(was.shape, TopAbs_FACE, all);
+    std::vector<TopoDS_Face> left;
+    for (int i = 1; i <= all.Extent(); ++i)
+      if (!gone.count(i)) left.push_back(TopoDS::Face(all(i)));
+    if (left.size() == std::size_t(all.Extent())) continue;
+    if (!left.empty()) {
+      const auto shapes = sewn(left, tolOf(doc));
+      put(doc, id, shapes[0], "erase");
+      for (std::size_t i = 1; i < shapes.size(); ++i) addAs(doc, was, shapes[i], "erase");
+      continue;
+    }
+    doc.remove(id);
+    if (withEdges.count(id)) continue;
+    Object line = was;
+    line.material.clear();
+    for (const auto& e : edgesOf(was.shape)) addAs(doc, line, e, "line");
+  }
+  step.commit();
+}
+
 void erase(Document& doc, ObjectId ref) {
   const ObjectId id = refObject(ref);
   const auto o = doc.get(id);
@@ -965,6 +997,10 @@ ObjectId followMeRound(Document& doc, ObjectId ref, ObjectId pathRef) {
     break;
   }
   if (!BRepCheck_Analyzer(swept).IsValid()) throw GeometryError("the face crosses itself going round that border: try a smaller one");
+  // No line is left across the sides where the way round was started.
+  ShapeUpgrade_UnifySameDomain whole(swept, true, true, false);
+  whole.Build();
+  if (BRepCheck_Analyzer(whole.Shape()).IsValid()) swept = whole.Shape();
   const ObjectId id = refObject(ref);
   const Object was = *doc.get(id);
   Step step(doc, "Follow Me");

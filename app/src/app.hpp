@@ -626,6 +626,12 @@ class App {
   void ppGuide(const Vec3& at, const Vec3& direction);
   ObjectId ppPartAt(const PpInference& h, const render::PickHit& near) const;
   void ppStretch(const Vec3& delta);        // moves the picked face, edge or corner
+  // A double-click takes a face with its edges (or an edge with its faces); a third click takes all
+  // that is joined to the shape.
+  bool ppPickMore(const render::PickHit& hit, int clicks, bool add);
+ public:
+  bool ppDeleteParts();                     // Delete with picked faces or an edge takes only those
+ private:
   void ppSwitch();                          // Ctrl: the running tool's other way
   void ppPaint(ObjectId face);
 
