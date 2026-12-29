@@ -1,6 +1,8 @@
 // The built-in command set. Names follow the habits of NURBS modellers people
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_MapOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
@@ -202,6 +204,25 @@ static bool enclosesVolume(const TopoDS_Shape& s) {
       if (!once.Remove(e.Current())) once.Add(e.Current());
     }
   return any && once.IsEmpty();
+}
+
+// The cutters as they are seen looking along `n`: each swept far both ways, so that it cuts what only appears to cross it.
+static std::vector<TopoDS_Shape> seenAlong(const std::vector<TopoDS_Shape>& cutters, const TopoDS_Shape& curve, const Vec3& n) {
+  std::vector<TopoDS_Shape> out;
+  for (auto& t : cutters) {
+    TopExp_Explorer face(t, TopAbs_FACE);
+    if (face.More()) {
+      out.push_back(t);
+      continue;
+    }
+    BBox b = geom::boundingBox(curve);
+    b.add(geom::boundingBox(t));
+    const double far = b.diagonal() * 2 + 1;
+    gp_Trsf down;
+    down.SetTranslation(occ::V(n * -far));
+    out.push_back(BRepPrimAPI_MakePrism(BRepBuilderAPI_Transform(t, down, true).Shape(), occ::V(n * (2 * far))).Shape());
+  }
+  return out;
 }
 
 void registerBuiltinCommands(CommandRegistry& r) {
@@ -951,7 +972,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- drafting
   const Persona draftAll = Persona::All;
   InputSpec part = ptOf("Click a part to remove", trimmable, 1);
-  part.options = {OptionSpec::toggle("ExtendCuttingLines", false)};
+  part.options = {OptionSpec::toggle("ExtendCuttingLines", false), OptionSpec::toggle("ApparentIntersections", false, false)};
   CommandDef trimDef{"Trim", {"Tr"}, "Cut curves or surfaces at cutting objects, or at a line you draw (Line), and remove the picked parts", "Drafting", draftAll,
           {objs("Cutting objects"), part},
           [](CommandContext& c) {
@@ -963,6 +984,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             else
               for (auto id : a.objects("0")) cutters.push_back(cutterShape(*c.doc().get(id)));
             const std::vector<Vec3> picks = a.points("1");
+            const bool apparent = a.on("ApparentIntersections");
             if (c.a().opt("ExtendCuttingLines") == "Yes") {
               // A straight cutting line goes on both ways past everything it could cut.
               BBox all;
@@ -999,7 +1021,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 if (!cutters[i].IsSame(cur->shape)) tools.push_back(cutters[i]);
               std::vector<TopoDS_Shape> pieces;
               try {
-                pieces = cur->kind() == GeomKind::Curve ? drafting::trimCurve(cur->shape, tools, p, c.doc().state().absoluteTolerance)
+                pieces = cur->kind() == GeomKind::Curve ? drafting::trimCurve(cur->shape, apparent ? seenAlong(tools, cur->shape, c.cplane().normal()) : tools, p, c.doc().state().absoluteTolerance)
                                                         : srf::trimSurface(cur->shape, tools, c.cplane().normal(), p);
               } catch (const GeometryError& e) {
                 if (!cutHere.count(id)) {   // nothing crosses it there: the other picks still count
@@ -1045,6 +1067,38 @@ void registerBuiltinCommands(CommandRegistry& r) {
     }
     if (!a.has("1")) return ask(part, "1");
     return std::nullopt;
+  };
+  // What each click so far, and the one under the cursor, would take away.
+  trimDef.preview = [](CommandContext& c, CommandPreview& out) {
+    const Answers a = c.a();
+    std::vector<TopoDS_Shape> cutters;
+    if (a.on("Line")) {
+      if (!a.has("l2")) return;
+      cutters.push_back(geom::polyline({a.point("l1"), a.point("l2")}).shape);
+    } else
+      for (auto id : a.objects("0")) cutters.push_back(cutterShape(*c.doc().get(id)));
+    if (cutters.empty()) return;
+    const bool apparent = a.on("ApparentIntersections");
+    const std::vector<Vec3> picks = a.points("1");
+    for (std::size_t k = 0; k < picks.size(); ++k) {
+      ObjectId id = a.pointObject("1", k);
+      if (id == kNoObject) id = nearestCurveOrSurface(c.doc(), picks[k]);
+      const auto cur = c.doc().get(id);
+      if (!cur || cur->kind() != GeomKind::Curve) continue;
+      std::vector<TopoDS_Shape> tools;
+      for (auto& t : cutters)
+        if (!t.IsSame(cur->shape)) tools.push_back(t);
+      try {
+        const auto pieces = drafting::splitCurve(cur->shape, apparent ? seenAlong(tools, cur->shape, c.cplane().normal()) : tools, c.doc().state().absoluteTolerance);
+        const auto at = geom::point(picks[k]).shape;
+        std::size_t best = 0;
+        double near = 1e300;
+        for (std::size_t i = 0; i < pieces.size(); ++i)
+          if (const double d = geom::distance(pieces[i], at); d < near) near = d, best = i;
+        out.shapes.push_back(pieces[best]);
+      } catch (const GeometryError&) {   // nothing crosses it: there is nothing to show
+      }
+    }
   };
   add(r, std::move(trimDef));
   {

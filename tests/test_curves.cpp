@@ -289,3 +289,26 @@ TEST_CASE("Extend to objects goes on end after end") {
   CHECK(geom::length(d.get(1)->shape) == doctest::Approx(30));
   CHECK(geom::length(d.get(2)->shape) == doctest::Approx(30));
 }
+
+TEST_CASE("Extend takes one length to several ends, and grows an arc about a chosen centre") {
+  Document d;
+  run(d, "Line 0,0 40,0"), run(d, "Line 0,10 40,10");
+  run(d, "Extend Several=Yes 40,0,0 5 40,10,0 enter");
+  CHECK(len(d, 1) == doctest::Approx(45));
+  CHECK(len(d, 2) == doctest::Approx(45));
+  // From the end at 40,0 heading along x, about a centre square to it: a quarter turn up to 50,10.
+  Document e;
+  run(e, "Line 0,0 40,0");
+  run(e, "Extend Type=Arc Center=Yes 40,0,0 40,10,0 50,10,0");
+  CHECK(len(e, 1) == doctest::Approx(40 + 10 * kPi / 2));
+}
+
+TEST_CASE("Trim can cut curves that only look as if they cross") {
+  Document d;
+  run(d, "Line 50,-10,20 50,10,20"), run(d, "Line 0,0 100,0");
+  std::string said;
+  CHECK_THROWS(run(d, "Trim #1 enter 80,0,0 enter", &said));   // above it, not touching
+  CHECK(len(d, 2) == doctest::Approx(100));
+  run(d, "Trim #1 enter ApparentIntersections=Yes 80,0,0 enter", &said);
+  CHECK(total(d) == doctest::Approx(20 + 50));
+}
