@@ -64,7 +64,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Spiral: Pitch, Vertical, AroundCurve, Diameter, Flat, ReverseTwist, the start point are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Catenary: only by sag; through a point, Length, Parameter, Apex height, axis direction are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Points: nothing is made until Enter, and Esc loses them [Medium] - core/src/modelling_commands.cpp
-- CurveThroughPt and CurveThroughPolyline: Degree, CurveType, Knots and DeleteInput are missing; repeated points are not removed [Medium] - core/src/everyday_commands.cpp
+- CurveThroughPt and CurveThroughPolyline: DeleteInput and OutputLayer work; Degree, CurveType and Knots are missing; repeated points are not removed [Medium] - core/src/everyday_commands.cpp
 - TweenCurves: Refit, OutputLayer and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
 - AroundCurve on helices and spirals (winding along a curve) is missing [Low] - core/src/modelling_commands.cpp
 - Numbers go back to fixed defaults each run in the older commands; Circle offers none [Medium] - core/src/commands.cpp
@@ -102,7 +102,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - OffsetCrvOnSrf: ThroughPoint, Flip, Number and a preview are missing [Medium] - core/src/modelling_commands.cpp
 - Chamfer and Connect: ExtendOtherCurvesBy and a preview are missing [Medium] - core/src/curve_commands.cpp
 - Join: one-by-one picking with Undo, JoinDisjointMeshes=No and joining a surface edge with a curve are missing [Medium] - core/src/nurbs_edit_commands.cpp
-- FitCrv: tolerance 0 for the file's tolerance, AngleTolerance and OutputLayer are missing [Medium] - core/src/modelling_commands.cpp
+- FitCrv: OutputLayer works; tolerance 0 for the file's tolerance and AngleTolerance are missing [Low] - core/src/modelling_commands.cpp
 - SimplifyCrv: does not merge neighbouring straight or round pieces or break a NURBS made of lines and arcs (common in imported DXF) [Medium] - core/src/cleanup_commands.cpp
 - Match: takes the ends you click now; Merge, preview and square to a surface edge are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - CloseCrv: a Tolerance leaves wider gaps open; a choice of line or moved end for each gap is missing [Low] - core/src/modelling_commands.cpp
@@ -110,14 +110,13 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - InsertKnot: Midpoints does what Rhino calls Automatic; several knots a run, a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge: by a typed factor on curves only; no dragging, continuity for each end or surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - HBar: one shot, curves only, no preview [Medium] - core/src/shaping_commands.cpp
-- Convert: AngleTolerance, MinLength, MaxLength, SimplifyInput, DeleteInput and OutputLayer are missing [Medium] - core/src/curve_commands.cpp
+- Convert: OutputLayer works; AngleTolerance, MinLength, MaxLength, SimplifyInput and DeleteInput are missing [Medium] - core/src/curve_commands.cpp
 - SubCrv and ExtractSubCrv: Copy, MarkEnds, FromMidpoint, typed length and picking segments are missing; `subcrv` cannot be typed inside other commands [Medium] - core/src/everyday_commands.cpp
 - Dir: a text report; no arrows, U and V reverse, SwapUV or click to flip [Medium] - core/src/modelling_commands.cpp
-- DupEdge: OutputLayer, mesh and SubD edges and picking loops are missing [Medium] - core/src/builtin_commands.cpp
-- Intersect and IntersectTwoSets: OutputLayer is missing and the tolerance is fixed [Medium] - core/src/surfaces.cpp
+- DupEdge: OutputLayer works; mesh and SubD edges and picking loops are missing [Medium] - core/src/builtin_commands.cpp
+- Intersect and IntersectTwoSets: OutputLayer works; the tolerance is fixed [Low] - core/src/surfaces.cpp
 - Contour: Range, preview, output as hatches, grouping and curves as input (points) are missing [Medium] - core/src/builtin_commands.cpp
-- OutputLayer exists only in Offset, and DeleteInput is missing in Project, Pull, Convert and CurveThroughPolyline; add one shared set [Medium] - core/src/primitive_commands.cpp
-- Surface edges are not taken as curves in Offset, OffsetMultiple, Fillet, Chamfer, Connect, Extend and as Trim cutters [Medium] - core/src/curve_commands.cpp
+- Surface edges are not taken as curves in OffsetMultiple, Fillet, Chamfer, Connect and Extend (Offset and Trim cutters take them now) [Medium] - core/src/curve_commands.cpp
 - Commands stop after one action where Rhino goes on: Extend, Fillet, InsertKnot, CSec, ExtractIsocurve [Medium] - core/src/curve_commands.cpp
 - Split, Trim and Intersect use a fixed 1e-6 and FitCrv, Fair, SimplifyCrv and Convert fixed defaults, not the file's tolerance [Medium] - core/src/drafting.cpp
 
@@ -149,7 +148,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - EdgeSrf: curves must meet within 0.1 % of the first one's size, and everything becomes degree 3 [Medium] - core/src/surfaces.cpp
 - Plane: AroundCurve works; EdgeMidpoint and Deformable are missing [Low] - core/src/primitive_commands.cpp
 - ExtrudeSrf: shown while dragging now; Direction, Solid=No, ToBoundary and SetBasePoint are missing, and it goes along the construction plane normal [Medium] - core/src/builtin_commands.cpp
-- ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput and a preview are missing [Medium] - core/src/builtin_commands.cpp
+- ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput works and the result is shown while the point is picked [Low] - core/src/builtin_commands.cpp
 - DevLoft: ruling density, added rulings, untwist and a preview are missing [Medium] - core/src/surfaces.cpp
 - Fin: heights at several places, Tangent direction and SetBasePoint are missing [Medium] - core/src/surfaces.cpp
 - Ribbon: side by click, ThroughPoint, BothSides, corners and a preview are missing; the Offset command already has them [Medium] - core/src/surfaces.cpp

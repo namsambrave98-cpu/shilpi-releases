@@ -510,3 +510,16 @@ TEST_CASE("Offset and Trim take an edge of a surface as a curve") {
   run(d, "Trim " + part(d, 1, 'e', {0, 30, 0}) + " enter #" + std::to_string(cut) + "@-5,30,0 enter");
   CHECK(geom::boundingBox(d.get(cut)->shape).min.x == doctest::Approx(0).epsilon(1e-6));
 }
+
+TEST_CASE("DeleteInput and OutputLayer on commands that make new objects") {
+  Document d;
+  run(d, "Layer Below");
+  run(d, "Point 0,0");
+  run(d, "Point 10,5");
+  run(d, "Point 20,0");
+  run(d, "Layer Above");
+  d.clearSelection();
+  run(d, "CurveThroughPt DeleteInput=Yes OutputLayer=Input #1 #2 #3 enter");
+  REQUIRE(d.objectCount() == 1);
+  CHECK(d.layer(d.get(d.objectIds()[0])->layer)->name == "Below");
+}

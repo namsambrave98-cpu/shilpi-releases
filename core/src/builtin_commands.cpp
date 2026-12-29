@@ -228,6 +228,64 @@ static std::vector<TopoDS_Shape> seenAlong(const std::vector<TopoDS_Shape>& cutt
   return out;
 }
 
+namespace {
+// DeleteInput and OutputLayer for commands that make new objects from others and did not offer them: the
+// same two options, offered at the first prompt, and carried out once the command has run.
+void addOutputOptions(CommandRegistry& r) {
+  struct Wants {
+    const char* name;
+    bool remove, layer;
+  };
+  for (const Wants& w : {Wants{"Convert", false, true}, {"CurveThroughPolyline", true, true}, {"CurveThroughPt", true, true}, {"FitCrv", true, true},
+                         {"DupEdge", false, true}, {"DupBorder", false, true}, {"DupFaceBorder", false, true}, {"Intersect", false, true},
+                         {"IntersectTwoSets", false, true}, {"Contour", false, true}, {"Section", false, true}, {"TweenCurves", false, true},
+                         {"ExtrudeCrvToPoint", true, false}, {"ExtrudeSrfToPoint", true, false}, {"ExtractIsocurve", false, true}, {"CSec", false, true}}) {
+    const CommandDef* found = r.find(w.name);
+    if (!found || found->inputs.empty() || found->inputs[0].kind != InputKind::Objects) continue;
+    CommandDef d = *found;
+    std::vector<OptionSpec> more;
+    if (w.remove) more.push_back(OptionSpec::toggle("DeleteInput", false, false));
+    if (w.layer) more.push_back(OptionSpec::list("OutputLayer", {"Current", "Input"}, "Current"));
+    for (const auto& o : more)
+      if (std::none_of(d.inputs[0].options.begin(), d.inputs[0].options.end(), [&](const OptionSpec& x) { return x.name == o.name; })) d.inputs[0].options.push_back(o);
+    if (d.next)
+      d.next = [next = d.next, more](const Answers& a) -> std::optional<InputSpec> {
+        auto in = next(a);
+        if (in && a.doc.state().objects.size() && in->kind == InputKind::Objects)
+          for (const auto& o : more)
+            if (std::none_of(in->options.begin(), in->options.end(), [&](const OptionSpec& x) { return x.name == o.name; })) in->options.push_back(o);
+        return in;
+      };
+    d.run = [run = d.run, inputs = d.inputs](CommandContext& c) {
+      const Answers a = c.a();
+      const bool drop = a.on("DeleteInput"), keepLayer = a.opt("OutputLayer") == "Input";
+      std::vector<ObjectId> from;
+      if (drop || keepLayer)
+        for (std::size_t i = 0; i < inputs.size(); ++i)
+          if (inputs[i].kind == InputKind::Objects && c.has(i))
+            for (auto id : c.objects(i)) from.push_back(refObject(id));
+      std::optional<LayerId> layer;
+      if (keepLayer && !from.empty())
+        if (const auto o = c.doc().get(from.front())) layer = o->layer;
+      const std::size_t before = c.created.size();
+      run(c);
+      const std::set<ObjectId> made(c.created.begin() + std::ptrdiff_t(before), c.created.end());
+      if (layer)
+        for (auto id : made)
+          if (const auto o = c.doc().get(id)) {
+            Object moved = *o;
+            moved.layer = *layer;
+            c.doc().replace(id, moved);
+          }
+      if (drop && !made.empty())
+        for (auto id : from)
+          if (!made.count(id) && c.doc().get(id)) c.doc().remove(id);
+    };
+    r.add(std::move(d));
+  }
+}
+}  // namespace
+
 void registerBuiltinCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- curves
   add(r, {"Point", {"Pt"}, "Place a point object", "Curves", Persona::All, {pt("Location of point")},
@@ -2890,6 +2948,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerPrimitiveCommands(r);
   registerReviewCommands(r);
   registerCPlaneCommands(r);
+  addOutputOptions(r);
 }
 
 }  // namespace ak
