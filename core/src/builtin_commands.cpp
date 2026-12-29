@@ -992,7 +992,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             const Answers a = c.a();
             if (a.on("Line")) cutters.push_back(geom::polyline({a.point("l1"), a.point("l2")}).shape);
             else
-              for (auto id : a.objects("0")) cutters.push_back(cutterShape(*c.doc().get(id)));
+              for (auto id : a.objects("0")) cutters.push_back(isSubRef(id) ? shapeOfRef(c.doc(), id) : cutterShape(*c.doc().get(id)));
             const std::vector<Vec3> picks = a.points("1");
             const bool apparent = a.on("ApparentIntersections");
             if (c.a().opt("ExtendCuttingLines") == "Yes") {
@@ -1073,7 +1073,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
       if (!a.has("l1")) return lineOption(ask(pt("Start of the cutting line"), "l1"));
       if (!a.has("l2")) return ask(pt("End of the cutting line"), "l2");
     } else if (!a.has("0")) {
-      return lineOption(ask(objs("Cutting objects"), "0"));
+      InputSpec cutting = objs("Cutting objects");
+      cutting.acceptEdges = true;   // an edge of a surface cuts as a curve
+      return lineOption(ask(cutting, "0"));
     }
     if (!a.has("1")) return ask(part, "1");
     return std::nullopt;
@@ -1086,7 +1088,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       if (!a.has("l2")) return;
       cutters.push_back(geom::polyline({a.point("l1"), a.point("l2")}).shape);
     } else
-      for (auto id : a.objects("0")) cutters.push_back(cutterShape(*c.doc().get(id)));
+      for (auto id : a.objects("0")) cutters.push_back(isSubRef(id) ? shapeOfRef(c.doc(), id) : cutterShape(*c.doc().get(id)));
     if (cutters.empty()) return;
     const bool apparent = a.on("ApparentIntersections");
     const std::vector<Vec3> picks = a.points("1");

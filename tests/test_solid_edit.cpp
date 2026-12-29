@@ -497,3 +497,16 @@ TEST_CASE("Polygon, Ellipse and Rectangle can stand up or face along a curve") {
   CHECK(size.x < 1e-3);
   CHECK(size.z > 5);
 }
+
+TEST_CASE("Offset and Trim take an edge of a surface as a curve") {
+  Document d;
+  run(d, "Plane 0,0,0 100,60,0");
+  run(d, "Offset " + part(d, 1, 'e', {50, 0, 0}) + " 50,-10,0 Distance=5");
+  REQUIRE(d.objectCount() == 2);
+  CHECK(geom::boundingBox(d.get(d.objectIds().back())->shape).center().y == doctest::Approx(-5));
+  run(d, "Line 50,-30,0 50,-20,0");
+  run(d, "Line -10,30,0 120,30,0");
+  const ObjectId cut = d.objectIds().back();
+  run(d, "Trim " + part(d, 1, 'e', {0, 30, 0}) + " enter #" + std::to_string(cut) + "@-5,30,0 enter");
+  CHECK(geom::boundingBox(d.get(cut)->shape).min.x == doctest::Approx(0).epsilon(1e-6));
+}

@@ -1071,7 +1071,7 @@ double away(const TopoDS_Shape& curve, const Vec3& p) { return geom::distance(cu
 
 std::vector<NamedShape> offsetsOf(CommandContext& c) {
   const Answers a = c.a();
-  const TopoDS_Shape curve = c.doc().get(a.object("obj"))->shape;
+  const TopoDS_Shape curve = shapeOfRef(c.doc(), a.object("obj"));   // a curve, or an edge of a surface
   const bool both = a.on("BothSides");
   geom::OffsetStyle style;
   using Corner = geom::OffsetStyle::Corner;
@@ -1232,7 +1232,7 @@ void registerPrimitiveCommands(CommandRegistry& r) {
       options.push_back(Opt::list("OutputLayer", {"Current", "Input"}, "Current"));
       if (!a.has("obj")) {
         InputSpec s = obj1("Curve to offset", isCurve);
-        s.key = "obj", s.numberOption = "Distance", s.options = options;
+        s.key = "obj", s.numberOption = "Distance", s.options = options, s.acceptEdges = true;
         return s;
       }
       if (a.has("side")) return std::nullopt;
@@ -1245,7 +1245,7 @@ void registerPrimitiveCommands(CommandRegistry& r) {
     };
     d.run = [](CommandContext& c) {
       const Answers a = c.a();
-      const LayerId layer = c.doc().get(a.object("obj"))->layer;
+      const LayerId layer = c.doc().get(refObject(a.object("obj")))->layer;
       for (auto& s : offsetsOf(c)) {
         const ObjectId id = c.addResult(s);
         if (a.opt("OutputLayer") == "Input") {
