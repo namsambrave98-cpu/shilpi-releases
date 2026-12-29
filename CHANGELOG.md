@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: `Mesh` has `Density` (0 coarse to 1 fine); Properties has a Hyperlink field.
 - Added: with control points picked, `Move`, `Rotate`, `Scale`, `SetPt` and the other transforms act on those points.
 - Added: `MatchSrf` shows the matched surface before it is made.
 - Added: `PushPull` shows the result while you drag or type the distance. `WireCut` has `Depth` for a pocket.

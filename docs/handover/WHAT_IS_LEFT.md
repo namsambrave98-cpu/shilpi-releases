@@ -333,7 +333,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MergeFaces and MergeCoplanarFace: SubDs stay SubDs now; meshes are refused [Medium] - core/src/solid_edit_commands.cpp
 - OffsetSubD: BothSides and DeleteInput work now; FlipAll and arrows are missing [Medium] - core/src/subd_commands.cpp
 - QuadRemesh gives even quads that do not follow the form; a field-aligned method, edge length, adaptive size, symmetry, guide curves and a preview are missing [High] - core/src/mesh_quad.cpp
-- Mesh: density slider and presets with a preview, minimum edge, aspect ratio, simple planes and SubD level are missing [High] - core/src/mesh_commands.cpp
+- Mesh: a Density from coarse to fine exists now; presets with a preview, minimum edge and aspect ratio are missing [Medium] - core/src/mesh_commands.cpp
 - ShrinkWrap: points, inward offset and a size from the objects now; optimisation and a preview are missing [Medium] - core/src/mesh_wrap.cpp
 - OffsetMesh: a preview now; direction by picking and clicks to flip are missing [Medium] - core/src/mesh_edit_commands.cpp
 - ReduceMesh: a preview now; locked points and planar only are missing [Medium] - core/src/mesh_edit_commands.cpp
@@ -367,7 +367,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - SelVolumePipe and SelBoundary have only part of SelectionMode (the other volume selections have it all) [Low] - core/src/selection_commands.cpp
 - Block and Insert: Embedded and linked, Reference layers are missing; a taken name can be renamed, replaced or kept (IfNameTaken); the scale can be picked now (PickScale); inserted files are brought to the model's unit now [High] - core/src/block_commands.cpp
-- Properties: units are right now; hyperlink, own mesh per object, display mode per view and By Parent colour are missing [High] - app/src/properties_panel.cpp
+- Properties: hyperlink, display quality per object and units work now; display mode per view and By Parent colour are missing [Medium] - app/src/properties_panel.cpp
 - Distance: Units and angles now. Length has no Units; neither measures part of a curve or works inside another command [Medium] - core/src/builtin_commands.cpp
 - Dir and ShowDir: ReverseU, ReverseV and SwapUV work for single surfaces now; arrows to click, colours and a window are missing [Medium] - core/src/modelling_commands.cpp, app/src/view_commands.cpp
 - ShowEdges covers the selected objects or the whole model now; All, Next, Previous, Mark and zooming to one edge are missing [Medium] - app/src/points_edit.cpp

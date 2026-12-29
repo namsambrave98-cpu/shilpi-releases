@@ -421,6 +421,18 @@ void PropertiesUi::attributes(const Picked& p) {
   text("##name", name.value_or(""), name ? "" : "varies", p.ids,
        [this](const std::string& s, const Ids& ids) { change(ids, "Name", [&](Object& o) { o.name = s; }); });
 
+  props::row("Hyperlink");
+  const auto link = shared(objs, [](const Object& o) {
+    const auto it = o.userText.find("Hyperlink");
+    return it == o.userText.end() ? std::string() : it->second;
+  });
+  text("##link", link.value_or(""), link ? "" : "varies", p.ids, [this](const std::string& s, const Ids& ids) {
+    change(ids, "Hyperlink", [&](Object& o) {
+      if (s.empty()) o.userText.erase("Hyperlink");
+      else o.userText["Hyperlink"] = s;
+    });
+  });
+
   props::row("Layer");
   const auto layer = shared(objs, [](const Object& o) { return o.layer; });
   const Layer* l = layer ? doc.layer(*layer) : nullptr;
