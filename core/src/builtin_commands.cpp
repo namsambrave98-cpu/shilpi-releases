@@ -1883,7 +1883,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
       add(r, {"Project", {}, "Project curves and points onto surfaces or meshes along the construction plane normal (Loose, DeleteInput, OutputLayer)",
               "Surfaces", Persona::All, {what("Curves and points to project"), onto},
               [putOn](CommandContext& c) { putOn(c, false); }});
-      InputSpec target = srfIn("Surface to pull onto", false);
+      InputSpec target = srfIn("Surface or mesh to pull onto", false);
+      target.filter = [](const Object& o) { return hasFaces(o) || o.kind() == GeomKind::Mesh; };
       target.options = options;
       add(r, {"Pull", {}, "Pull curves and points onto a surface along its normals (Loose, DeleteInput, OutputLayer)", "Surfaces", Persona::All,
               {what("Curves and points to pull"), target}, [putOn](CommandContext& c) { putOn(c, true); }});

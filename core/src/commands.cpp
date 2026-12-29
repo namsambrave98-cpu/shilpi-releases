@@ -81,6 +81,38 @@ std::string numberKey(const CommandDef& def, const InputSpec& in, LengthUnit uni
   return def.name + "|" + in.prompt + "|" + std::to_string(int(units));
 }
 
+// A question whose answer is worth keeping: not one that asks to delete something or to give up work, so that
+// Enter never does that just because it was asked for once.
+bool remembersChoice(const InputSpec& in) {
+  if (lower(in.prompt).find("delete") != std::string::npos || lower(in.prompt).find("remove") != std::string::npos) return false;
+  return std::find(in.choices.begin(), in.choices.end(), "Cancel") == in.choices.end();
+}
+
+// The command whose name is nearest a misspelt one: at most two letters out. "" when none is.
+std::string closestCommand(const std::string& typed) {
+  const std::string want = lower(typed);
+  if (want.size() < 3) return "";
+  std::string best;
+  std::size_t least = 3;
+  for (const std::string& name : CommandRegistry::instance().complete("", Persona::All)) {
+    const std::string have = lower(name);
+    if (have.size() + 2 < want.size() || want.size() + 2 < have.size()) continue;
+    std::vector<std::size_t> row(have.size() + 1);
+    for (std::size_t j = 0; j <= have.size(); ++j) row[j] = j;
+    for (std::size_t i = 1; i <= want.size(); ++i) {
+      std::size_t corner = row[0];
+      row[0] = i;
+      for (std::size_t j = 1; j <= have.size(); ++j) {
+        const std::size_t above = row[j];
+        row[j] = std::min({above + 1, row[j - 1] + 1, corner + (want[i - 1] == have[j - 1] ? 0 : 1)});
+        corner = above;
+      }
+    }
+    if (row[have.size()] < least) least = row[have.size()], best = name;
+  }
+  return best;
+}
+
 std::string bare(std::string t) {  // scripts may write _Copy=_Yes
   while (!t.empty() && (t[0] == '_' || t[0] == '-')) t.erase(t.begin());
   return t;
@@ -698,7 +730,8 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   if (const auto b = args[0].find_first_not_of("!_-'"); !def && b != std::string::npos && b > 0)
     def = CommandRegistry::instance().find(args[0].substr(b));
   if (!def) {
-    say("Unknown command: " + args[0]);
+    const std::string near = closestCommand(args[0]);
+    say("Unknown command: " + args[0] + (near.empty() ? "" : " (did you mean " + near + "?)"));
     status_ = Status::Failed;
     return status_;
   }
@@ -794,6 +827,10 @@ bool CommandSession::refusesNumber(const InputSpec& in, double value) {
 // get the usual one, so that a script does the same every time.
 std::string CommandSession::usual(const InputSpec& in) const {
   if (in.fixedDefault) return in.defaultValue;
+  if (def_ && !scripted_ && !replaying_ && in.kind == InputKind::Choice && remembersChoice(in)) {
+    const auto it = rememberedNumbers().find(numberKey(*def_, in, doc_.state().units));
+    if (it != rememberedNumbers().end() && std::find(in.choices.begin(), in.choices.end(), it->second) != in.choices.end()) return it->second;
+  }
   if (def_ && !scripted_ && !replaying_ && (in.kind == InputKind::Number || in.kind == InputKind::Integer)) {
     const auto it = rememberedNumbers().find(numberKey(*def_, in, doc_.state().units));
     if (it != rememberedNumbers().end()) return it->second;
@@ -803,6 +840,10 @@ std::string CommandSession::usual(const InputSpec& in) const {
 
 void CommandSession::store(InputValue v) {
   ++stamp_;
+  if (const std::string* word = std::get_if<std::string>(&v); word && !scripted_ && !replaying_)
+    if (const InputSpec* in = def_->next ? (step_ ? &*step_ : nullptr) : &def_->inputs[index_];
+        in && in->kind == InputKind::Choice && !in->fixedDefault && remembersChoice(*in))
+      rememberedNumbers()[numberKey(*def_, *in, doc_.state().units)] = *word;
   if (const double* d = std::get_if<double>(&v); d && !scripted_ && !replaying_)
     if (const InputSpec* in = def_->next ? (step_ ? &*step_ : nullptr) : &def_->inputs[index_];
         in && (in->kind == InputKind::Number || in->kind == InputKind::Integer) && !in->defaultValue.empty()) {
@@ -1108,7 +1149,7 @@ std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<I
         double d;
         if (!std::holds_alternative<std::monostate>(values[i]) || in.defaultValue.empty()) continue;
         if ((in.kind == InputKind::Number || in.kind == InputKind::Integer) && parseDouble(usual(in), d)) values[i] = d;
-        else if (in.kind == InputKind::Choice) values[i] = in.defaultValue;
+        else if (in.kind == InputKind::Choice) values[i] = usual(in);
       }
     }
     else keys.push_back(step_ ? step_->key : ""), values.push_back(*next);

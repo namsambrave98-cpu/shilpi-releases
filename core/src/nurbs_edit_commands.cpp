@@ -651,7 +651,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
           {objs("Curves, surfaces, meshes or SubD", [](const Object& o) { return curveOrSurface(o) || o.subd || o.kind() == GeomKind::Mesh; }),
            num("Smoothing factor (0 to 1)", "0.5"), num("Steps", "1")},
           [](CommandContext& c) {
-            const double f = std::clamp(c.number(1), 0.0, 1.0);
+            const double f = std::clamp(c.number(1), -10.0, 10.0);   // outside 0 to 1 exaggerates or overshoots
             const int steps = std::clamp(c.integer(2), 1, 100);
             const bool x = c.a().opt("X") != "No", y = c.a().opt("Y") != "No", z = c.a().opt("Z") != "No";
             // Axes=CPlane: X, Y and Z are the construction plane's, so the shape is turned to lie with it and back.

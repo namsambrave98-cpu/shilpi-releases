@@ -590,10 +590,13 @@ void registerModellingCommands(CommandRegistry& r) {
               c.print("Fitted with " + std::to_string(poles) + " control points");
             }
           }});
-  add(r, {"OffsetCrvOnSrf", {}, "Offset a curve that lies on a surface, across the surface", "Curves", Persona::All,
-          {curveIn("Curve on the surface"), objs("Surface", isSurfaceLike, 1, false), num("Distance (negative: other side)", "5")},
+  InputSpec across = num("Distance (negative: other side)", "5");
+  across.options = {OptionSpec::toggle("Flip", false, false)};
+  add(r, {"OffsetCrvOnSrf", {}, "Offset a curve that lies on a surface, across the surface (Flip: the other side)", "Curves", Persona::All,
+          {curveIn("Curve on the surface"), objs("Surface", isSurfaceLike, 1, false), across},
           [](CommandContext& c) {
-            c.addResult(freshShape(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], c.number(2)), "offsetonsrf"));
+            const double d = c.a().on("Flip") ? -c.number(2) : c.number(2);
+            c.addResult(freshShape(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], d), "offsetonsrf"));
           }});
   InputSpec flipIt = choice("Flip", {"Yes", "No"}, "No");
   flipIt.options = {OptionSpec::toggle("ReverseU", false, false), OptionSpec::toggle("ReverseV", false, false), OptionSpec::toggle("SwapUV", false, false)};
