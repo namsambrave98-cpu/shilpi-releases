@@ -1108,6 +1108,8 @@ std::optional<CommandPreview> CommandSession::preview(const std::optional<Vec3>&
       if (!ps.empty()) next = ps;
     } else if (cursor) {
       next = *cursor;
+    } else if (double d; in->orNumber && !in->defaultValue.empty() && parseDouble(usual(*in), d)) {
+      next = d;   // a size that can be clicked or typed: with the mouse elsewhere, what Enter would give
     }
   } else if (in->kind == InputKind::Number || in->kind == InputKind::Integer) {
     // What a click there would give, else what Enter gives.
