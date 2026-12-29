@@ -361,7 +361,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `HatchScale` |  | All | Set the scale of hatches |
 | `HBar` |  | Model | Change a curve's direction at a point with a handle; the point stays |
 | `Heightfield` |  | All | A surface from an image's brightness (white is high) |
-| `Helix` |  | All | Helix by axis and radius (click where it starts): Vertical, Diameter, Turns or Pitch, Twist |
+| `Helix` |  | All | Helix by axis and radius (click where it starts): Vertical, AroundCurve, Diameter, Turns or Pitch, Twist |
 | `Help` |  | All | Explain a command: Help <name> |
 | `Hide` |  | All | Hide objects (Show brings them back) |
 | `HideInDetail` |  | All | Hide objects in the active detail only |

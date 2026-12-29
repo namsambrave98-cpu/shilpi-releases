@@ -262,6 +262,29 @@ TopoDS_Shape helix(const Vec3& a, const Vec3& b, double radius, double turns, bo
   return interpolate(pts);
 }
 
+TopoDS_Shape coil(const TopoDS_Shape& path, double radius, double turns, bool leftHanded) {
+  require(radius > 0, "the radius must be more than zero");
+  require(turns > 0, "the number of turns must be more than zero");
+  require(turns <= 2000, "that is too many turns");
+  const int n = std::max(64, int(std::ceil(turns * 48)));
+  const std::vector<Vec3> along = divideCount(path, n);
+  require(along.size() >= 3, "that curve is too short to wind round");
+  const int last = int(along.size()) - 1;
+  auto way = [&](int i) { return (along[std::min(i + 1, last)] - along[std::max(i - 1, 0)]).normalized(); };
+  // A frame carried along the curve with as little turning of its own as it can.
+  Vec3 x = perpendicularTo(way(0), Vec3{0, 0, 1});
+  std::vector<Vec3> pts;
+  for (int i = 0; i <= last; ++i) {
+    const Vec3 t = way(i);
+    Vec3 kept = x - t * x.dot(t);
+    x = kept.length() > 1e-9 ? kept.normalized() : perpendicularTo(t, x);
+    const Vec3 y = t.cross(x) * (leftHanded ? -1.0 : 1.0);
+    const double angle = 2 * kPi * turns * i / last;
+    pts.push_back(along[i] + x * (radius * std::cos(angle)) + y * (radius * std::sin(angle)));
+  }
+  return interpolate(pts);
+}
+
 TopoDS_Shape spiral(const Vec3& a, const Vec3& b, double r1, double r2, double turns, const Vec3& normal,
                     const Vec3& startDir, bool clockwise) {
   require(r1 >= 0 && r2 >= 0 && (r1 > 0 || r2 > 0), "the radii must be zero or more, and not both zero");

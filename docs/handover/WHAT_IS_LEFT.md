@@ -45,7 +45,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Arc: Tangent, Tilted and Deformable are missing [Medium] - core/src/builtin_commands.cpp
 - Circle: Deformable, and Tangent from one point or curves outside the construction plane, are missing [Low] - core/src/builtin_commands.cpp
 - Polygon: Vertical and AroundCurve work; Edge Flip and an automatic star radius are missing [Low] - core/src/primitive_commands.cpp
-- Helix: no AroundCurve [Medium] - core/src/modelling_commands.cpp
 - ArcBlend: takes the ends you click, Ratio and Join now; AlternateSolution, RadiusDifference, Trim and a preview are missing [Medium] - core/src/modelling_commands.cpp
 - ArcBlend, HandleCurve and CurveThrough... have no options at the prompt and no preview [Medium] - core/src/modelling_commands.cpp
 - Parabola3Pt takes the ends first; Rhino asks the middle pick second unless PickOrder says otherwise [Low] - core/src/curve_commands.cpp
@@ -64,7 +63,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Catenary: by sag, Length or ThroughPoint; Parameter and an axis direction are missing [Low] - core/src/modelling_commands.cpp
 - CurveThroughPt has CurveType and Degree now; Knots are missing, and CurveThroughPolyline has none of the three [Low] - core/src/everyday_commands.cpp
 - TweenCurves: Refit and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
-- AroundCurve on helices and spirals (winding along a curve) is missing [Low] - core/src/modelling_commands.cpp
+- AroundCurve on spirals (winding along a curve) is missing; helices have it [Low] - core/src/modelling_commands.cpp
 - Numbers go back to fixed defaults each run in the older commands; Circle offers none [Medium] - core/src/commands.cpp
 
 ### Low

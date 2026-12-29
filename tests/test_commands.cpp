@@ -729,3 +729,14 @@ TEST_CASE("ArraySrf over one face of a solid") {
   REQUIRE(made.size() == 4);
   for (auto id : made) CHECK(geom::boundingBox(d.get(id)->shape).center().x == doctest::Approx(100));
 }
+
+TEST_CASE("Helix around a curve") {
+  Document d;
+  const auto ring = CommandSession::runLine(d, "Circle 0,0 50").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Helix AroundCurve #" + std::to_string(ring) + " Turns=20 5");
+  REQUIRE(made.size() == 1);
+  const BBox b = geom::boundingBox(d.get(made[0])->shape);
+  CHECK(b.max.x == doctest::Approx(55).epsilon(0.02));
+  CHECK(b.size().z == doctest::Approx(10).epsilon(0.05));
+}

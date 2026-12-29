@@ -47,6 +47,8 @@ TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, int first,
 TopoDS_Shape closeCrv(const TopoDS_Shape& c, bool moveEnd);
 // Points that split a curve into `segments` equal lengths (ends included on open curves).
 std::vector<Vec3> divideCount(const TopoDS_Shape& c, int segments);
+// A helix wound round a curve: `turns` times, `radius` out from it.
+TopoDS_Shape coil(const TopoDS_Shape& path, double radius, double turns, bool leftHanded);
 // Points every `length` along a curve, from its start.
 std::vector<Vec3> divideLength(const TopoDS_Shape& c, double length);
 // One smooth NURBS curve of the given degree within `tol` of the original.

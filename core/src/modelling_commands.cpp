@@ -217,14 +217,27 @@ void registerModellingCommands(CommandRegistry& r) {
   {
     CommandDef d;
     d.name = "Helix", d.group = "Curves", d.persona = Persona::All;
-    d.help = "Helix by axis and radius (click where it starts): Vertical, Diameter, Turns or Pitch, Twist";
+    d.help = "Helix by axis and radius (click where it starts): Vertical, AroundCurve, Diameter, Turns or Pitch, Twist";
     d.inputs = {pt("Start of axis"), pt("End of axis"), num("Radius", "10")};
     d.trailing = {OptionSpec::number("Turns", "10"), OptionSpec::list("Twist", {"Right", "Left"}, "Right")};
     d.next = [](const Answers& a) -> std::optional<InputSpec> {
       auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      if (a.on("AroundCurve")) {
+        if (!a.has("path")) {
+          InputSpec s = obj1("Curve to wind round", [](const Object& o) { return o.kind() == GeomKind::Curve; });
+          s.key = "path", s.fresh = true;
+          return s;
+        }
+        if (a.has("r")) return std::nullopt;
+        auto s = num("Radius", "10");
+        s.key = "r";
+        s.options = {OptionSpec::toggle("Diameter", false), OptionSpec::list("Mode", {"Turns", "Pitch"}, "Turns"),
+                     OptionSpec::number("Turns", "10"), OptionSpec::number("Pitch", "10"), OptionSpec::list("Twist", {"Right", "Left"}, "Right")};
+        return s;
+      }
       if (!a.has("a")) {
         auto s = point("Start of axis", "a");
-        s.options = {OptionSpec::toggle("Vertical", false, false)};
+        s.options = {OptionSpec::toggle("Vertical", false, false), OptionSpec::action("AroundCurve")};
         return s;
       }
       if (!a.has("b")) {
@@ -243,6 +256,12 @@ void registerModellingCommands(CommandRegistry& r) {
     };
     auto make = [](CommandContext& c) -> NamedShape {
       const Answers a = c.a();
+      if (a.on("AroundCurve")) {
+        const TopoDS_Shape path = c.doc().get(a.object("path"))->shape;
+        const double radius = a.number("r") * (a.on("Diameter") ? 0.5 : 1);
+        const double turns = a.opt("Mode") == "Pitch" ? geom::length(path) / std::max(1e-9, a.num("Pitch", 10)) : a.num("Turns", 10);
+        return freshShape(mdl::coil(path, radius, turns, a.opt("Twist") == "Left"), "helix");
+      }
       const Vec3 from = a.point("a"), up = c.cplane().normal();
       Vec3 to;
       if (a.isNumber("b")) to = from + up * a.number("b");
