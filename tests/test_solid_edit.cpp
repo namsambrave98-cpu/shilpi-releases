@@ -339,3 +339,11 @@ TEST_CASE("Inset splits a flat face of a solid with a smaller copy of its outlin
   const std::string in = part(d, 1, 'f', {50, 30, 40});
   CHECK(geom::area(shapeOfRef(d, faceRef(1, std::stoi(in.substr(in.find(".f") + 2))))) == doctest::Approx(80 * 40).epsilon(1e-6));
 }
+
+TEST_CASE("FilletSrf takes a face of a solid, which comes away as its own surface") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "Plane 40,-20,20 140,80,20");
+  run(d, "FilletSrf 100,30,35 125,30,20 5");
+  CHECK(d.objectCount() == 4);
+}

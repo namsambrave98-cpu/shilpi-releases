@@ -1,6 +1,8 @@
 // The built-in command set. Names follow the habits of NURBS modellers people
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -1792,11 +1794,51 @@ void registerBuiltinCommands(CommandRegistry& r) {
                }()},
               [chamfer](CommandContext& c) {
                 auto under = [&](std::size_t i) {
-                  const ObjectId id = c.pointObject(i);
-                  return id != kNoObject ? id : nearestSurface(c.doc(), c.point(i));
+                  ObjectId id = c.pointObject(i);
+                  if (id != kNoObject) return id;
+                  // A typed point: the nearest face, whether its own surface or one of a polysurface or solid.
+                  const TopoDS_Shape at = geom::point(c.point(i)).shape;
+                  double least = 1e300;
+                  for (auto other : c.doc().objectIds()) {
+                    const auto o = c.doc().get(other);
+                    if (!o || !c.doc().isVisible(*o) || (o->kind() != GeomKind::Surface && o->kind() != GeomKind::PolySurface && o->kind() != GeomKind::Solid)) continue;
+                    for (TopExp_Explorer f(o->shape, TopAbs_FACE); f.More(); f.Next())
+                      if (const double d = geom::distance(f.Current(), at); d < least) least = d, id = other;
+                  }
+                  if (id == kNoObject) throw GeometryError("no surface near that point");
+                  return id;
                 };
-                const ObjectId ia = under(0), ib = under(1);
-                if (ia == ib) throw GeometryError("pick two different surfaces");
+                ObjectId ia = under(0), ib = under(1);
+                // A face of a polysurface or solid comes away as a surface of its own, and that is what is rounded.
+                auto ownFace = [&](ObjectId& id, const Vec3& at) {
+                  const Object whole = *c.doc().get(id);
+                  TopTools_IndexedMapOfShape faces;
+                  TopExp::MapShapes(whole.shape, TopAbs_FACE, faces);
+                  if (faces.Extent() < 2) return;
+                  const TopoDS_Vertex v = BRepBuilderAPI_MakeVertex(gp_Pnt(at.x, at.y, at.z));
+                  int best = 1;
+                  double least = 1e300;
+                  for (int i = 1; i <= faces.Extent(); ++i) {
+                    BRepExtrema_DistShapeShape d(v, faces(i));
+                    if (d.IsDone() && d.Value() < least) least = d.Value(), best = i;
+                  }
+                  auto [rest, out] = srf::extractFaces(whole.shape, {faces(best)});
+                  Object o = whole;
+                  o.shape = rest;
+                  o.names = nameFresh(rest, nextTag("rest"));
+                  c.doc().replace(id, o);
+                  o.id = kNoObject, o.shape = out.front(), o.names = nameFresh(out.front(), nextTag("face")), o.history.reset();
+                  id = c.doc().add(std::move(o));
+                };
+                if (ia == ib) {
+                  const auto before = c.doc().get(ia)->shape;
+                  ownFace(ia, c.point(0));
+                  ownFace(ib, c.point(1));
+                  if (c.doc().get(ia)->shape.IsSame(before) || ia == ib) throw GeometryError("pick two different surfaces");
+                } else {
+                  ownFace(ia, c.point(0));
+                  ownFace(ib, c.point(1));
+                }
                 auto res = srf::filletSrf(c.doc().get(ia)->shape, c.point(0), c.doc().get(ib)->shape, c.point(1),
                                           c.number(2), chamfer, c.a().num("SecondDistance", 0));
                 if (c.a().on("Join") && c.a().opt("Trim") != "No") {   // the two sides and the blend as one, in the first's place
