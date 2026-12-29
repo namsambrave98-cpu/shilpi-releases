@@ -1385,9 +1385,16 @@ std::vector<TopoDS_Shape> contour(const TopoDS_Shape& s, const Vec3& base, const
       }
       continue;
     }
+    if (!TopExp_Explorer(s, TopAbs_FACE).More()) {   // curves are only crossed at points
+      BRepAlgoAPI_Section cut(s, BRepBuilderAPI_MakeFace(gp_Pln(occ::P(pl.origin), gp_Dir(d.x, d.y, d.z))).Face(), true);
+      if (cut.IsDone())
+        for (TopExp_Explorer v(cut.Shape(), TopAbs_VERTEX); v.More(); v.Next()) out.push_back(v.Current());
+      continue;
+    }
     try {
       auto sec = geom::section(s, pl);
       if (TopExp_Explorer(sec.shape, TopAbs_EDGE).More()) out.push_back(sec.shape);
+
     } catch (const GeometryError&) {
     }
   }

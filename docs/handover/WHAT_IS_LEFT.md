@@ -106,15 +106,15 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Match: takes the ends you click now; Merge, preview and square to a surface edge are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - CloseCrv: a Tolerance leaves wider gaps open; a choice of line or moved end for each gap is missing [Low] - core/src/modelling_commands.cpp
 - CurveBoolean: Output=Surfaces works; SimplifyCurves is missing [Medium] - core/src/modelling_commands.cpp
-- InsertKnot: Midpoints does what Rhino calls Automatic; several knots a run, a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
+- InsertKnot: Midpoints does what Rhino calls Automatic and Several takes many knots; a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge: by a typed factor on curves only; no dragging, continuity for each end or surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - HBar: one shot, curves only, no preview [Medium] - core/src/shaping_commands.cpp
 - Convert: OutputLayer and DeleteInput work; AngleTolerance, MinLength, MaxLength and SimplifyInput are missing [Medium] - core/src/curve_commands.cpp
-- SubCrv and ExtractSubCrv: SubCrv has Copy; MarkEnds, FromMidpoint, typed length and picking segments are missing; `subcrv` cannot be typed inside other commands [Medium] - core/src/everyday_commands.cpp
+- SubCrv and ExtractSubCrv: SubCrv has Copy and a typed length; MarkEnds, FromMidpoint and picking segments are missing; `subcrv` cannot be typed inside other commands [Medium] - core/src/everyday_commands.cpp
 - Dir: a text report; no arrows, U and V reverse, SwapUV or click to flip [Medium] - core/src/modelling_commands.cpp
 - DupEdge: OutputLayer works; mesh and SubD edges and picking loops are missing [Medium] - core/src/builtin_commands.cpp
 - Intersect and IntersectTwoSets: OutputLayer works; the tolerance is fixed [Low] - core/src/surfaces.cpp
-- Contour: OutputLayer and GroupOutput work; Range, output as hatches and curves as input (points) are missing [Medium] - core/src/builtin_commands.cpp
+- Contour: OutputLayer, GroupOutput, Range and curves as input (points) work; output as hatches is missing [Medium] - core/src/builtin_commands.cpp
 - Surface edges are not taken as curves in OffsetMultiple, Fillet, Chamfer, Connect and Extend (Offset and Trim cutters take them now) [Medium] - core/src/curve_commands.cpp
 - Commands stop after one action where Rhino goes on: Extend, Fillet, InsertKnot, CSec, ExtractIsocurve [Medium] - core/src/curve_commands.cpp
 - Split, Trim and Intersect use a fixed 1e-6 and FitCrv, Fair, SimplifyCrv and Convert fixed defaults, not the file's tolerance [Medium] - core/src/drafting.cpp
@@ -193,7 +193,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - UntrimAll, UntrimBorder and UntrimHoles: KeepTrimObjects works and UntrimAll keeps meeting faces joined [Low] - core/src/surfaces.cpp; core/src/solid_edit_commands.cpp; core/src/hole_commands.cpp
 - ReplaceEdge only repairs an edge from its own curve; Rhino re-trims with a line, extended neighbours or a chosen curve [Medium] - core/src/builtin_commands.cpp
 - FitSrf: checked and trimmed now, DeleteInput and OutputLayer work; U and V degree and a report are missing [Low] - core/src/builtin_commands.cpp
-- InsertKnot, RemoveKnot, InsertControlPoint and RemoveControlPoint: one a run; removing says how far the shape moved [Low] - core/src/nurbs_edit_commands.cpp
+- InsertKnot (with Several) takes many; RemoveKnot, InsertControlPoint and RemoveControlPoint: one a run; removing says how far the shape moved [Low] - core/src/nurbs_edit_commands.cpp
 - MoveUVN: typed distances and tangent directions only; no panel, Scale, symmetry or smoothing [Medium] - core/src/nurbs_edit_commands.cpp
 - Smooth: World or CPlane axes work; Object axes, free borders, factors outside 0 to 1 and picked points are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge does not take surface edges [Medium] - core/src/nurbs_edit_commands.cpp
@@ -293,7 +293,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Medium
 
-- Base circles: Circumference and Area work; Tangent, FitPoints and Orientation are missing; `askBase` serves six tools [Medium] - core/src/primitive_commands.cpp
+- Base circles: Circumference, Area and FitPoints work; Tangent and Orientation are missing; `askBase` serves six tools [Medium] - core/src/primitive_commands.cpp
 - Torus: Vertical, FixInnerDimension and TubeDiameter work [Low] - core/src/primitive_commands.cpp
 - TruncatedPyramid and Paraboloid: a preview and MarkFocus work; base options and picking by focus or end point are missing [Low] - core/src/everyday_commands.cpp
 - Boss and Rib: a preview now; several curves and draft for Rib are missing [Low] - core/src/solid_edit_commands.cpp
@@ -312,7 +312,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Double-click picks SubD edge loops now; rings, face and vertex loops and mesh loops are missing [Medium] - app/src/app.cpp
 - Bevel, Inset, Slide, ExtrudeSubD and OffsetSubD show the result and wait for Enter before they run; there is no dragging from the part [Medium] - core/src/subd_commands.cpp
-- Bridge, Stitch, ToSubD, QuadRemesh, SubDLoft, the SubD sweeps, Mesh, ReduceMesh and mesh booleans have no preview (MultiPipe, OffsetMesh, ExtrudeMesh, Weld and ShrinkWrap have one now) [Medium] - core/src/mesh_cmd.hpp, `flow`
+- Mesh and mesh booleans have no preview (MultiPipe, OffsetMesh, ExtrudeMesh, Weld and ShrinkWrap have one now) [Medium] - core/src/mesh_cmd.hpp, `flow`
 - Soft creases are set with Crease Sharpness; a sharpness that changes along an edge is taken at its middle, SubDCrease is still on or off, and the sharpness of picked edges cannot be read back or dragged [Medium] - core/src/subd_commands.cpp
 - SubD and mesh primitives: Diameter, BothSides and Center now; Diagonal, Cube, 3Point, Vertical, 2Point and sphere styles are missing [Medium] - core/src/mesh_commands.cpp
 - 3DFace: Chain now; SubD output, Append, FromEdge and a preview are missing [Medium] - core/src/mesh_commands.cpp

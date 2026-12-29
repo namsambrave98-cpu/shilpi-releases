@@ -1601,7 +1601,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"ExtractIsocurve", {"Isocurve"}, "Copy the U or V isocurve of a surface through a point; ExtractAll=Yes takes every knot line", "Surface",
             Persona::All, {srfIn("Surface", false), onPicked(pt("Isocurve location")), way},
             [](CommandContext& c) {
-              for (auto& s : srf::extractIsocurve(c.shapes(0)[0], c.point(1), c.text(2), c.a().on("ExtractAll"), c.a().on("IgnoreTrims")))
+              const TopoDS_Shape on = c.shapes(0)[0];
+              for (auto& s : srf::extractIsocurve(on, c.point(1), c.text(2), c.a().on("ExtractAll"), c.a().on("IgnoreTrims")))
                 c.addResult({s, {}});
             }});
     {
@@ -2551,17 +2552,26 @@ void registerBuiltinCommands(CommandRegistry& r) {
               warpOrCarry(c, c.objects(0), srf::taperWarp(c.point(1), c.point(2), c.number(4) / c.number(3), flat, c.a().on("Infinite")),
                           c.text(5) == "Yes", c.a().on("Rigid"), "taper");
             }});
-    add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
-            {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
-             num("Distance between contours", "10")},
+    InputSpec apart = num("Distance between contours", "10");
+    apart.options = {OptionSpec::toggle("Range", false, false)};
+    add(r, {"Contour", {}, "Section curves through objects at even spacing (curves give points); Range=Yes stops at the two points given", "Surfaces", Persona::All,
+            {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"), apart},
             [](CommandContext& c) {
               // An object that no plane crosses does not stop the others.
               int missed = 0;
               std::string why;
               for (auto& s : c.shapes(0)) {
                 try {
-                  for (auto& sec : srf::contour(s, c.point(1), c.point(2) - c.point(1), c.number(3)))
+                  const Vec3 way = (c.point(2) - c.point(1)).normalized();
+                  const double reach = (c.point(2) - c.point(1)).length();
+                  const bool ranged = c.a().on("Range");
+                  for (auto& sec : srf::contour(s, c.point(1), c.point(2) - c.point(1), c.number(3))) {
+                    if (ranged) {   // each section lies in one plane, square to the direction
+                      const double t = (geom::boundingBox(sec).center() - c.point(1)).dot(way);
+                      if (t < -1e-6 || t > reach + 1e-6) continue;
+                    }
                     for (auto& loop : loopsOf(sec)) c.addResult({loop, {}});
+                  }
                 } catch (const GeometryError& e) {
                   ++missed, why = e.what();
                 }

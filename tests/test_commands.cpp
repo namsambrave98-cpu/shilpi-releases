@@ -1,5 +1,6 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/nurbs.hpp>
 
 #include <doctest.h>
 
@@ -149,4 +150,42 @@ TEST_CASE("Pull brings a curve onto a mesh") {
   const auto on = run("Pull #" + std::to_string(line) + " enter #" + std::to_string(flat) + " enter");
   REQUIRE(on.size() == 1);
   CHECK(geom::boundingBox(d.get(on[0])->shape).max.z == doctest::Approx(0).epsilon(1e-3));
+}
+
+TEST_CASE("Contour of a curve gives points, and Range stops at the two points given") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId line = run("Line 0,0,0 0,0,100").at(0);
+  const auto all = run("Contour #" + std::to_string(line) + " enter 0,0,5 0,0,45 10");
+  CHECK(all.size() == 10);   // 5, 15 ... 95
+  for (auto id : all) CHECK(d.get(id)->kind() == GeomKind::Point);
+  const auto some = run("Contour #" + std::to_string(line) + " enter 0,0,5 0,0,45 Range=Yes 10");
+  CHECK(some.size() == 5);   // 5, 15, 25, 35, 45
+}
+
+TEST_CASE("SubCrv takes a length instead of the end point") {
+  Document d;
+  const ObjectId line = CommandSession::runLine(d, "Line 0,0 100,0").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "ExtractSubCrv #" + std::to_string(line) + " 20,0 30");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::length(d.get(made[0])->shape) == doctest::Approx(30));
+  CHECK(geom::boundingBox(d.get(made[0])->shape).min.x == doctest::Approx(20));
+  d.clearSelection();
+  CommandSession::runLine(d, "SubCrv #" + std::to_string(line) + " 50,0 -10");
+  CHECK(geom::length(d.get(line)->shape) == doctest::Approx(10));
+  CHECK(geom::boundingBox(d.get(line)->shape).min.x == doctest::Approx(40));
+}
+
+TEST_CASE("InsertKnot takes several places in one go") {
+  Document d;
+  const ObjectId curve = CommandSession::runLine(d, "Curve 0,0 10,10 20,0 30,10 enter").at(0);
+  auto poles = [&] { return nurbs::controlPoints(d.get(curve)->shape).at.size(); };
+  const auto before = poles();
+  d.clearSelection();
+  CommandSession::runLine(d, "InsertKnot #" + std::to_string(curve) + " Several=Yes 5,5 25,5 enter");
+  CHECK(poles() == before + 2);
 }
