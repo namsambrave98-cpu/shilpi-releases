@@ -176,6 +176,78 @@ std::vector<TopoDS_Shape> outlinesOf(const TopoDS_Shape& faces) {
 
 }  // namespace
 
+TopoDS_Shape simplifiedCurve(const TopoDS_Shape& shape, double tol, int* linesMade, int* arcsMade, int* joined) {
+  int lines = 0, arcs = 0;
+  // The line or arc an edge really is, if it is one.
+  auto plain = [&](const TopoDS_Edge& e) -> std::optional<TopoDS_Edge> {
+      auto p = sampleEdge(e, 64);
+      if (lineDev(p) <= tol) {
+        ++lines;
+        return BRepBuilderAPI_MakeEdge(occ::P(p.front()), occ::P(p.back())).Edge();
+      }
+      Vec3 ctr;
+      double rad;
+      if (circle3(p.front(), p[32], p.back(), ctr, rad)) {
+        double dev = 0;
+        for (auto& q : p) dev = std::max(dev, std::abs((q - ctr).length() - rad));
+        if (dev <= tol) {
+          GC_MakeArcOfCircle arc(occ::P(p.front()), occ::P(p[32]), occ::P(p.back()));
+          if (arc.IsDone()) {
+            ++arcs;
+            return BRepBuilderAPI_MakeEdge(Handle(Geom_TrimmedCurve)(arc.Value())).Edge();
+          }
+        }
+      }
+      return std::nullopt;
+  };
+  // One curve made of pieces (as imported drawings often are) comes apart at its corners, where the
+  // knot is as full as the degree, so each piece can be looked at by itself.
+  auto pieces = [](const TopoDS_Edge& e) {
+    std::vector<TopoDS_Edge> parts;
+    double f = 0, l = 0;
+    const Handle(Geom_BSplineCurve) b = Handle(Geom_BSplineCurve)::DownCast(BRep_Tool::Curve(e, f, l));
+    if (b.IsNull()) return parts;
+    std::vector<double> at{f};
+    for (int k = 2; k < b->NbKnots(); ++k)
+      if (b->Multiplicity(k) >= b->Degree() && b->Knot(k) > f + 1e-9 && b->Knot(k) < l - 1e-9) at.push_back(b->Knot(k));
+    at.push_back(l);
+    if (at.size() < 3) return parts;
+    for (std::size_t i = 1; i < at.size(); ++i) {
+      BRepBuilderAPI_MakeEdge made(Handle(Geom_Curve)(b), at[i - 1], at[i]);
+      if (!made.IsDone()) return std::vector<TopoDS_Edge>{};
+      parts.push_back(made.Edge());
+    }
+    if (e.Orientation() == TopAbs_REVERSED) {
+      std::reverse(parts.begin(), parts.end());
+      for (auto& part : parts) part.Reverse();
+    }
+    return parts;
+  };
+  std::vector<TopoDS_Edge> out;
+  for (auto& e : edgesInOrder(shape)) {
+    BRepAdaptor_Curve cu(e);
+    if (cu.GetType() == GeomAbs_Line || cu.GetType() == GeomAbs_Circle) {
+      out.push_back(e);
+      continue;
+    }
+    if (const auto one = plain(e)) {
+      out.push_back(*one);
+      continue;
+    }
+    auto parts = pieces(e);
+    bool any = false;
+    for (auto& part : parts)
+      if (const auto one = plain(part)) part = *one, any = true;
+    if (any) out.insert(out.end(), parts.begin(), parts.end());
+    else out.push_back(e);   // nothing plain in it: leave the curve whole
+  }
+  const int merged = mergeNeighbours(out, tol);
+  if (linesMade) *linesMade += lines;
+  if (arcsMade) *arcsMade += arcs;
+  if (joined) *joined += merged;
+  return joinEdges(out);
+}
+
 void registerCleanupCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- properties and layers
   {
@@ -334,72 +406,8 @@ void registerCleanupCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             double tol = c.number(1);
             int lines = 0, arcs = 0, merged = 0;
-            // The line or arc an edge really is, if it is one.
-            auto plain = [&](const TopoDS_Edge& e) -> std::optional<TopoDS_Edge> {
-                auto p = sampleEdge(e, 64);
-                if (lineDev(p) <= tol) {
-                  ++lines;
-                  return BRepBuilderAPI_MakeEdge(occ::P(p.front()), occ::P(p.back())).Edge();
-                }
-                Vec3 ctr;
-                double rad;
-                if (circle3(p.front(), p[32], p.back(), ctr, rad)) {
-                  double dev = 0;
-                  for (auto& q : p) dev = std::max(dev, std::abs((q - ctr).length() - rad));
-                  if (dev <= tol) {
-                    GC_MakeArcOfCircle arc(occ::P(p.front()), occ::P(p[32]), occ::P(p.back()));
-                    if (arc.IsDone()) {
-                      ++arcs;
-                      return BRepBuilderAPI_MakeEdge(Handle(Geom_TrimmedCurve)(arc.Value())).Edge();
-                    }
-                  }
-                }
-                return std::nullopt;
-            };
-            // One curve made of pieces (as imported drawings often are) comes apart at its corners, where the
-            // knot is as full as the degree, so each piece can be looked at by itself.
-            auto pieces = [](const TopoDS_Edge& e) {
-              std::vector<TopoDS_Edge> parts;
-              double f = 0, l = 0;
-              const Handle(Geom_BSplineCurve) b = Handle(Geom_BSplineCurve)::DownCast(BRep_Tool::Curve(e, f, l));
-              if (b.IsNull()) return parts;
-              std::vector<double> at{f};
-              for (int k = 2; k < b->NbKnots(); ++k)
-                if (b->Multiplicity(k) >= b->Degree() && b->Knot(k) > f + 1e-9 && b->Knot(k) < l - 1e-9) at.push_back(b->Knot(k));
-              at.push_back(l);
-              if (at.size() < 3) return parts;
-              for (std::size_t i = 1; i < at.size(); ++i) {
-                BRepBuilderAPI_MakeEdge made(Handle(Geom_Curve)(b), at[i - 1], at[i]);
-                if (!made.IsDone()) return std::vector<TopoDS_Edge>{};
-                parts.push_back(made.Edge());
-              }
-              if (e.Orientation() == TopAbs_REVERSED) {
-                std::reverse(parts.begin(), parts.end());
-                for (auto& part : parts) part.Reverse();
-              }
-              return parts;
-            };
             for (auto id : c.objects(0)) {
-              std::vector<TopoDS_Edge> out;
-              for (auto& e : edgesInOrder(c.doc().get(id)->shape)) {
-                BRepAdaptor_Curve cu(e);
-                if (cu.GetType() == GeomAbs_Line || cu.GetType() == GeomAbs_Circle) {
-                  out.push_back(e);
-                  continue;
-                }
-                if (const auto one = plain(e)) {
-                  out.push_back(*one);
-                  continue;
-                }
-                auto parts = pieces(e);
-                bool any = false;
-                for (auto& part : parts)
-                  if (const auto one = plain(part)) part = *one, any = true;
-                if (any) out.insert(out.end(), parts.begin(), parts.end());
-                else out.push_back(e);   // nothing plain in it: leave the curve whole
-              }
-              merged += mergeNeighbours(out, tol);
-              c.doc().replaceShape(id, joinEdges(out), {});
+              c.doc().replaceShape(id, simplifiedCurve(c.doc().get(id)->shape, tol, &lines, &arcs, &merged), {});
               c.created.push_back(id);
             }
             c.resultMessage = std::to_string(lines) + " pieces made straight lines, " + std::to_string(arcs) + " made arcs";

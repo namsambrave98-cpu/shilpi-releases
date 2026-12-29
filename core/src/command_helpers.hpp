@@ -28,6 +28,11 @@
 #include <string>
 #include <vector>
 
+namespace ak {
+// The curve with pieces that are really straight or circular made true lines and arcs, and neighbours joined.
+TopoDS_Shape simplifiedCurve(const TopoDS_Shape& shape, double tolerance, int* lines = nullptr, int* arcs = nullptr, int* joined = nullptr);
+}
+
 namespace ak::cmdutil {
 
 constexpr double kPi = 3.14159265358979323846;

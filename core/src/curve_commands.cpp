@@ -1,5 +1,6 @@
 // More commands for curves: joining corners, extending, tweening, converting, taking curves
 // apart, and finding points and shapes from them.
+#include "command_helpers.hpp"
 #include "curve_chain.hpp"
 #include "nurbs_core.hpp"
 #include "xform.hpp"
@@ -895,14 +896,15 @@ void registerCurveCommands(CommandRegistry& r) {
             }
           }});
   InputSpec within = num("Tolerance", "0.1");
-  within.options = {OptionSpec::number("MaxLength", "0", false)};   // 0: any length
+  within.options = {OptionSpec::number("MaxLength", "0", false), OptionSpec::toggle("SimplifyInput", false)};   // 0: any length
   add(r, {"Convert", {"ConvertCurves"}, "Turn curves into lines, or into arcs and lines (MaxLength: no new piece longer than that)", "Curves", Persona::All,
           {objs("Curves to convert", isCrv), choice("Turn into", {"Arcs", "Lines"}, "Arcs"), within}, [](CommandContext& c) {
             const double tol = std::max(c.number(2), 1e-6);
             const double longest = std::max(0.0, c.a().num("MaxLength", 0));
             int pieces = 0;
             for (auto id : c.objects(0)) {
-              const Chain k(c.doc().get(id)->shape);
+              const TopoDS_Shape in = c.doc().get(id)->shape;
+              const Chain k(c.a().on("SimplifyInput") ? simplifiedCurve(in, tol) : in);
               Chain out;
               if (c.text(1) == "Lines") {
                 const auto p = k.polyline(tol);
