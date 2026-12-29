@@ -44,9 +44,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - InterpCrvOnSrf: Closed and a true preview now; there is no Edit [Low] - core/src/builtin_commands.cpp
 - Arc: Tangent, Tilted and Deformable are missing [Medium] - core/src/builtin_commands.cpp
 - Circle: Deformable, and Tangent from one point or curves outside the construction plane, are missing [Low] - core/src/builtin_commands.cpp
-- Polygon: Vertical and AroundCurve work; Edge Flip and an automatic star radius are missing [Low] - core/src/primitive_commands.cpp
 - ArcBlend: takes the ends you click, Ratio and Join now; AlternateSolution, RadiusDifference, Trim and a preview are missing [Medium] - core/src/modelling_commands.cpp
-- Parabola3Pt takes the ends first; Rhino asks the middle pick second unless PickOrder says otherwise [Low] - core/src/curve_commands.cpp
+- Parabola3Pt takes the ends first unless PickOrder=MiddleSecond; Rhino's usual order is the other way round [Low] - core/src/curve_commands.cpp
 
 ### Medium
 
@@ -100,7 +99,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - InsertKnot: Midpoints does what Rhino calls Automatic and Several takes many knots; a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge: by a typed factor on curves only; no dragging, continuity for each end or surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - HBar: one shot, curves only [Medium] - core/src/shaping_commands.cpp
-- Convert: OutputLayer, DeleteInput, MaxLength and SimplifyInput work; AngleTolerance and MinLength are missing [Medium] - core/src/curve_commands.cpp
+- Convert: OutputLayer, DeleteInput, MaxLength, MinLength (lines) and SimplifyInput work; AngleTolerance is missing [Medium] - core/src/curve_commands.cpp
 - SubCrv and ExtractSubCrv: SubCrv has Copy, a typed length, MarkEnds and FromMidpoint; picking segments is missing; `subcrv` cannot be typed inside other commands [Medium] - core/src/everyday_commands.cpp
 - Dir: a text report; no arrows, U and V reverse, SwapUV or click to flip [Medium] - core/src/modelling_commands.cpp
 - DupEdge: OutputLayer works, mesh and SubD edges too; picking loops is missing [Medium] - core/src/builtin_commands.cpp

@@ -528,7 +528,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `PackTextures` | PackSubDFaces | All | Give every face its own part of the picture |
 | `Pan` |  | All | Move the active view Left, Right, Up or Down |
 | `Parabola` |  | All | Parabola by vertex, focus and how far it runs out |
-| `Parabola3Pt` |  | All | Parabola through three points |
+| `Parabola3Pt` |  | All | Parabola through three points (PickOrder=MiddleSecond: start, a point on it, end) |
 | `Paraboloid` |  | Model | Paraboloid dish by vertex, focus distance and depth (MarkFocus) |
 | `Parallel` |  | All | Draw the active perspective view without perspective |
 | `Patch` |  | All | Surface fitted through curves, points and meshes; with Tangent=Yes it leaves the surface edges picked tangent to their faces |
