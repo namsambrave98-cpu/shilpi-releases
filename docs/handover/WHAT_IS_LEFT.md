@@ -135,7 +135,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - NetworkSrf: tangency or curvature to surface edges exists now (Match); tolerances, manual sorting and a preview are missing [Medium] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
 - Patch: a starting surface, samples along the curves, meshes and tangency to picked surface edges work now; Stiffness and separate U and V are missing [Medium] - core/src/surfaces.cpp
 - ExtrudeCrv: Direction and SetBasePoint work now; ToBoundary and SplitAtTangents are missing [Medium] - core/src/builtin_commands.cpp
-- ExtrudeCrvTapered and ExtrudeSrfTapered: open curves and FlipAngle work for curves now; corner styles and dragging the distance are missing [High] - core/src/builtin_commands.cpp
+- ExtrudeCrvTapered and ExtrudeSrfTapered: the distance can be dragged with a preview, open curves and FlipAngle work; corner styles are missing [Medium] - core/src/builtin_commands.cpp
 - RailRevolve: Enter for the axis and a preview now; ScaleHeight is missing [Medium] - core/src/builtin_commands.cpp
 - Revolve: Enter at the end of the axis and StartAngle work now; Deformable is missing [Low] - core/src/builtin_commands.cpp
 - Pipe: EndRadius, WallThickness and a preview now; radii at points between the ends, FitRail and ShapeBlending are missing, and two radii need a rail without corners [Medium] - core/src/builtin_commands.cpp

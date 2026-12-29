@@ -1377,17 +1377,60 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 c.addResult(fresh(srf::extrudeCrvToPoint(s, c.point(1), c.text(2) == "Yes"), "extrudept"));
             }});
     {
-      InputSpec angle = num("Draft angle", "5");
-      angle.options = {OptionSpec::toggle("FlipAngle", false, false)};
-      add(r, {"ExtrudeCrvTapered", {}, "Extrude flat curves with a draft angle: closed ones narrow, open ones lean to one side", "Surfaces", Persona::All,
-              {crv("Curves to extrude"), num("Extrusion distance", "100"), angle},
-              [fresh](CommandContext& c) {
-                const double a = c.a().on("FlipAngle") ? -c.number(2) : c.number(2);
-                for (auto& s : c.shapes(0))
-                  c.addResult(fresh(drafting::isClosed(s) ? srf::extrudeCrvTapered(s, c.cplane().normal(), c.number(1), a)
-                                                           : srf::extrudeOpenTapered(s, c.cplane(), c.number(1), a),
-                                    "taper"));
-              }});
+      // Curves (or flat surfaces), then the distance, dragged or typed, then the draft angle.
+      auto tapered = [fresh, &r](const char* name, const char* help, const InputSpec& what, bool curves) {
+        auto make = [fresh, curves](CommandContext& c, double angle) {
+          const Answers a = c.a();
+          const Vec3 n = c.cplane().normal();
+          double h = 0;
+          if (a.isNumber("1")) h = a.number("1");
+          else {
+            BBox b;
+            for (auto id : a.objects("0")) b.add(geom::boundingBox(shapeOfRef(c.doc(), id)));
+            h = (a.point("1") - b.center()).dot(n);
+          }
+          std::vector<NamedShape> out;
+          for (auto id : a.objects("0")) {
+            const TopoDS_Shape s = shapeOfRef(c.doc(), id);
+            if (!curves) out.push_back(fresh(srf::extrudeSrfTapered(s, n, h, angle), "srftaper"));
+            else
+              out.push_back(fresh(drafting::isClosed(s) ? srf::extrudeCrvTapered(s, n, h, angle) : srf::extrudeOpenTapered(s, c.cplane(), h, angle), "taper"));
+          }
+          return out;
+        };
+        auto angleOf = [curves](const Answers& a) {
+          const double v = a.isNumber("2") ? a.number("2") : 5;
+          return curves && a.on("FlipAngle") ? -v : v;
+        };
+        CommandDef d{name, {}, help, "Surfaces", Persona::All, {what, num("Extrusion distance", "100"), num("Draft angle", "5")},
+                     [make, angleOf](CommandContext& c) {
+                       for (auto& s : make(c, angleOf(c.a()))) c.addResult(s);
+                     }};
+        d.next = [what, curves](const Answers& a) -> std::optional<InputSpec> {
+          InputSpec s;
+          if (!a.has("0")) s = what, s.key = "0";
+          else if (!a.has("1")) {
+            BBox b;
+            for (auto id : a.objects("0")) b.add(geom::boundingBox(shapeOfRef(a.doc, id)));
+            s = pt("Extrusion distance", "100");
+            s.key = "1", s.orNumber = true, s.from = b.center();
+            s.alongLine = std::pair<Vec3, Vec3>{b.center(), a.cplane.normal()};
+          } else if (!a.has("2")) {
+            s = num("Draft angle", "5"), s.key = "2";
+            if (curves) s.options = {OptionSpec::toggle("FlipAngle", false, false)};
+          } else
+            return std::nullopt;
+          return s;
+        };
+        if (curves) d.trailing = {OptionSpec::toggle("FlipAngle", false, false)};   // may be typed after the angle too
+        d.preview = [make, angleOf](CommandContext& c, CommandPreview& out) {
+          if (!c.a().has("1")) return;
+          for (auto& s : make(c, angleOf(c.a()))) out.shapes.push_back(s.shape);
+        };
+        add(r, std::move(d));
+      };
+      tapered("ExtrudeCrvTapered", "Extrude flat curves with a draft angle: closed ones narrow, open ones lean to one side", crv("Curves to extrude"), true);
+      tapered("ExtrudeSrfTapered", "Extrude flat surfaces with a draft angle", srfIn("Flat surfaces to extrude"), false);
     }
     {
       CommandDef d{"RailRevolve", {}, "Revolve a profile about an axis with a rail setting its size; Enter at the end of the axis: straight up",
@@ -1613,12 +1656,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
             Persona::All, {srfIn("Surfaces to extrude"), pt("Point to extrude to")},
             [fresh](CommandContext& c) {
               for (auto& s : c.shapes(0)) c.addResult(fresh(srf::extrudeSrfToPoint(s, c.point(1)), "srftopt"));
-            }});
-    add(r, {"ExtrudeSrfTapered", {}, "Extrude flat surfaces with a draft angle", "Surfaces", Persona::All,
-            {srfIn("Flat surfaces to extrude"), num("Extrusion distance", "100"), num("Draft angle", "5")},
-            [fresh](CommandContext& c) {
-              for (auto& s : c.shapes(0))
-                c.addResult(fresh(srf::extrudeSrfTapered(s, c.cplane().normal(), c.number(1), c.number(2)), "srftaper"));
             }});
     {
       auto along = [fresh](const char* name, const char* help, InputSpec what) {
