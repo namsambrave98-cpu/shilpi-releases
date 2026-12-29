@@ -700,3 +700,16 @@ TEST_CASE("PlaceHole can mirror the curve") {
     CHECK((in.State() == TopAbs_OUT) == !flip);
   }
 }
+
+TEST_CASE("MeshBox and SubDBox make cubes") {
+  Document d;
+  const auto m = CommandSession::runLine(d, "MeshBox Cube=Yes 0,0 10,3").at(0);
+  const BBox a = geom::boundingBox(d.get(m)->shape);
+  CHECK(a.size().x == doctest::Approx(10));
+  CHECK(a.size().y == doctest::Approx(10));
+  CHECK(a.size().z == doctest::Approx(10));
+  const auto s = CommandSession::runLine(d, "SubDBox Cube=Yes Crease=Yes 20,0 28,1").at(0);
+  const BBox b = geom::boundingBox(d.get(s)->shape);
+  CHECK(b.size().z == doctest::Approx(8));
+  CHECK(b.size().y == doctest::Approx(8));
+}

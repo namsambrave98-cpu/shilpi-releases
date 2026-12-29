@@ -80,6 +80,7 @@ void primitive(CommandRegistry& r, const std::string& name, const std::string& h
     auto next = d.next;
     d.next = [next, liftFrom, liftKey](const Answers& a) {
       auto s = next(a);
+      if (s && s->key == "height" && a.on("Cube")) return std::optional<InputSpec>{};   // a cube's height is its side
       if (s && s->key == liftKey && a.isPoint(liftFrom)) s->alongLine = std::pair{a.point(liftFrom), a.cplane.normal()}, s->from = a.point(liftFrom);
       return s;
     };
@@ -120,6 +121,7 @@ void registerShapes(CommandRegistry& r) {
     Plane p = at(a.cplane, a.point("first"));
     const Vec3 d = a.point("other") - p.origin;
     double x = d.dot(p.xAxis), y = d.dot(p.yAxis);
+    if (a.on("Cube")) y = std::copysign(std::abs(x), y);
     if (a.on("Center")) {
       p.origin = p.origin - p.xAxis * x - p.yAxis * y;
       x *= 2, y *= 2;
@@ -134,10 +136,11 @@ void registerShapes(CommandRegistry& r) {
             });
   primitive(r, "SubDBox", "Box as a SubD: rounded, or with sharp edges",
             {keyed(pt("First corner of base"), "first"), keyed(pt("Other corner of base"), "other"), upward("Height", "height")},
-            {n("XFaces", 2), n("YFaces", 2), n("ZFaces", 2), Opt::toggle("Crease", false).as("Sharp edges"), Opt::toggle("Center", false).as("First point is the middle")},
+            {n("XFaces", 2), n("YFaces", 2), n("ZFaces", 2), Opt::toggle("Crease", false).as("Sharp edges"), Opt::toggle("Center", false).as("First point is the middle"),
+             Opt::toggle("Cube", false).as("All sides the same as the first")},
             [boxAt](const Answers& a) {
               const auto [plane, x, y] = boxAt(a);
-              return mesh::box(plane, x, y, a.has("height") ? heightOf(a, "height", "other") : 1e-3, whole(a, "XFaces", 1), whole(a, "YFaces", 1), whole(a, "ZFaces", 1));
+              return mesh::box(plane, x, y, a.on("Cube") ? std::abs(x) : a.has("height") ? heightOf(a, "height", "other") : 1e-3, whole(a, "XFaces", 1), whole(a, "YFaces", 1), whole(a, "ZFaces", 1));
             },
             "other", "height");
   primitive(r, "SubDSphere", "Sphere as a SubD", {keyed(pt("Centre of sphere"), "base"), orNum(keyed(pt("Radius"), "radius"))}, {n("QuadFaces", 2), Opt::toggle("Diameter", false)}, [](const Answers& a) {
@@ -199,10 +202,10 @@ void registerShapes(CommandRegistry& r) {
             });
   primitive(r, "MeshBox", "Box as a mesh, with a chosen number of faces each way",
             {keyed(pt("First corner of base"), "first"), keyed(pt("Other corner of base"), "other"), upward("Height", "height")},
-            {n("XFaces", 10), n("YFaces", 10), n("ZFaces", 10), Opt::toggle("Center", false).as("First point is the middle")},
+            {n("XFaces", 10), n("YFaces", 10), n("ZFaces", 10), Opt::toggle("Center", false).as("First point is the middle"), Opt::toggle("Cube", false).as("All sides the same as the first")},
             [boxAt](const Answers& a) {
               const auto [plane, x, y] = boxAt(a);
-              return mesh::box(plane, x, y, a.has("height") ? heightOf(a, "height", "other") : 0, whole(a, "XFaces", 1),
+              return mesh::box(plane, x, y, a.on("Cube") ? std::abs(x) : a.has("height") ? heightOf(a, "height", "other") : 0, whole(a, "XFaces", 1),
                                whole(a, "YFaces", 1), whole(a, "ZFaces", 1));
             },
             "other", "height");
