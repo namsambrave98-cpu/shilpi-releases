@@ -4,6 +4,7 @@
 #include <akriti/blocks.hpp>
 #include <akriti/io.hpp>
 #include <akriti/materials.hpp>
+#include <akriti/scenes.hpp>
 #include <akriti/units.hpp>
 
 #include <openskp/create.hpp>
@@ -285,5 +286,12 @@ TEST_CASE("skp: every sample file of the reader comes in") {
   CHECK(files > 20);
   CHECK(objects > 0);
   CHECK(invalid * 50 <= objects);
+}
+
+TEST_CASE("skp: scenes come in with their order") {
+  Document d;
+  io::importFile(d, std::string(AKRITI_SKP_SAMPLES) + "/scene_capture_flags_2016.skp");
+  CHECK(scenes::names(d) == std::vector<std::string>{"Camera", "ShadowsCamera", "AxesCamera"});
+  CHECK(scenes::get(d, "Camera")->keep == scenes::kCamera);
 }
 #endif
