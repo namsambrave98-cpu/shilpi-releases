@@ -185,7 +185,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - UnrollSrf: curves and points are carried along now (Curves=Yes, on flat, cylinder and cone faces) and edge labels exist; other developable surfaces and curves on ruled lofts are missing [Medium] - core/src/surfaces.cpp
 - FilletEdge and ChamferEdge: a preview, a size for each pick (EachEdge) and a face for its edges (FaceEdges) now; handles on the edges, rail types and Edit are missing, and without FaceEdges a click beside an edge takes the whole solid [Medium] - core/src/solid_edit_commands.cpp
 - BlendEdge: a preview now; one radius; handles, chains and rail types are missing [Medium] - core/src/modelling_commands.cpp
-- BooleanSplit: open surfaces cut solids now; places where a boolean fails are not marked [High] - core/src/modelling_commands.cpp
+- BooleanSplit: open surfaces cut solids now; a failed split says where the cut stops, in text only; no marks are drawn in the view [Low] - core/src/modelling_commands.cpp
 
 ### Medium
 
