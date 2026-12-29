@@ -18,6 +18,8 @@
 #include <GProp_GProps.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <gp_Pln.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepAlgoAPI_Section.hxx>
 #include <gp_Ax2.hxx>
 #include <TopoDS_Compound.hxx>
 #include <BRepAlgoAPI_Common.hxx>
@@ -126,6 +128,20 @@ void sectionAll(CommandContext& c, const Plane& p, double only = 0) {   // `only
   std::string why;
   for (auto id : c.objects(0)) {
     try {
+      if (const auto o = c.doc().get(id); o && o->kind() == GeomKind::Curve) {   // a curve is only crossed at points
+        const Vec3 n = p.normal();
+        BRepAlgoAPI_Section cut(o->shape, BRepBuilderAPI_MakeFace(gp_Pln(occ::P(p.origin), gp_Dir(n.x, n.y, n.z))).Face(), true);
+        int found = 0;
+        if (cut.IsDone())
+          for (TopExp_Explorer v(cut.Shape(), TopAbs_VERTEX); v.More(); v.Next()) {
+            const Vec3 at = occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())));
+            if (only > 0 && ((at - p.origin).dot(p.xAxis) < -1e-7 || (at - p.origin).dot(p.xAxis) > only + 1e-7)) continue;
+            c.addResult(geom::point(at));
+            ++found;
+          }
+        if (!found) ++missed, why = "the plane does not cross the curve";
+        continue;
+      }
       for (auto& loop : loopsOf(geom::section(c.doc().get(id)->shape, p).shape)) {
         if (only <= 0) {
           c.addResult({loop, {}});
@@ -1024,7 +1040,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   sectionEnd.options = {OptionSpec::toggle("ExtendSection", true)};
   add(r, {"Section", {"Contour1"}, "Section curves where a vertical plane through a line cuts objects; ExtendSection=No stops at the line's ends", "Drawing",
           Persona::All,
-          {objs("Objects to section", cuttable), pt("Start of section line"), sectionEnd},
+          {objs("Objects to section (curves give points)", [](const Object& o) { return cuttable(o) || isCurve(o); }), pt("Start of section line"), sectionEnd},
           [](CommandContext& c) {
             Vec3 a = c.point(1), b = c.point(2);
             Vec3 along = (b - a).normalized();
@@ -1036,7 +1052,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             sectionAll(c, p, c.a().opt("ExtendSection") == "No" ? (b - a).length() : 0);
           }});
   add(r, {"SectionZ", {"Level cut"}, "Plan cut: section curves at a height above the construction plane", "Drawing",
-          Persona::All, {objs("Objects to cut", cuttable), sized(num("Cut height", "1000"))},
+          Persona::All, {objs("Objects to cut (curves give points)", [](const Object& o) { return cuttable(o) || isCurve(o); }), sized(num("Cut height", "1000"))},
           [](CommandContext& c) {
             Plane p = c.cplane();
             p.origin = p.origin + p.normal() * c.number(1);
