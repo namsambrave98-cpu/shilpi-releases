@@ -4062,6 +4062,30 @@ index 9e253111..7480f8af 100644
      "scripting",
      "graphs"
    ]
+diff --git a/scripts/check-licenses.mjs b/scripts/check-licenses.mjs
+index c6eab0b0..c8824aa9 100644
+--- a/scripts/check-licenses.mjs
++++ b/scripts/check-licenses.mjs
+@@ -54,6 +54,10 @@ const NUGET_VERIFIED = {
+     commit: 'eff10f3469d3389b67eaf69286aa054806bb0f52',
+   },
+ };
++// Design Studio's: a package under a file-level copyleft licence, allowed for this one build of it alone and used as it is.
++// OpenMcdf (MPL-2.0) opens the container of Revit's .rfa files for RvtIO; it stays a file of its own in the revitfamily module, unchanged,
++// and the module's NOTICE.md says where its source is, which is what the licence asks for. Nothing of it is in Lapin's own code.
++const NUGET_AS_IS = { 'OpenMcdf@3.4.0': { licence: 'MPL-2.0', commit: '687fae7286167035a2a1f2c7ab39720679a187a5' } };
+ const seen = new Set();
+ for (const project of projects) {
+   let listed;
+@@ -79,6 +83,8 @@ for (const project of projects) {
+       // A package verified by hand counts only as the very build checked (its nuspec names the same commit).
+       const byHand = !expr && !fromFile && verified && text.includes(`commit="${verified.commit}"`) ? verified.licence : undefined;
+       const licence = expr ?? fromFile ?? byHand;
++      const asIs = NUGET_AS_IS[key];
++      if (asIs && licence === asIs.licence && text.includes(`commit="${asIs.commit}"`)) { licences.add(`${licence} (${p.id} only)`); continue; }
+       if (!licence || !ok(licence)) bad.push(`${key} (NuGet): ${licence ?? 'unknown licence'}`);
+       else licences.add(licence);
+     }
 diff --git a/ui/src/modules/architecture/JoinerySection.tsx b/ui/src/modules/architecture/JoinerySection.tsx
 index 63fe2ee6..931caa66 100644
 --- a/ui/src/modules/architecture/JoinerySection.tsx
