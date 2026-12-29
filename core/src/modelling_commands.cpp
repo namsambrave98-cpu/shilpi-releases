@@ -11,12 +11,16 @@
 #include "command_helpers.hpp"
 
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
+#include <GeomAPI_ProjectPointOnCurve.hxx>
+#include <Geom_Curve.hxx>
+#include <TopExp_Explorer.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <Geom_Surface.hxx>
 #include <TopExp.hxx>
@@ -135,6 +139,29 @@ FaceNames namesAfterMove(const Object& was, const TopoDS_Shape& now, const TopoD
   return out;
 }
 
+// The half of a curve that runs from the point nearest `vertex` towards `end`.
+TopoDS_Shape halfFrom(const TopoDS_Shape& s, const Vec3& vertex, const Vec3& end) {
+  double first = 0, last = 0;
+  const Handle(Geom_Curve) curve = BRep_Tool::Curve(TopoDS::Edge(TopExp_Explorer(s, TopAbs_EDGE).Current()), first, last);
+  const GeomAPI_ProjectPointOnCurve nearest(gp_Pnt(vertex.x, vertex.y, vertex.z), curve, first, last);
+  if (nearest.NbPoints() == 0) return s;
+  const double mid = nearest.LowerDistanceParameter();
+  auto from = [&](double t) {
+    const gp_Pnt p = curve->Value(t);
+    return (Vec3{p.X(), p.Y(), p.Z()} - end).length();
+  };
+  return from(last) < from(first) ? BRepBuilderAPI_MakeEdge(curve, mid, last).Edge() : BRepBuilderAPI_MakeEdge(curve, first, mid).Edge();
+}
+
+// Spiral as asked: Pitch (0: by the number of turns) and ReverseTwist.
+TopoDS_Shape spiralOf(CommandContext& c) {
+  const Answers a = c.a();
+  const double pitch = a.num("Pitch", 0), length = (c.point(1) - c.point(0)).length();
+  if (pitch > 0 && length < 1e-9) throw GeometryError("a flat spiral has no pitch; give it turns (Pitch=0)");
+  return mdl::spiral(c.point(0), c.point(1), c.number(2), c.number(3), pitch > 0 ? length / pitch : c.number(4), c.cplane().normal(),
+                     c.cplane().xAxis, a.on("ReverseTwist"));
+}
+
 }  // namespace
 
 void registerModellingCommands(CommandRegistry& r) {
@@ -224,12 +251,10 @@ void registerModellingCommands(CommandRegistry& r) {
           "Curves", Persona::All,
           {pt("Start of axis"), pt("End of axis (same point for a flat spiral)"), num("First radius", "10"),
            num("Second radius", "20"), num("Turns", "5")},
-          [](CommandContext& c) {
-            c.addResult(freshShape(mdl::spiral(c.point(0), c.point(1), c.number(2), c.number(3), c.number(4),
-                                               c.cplane().normal(), c.cplane().xAxis),
-                                   "spiral"));
-          }};
-    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(mdl::spiral(c.point(0), c.point(1), c.number(2), c.number(3), c.number(4), c.cplane().normal(), c.cplane().xAxis)); };
+          [](CommandContext& c) { c.addResult(freshShape(spiralOf(c), "spiral")); }};
+    d.inputs[0].options = {OptionSpec::toggle("ReverseTwist", false, false), OptionSpec::number("Pitch", "0", false)};
+    for (std::size_t i = 1; i < d.inputs.size(); ++i) d.inputs[i].options = d.inputs[0].options;
+    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(spiralOf(c)); };
     add(r, std::move(d));
   }
   {
@@ -245,9 +270,19 @@ void registerModellingCommands(CommandRegistry& r) {
     CommandDef d{"Parabola", {}, "Parabola by vertex, focus and how far it runs out", "Curves", Persona::All,
           {pt("Vertex"), pt("Focus"), pt("End of parabola")},
           [](CommandContext& c) {
-            c.addResult(freshShape(mdl::parabola(c.point(0), c.point(1), c.point(2), c.cplane().normal()), "parabola"));
+            const Answers a = c.a();
+            TopoDS_Shape s = mdl::parabola(c.point(0), c.point(1), c.point(2), c.cplane().normal());
+            if (a.on("Half")) s = halfFrom(s, c.point(0), c.point(2));
+            c.addResult(freshShape(s, "parabola"));
+            if (a.on("MarkFocus")) c.addResult(geom::point(c.point(1)));
           }};
-    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(mdl::parabola(c.point(0), c.point(1), c.point(2), c.cplane().normal())); };
+    d.inputs[0].options = {OptionSpec::toggle("Half", false, false), OptionSpec::toggle("MarkFocus", false, false)};
+    d.inputs[1].options = d.inputs[2].options = d.inputs[0].options;
+    d.preview = [](CommandContext& c, CommandPreview& out) {
+      TopoDS_Shape s = mdl::parabola(c.point(0), c.point(1), c.point(2), c.cplane().normal());
+      if (c.a().on("Half")) s = halfFrom(s, c.point(0), c.point(2));
+      out.shapes.push_back(s);
+    };
     add(r, std::move(d));
   }
   {
@@ -263,13 +298,15 @@ void registerModellingCommands(CommandRegistry& r) {
         auto s = point(vertex ? "Vertex" : foci ? "First focus" : "Centre", "p");
         if (!vertex && !foci && !a.on("Vertex"))
           s.options = {OptionSpec::action("Vertex"), OptionSpec::action("FromVertex"), OptionSpec::action("FromFoci")};
+        s.options.push_back(OptionSpec::toggle("BothBranches", false, false));
+        s.options.push_back(OptionSpec::toggle("MarkFoci", false, false));
         return s;
       }
       if (!a.has("q")) return point(vertex ? "Focus" : foci ? "Second focus" : a.on("Vertex") ? "Vertex" : "Focus", "q");
       if (!a.has("end")) return point("End of hyperbola", "end");
       return std::nullopt;
     };
-    auto make = [](CommandContext& c) -> NamedShape {
+    auto make = [](CommandContext& c) -> std::vector<NamedShape> {
       const Answers a = c.a();
       const Vec3 p = a.point("p"), q = a.point("q"), end = a.point("end"), n = c.cplane().normal();
       Vec3 centre = p, vertex = q;
@@ -298,10 +335,27 @@ void registerModellingCommands(CommandRegistry& r) {
         if (x <= 0 || half < 1e-9 || half >= f - 1e-9) throw GeometryError("no hyperbola with that focus goes through that point");
         vertex = p + e * half;
       }
-      return freshShape(mdl::hyperbola(centre, vertex, end, n), "hyperbola");
+      std::vector<NamedShape> made{freshShape(mdl::hyperbola(centre, vertex, end, n), "hyperbola")};
+      const Vec3 axis = (vertex - centre).normalized(), rel = end - centre;
+      const double half = (vertex - centre).length(), x = rel.dot(axis), y = (rel - axis * x).length();
+      if (a.on("BothBranches")) {   // the other branch is this one seen in a mirror through the centre
+        gp_Trsf mirror;
+        mirror.SetMirror(gp_Ax2(gp_Pnt(centre.x, centre.y, centre.z), gp_Dir(axis.x, axis.y, axis.z)));
+        made.push_back(freshShape(BRepBuilderAPI_Transform(made[0].shape, mirror, true).Shape(), "hyperbola"));
+      }
+      if (a.on("MarkFoci")) {
+        const double other = y / std::sinh(std::acosh(x / half)), far = std::hypot(half, other);
+        made.push_back(geom::point(centre - axis * far));
+        made.push_back(geom::point(centre + axis * far));
+      }
+      return made;
     };
-    d.run = [make](CommandContext& c) { c.addResult(make(c)); };
-    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };
+    d.run = [make](CommandContext& c) {
+      for (auto& s : make(c)) c.addResult(std::move(s));
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      for (auto& s : make(c)) out.shapes.push_back(s.shape);
+    };
     add(r, std::move(d));
   }
   {

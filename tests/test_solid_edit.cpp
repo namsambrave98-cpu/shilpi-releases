@@ -604,3 +604,48 @@ TEST_CASE("RoundHole Direction=CPlane drills straight down into a slanted face")
   CHECK(box.valid());
   CHECK(std::abs(geom::volume(d.get(wedge)->shape)) < before);
 }
+
+TEST_CASE("A layer can be picked by an object on it, and untrimming can keep the cut curves") {
+  Document d;
+  auto run = [&](const std::string& l) { return CommandSession::runLine(d, l); };
+  const ObjectId a = run("Line 0,0 10,0").at(0);
+  run("ChangeLayer #" + std::to_string(a) + " enter Walls");
+  d.clearSelection();
+  const ObjectId b = run("Line 0,5 10,5").at(0);
+  d.clearSelection();
+  run("ChangeLayer #" + std::to_string(b) + " enter FromObject=Yes #" + std::to_string(a));
+  CHECK(d.get(b)->layer == d.get(a)->layer);
+  CHECK(d.layer(d.get(a)->layer)->name == "Walls");
+  d.clearSelection();
+  run("OneLayerOff FromObject=Yes #" + std::to_string(a));
+  CHECK_FALSE(d.isVisible(*d.get(b)));
+  run("OneLayerOn Walls");
+  CHECK(d.isVisible(*d.get(b)));
+  d.clearSelection();
+  const ObjectId box = run("Box 20,0 30,10 5").at(0);
+  d.clearSelection();
+  run("RoundHole #" + std::to_string(box) + " 25,5,5 enter Diameter 4 2");
+  const std::size_t before = d.objectIds().size();
+  d.clearSelection();
+  const ObjectId sheet = run("Plane 50,0 60,10").at(0);
+  d.clearSelection();
+  CHECK(sheet != kNoObject);
+  CHECK(d.objectIds().size() == before + 1);
+  run("UntrimAll #" + std::to_string(sheet) + " enter KeepTrimObjects=Yes");
+  CHECK(d.objectIds().size() == before + 2);
+}
+
+TEST_CASE("Surfaces extrude along a direction or as walls alone") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const std::string sheet = "#" + std::to_string(run("Plane 0,0 10,10").at(0));
+  const auto walls = run("ExtrudeSrf " + sheet + " enter Solid=No 5");
+  CHECK(geom::area(d.get(walls.at(0))->shape) == doctest::Approx(200));
+  const auto slanted = run("ExtrudeSrf " + sheet + " enter Direction 0,0,0 5,0,5 10");
+  const BBox b = geom::boundingBox(d.get(slanted.at(0))->shape);
+  CHECK(b.max.x == doctest::Approx(10 + 10 / std::sqrt(2.0)));
+  CHECK(b.max.z == doctest::Approx(10 / std::sqrt(2.0)));
+}

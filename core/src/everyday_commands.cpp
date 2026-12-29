@@ -145,6 +145,15 @@ void fitPoints(const std::vector<Vec3>& pts, Vec3& centre, Vec3 axes[3]) {
   for (int k = 0; k < 3; ++k) axes[k] = Vec3{V[0][idx[k]], V[1][idx[k]], V[2][idx[k]]}.normalized();
 }
 
+// Points on top of the one before are passed over: a curve cannot go through the same place twice running.
+std::vector<Vec3> noRepeats(const std::vector<Vec3>& points, double tolerance) {
+  std::vector<Vec3> out;
+  for (const Vec3& p : points)
+    if (out.empty() || (p - out.back()).length() > tolerance) out.push_back(p);
+  if (out.size() > 2 && (out.front() - out.back()).length() <= tolerance) out.pop_back();
+  return out;
+}
+
 std::vector<Vec3> pointObjects(CommandContext& c, std::size_t input) {
   std::vector<Vec3> pts;
   for (auto id : c.objects(input)) {
@@ -393,7 +402,9 @@ void registerEverydayCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- curves
   add(r, {"CurveThroughPt", {}, "Smooth curve through point objects, in the order picked", "Curves", Persona::All,
           {objs("Point objects, in order", isPointObject, 2), choice("Closed", {"No", "Yes"}, "No")},
-          [](CommandContext& c) { c.addResult(geom::interpCurve(pointObjects(c, 0), c.text(1) == "Yes")); }});
+          [](CommandContext& c) {
+            c.addResult(geom::interpCurve(noRepeats(pointObjects(c, 0), c.doc().state().absoluteTolerance), c.text(1) == "Yes"));
+          }});
   add(r, {"CurveThroughPolyline", {}, "Smooth curve through the corners of polylines", "Curves", Persona::All,
           {objs("Polylines", isCurve)},
           [](CommandContext& c) {
@@ -408,7 +419,7 @@ void registerEverydayCommands(CommandRegistry& r) {
               mdl::curveEnds(w, s, e, ts, te);
               bool closed = (s - e).length() < 1e-9;
               if (!closed) pts.push_back(e);
-              c.addResult(geom::interpCurve(pts, closed));
+              c.addResult(geom::interpCurve(noRepeats(pts, c.doc().state().absoluteTolerance), closed));
             }
           }});
   add(r, {"LineThroughPt", {}, "Best-fit line through point objects", "Curves", Persona::All,

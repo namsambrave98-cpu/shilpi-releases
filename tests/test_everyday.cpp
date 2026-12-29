@@ -97,3 +97,20 @@ TEST_CASE("Curves through points, point grid, curve pieces, ExtractPt, Shear") {
   CHECK(geom::volume(h.get(b[0])->shape) == doctest::Approx(1000).epsilon(1e-6));
   CHECK(bb.size().x == doctest::Approx(20).epsilon(1e-6));
 }
+
+TEST_CASE("A curve through points passes over repeated ones, and FindText takes a regular expression") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  run("Point 0,0");
+  run("Point 0,0");
+  run("Point 10,0");
+  run("Point 10,10");
+  CHECK(run("CurveThroughPt #1 #2 #3 #4 enter No").size() == 1);
+  run("Text 0,0 \"Room 101\"");
+  run("Text 0,20 \"Room A\"");
+  run("FindText Regex=Yes Room.[0-9]+");
+  CHECK(d.selection().size() == 1);
+}
