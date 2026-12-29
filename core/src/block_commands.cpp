@@ -289,6 +289,34 @@ void registerBlockCommands(CommandRegistry& r) {
     };
     add(r, d);
   }
+  put(r, "BlockBasePoint", {}, "Set a block's base point where you click on one of its uses; every use stays where it is", {obj1("Block", isBlock), pt("New base point")},
+      [](CommandContext& c) {
+        const ObjectId id = c.object(0);
+        const auto use = c.doc().get(id);
+        const int def = use->block->block;
+        const Vec3 q = blocks::apply(blocks::inverse(use->block->at), c.point(1));   // the point inside the block
+        if (q.length() < 1e-9) return;
+        const blocks::Matrix back{1, 0, 0, -q.x, 0, 1, 0, -q.y, 0, 0, 1, -q.z}, on{1, 0, 0, q.x, 0, 1, 0, q.y, 0, 0, 1, q.z};
+        Transaction tx(c.doc(), "Block base point");
+        blocks::edit(c.doc(), def, [&](BlockDef& d) {
+          for (auto& m : d.objects) m = std::make_shared<const Object>(blocks::placed(c.doc(), *m, back));
+        });
+        // Where the block sits inside other blocks, and in the model, it moves the other way to stay put.
+        const blocks::Matrix same{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+        for (const auto& b : std::vector<BlockPtr>(c.doc().state().blocks)) {
+          if (b->id == def || std::none_of(b->objects.begin(), b->objects.end(), [&](const ObjectPtr& m) { return m->block && m->block->block == def; })) continue;
+          blocks::edit(c.doc(), b->id, [&](BlockDef& d) {
+            for (auto& m : d.objects)
+              if (m->block && m->block->block == def) {
+                Object moved = *m;
+                moved.block->at = blocks::then(on, moved.block->at);
+                m = std::make_shared<const Object>(blocks::placed(c.doc(), moved, same));
+              }
+          });
+        }
+        for (const ObjectId u : blocks::uses(c.doc(), def)) setUse(c.doc(), u, def, blocks::then(on, c.doc().get(u)->block->at));
+        c.created.push_back(id);
+      });
   put(r, "BlockResetScale", {"ResetBlock"}, "Give blocks back the size they were made with", {objs("Blocks to reset", isBlock)}, [](CommandContext& c) {
     for (auto id : c.objects(0)) {
       auto at = c.doc().get(id)->block->at;

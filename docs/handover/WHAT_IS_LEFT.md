@@ -373,9 +373,9 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SelVisible selects everything visible, not what is in front; SelLast means created, not changed [Medium] - core/src/selection_commands.cpp
 - Selection filter: see Command behaviour [Medium] - app/src/select_tools.cpp
 - Hide, Show, Lock and Unlock: named sets are missing [Medium] - core/src/visibility_commands.cpp
-- BlockEdit: set base point, remove an object and By Parent colour, linetype and print settings are missing (By Parent material works) [Medium] - core/src/block_commands.cpp, core/src/blocks.cpp
+- BlockEdit (BlockBasePoint sets the base point): remove an object and By Parent colour, linetype and print settings are missing (By Parent material works) [Medium] - core/src/block_commands.cpp, core/src/blocks.cpp
 - Block manager: search, preview, nested tree, Duplicate, Export and changing a link are missing [Medium] - app/src/block_panel.cpp
-- Angle by two objects works (TwoObjects); live Radius and Diameter, and the curvature circle are missing [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
+- Angle by two objects works (TwoObjects); live Radius and Diameter are missing (Curvature has MarkCurvature) [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
 - AreaCentroid and VolumeCentroid give a combined value now; the moments work one object at a time; Units and world axes are missing [Low] - core/src/everyday_commands.cpp
 - What gives type and counts only; the Details window has the rest [Medium] - core/src/builtin_commands.cpp
 

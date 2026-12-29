@@ -65,6 +65,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `BlendMaterials` |  | All | Make a material that mixes two others, evenly or by a picture or pattern |
 | `BlendSrf` |  | All | Smooth surface joining two surface edges, with handles for its shape |
 | `Block` | B, BlockDefinition | All | Make a block from objects: kept once, used in many places |
+| `BlockBasePoint` |  | All | Set a block's base point where you click on one of its uses; every use stays where it is |
 | `BlockEdit` | EditBlock, Refedit | All | Edit a block in place; every use of it follows |
 | `BlockEditEnd` | Refclose | All | Finish editing a block in place |
 | `BlockResetScale` | ResetBlock | All | Give blocks back the size they were made with |
@@ -162,7 +163,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CSec` |  | Model | Cross-section curves through profile curves, where a line cuts across them |
 | `CullDegenerateMeshFaces` |  | All | Remove mesh faces without an area |
 | `CurrentLevel` | SetLevel | All | Choose the level new walls, slabs and columns go on |
-| `Curvature` |  | All | Report the curvature of a curve or surface at a point |
+| `Curvature` |  | All | Report the curvature of a curve or surface at a point; MarkCurvature=Yes draws the circle of a curve's bend |
 | `CurvatureAnalysis` |  | All | Colour surfaces by curvature (give the radius to show red) |
 | `CurvatureAnalysisOff` |  | All | Turn curvature colours off |
 | `CurvatureGraph` |  | All | Curvature comb on the selected curves |

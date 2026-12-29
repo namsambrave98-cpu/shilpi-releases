@@ -189,3 +189,12 @@ TEST_CASE("InsertKnot takes several places in one go") {
   CommandSession::runLine(d, "InsertKnot #" + std::to_string(curve) + " Several=Yes 5,5 25,5 enter");
   CHECK(poles() == before + 2);
 }
+
+TEST_CASE("Curvature can draw the circle of a curve's bend") {
+  Document d;
+  const ObjectId circle = CommandSession::runLine(d, "Circle 0,0 10").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Curvature #" + std::to_string(circle) + " MarkCurvature=Yes 10,0");
+  REQUIRE(made.size() == 2);
+  CHECK(geom::length(d.get(made[0])->shape) == doctest::Approx(2 * 3.14159265358979 * 10));
+}

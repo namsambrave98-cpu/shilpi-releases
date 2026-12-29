@@ -275,8 +275,10 @@ void registerEverydayCommands(CommandRegistry& r) {
     add(r, {"Diameter", {}, "Report the diameter of a circle or arc", "Analyze", Persona::All,
             {crvE, onPicked(pt("Point on the curve"))}, [radius](CommandContext& c) { radius(c, true); }, false});
   }
-  add(r, {"Curvature", {}, "Report the curvature of a curve or surface at a point", "Analyze", Persona::All,
-          {obj1("Curve or surface", notMesh), onPicked(pt("Point on it"))},
+  InputSpec bent = onPicked(pt("Point on it"));
+  bent.options = {OptionSpec::toggle("MarkCurvature", false, false)};
+  add(r, {"Curvature", {}, "Report the curvature of a curve or surface at a point; MarkCurvature=Yes draws the circle of a curve's bend", "Analyze", Persona::All,
+          {obj1("Curve or surface", notMesh), bent},
           [](CommandContext& c) {
             auto o = c.doc().get(c.object(0));
             Vec3 p = c.point(1);
@@ -296,6 +298,12 @@ void registerEverydayCommands(CommandRegistry& r) {
                 Vec3 tt = v1.normalized();
                 Vec3 nrm = (v2 - tt * v2.dot(tt)).normalized();
                 c.print("Radius of curvature " + fmt(1 / k, 4) + ", centre " + ptStr(occ::toVec(q) + nrm * (1 / k)));
+                if (c.a().on("MarkCurvature")) {
+                  Plane at;
+                  at.origin = occ::toVec(q) + nrm * (1 / k), at.xAxis = nrm * -1.0, at.yAxis = tt;
+                  c.addResult(geom::circle(at, 1 / k));
+                  c.addResult(geom::point(at.origin));
+                }
               }
             } else {
               double best = 1e300;
