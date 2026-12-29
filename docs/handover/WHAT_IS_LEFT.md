@@ -57,11 +57,11 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Rectangle: AroundCurve works; EdgeMidpoint and conic corners are missing; 3Point stays level, so a tilted rectangle cannot be drawn [Medium] - core/src/primitive_commands.cpp, `rectangleOf`
 - HandleCurve: preview shows points and handles, not the curve; no kink and no closing options [Medium] - core/src/curve_commands.cpp
 - Sketch: one stroke a run, no Undo inside it, no click-to-sketch; not in the core, so scripts cannot use it [Medium] - app/src/window_commands.cpp
-- Ellipse: Vertical and AroundCurve work; MarkFoci as an option and Deformable are missing [Low] - core/src/primitive_commands.cpp
-- Parabola: only vertex, focus, end; no Focus way, Half or MarkFocus; the curve is shown while the last point is given [Medium] - core/src/modelling_commands.cpp
-- Hyperbola: FromCoefficient, FromFoci, FromVertex, MarkFoci, BothBranches, ShowAsymptotes are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
+- Ellipse: Vertical, AroundCurve and MarkFoci work; Deformable is missing [Low] - core/src/primitive_commands.cpp
+- Parabola: Half and MarkFocus work; only vertex, focus, end, no Focus way; the curve is shown while the last point is given [Medium] - core/src/modelling_commands.cpp
+- Hyperbola: FromFoci, FromVertex, MarkFoci and BothBranches work; FromCoefficient and ShowAsymptotes are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Conic: curvature cannot be picked; Tangent, Perpendicular are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
-- Spiral: Pitch, Vertical, AroundCurve, Diameter, Flat, ReverseTwist, the start point are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
+- Spiral: Pitch and ReverseTwist work; Vertical, AroundCurve, Diameter, Flat and the start point are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Catenary: only by sag; through a point, Length, Parameter, Apex height, axis direction are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Points: nothing is made until Enter, and Esc loses them [Medium] - core/src/modelling_commands.cpp
 - CurveThroughPt and CurveThroughPolyline: DeleteInput and OutputLayer work; Degree, CurveType and Knots are missing; repeated points are not removed [Medium] - core/src/everyday_commands.cpp
@@ -110,7 +110,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - InsertKnot: Midpoints does what Rhino calls Automatic; several knots a run, a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge: by a typed factor on curves only; no dragging, continuity for each end or surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - HBar: one shot, curves only, no preview [Medium] - core/src/shaping_commands.cpp
-- Convert: OutputLayer works; AngleTolerance, MinLength, MaxLength, SimplifyInput and DeleteInput are missing [Medium] - core/src/curve_commands.cpp
+- Convert: OutputLayer and DeleteInput work; AngleTolerance, MinLength, MaxLength and SimplifyInput are missing [Medium] - core/src/curve_commands.cpp
 - SubCrv and ExtractSubCrv: Copy, MarkEnds, FromMidpoint, typed length and picking segments are missing; `subcrv` cannot be typed inside other commands [Medium] - core/src/everyday_commands.cpp
 - Dir: a text report; no arrows, U and V reverse, SwapUV or click to flip [Medium] - core/src/modelling_commands.cpp
 - DupEdge: OutputLayer works; mesh and SubD edges and picking loops are missing [Medium] - core/src/builtin_commands.cpp
@@ -282,7 +282,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - DirectionConstraint: the round solids stand Vertical or go AroundCurve now; None (axis to the picked point) is missing, and Pyramid and TruncatedPyramid have neither [Medium] - core/src/primitive_commands.cpp
-- Ellipsoid: Diameter, Corner, FromFoci and a preview now; MarkFoci, AroundCurve and typing its direction are missing [Low] - core/src/primitive_commands.cpp
+- Ellipsoid: Diameter, Corner, FromFoci and a preview now; AroundCurve and typing its direction are missing [Low] - core/src/primitive_commands.cpp
 - Pyramid: Circumscribed, Edge, Star, Solid=No and a preview now; Vertical and AroundCurve are missing [Low] - core/src/primitive_commands.cpp
 - PushPull: a live preview while dragging or typing, and Direction by two points, work now; Extend mode, regions, curved faces and SetBasePoint are missing [Medium] - core/src/solid_edit_commands.cpp
 - MoveFace: Points and a preview now; several faces, ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
@@ -296,8 +296,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Medium
 
-- Base circles: Tangent, AroundCurve, FitPoints, Circumference, Area, Orientation and Vertical are missing; `askBase` serves six tools [Medium] - core/src/primitive_commands.cpp
-- Torus: Vertical, FixInnerDimension and tube diameter are missing [Medium] - core/src/primitive_commands.cpp
+- Base circles: Circumference and Area work; Tangent, FitPoints and Orientation are missing; `askBase` serves six tools [Medium] - core/src/primitive_commands.cpp
+- Torus: Vertical, FixInnerDimension and TubeDiameter work [Low] - core/src/primitive_commands.cpp
 - TruncatedPyramid and Paraboloid: base options, picking by focus or end point, MarkFocus and a preview are missing [Medium] - core/src/everyday_commands.cpp
 - Boss and Rib: preview, several curves, draft for Rib [Medium] - core/src/solid_edit_commands.cpp
 - MoveEdge: direction constraints, several edges and a preview are missing [Medium] - core/src/shaping_commands.cpp

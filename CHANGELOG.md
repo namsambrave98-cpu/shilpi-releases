@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Round solids take a Circumference or an Area for their base; Torus takes TubeDiameter and FixInnerDimension.
+- Ellipse and Ellipsoid can mark their foci (MarkFoci); Parabola has Half and MarkFocus.
+- Hyperbola has BothBranches and MarkFoci; Spiral has Pitch and ReverseTwist.
 - SplitFace takes a cut drawn on a face (Draw), and side walls can be split.
 - Patch can start from a surface (StartingSurface) and take more samples; Sweep2 says how far section ends were moved.
 - Inset works on flat faces of solids and surfaces.
