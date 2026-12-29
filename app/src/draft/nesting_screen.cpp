@@ -291,7 +291,7 @@ void NestingScreen::frame(ImVec2 pos, ImVec2 size, float scale) {
   }
   ImGui::NewLine();
   ImGui::Separator();
-  ribbon(52 * k_);
+  ribbon(2 * ImGui::GetFrameHeightWithSpacing() + 8 * k_);   // a title and a row of buttons, whole
   ImGui::Separator();
   const float status = ImGui::GetFrameHeight() + 4 * k_;
   ImVec2 body = ImGui::GetContentRegionAvail();
@@ -436,6 +436,7 @@ void NestingScreen::partsPage(ImVec2 size) {
   const float side = std::min(320 * k_, size.x * 0.33f);
   const float footer = ImGui::GetTextLineHeightWithSpacing();
   ImGui::BeginGroup();
+  bool toSheets = false;                        // done after the table, which is still walking the rows
   if (tickTable("parts", detailed_ ? 9 : 5, {size.x - side - 8 * k_, size.y - footer - 4 * k_})) {
     if (detailed_)
       header({{"Name", 0}, {"Dim X", 66}, {"Dim Y", 66}, {"Quantity", 72}, {"Allowed Rotation", 112}, {"Tilt", 62}, {"Mirror", 48}, {"Priority", 96}, {"Preview", 80}});
@@ -445,7 +446,6 @@ void NestingScreen::partsPage(ImVec2 size) {
     clip.Begin(static_cast<int>(job_.parts.size()), rowHeight + 2 * ImGui::GetStyle().CellPadding.y);
     while (clip.Step())
       for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
-        nj::Part& p = job_.parts[i];
         ImGui::PushID(i);
         ImGui::TableNextRow(0, rowHeight);
         ImGui::TableNextColumn();
@@ -473,20 +473,10 @@ void NestingScreen::partsPage(ImVec2 size) {
           }
           if (ImGui::MenuItem("Rotate/Mirror Selected", nullptr, false, !run_)) value_ = 90, ask_ = "Modify Orientation";
           if (ImGui::MenuItem("Delete Selected", nullptr, false, !run_)) ask_ = "Delete Parts";
-          if (ImGui::MenuItem("Use as Sheet", nullptr, false, !run_)) {
-            for (int k : parts_) job_.sheets.push_back({job_.parts[k].name, job_.parts[k].width(), job_.parts[k].height(), job_.parts[k].quantity});
-            for (auto k = parts_.rbegin(); k != parts_.rend(); ++k) job_.parts.erase(job_.parts.begin() + *k);
-            parts_.clear();
-            changed();
-          }
+          if (ImGui::MenuItem("Use as Sheet", nullptr, false, !run_)) toSheets = true;
           ImGui::EndPopup();
         }
-        if (i >= static_cast<int>(job_.parts.size())) {       // the row went
-          ImGui::PopID();
-          break;
-        }
-        nj::Part& q = job_.parts[i];
-        (void)p;
+        nj::Part& q = job_.parts[i];            // again: cloning moves the parts in memory
         ImGui::SetCursorPos(at);
         ImGui::TextUnformatted(q.name.c_str());
         cell(num(q.width(), 1));
@@ -518,6 +508,12 @@ void NestingScreen::partsPage(ImVec2 size) {
       }
     ImGui::EndTable();
   }
+  if (toSheets) {
+    for (int k : parts_) job_.sheets.push_back({job_.parts[k].name, job_.parts[k].width(), job_.parts[k].height(), job_.parts[k].quantity});
+    for (auto k = parts_.rbegin(); k != parts_.rend(); ++k) job_.parts.erase(job_.parts.begin() + *k);
+    parts_.clear();
+    changed();
+  }
   ImGui::Text("Unique Parts = %d      Total for Nesting = %d", static_cast<int>(job_.parts.size()), job_.totalQuantity());
   ImGui::EndGroup();
   ImGui::SameLine();
@@ -544,7 +540,9 @@ void NestingScreen::partsPage(ImVec2 size) {
       for (int i = 0; i < 3; ++i) cell(num(v[i], 0));
     };
     line("Parts", count);
-    line("Area (mm2)", area);
+    ImGui::TableNextRow();                      // in square metres: square millimetres do not fit the column
+    cell("Area (m2)");
+    for (int i = 0; i < 3; ++i) cell(num(area[i] / 1e6, 2));
     line("Cut Distance (mm)", cut);
     line("No of Pierces", pierce);
     ImGui::EndTable();
