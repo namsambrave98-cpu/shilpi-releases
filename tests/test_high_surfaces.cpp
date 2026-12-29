@@ -683,3 +683,33 @@ TEST_CASE("Sweep2 and NetworkSrf can blend into a surface at their edge") {
     CHECK(checked == 1);
   }
 }
+
+TEST_CASE("UnrollSrf lays curves and points on the surface flat with it") {
+  Document d;
+  CommandSession::runLine(d, "Circle 0,0,0 10");
+  CommandSession::runLine(d, "ExtrudeCrv #1 enter 20 Solid=No");
+  const ObjectId wall = d.objectIds().back();
+  CommandSession::runLine(d, "Circle 0,0,10 10");
+  const ObjectId ring = d.objectIds().back();
+  CommandSession::runLine(d, "Point 0,10,5");
+  const ObjectId dot = d.objectIds().back();
+  CommandSession::runLine(d, "Line 100,0,0 110,0,0");
+  const ObjectId away = d.objectIds().back();
+  const auto n = "#" + std::to_string(wall);
+  std::string said;
+  const auto made = CommandSession::runLine(d, "UnrollSrf Curves=Yes " + n + " enter #" + std::to_string(ring) + " #" + std::to_string(dot) + " #" + std::to_string(away) + " enter",
+                                            Plane::worldXY(), [&](const std::string& s) { said += s + "\n"; });
+  double length = 0;
+  int points = 0;
+  for (auto id : made) {
+    const auto o = d.get(id);
+    if (o->kind() == GeomKind::Curve) {
+      length += geom::length(o->shape);
+      CHECK(geom::boundingBox(o->shape).size().z < 1e-6);
+    }
+    points += o->kind() == GeomKind::Point;
+  }
+  CHECK(length == doctest::Approx(2 * 3.14159265358979323846 * 10).epsilon(1e-3));
+  CHECK(points == 1);
+  CHECK(said.find("stayed behind") != std::string::npos);
+}

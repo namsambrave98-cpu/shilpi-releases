@@ -1810,11 +1810,31 @@ void registerBuiltinCommands(CommandRegistry& r) {
       add(r, std::move(d));
     }
     InputSpec unrolled = srfIn("Surfaces to unroll");
-    unrolled.options = {OptionSpec::toggle("Explode", false), OptionSpec::toggle("Labels", false)};
-    add(r, {"UnrollSrf", {"Unroll", "UnrollSrfUV"}, "Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them; "
+    unrolled.options = {OptionSpec::toggle("Explode", false), OptionSpec::toggle("Labels", false), OptionSpec::toggle("Curves", false, false)};
+    unrolled.key = "0";
+    CommandDef unroll{"UnrollSrf", {"Unroll", "UnrollSrfUV"}, "Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them; "
             "faces stay joined unless Explode=Yes; Labels=Yes puts the same number on each edge and on its flat copy",
             "Surfaces", Persona::All, {unrolled},
             [](CommandContext& c) {
+              // Curves and points on the surfaces, sampled; each edge of a curve by itself, so that its corners stay.
+              std::vector<srf::UnrollCarry> carried;
+              if (c.a().on("Curves"))
+                for (auto id : c.a().objects("carry")) {
+                  const auto o = c.doc().get(id);
+                  if (!o || o->shape.IsNull()) continue;
+                  if (o->kind() == GeomKind::Point) {
+                    carried.push_back({{geom::centroid(o->shape)}, {}});
+                    continue;
+                  }
+                  for (TopExp_Explorer e(o->shape, TopAbs_EDGE); e.More(); e.Next()) {
+                    const BRepAdaptor_Curve curve(TopoDS::Edge(e.Current()));
+                    srf::UnrollCarry k;
+                    for (int i = 0; i <= 200; ++i) k.along.push_back(occ::toVec(curve.Value(curve.FirstParameter() + (curve.LastParameter() - curve.FirstParameter()) * i / 200)));
+                    carried.push_back(std::move(k));
+                  }
+                }
+              std::size_t lost = 0;
+              std::vector<bool> found_any(carried.size(), false);
               int skipped = 0;
               double was = 0, now = 0;   // areas, to say when the flat piece is not the same size
               const bool labelled = c.a().on("Labels");
@@ -1855,16 +1875,46 @@ void registerBuiltinCommands(CommandRegistry& r) {
                     if (placed.insert({number, std::llround(at.x * 1e3), std::llround(at.y * 1e3)}).second) dot(at, number);
                   }
                 };
+                // The carried curves as they lie on one flat piece.
+                auto draw = [&](int piece, const Vec3& by) {
+                  for (std::size_t i = 0; i < carried.size(); ++i)
+                    for (auto& [on, run] : carried[i].flat) {
+                      if (on != piece || run.empty()) continue;
+                      found_any[i] = true;
+                      std::vector<Vec3> at;
+                      for (auto& p : run)
+                        if (at.empty() || (p + by - at.back()).length() > 1e-7) at.push_back(p + by);
+                      if (carried[i].along.size() == 1) {
+                        c.addResult(geom::point(at.front()));
+                        continue;
+                      }
+                      if (at.size() < 2) continue;
+                      const Vec3 chord = at.back() - at.front();
+                      double off = 0;
+                      for (auto& p : at)
+                        if (chord.length() > 1e-9) off = std::max(off, (p - at.front()).cross(chord).length() / chord.length());
+                      if (chord.length() > 1e-9 && off < 1e-5) c.addResult(geom::line(at.front(), at.back()));
+                      else {
+                        const bool closed = at.size() > 3 && (at.front() - at.back()).length() < 1e-6;
+                        if (closed) at.pop_back();
+                        c.addResult(geom::interpCurve(at, closed));
+                      }
+                    }
+                };
                 TopTools_IndexedMapOfShape count;
                 TopExp::MapShapes(s, TopAbs_FACE, count);
                 if (count.Extent() > 1 && c.a().opt("Explode") != "Yes") {
                   try {
                     int missed = 0;
                     std::vector<srf::UnrollLabel> found;
-                    const auto pieces = srf::unrollJoined(s, &missed, labelled ? &found : nullptr);
+                    const auto pieces = srf::unrollJoined(s, &missed, labelled ? &found : nullptr, carried.empty() ? nullptr : &carried);
                     skipped += missed;
                     double whole = 0;
-                    for (std::size_t i = 0; i < pieces.size(); ++i) whole += geom::area(pieces[i]), mark(found, int(i), layDown(pieces[i]));
+                    for (std::size_t i = 0; i < pieces.size(); ++i) {
+                      whole += geom::area(pieces[i]);
+                      const Vec3 by = layDown(pieces[i]);
+                      mark(found, int(i), by), draw(int(i), by);
+                    }
                     if (!missed) was += geom::area(s), now += whole;
                   } catch (const GeometryError&) {
                     skipped += count.Extent();
@@ -1875,15 +1925,18 @@ void registerBuiltinCommands(CommandRegistry& r) {
                   TopoDS_Shape f;
                   std::vector<srf::UnrollLabel> found;
                   try {
-                    f = labelled ? srf::unrollJoined(e.Current(), nullptr, &found).front() : srf::unrollSrf(e.Current());
+                    f = labelled || !carried.empty() ? srf::unrollJoined(e.Current(), nullptr, &found, &carried).front() : srf::unrollSrf(e.Current());
                   } catch (const GeometryError&) {
                     ++skipped;
                     continue;
                   }
                   was += geom::area(e.Current()), now += geom::area(f);
-                  mark(found, 0, layDown(f));
+                  const Vec3 by = layDown(f);
+                  mark(found, 0, by), draw(0, by);
                 }
               }
+              lost = std::size_t(std::count(found_any.begin(), found_any.end(), false));
+              if (lost) c.print(std::to_string(lost) + (lost == 1 ? " curve or point does" : " curves or points do") + " not lie on a face that unrolls, and stayed behind");
               if (was > 0 && std::abs(now - was) > 1e-3 * was) {
                 char line[120];
                 std::snprintf(line, sizeof line, "The flat pieces are %.2f%% %s in area than the surface", std::abs(now - was) / was * 100, now > was ? "larger" : "smaller");
@@ -1891,7 +1944,17 @@ void registerBuiltinCommands(CommandRegistry& r) {
               }
               if (skipped) c.print(std::to_string(skipped) + " face(s) could not be unrolled (only flat, cylindrical and conical faces unroll exactly)");
               if (c.created.empty()) throw GeometryError("nothing here unrolls exactly (only flat, cylindrical and conical faces do)");
-            }});
+            }};
+    unroll.next = [unrolled](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("0")) return unrolled;
+      if (a.on("Curves") && !a.has("carry")) {
+        InputSpec s = objs("Curves and points on the surfaces", [](const Object& o) { return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Point; });
+        s.key = "carry", s.fresh = true;
+        return s;
+      }
+      return std::nullopt;
+    };
+    add(r, std::move(unroll));
     auto replaceEach = [](CommandContext& c, std::size_t input, std::function<TopoDS_Shape(const TopoDS_Shape&)> op,
                           const char* tag) {
       for (auto id : c.objects(input)) {

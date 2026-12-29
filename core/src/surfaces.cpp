@@ -2129,7 +2129,7 @@ TopoDS_Shape unrollSrf(const TopoDS_Shape& surface) {
   return fix.Face();
 }
 
-std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped, std::vector<UnrollLabel>* labels) {
+std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped, std::vector<UnrollLabel>* labels, std::vector<UnrollCarry>* carry) {
   struct Flat {
     TopoDS_Face face, laid;      // on the model, and flat (seen from the face's outer side)
     std::function<gp_Pnt(double, double)> map;
@@ -2253,6 +2253,66 @@ std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped, 
     out.push_back(sew.SewedShape());
   }
   require(!out.empty(), "nothing here unrolls exactly (only flat, cylindrical and conical faces do)");
+  if (carry) {
+    const double near = 1e-6 * std::max(1.0, geom::boundingBox(shape).diagonal()) + 1e-4;
+    for (auto& k : *carry) {
+      k.flat.clear();
+      std::size_t last = all.size();   // the face the point before lay on
+      gp_Pnt2d before;                 // and where on it: round a full turn the seam is taken the near way
+      for (const Vec3& p : k.along) {
+        // The face it lies on; the one before first, so that a point on a shared edge stays with it.
+        std::size_t on = all.size();
+        gp_Pnt2d uv;
+        auto lies = [&](std::size_t i) {
+          if (!all[i].map) return false;
+          TopLoc_Location loc;
+          Handle(Geom_Surface) g = BRep_Tool::Surface(all[i].face, loc);
+          const gp_Pnt q = P(p).Transformed(loc.Transformation().Inverted());
+          GeomAPI_ProjectPointOnSurf proj(q, g);
+          for (int s = 1; s <= proj.NbPoints(); ++s) {
+            if (proj.Distance(s) > near) continue;
+            double u, v;
+            proj.Parameters(s, u, v);
+            double u0, u1, v0, v1;
+            BRepTools::UVBounds(all[i].face, u0, u1, v0, v1);
+            if (g->IsUPeriodic()) {
+              const double turn = g->UPeriod();
+              while (u < u0 - 1e-6) u += turn;
+              while (u > u1 + 1e-6) u -= turn;
+              if (i == last)   // a point on the seam belongs to the side the curve is on
+                for (double other : {u - turn, u + turn})
+                  if (other > u0 - 1e-6 && other < u1 + 1e-6 && std::abs(other - before.X()) < std::abs(u - before.X())) u = other;
+            }
+            BRepClass_FaceClassifier in(all[i].face, gp_Pnt2d(u, v), 1e-6);
+            if (in.State() != TopAbs_IN && in.State() != TopAbs_ON) continue;
+            uv = gp_Pnt2d(u, v);
+            return true;
+          }
+          return false;
+        };
+        if (last < all.size() && lies(last)) on = last;
+        for (std::size_t i = 0; on == all.size() && i < all.size(); ++i)
+          if (lies(i)) on = i;
+        if (on == all.size()) {
+          last = all.size();
+          continue;
+        }
+        const auto& f = all[on];
+        gp_Pnt flat = f.map(uv.X(), uv.Y());
+        if (f.mirrored) flat.SetX(-flat.X());
+        flat.Transform(f.place);
+        // A new run where the pieces part, or a faces' hinge is not between them.
+        bool fresh = k.flat.empty() || last == all.size() || k.flat.back().first != f.piece;
+        if (!fresh && k.flat.back().second.size() > 1) {
+          const auto& run = k.flat.back().second;
+          fresh = (toVec(flat) - run.back()).length() > 4 * (run.back() - run[run.size() - 2]).length() + near;
+        }
+        if (fresh) k.flat.push_back({f.piece, {}});
+        k.flat.back().second.push_back(toVec(flat));
+        last = on, before = uv;
+      }
+    }
+  }
   if (labels)
     for (auto& f : all) {
       if (!f.map) continue;
