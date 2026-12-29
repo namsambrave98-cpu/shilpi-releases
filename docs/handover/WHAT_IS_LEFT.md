@@ -225,7 +225,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Transform commands act on picked faces, edges, vertices and control points now (SetPt too); Align, Distribute, SoftMove and CageEdit take whole objects [Medium] - app/src/points_edit.cpp, `pickedPointsCommand`
-- Flow: Copy, Stretch, Rigid, Reverse, Line and a preview now; Local, TargetSurface, Roadlike and PreserveStructure are missing, and up is always the construction plane normal [High] - core/src/review_commands.cpp; core/src/flow.cpp
+- Flow: Copy, Stretch, Rigid, Reverse, Line, Up and a preview now; Local, TargetSurface and PreserveStructure are missing [Medium] - core/src/review_commands.cpp; core/src/flow.cpp
 - FlowAlongSrf: the corner clicked on the base goes to the corner clicked on the target; Rigid, the turning options, a drawn flat base, ConstrainNormal and a preview work; AutoAdjust and PreserveStructure are missing [Low] - core/src/review_commands.cpp
 - Taper: Flat and Infinite work now; no preview, Rigid or PreserveStructure, and still a fixed list of questions [Medium] - core/src/builtin_commands.cpp
 - ArraySrf: a preview now; the up direction, Mode=Isocurve and changing the numbers before accepting are missing; first face of a polysurface only [Medium] - core/src/builtin_commands.cpp

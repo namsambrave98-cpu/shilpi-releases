@@ -452,7 +452,8 @@ void registerReviewCommands(CommandRegistry& r) {
     d.inputs = {objs("Objects to flow"), base, target, choice("Copy", {"No", "Yes"}, "Yes")};
     d.next = [base, target](const Answers& a) -> Next {
       const std::vector<Opt> how{xf::copyOption(true), Opt::toggle("Stretch", false).as("Stretch to the target's length"), rigid(),
-                                 Opt::toggle("Reverse", false, false).as("Run the target the other way")};
+                                 Opt::toggle("Reverse", false, false).as("Run the target the other way"),
+                                 Opt::list("Up", {"CPlane", "X", "Y", "Z"}, "CPlane").as("Which way stays up")};
       const Opt line = Opt::toggle("Line", false, false).as("Give the two curves as lines");
       if (!a.has("obj")) return keyed(objs("Objects to flow"), "obj", how);
       if (a.on("Line")) {
@@ -481,7 +482,8 @@ void registerReviewCommands(CommandRegistry& r) {
         if (const auto p = a.picked(t)) o.targetFromEnd = srf::nearEnd(to, *p);
       }
       if (a.on("Reverse")) o.targetFromEnd = !o.targetFromEnd;
-      return srf::flowWarp(from, to, a.cplane.normal(), o);
+      const std::string up = a.opt("Up");
+      return srf::flowWarp(from, to, up == "X" ? Vec3{1, 0, 0} : up == "Y" ? Vec3{0, 1, 0} : up == "Z" ? Vec3{0, 0, 1} : a.cplane.normal(), o);
     });
   }
 
