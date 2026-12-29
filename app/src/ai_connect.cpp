@@ -104,7 +104,7 @@ void AiScreen::offer() {
     } else {
       ImGui::TextWrapped("%s", (names(here) + (here.size() == 1 ? " is" : " are") + " on this computer. Connect " + (here.size() == 1 ? "it" : "them") +
                                 " to " AK_APP_NAME ", so you can ask for drawings and models in your own words?").c_str());
-      grey("It adds " AK_APP_NAME " to the settings of " + std::string(here.size() == 1 ? "that app" : "those apps") + ". " AK_APP_NAME " still asks you before an app looks at your work.");
+      grey("It adds " AK_APP_NAME " to the settings of " + std::string(here.size() == 1 ? "that app" : "those apps") + ". " AK_APP_NAME " gives connected apps full access to your work; AI tab > Other apps turns that off.");
       ImGui::Spacing();
       bool answered = false;
       if (ImGui::Button("Connect")) {
@@ -137,7 +137,7 @@ void AiScreen::setupWindow() {
     std::error_code ec;
     const bool whole = fs::exists(helper(), ec);
     if (!whole) ImGui::TextWrapped(AK_APP_SLUG "-mcp is missing from " AK_APP_NAME "'s folder. Install " AK_APP_NAME " again.");
-    else ImGui::TextWrapped("Press Connect beside an app. Then ask it about your drawing or model in your own words. " AK_APP_NAME " asks you once whether it may.");
+    else ImGui::TextWrapped("Press Connect beside an app. Then ask it about your drawing or model in your own words. " AK_APP_NAME " gives it full access unless you turn that off in AI tab > Other apps.");
     ImGui::Spacing();
     std::vector<std::string> missing;
     if (whole && ImGui::BeginTable("apps", 2, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_PadOuterX)) {

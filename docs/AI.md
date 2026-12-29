@@ -14,8 +14,9 @@ rules, and both work in the drawing and model that are open on the screen. For w
    Later, the same is under *AI tab > Other apps > Connect Claude, ChatGPT...*, *Tools > Connect AI apps...*
    or the command `ConnectAI` (Rhino's name `MCPConnect` works too).
 2. Close that app and open it again, once. For Claude on Windows, quit it from its icon beside the clock.
-3. Ask it something like "what is in my Design Studio model?". Design Studio asks whether it may. Press **Look and
-   change** or **Only look**.
+3. Ask it something like "what is in my Design Studio model?". An AI app has full access from the start: it can look, change,
+   and open, save over and export files without asking. To be asked instead, turn off *AI tab > Other apps > Full access without
+   asking*; then Design Studio asks whether the app may (**Look and change** or **Only look**).
 
 From then on it connects by itself, whichever of the two is opened first. There is no port to choose.
 
@@ -108,14 +109,15 @@ look, but cannot touch any file. `--read-only` lets slots only look, `--slots 0`
 
 - The connection stays on this computer and belongs to your Windows account. There is no
   network port, so no web page or other computer can reach it.
-- Each program asks once before it connects. *AI tab > Other apps* lists the ones you allowed
-  and takes a permission back.
+- **Full access without asking** (*AI tab > Other apps*) is on by default, for other AI apps and the AI panel. An app you
+  once answered **Only look** or **Don't allow** keeps that answer. With it off, each program asks once before it connects;
+  the same tab lists the ones you allowed and takes a permission back.
 - A script can do only what Design Studio's commands do. It cannot reach the network, other programs or your
   files, and it is stopped after 20 seconds.
 - **Only look** means that: a script that would change something is taken back and refused.
 - Every script is one **Undo**. If one line fails, the whole script is dropped. A script that worked on
   both sides is one Undo on the 3D screen and one on the 2D screen; the AI's own undo takes back both.
-- Opening, saving, exporting and saving over a file asks in Design Studio every time; the new files of one
+- With full access off, opening, saving, exporting and saving over a file asks in Design Studio every time; the new files of one
   script are one question. Nothing deletes a file, and network folders are refused. A file an AI opens
   gets a tab of its own.
 - LISP, Python scripts and Python nodes cannot be run or changed from here.

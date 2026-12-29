@@ -601,6 +601,29 @@ TEST_CASE("AI: permissions") {
   CHECK(Gate::title({"Claude", "C:\\x\\evil.exe", false}) == "Claude (started by evil)");
 }
 
+TEST_CASE("AI: full access asks nothing, except what the person answered otherwise") {
+  Gate g;
+  FileUse u;
+  u.write = true;
+  u.exists = true;
+  u.path = "/a/b.step";
+  CHECK(g.connect(claude, true, 0) == Gate::Answer::Waiting);
+  CHECK(g.file(claude, u, 0) == Gate::Answer::Waiting);
+  g.setFull(true);   // the questions on the screen go away
+  CHECK(g.questions().empty());
+  CHECK(g.allowed(claude));
+  CHECK(g.connect(claude, true, 1) == Gate::Answer::Yes);
+  CHECK(g.file(claude, u, 1) == Gate::Answer::Yes);
+  CHECK(g.questions().empty());
+  CHECK(g.remembered().empty());
+  g.setFull(false);
+  CHECK(g.connect(claude, false, 2) == Gate::Answer::Waiting);
+  g.answerConnect(g.questions()[0].id, Access::Look, true, 2);
+  g.setFull(true);
+  CHECK(g.connect(claude, true, 3) == Gate::Answer::No);
+  CHECK(g.file(claude, u, 3) == Gate::Answer::Waiting);
+}
+
 TEST_CASE("AI: a program keeps its permission when it is updated") {
   using pipe::programKey;
   CHECK(programKey("C:\\Program Files\\WindowsApps\\Claude_1.2.3.0_arm64__pzs8sxrjxfjjc\\app\\claude.exe") ==

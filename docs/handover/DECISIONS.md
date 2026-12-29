@@ -34,7 +34,8 @@
 - **Grasshopper** runs inside the user's own Rhino through a small plug-in over 127.0.0.1. Rhino.Inside was
   ruled out (x64 emulation on ARM), Compute/Hops too (licence contention with an open Rhino).
 - **AI**: three MCP tools (`get_model`, `run_script`, `see_view`) with JavaScript in QuickJS, no access to
-  files or network, instead of fourteen tools: far fewer tokens. The app asks before an AI app connects.
+  files or network, instead of fourteen tools: far fewer tokens. The app gave no
+  access until asked; since 29 Dec 2026 the owner wants full access by default, with a switch to turn it off.
 
 ## Sketch
 - A web page (`app/sketch/`) shown with WebView2 on Windows, so the same page could be tried in a browser
