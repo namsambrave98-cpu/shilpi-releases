@@ -72,6 +72,15 @@ Pipelines::Pipelines(WGPUDevice dev, WGPUBindGroupLayout material, WGPUBindGroup
   rpd.bindGroupLayouts = rl;
   rendered_ = wgpuDeviceCreatePipelineLayout(dev, &rpd);
 
+  WGPUBindGroupLayoutEntry pe = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+  pe.binding = 0, pe.visibility = WGPUShaderStage_Fragment;
+  pe.texture.sampleType = WGPUTextureSampleType_Float, pe.texture.viewDimension = WGPUTextureViewDimension_2D;
+  WGPUBindGroupLayoutDescriptor ped = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+  ped.entryCount = 1, ped.entries = &pe;
+  picture_ = wgpuDeviceCreateBindGroupLayout(dev, &ped);
+  pd.bindGroupLayoutCount = 1, pd.bindGroupLayouts = &picture_;
+  flat_ = wgpuDeviceCreatePipelineLayout(dev, &pd);
+
 }
 
 Pipelines::~Pipelines() {
@@ -86,13 +95,15 @@ Pipelines::~Pipelines() {
   releaseIf(plain_, wgpuPipelineLayoutRelease);
   releaseIf(rendered_, wgpuPipelineLayoutRelease);
   releaseIf(many_, wgpuPipelineLayoutRelease);
+  releaseIf(flat_, wgpuPipelineLayoutRelease);
+  releaseIf(picture_, wgpuBindGroupLayoutRelease);
   releaseIf(rows_, wgpuBindGroupLayoutRelease);
   releaseIf(frame_, wgpuBindGroupLayoutRelease);
   releaseIf(object_, wgpuBindGroupLayoutRelease);
   wgpuDeviceRelease(device_);
 }
 
-Pipelines::Key Pipelines::keyOf(Pipe p, int msaa) { return {p, p == Pipe::MeshPick || p == Pipe::EdgePick || p == Pipe::Shadow || p == Pipe::ManyMeshPick || p == Pipe::ManyEdgePick ? 1 : msaa}; }
+Pipelines::Key Pipelines::keyOf(Pipe p, int msaa) { return {p, p == Pipe::MeshPick || p == Pipe::EdgePick || p == Pipe::Shadow || p == Pipe::Add || p == Pipe::Mean || p == Pipe::ManyMeshPick || p == Pipe::ManyEdgePick ? 1 : msaa}; }
 
 WGPURenderPipeline Pipelines::get(Pipe p, int msaa) {
   const Key k = keyOf(p, msaa);
@@ -163,24 +174,42 @@ WGPUShaderModule Pipelines::module(int which) {
   std::lock_guard g(modules_);
   auto& m = module_[which];
   if (!m) {
-    std::string text = shaders::kViewport;
+    std::string text = which == 3 ? shaders::kPicture : shaders::kViewport;
     if (which == 1) text += shaders::kMaterial;
     if (which == 2) text.replace(text.find(shaders::kOneObject), std::string(shaders::kOneObject).size(), shaders::kManyObjects), text += shaders::kMany;
     WGPUShaderSourceWGSL src = WGPU_SHADER_SOURCE_WGSL_INIT;
     src.code = {text.data(), text.size()};
     WGPUShaderModuleDescriptor d = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     d.nextInChain = &src.chain;
-    d.label = sv(which == 1 ? "material shaders" : which == 2 ? "shaders for many objects" : "viewport shaders");
+    d.label = sv(which == 1 ? "material shaders" : which == 2 ? "shaders for many objects" : which == 3 ? "picture shaders" : "viewport shaders");
     m = wgpuDeviceCreateShaderModule(device_, &d);
   }
   return m;
 }
 
+// A triangle over the whole picture: added to the sum, or the sum's average.
+WGPURenderPipeline Pipelines::makePicture(Pipe pipe, WGPUShaderModule sm) {
+  WGPUBlendState bs = WGPU_BLEND_STATE_INIT;
+  bs.color.srcFactor = bs.color.dstFactor = bs.alpha.srcFactor = bs.alpha.dstFactor = WGPUBlendFactor_One;
+  bs.color.operation = bs.alpha.operation = WGPUBlendOperation_Add;
+  WGPUColorTargetState ct = WGPU_COLOR_TARGET_STATE_INIT;
+  ct.format = pipe == Pipe::Add ? kSumFormat : kColorFormat, ct.blend = pipe == Pipe::Add ? &bs : nullptr, ct.writeMask = WGPUColorWriteMask_All;
+  WGPUFragmentState fsd = WGPU_FRAGMENT_STATE_INIT;
+  fsd.module = sm, fsd.entryPoint = sv(pipe == Pipe::Add ? "fs_add" : "fs_mean"), fsd.targetCount = 1, fsd.targets = &ct;
+  WGPURenderPipelineDescriptor pd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+  pd.layout = flat_;
+  pd.vertex.module = sm, pd.vertex.entryPoint = sv("vs_picture");
+  pd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+  pd.fragment = &fsd;
+  return wgpuDeviceCreateRenderPipeline(device_, &pd);
+}
+
 WGPURenderPipeline Pipelines::make(Key key) {
   const auto [pipe, s] = key;
-  static const char* names[kPipeCount] = {"faces", "edges", "overlay", "overlay on top", "wide edges", "hidden edges", "see-through faces", "cut faces", "picking faces", "picking edges", "shadows", "materials", "glass", "many faces", "many see-through faces", "many edges", "picking many faces", "picking many edges"};
+  static const char* names[kPipeCount] = {"faces", "edges", "overlay", "overlay on top", "wide edges", "hidden edges", "see-through faces", "cut faces", "picking faces", "picking edges", "shadows", "outlines", "adding pictures", "their average", "materials", "glass", "many faces", "many see-through faces", "many edges", "picking many faces", "picking many edges"};
   const trace::Step step(std::string("shader for ") + names[int(pipe)] + " (" + std::to_string(s) + " samples)");
-  const WGPUShaderModule sm = module(pipe >= Pipe::ManyMesh ? 2 : pipe >= Pipe::Render ? 1 : 0);
+  const WGPUShaderModule sm = module(pipe >= Pipe::ManyMesh ? 2 : pipe >= Pipe::Render ? 1 : pipe >= Pipe::Add ? 3 : 0);
+  if (pipe == Pipe::Add || pipe == Pipe::Mean) return makePicture(pipe, sm);
 
   // Vertex layouts.
   WGPUVertexAttribute meshAttr[3];
@@ -276,6 +305,8 @@ WGPURenderPipeline Pipelines::make(Key key) {
     case Pipe::Render: return make("vs_render", "fs_render", meshVbl, kTriangles, kColorFormat, s, true, WGPUCompareFunction_Greater, 2, false, WGPUCullMode_None, rendered_);
     // A hair nearer than what is solid: decals and the upper of two blended materials lie on the very same faces.
     case Pipe::Glass: return make("vs_render", "fs_render", meshVbl, kTriangles, kColorFormat, s, false, WGPUCompareFunction_GreaterEqual, 1, true, WGPUCullMode_None, rendered_);
+    // The far sides only, behind the near ones.
+    case Pipe::Outline: return make("vs_outline", "fs_outline", meshVbl, kTriangles, kColorFormat, s, true, WGPUCompareFunction_Greater, 4, false, WGPUCullMode_Front);
     case Pipe::Edge: return make("vs_edge", "fs_edge", edgeVbl, kLines, kColorFormat, s, true, WGPUCompareFunction_GreaterEqual, 0, true);
     case Pipe::Overlay: return make("vs_overlay", "fs_overlay", ovVbl, kLines, kColorFormat, s, false, WGPUCompareFunction_GreaterEqual, 0, true);
     case Pipe::OverlayTop: return make("vs_overlay", "fs_overlay", ovVbl, kLines, kColorFormat, s, false, WGPUCompareFunction_Always, 0, true);

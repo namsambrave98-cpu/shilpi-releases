@@ -25,6 +25,15 @@ struct ModeStyle {
   double edgeWidth = 1, curveWidth = 1, pointSize = 8;
   int edgeColour = 0;  // one colour, or the object's own
   Rgb edgeSingle{20, 20, 24};
+  bool smoothEdges = true, seams = true, meshWires = true;   // edges between faces that run on, of a face that closes, inside meshes
+  int naked = 0;       // open edges: as the others, their own colour and width, hidden
+  Rgb nakedColour{230, 0, 200};
+  double nakedWidth = 2;
+  bool outline = false;  // where a form turns away from the eye
+  Rgb outlineColour{20, 20, 24};
+  double outlineWidth = 1.5;
+  int smoothness = 1;  // Rendered: as Shaded, smooth, very smooth
+  bool still = true;   // Rendered: a view that stands still is evened out
   int faces = 0;       // each object's colour, or one colour
   Rgb faceSingle{205, 205, 200};
   double ghost = 35;   // Ghosted: how solid a face is, percent
@@ -34,6 +43,11 @@ inline constexpr int kDisplayModes = 4;
 inline ModeStyle wireStyle() {  // wireframe edges are in each object's colour
   ModeStyle m;
   m.edgeColour = 1;
+  return m;
+}
+inline ModeStyle renderedStyle() {  // the wires of meshes and isocurves would cover the materials
+  ModeStyle m;
+  m.meshWires = m.isocurves = false;
   return m;
 }
 extern const char* const kDisplayModeNames[kDisplayModes];
@@ -56,7 +70,7 @@ struct Prefs {
   Rgb colIconX{190, 40, 40}, colIconY{30, 140, 50}, colIconZ{40, 70, 190};
   Rgb colLayout{255, 255, 255}, colSelected{240, 170, 20}, colLocked{160, 160, 160}, colNewLayer{0, 0, 0};
   Rgb colFeedback{220, 60, 40}, colTracking{40, 110, 225}, colCrosshair{40, 40, 40};
-  ModeStyle mode[kDisplayModes] = {wireStyle(), {}, {}, {}};
+  ModeStyle mode[kDisplayModes] = {wireStyle(), {}, renderedStyle(), {}};
   // Modeling aids: snaps
   bool projectParallelOnly = false, snapFiltered = true, snapSelectedOnly = false, snapHighlight = false;
   bool snapApparent = false, universalCPlane = false;

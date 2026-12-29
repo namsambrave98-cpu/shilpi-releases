@@ -70,4 +70,14 @@ void run(const std::string& what, const std::function<void()>& fn, Stop stop) {
   if (failed) std::rethrow_exception(failed);
 }
 
+bool aside(Job& job, const std::function<void()>& fn) {
+  Scope scope(&job);
+  try {
+    fn();
+  } catch (const Cancelled&) {
+    return false;
+  }
+  return !job.cancelled();
+}
+
 }  // namespace ak::work

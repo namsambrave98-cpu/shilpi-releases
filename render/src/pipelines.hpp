@@ -19,11 +19,14 @@ namespace ak::render {
 
 constexpr WGPUTextureFormat kColorFormat = WGPUTextureFormat_RGBA8Unorm;
 constexpr WGPUTextureFormat kDepthFormat = WGPUTextureFormat_Depth32Float;
+constexpr WGPUTextureFormat kSumFormat = WGPUTextureFormat_RGBA16Float;  // of many pictures of a still view
 constexpr WGPUTextureFormat kIdFormat = WGPUTextureFormat_RG32Uint;
 
-enum class Pipe { Mesh, Edge, Overlay, OverlayTop, Wide, WideHidden, Xray, Cap, MeshPick, EdgePick, Shadow, Render, Glass,
+enum class Pipe { Mesh, Edge, Overlay, OverlayTop, Wide, WideHidden, Xray, Cap, MeshPick, EdgePick, Shadow,
+                  Outline, Add, Mean,                                        // where forms turn away; averaging pictures
+                  Render, Glass,
                   ManyMesh, ManyXray, ManyEdge, ManyMeshPick, ManyEdgePick };  // many small objects in one draw
-constexpr int kPipeCount = 18;
+constexpr int kPipeCount = 21;
 
 class Pipelines {
  public:
@@ -34,6 +37,7 @@ class Pipelines {
 
   WGPUBindGroupLayout frameLayout() const { return frame_; }    // group 0
   WGPUBindGroupLayout objectLayout() const { return object_; }  // group 1
+  WGPUBindGroupLayout pictureLayout() const { return picture_; }  // the only group of Add and Mean: a picture
   WGPUBindGroupLayout rowsLayout() const { return rows_; }      // group 1 of the ones for many objects
 
   WGPURenderPipeline get(Pipe p, int msaa);    // waits until it is there
@@ -45,15 +49,16 @@ class Pipelines {
   using Key = std::pair<Pipe, int>;
   static Key keyOf(Pipe p, int msaa);
   WGPURenderPipeline make(Key k);
-  WGPUShaderModule module(int which);         // 0: the plain views, 1: materials, 2: many objects
+  WGPURenderPipeline makePicture(Pipe pipe, WGPUShaderModule sm);
+  WGPUShaderModule module(int which);         // 0: the plain views, 1: materials, 2: many objects, 3: whole pictures
   void work();
   void ask(Key k);                             // with the lock held
 
   WGPUDevice device_;
-  WGPUBindGroupLayout frame_ = nullptr, object_ = nullptr, rows_ = nullptr;
-  WGPUPipelineLayout plain_ = nullptr, rendered_ = nullptr, many_ = nullptr;
+  WGPUBindGroupLayout frame_ = nullptr, object_ = nullptr, rows_ = nullptr, picture_ = nullptr;
+  WGPUPipelineLayout plain_ = nullptr, rendered_ = nullptr, many_ = nullptr, flat_ = nullptr;
   std::mutex modules_;
-  WGPUShaderModule module_[3] = {nullptr, nullptr, nullptr};
+  WGPUShaderModule module_[4] = {nullptr, nullptr, nullptr, nullptr};
   std::mutex lock_;
   std::condition_variable wake_, done_;
   std::map<Key, WGPURenderPipeline> made_;

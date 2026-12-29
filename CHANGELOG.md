@@ -1,6 +1,17 @@
 # Changes
 
 ## Next
+- Rendered shows edges, black or in any colour and width, or each object's own. Smooth edges, seams, isocurves, mesh wires
+  and naked (open) edges can each be shown or hidden, naked ones in a colour of their own, and round forms can have an
+  outline. The controls are in the Display panel and under Options > Display modes, for every display mode.
+- Rendered draws round forms smoothly: finer meshes made while you work, finer the closer you look, with the true
+  shading of the surface. A view that stands still is evened out, so lines, highlights and shadow edges lose their steps.
+  Shaded looks as it did.
+- Scenes: a panel on the right, beside Layers and Materials, that keeps how the model looks under a name (the camera, hidden objects,
+  layers, clipping planes, display mode, sun and construction plane), with a picture of each. Click one to go to it, put
+  them in order, play them one after another. Named views and the scenes of SketchUp files are listed there too.
+  Typed: `Scene Save`, `Restore`, `Update`, `Next`, `Previous`, `Play`, `Rename`, `Delete`.
+- `ToolbarReset` and `Reset` put the panels on the right back as they were too, as they said they did.
 - CopyToLayer can take the layer of a clicked object; SubCrv has Copy; CurveBoolean can make surfaces.
 - FitCrv with tolerance 0 uses the file's; MakeHole has Direction=CPlane; Smooth can go by the construction plane's axes.
 - FindText takes a regular expression (Regex); curves through points pass over repeated points.
