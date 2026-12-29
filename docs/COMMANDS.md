@@ -508,7 +508,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Offset` | O | All | Offset a flat curve: click the side, with Distance, Loose, Corner, Trim, ThroughPoint, Tolerance, BothSides, Cap and OutputLayer (a typed negative distance goes the other way) |
 | `OffsetCrvOnSrf` |  | All | Offset a curve that lies on a surface, across the surface (Flip: the other side; Number: several, each as far again) |
 | `OffsetMesh` |  | All | Copy meshes at a distance, or thicken them into closed ones |
-| `OffsetMultiple` |  | All | Several offsets of flat curves, evenly spaced |
+| `OffsetMultiple` |  | All | Several offsets of flat curves, evenly spaced (Corner: what fills an outside corner) |
 | `OffsetNormal` |  | Model | Lift a curve off a surface by a distance |
 | `OffsetSrf` |  | Model | Offset surfaces or solids by a distance; Corner=Sharp or Round, BothSides, Solid=Yes gives a surface thickness, DeleteInput |
 | `OffsetSubD` |  | Model | A second skin at a distance; closed at the rims when solid |

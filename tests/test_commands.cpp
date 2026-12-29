@@ -338,3 +338,13 @@ TEST_CASE("Copy duplicates a picked face as a surface and an edge as a curve") {
   CHECK(d.get(edge[0])->kind() == GeomKind::Curve);
   CHECK(geom::volume(d.get(box)->shape) == doctest::Approx(1000));
 }
+
+TEST_CASE("OffsetMultiple can round the corners") {
+  Document d;
+  const ObjectId square = CommandSession::runLine(d, "Rectangle 0,0 20,20").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "OffsetMultiple #" + std::to_string(square) + " enter 2 Corner=Round 2");
+  REQUIRE(made.size() == 2);
+  const double outer = std::max(geom::length(d.get(made[0])->shape), geom::length(d.get(made[1])->shape));
+  CHECK(outer == doctest::Approx(80 + 2 * 3.14159265358979 * 4).epsilon(1e-3));
+}

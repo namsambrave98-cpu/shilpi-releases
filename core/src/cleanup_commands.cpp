@@ -533,13 +533,22 @@ void registerCleanupCommands(CommandRegistry& r) {
               c.print("#" + std::to_string(id) + ": " + std::to_string(before) + " points down to " + std::to_string(out.size()));
             }
           }});
-  add(r, {"OffsetMultiple", {}, "Several offsets of flat curves, evenly spaced", "Curves", Persona::All,
-          {objs("Curves to offset", isCurve), num("Distance between copies (negative: other side)", "2"),
-           num("Number of copies", "3")},
+  InputSpec many = num("Number of copies", "3");
+  many.options = {OptionSpec::list("Corner", {"Sharp", "Round", "Chamfer", "None"}, "Sharp")};
+  add(r, {"OffsetMultiple", {}, "Several offsets of flat curves, evenly spaced (Corner: what fills an outside corner)", "Curves", Persona::All,
+          {objs("Curves to offset", isCurve), num("Distance between copies (negative: other side)", "2"), many},
           [](CommandContext& c) {
+            using Corner = geom::OffsetStyle::Corner;
+            const std::string corner = c.a().opt("Corner");
+            geom::OffsetStyle style;
+            style.corner = corner == "Round" ? Corner::Round : corner == "Chamfer" ? Corner::Chamfer : corner == "None" ? Corner::None : Corner::Sharp;
             for (auto id : c.objects(0)) {
               const TopoDS_Shape s = c.doc().get(id)->shape;
-              for (int i = 1; i <= c.integer(2); ++i) c.addResult(geom::offsetCurve(s, c.number(1) * i, c.cplane()));
+              for (int i = 1; i <= c.integer(2); ++i) {
+                if (style.corner == Corner::Sharp) c.addResult(geom::offsetCurve(s, c.number(1) * i, c.cplane()));
+                else
+                  for (auto& made : geom::offsetCurves(s, c.number(1) * i, c.cplane(), style)) c.addResult(made);
+              }
             }
           }});
 

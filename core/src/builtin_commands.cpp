@@ -1838,7 +1838,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [](CommandContext& c) {
               const auto in = c.shapes(0);
               if (std::none_of(in.begin(), in.end(), mesh::isMesh)) {
-                for (auto& s : srf::intersect(in)) c.addResult({s, {}});
+                for (auto& s : srf::intersect(in, c.doc().state().absoluteTolerance)) c.addResult({s, {}});
                 return;
               }
               std::vector<Mesh> m;
@@ -1861,7 +1861,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"IntersectTwoSets", {}, "Curves and points where objects of one set meet the other", "Surfaces",
             Persona::All, {objs("First set of objects", notEmpty), objs("Second set of objects", notEmpty)},
             [](CommandContext& c) {
-              for (auto& s : srf::intersectTwoSets(c.shapes(0), c.shapes(1))) c.addResult({s, {}});
+              for (auto& s : srf::intersectTwoSets(c.shapes(0), c.shapes(1), c.doc().state().absoluteTolerance)) c.addResult({s, {}});
             }});
     {
       // Project and Pull: curves and points onto surfaces (and, for Project, meshes).

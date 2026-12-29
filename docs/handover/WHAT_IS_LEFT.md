@@ -97,7 +97,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Joined curves: HBar and FixedLengthCrvEdit still do not work piece by piece (not run) [Medium] - core/src/shaping_commands.cpp
 - Offset: InCPlane, SubCrv and surface edges as input are missing [Medium] - core/src/primitive_commands.cpp
-- OffsetMultiple: several curves and a preview now; no side click or corner choice [Low] - core/src/cleanup_commands.cpp
+- OffsetMultiple: several curves, Corner and a preview now; no side click [Low] - core/src/cleanup_commands.cpp
 - OffsetCrvOnSrf: Flip and Number work; ThroughPoint is missing [Medium] - core/src/modelling_commands.cpp
 - Chamfer and Connect: ExtendOtherCurvesBy and a preview are missing [Medium] - core/src/curve_commands.cpp
 - Join: one-by-one picking with Undo, JoinDisjointMeshes=No and joining a surface edge with a curve are missing [Medium] - core/src/nurbs_edit_commands.cpp
@@ -113,7 +113,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SubCrv and ExtractSubCrv: SubCrv has Copy and a typed length; MarkEnds, FromMidpoint and picking segments are missing; `subcrv` cannot be typed inside other commands [Medium] - core/src/everyday_commands.cpp
 - Dir: a text report; no arrows, U and V reverse, SwapUV or click to flip [Medium] - core/src/modelling_commands.cpp
 - DupEdge: OutputLayer works, mesh and SubD edges too; picking loops is missing [Medium] - core/src/builtin_commands.cpp
-- Intersect and IntersectTwoSets: OutputLayer works; the tolerance is fixed [Low] - core/src/surfaces.cpp
+- Intersect and IntersectTwoSets: OutputLayer works and pieces join within the file's tolerance; the cut itself takes no tolerance [Low] - core/src/surfaces.cpp
 - Contour: OutputLayer, GroupOutput, Range and curves as input (points) work; output as hatches is missing [Medium] - core/src/builtin_commands.cpp
 - Surface edges are not taken as curves in OffsetMultiple, Fillet, Chamfer, Connect and Extend (Offset and Trim cutters take them now) [Medium] - core/src/curve_commands.cpp
 - Commands stop after one action where Rhino goes on: Extend, Fillet, InsertKnot, CSec, ExtractIsocurve [Medium] - core/src/curve_commands.cpp
@@ -329,7 +329,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - ShrinkWrap: points, inward offset and a size from the objects now; optimisation and a preview are missing [Medium] - core/src/mesh_wrap.cpp
 - OffsetMesh: a preview now; direction by picking and clicks to flip are missing [Medium] - core/src/mesh_edit_commands.cpp
 - ReduceMesh: a preview now; locked points and planar only are missing [Medium] - core/src/mesh_edit_commands.cpp
-- Move, Rotate and Scale take picked faces, edges and vertices now; Copy does not [Low] - core/src/xform.cpp
 
 ### Medium
 
