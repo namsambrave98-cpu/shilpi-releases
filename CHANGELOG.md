@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- BooleanUnion leaves solids that meet none of the others as their own objects.
 - SelLast takes what the last command changed, not only what it made.
 - ExtrudeMesh and MakeHole can go the way two points do (Direction=Points).
 - Convert has MaxLength, OffsetCrvOnSrf has Number, Match has Merge.

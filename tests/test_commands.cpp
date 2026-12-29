@@ -267,3 +267,19 @@ TEST_CASE("SelLast takes what the last command changed") {
   REQUIRE(picked.size() == 1);
   CHECK(*picked.begin() == a);
 }
+
+TEST_CASE("BooleanUnion leaves a solid that meets none as its own object") {
+  Document d;
+  auto box = [&](const char* at) {
+    d.clearSelection();
+    return CommandSession::runLine(d, at).at(0);
+  };
+  const ObjectId a = box("Box 0,0,0 10,10,0 10"), b = box("Box 5,0,0 15,10,0 10"), c = box("Box 40,0,0 50,10,0 10");
+  d.clearSelection();
+  CommandSession::runLine(d, "BooleanUnion #" + std::to_string(a) + " #" + std::to_string(b) + " #" + std::to_string(c) + " enter");
+  CHECK(d.objectCount() == 2);
+  REQUIRE(d.get(c));
+  CHECK(geom::volume(d.get(c)->shape) == doctest::Approx(1000));
+  REQUIRE(d.get(a));
+  CHECK(geom::volume(d.get(a)->shape) == doctest::Approx(1500));
+}

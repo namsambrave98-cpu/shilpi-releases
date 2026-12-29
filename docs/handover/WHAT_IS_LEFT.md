@@ -204,7 +204,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Analysis displays apply to every object in every view; choosing objects, mesh density and a window are missing [Medium] - app/src/points_edit.cpp
 - Squish and Smash: one surface, one method; results lie side by side now; deformation modes, material, seams, marks and carried curves are missing [Medium] - core/src/surfaces.cpp
 - Shell: DeleteInput works; EditThickness is missing [Low] - core/src/solid_edit_commands.cpp
-- BooleanUnion: DeleteInput and MergeCoplanarFaces work; when only some of the objects touch, the rest stay in the same object in pieces [Low] - core/src/builtin_commands.cpp
 - Boolean2Objects: InverseIntersection works; results are chosen by a word, not by clicking through them [Low] - core/src/modelling_commands.cpp
 - Many surface tools refuse a face of a polysurface: Rebuild, FilletSrf, Untrim, ExtendSrf [Medium] - core/src/builtin_commands.cpp
 
