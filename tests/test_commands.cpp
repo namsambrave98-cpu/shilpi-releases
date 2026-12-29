@@ -110,3 +110,43 @@ TEST_CASE("Rhino's prefixes before a command and its words") {
   CommandSession::runLine(d, "_Polyline 0,0 1,0 1,1 _Enter");
   CHECK(d.objectIds().size() == 4);
 }
+
+TEST_CASE("A misspelt command is answered with the nearest one, and a choice is offered again") {
+  Document d;
+  std::string said;
+  CommandSession s(d, [&](const std::string& m) { said += m; });
+  s.start("Cyrcle");
+  CHECK(said.find("did you mean Circle?") != std::string::npos);
+  forgetCommandOptions();
+  std::string points;
+  for (const char* at : {"Point 0,0", "Point 10,0", "Point 10,10"})
+    points += "#" + std::to_string(CommandSession::runLine(d, at).at(0)) + " ", d.clearSelection();
+  auto throughPoints = [&](const char* closed) {   // as a person would: the question answered, or left to Enter
+    d.clearSelection();
+    s.start("CurveThroughPt");
+    s.feedText(points);
+    s.enter();
+    if (closed) s.feedText(closed);
+    else s.enter();
+    const double length = geom::length(d.get(s.lastCreated().at(0))->shape);
+    return length;
+  };
+  const double open = throughPoints("No");
+  const double closed = throughPoints("Yes");
+  CHECK(closed > open + 5);
+  CHECK(throughPoints(nullptr) == doctest::Approx(closed));
+  forgetCommandOptions();
+}
+
+TEST_CASE("Pull brings a curve onto a mesh") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId flat = run("MeshPlane 0,0 20,20").at(0);
+  const ObjectId line = run("Line 2,2,5 18,18,5").at(0);
+  const auto on = run("Pull #" + std::to_string(line) + " enter #" + std::to_string(flat) + " enter");
+  REQUIRE(on.size() == 1);
+  CHECK(geom::boundingBox(d.get(on[0])->shape).max.z == doctest::Approx(0).epsilon(1e-3));
+}

@@ -88,7 +88,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Extend: several ends a run (Several) and arcs about a centre (Center) work now; Undo and surface edges are missing [Medium] - core/src/curve_commands.cpp
 - Rebuild: DeleteInput, PointCountV, OutputLayer, a preview and the largest deviation work now; no window with the present counts, separate V degree or master curve [Low] - core/src/builtin_commands.cpp
 - CrvSeam: several selected curves and Flip now; no arrows or seam points to drag, no Automatic or Natural. Needed before Loft and Sweep [Medium] - core/src/nurbs_edit_commands.cpp
-- Project and Pull: points, Loose, DeleteInput and OutputLayer work now, and Project goes onto meshes; SubD targets, Pull onto meshes, Direction and a preview are missing [Medium] - core/src/builtin_commands.cpp
+- Project and Pull: points, Loose, DeleteInput and OutputLayer work now, and Project goes onto meshes; SubD targets, Direction and a preview are missing [Medium] - core/src/builtin_commands.cpp
 - Section: ExtendSection, OutputLayer and GroupOutput work; several lines a run, output as hatches and curves as input are missing [Medium] - core/src/builtin_commands.cpp
 - ExtractIsocurve: the pick stays on the surface, ExtractAll and IgnoreTrims now; no moving preview, repeated picks or Toggle [Medium] - core/src/builtin_commands.cpp
 - PointsOn, SolidPtOn and EditPtOn: joined curves work and the commands ask for objects now; the control polygon cannot be clicked or double-clicked [Medium] - app/src/points_edit.cpp
@@ -98,7 +98,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Joined curves: HBar and FixedLengthCrvEdit still do not work piece by piece (not run) [Medium] - core/src/shaping_commands.cpp
 - Offset: InCPlane, SubCrv and surface edges as input are missing [Medium] - core/src/primitive_commands.cpp
 - OffsetMultiple: several curves and a preview now; no side click or corner choice [Low] - core/src/cleanup_commands.cpp
-- OffsetCrvOnSrf: ThroughPoint, Flip, Number and a preview are missing [Medium] - core/src/modelling_commands.cpp
+- OffsetCrvOnSrf: ThroughPoint, Number and a preview are missing [Medium] - core/src/modelling_commands.cpp
 - Chamfer and Connect: ExtendOtherCurvesBy and a preview are missing [Medium] - core/src/curve_commands.cpp
 - Join: one-by-one picking with Undo, JoinDisjointMeshes=No and joining a surface edge with a curve are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - FitCrv: OutputLayer works and a tolerance of 0 is the file's; AngleTolerance is missing [Low] - core/src/modelling_commands.cpp
@@ -234,7 +234,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Scale1D by 0 on a solid or polysurface is refused; Rhino flattens it [Medium] - core/src/xform.cpp
 - OrientOnSrf: Scale=Prompt and Rotation=Prompt are missing; Rigid=No is likely slow, as in Splop [Medium] - core/src/transform_commands.cpp
 - OrientCrvToEdge: goes by the clicked end now; a curve already on the edge should keep its own angle [Medium] - core/src/transform_commands.cpp
-- ProjectToCPlane turns a solid or polysurface into its edges only, and has no branch for blocks [Medium] - core/src/transform_commands.cpp
+- ProjectToCPlane turns a solid, polysurface or block into its edges only [Medium] - core/src/transform_commands.cpp
 - ArrayCrv: starts at the clicked end now; with Basepoint the first copy is turned too (compare with Rhino) [Medium] - core/src/array_commands.cpp
 - ArrayHole: directions are fixed to the construction plane [Medium] - core/src/hole_commands.cpp
 - Stretch: Rigid works; Length is missing; parts beside the cut lines can go slightly out of shape, as no knot is placed there [Medium] - core/src/transform_commands.cpp
@@ -254,7 +254,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Many commands still ask their settings one by one, with no look before Enter (most drawing and editing ones show a preview now); review_commands.cpp shows the pattern to follow [Medium] - core/src/review_commands.cpp
-- Commands with fixed questions do not remember their choices [Medium] - core/src/commands.cpp, `rememberedOptions`
 - SelChain: ChainContinuity works now; it takes whole curves and all branches; surface edges, Direction, tolerances and use inside commands are missing [Medium] - core/src/selection_commands.cpp
 - The file's tolerance reaches joins, Loft, Sweep1 and curve tools; curve Trim and Split too now; Sweep2, NetworkSrf, Patch and Booleans still use fixed figures [Medium] - core/src/geometry.cpp
 - Display quality: Jagged, Normal, Smooth and Custom for the file and per object exist now (DisplayQuality, ObjectDisplayQuality); Rhino's finer settings (aspect ratio, simple planes, edge length) are missing [Medium] - core/src/tessellate.cpp
@@ -268,12 +267,12 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Angle tolerance is missing [Medium] - core/include/akriti/document.hpp
 - Units: only mm, cm, m, inch and foot; no custom unit and no way to show fractions or feet and inches in 3D [Medium] - core/include/akriti/types.hpp
 - Edges cannot be picked with a box, nor curve segments or one object of a group with Ctrl+Shift+click; no double-click for chains, loops or point rows [Medium] - app/src/app.cpp, app/src/cursor_aids.cpp
-- The selection filter lacks blocks, hatches, lights, SubD, point clouds and control points, does not hold for SelAll, and F5 only switches it [Medium] - app/src/select_tools.cpp
+- The selection filter has no control points and F5 only switches it [Medium] - app/src/select_tools.cpp
 - Record History cannot be on for one command only, has no child locking or warning, and copies made by paste or gumball lose it [Medium] - core/src/history.cpp
 
 ### Low
 
-- spherical input in odd units, elevator in a second view, no suggestions for misspelt commands, longer snap names (Midpoint, Center), Alt to toggle Copy in a command, DragMode by UVN or polygon
+- spherical input in odd units, elevator in a second view, longer snap names (Midpoint, Center), Alt to toggle Copy in a command, DragMode by UVN or polygon
 
 ## Solids
 
@@ -301,7 +300,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MoveEdge: a preview now; direction constraints and several edges are missing [Medium] - core/src/shaping_commands.cpp
 - FoldFace: a preview now; Symmetrical and picking the angle are missing [Medium] - core/src/shaping_commands.cpp
 - PlaceHole and RevolvedHole: Flip, Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
-- UntrimHoles: picking single holes, MaximumEdgeLength and KeepTrimObjects are missing [Medium] - core/src/hole_commands.cpp
+- UntrimHoles: a picked edge takes one hole now; MaximumEdgeLength is missing [Medium] - core/src/hole_commands.cpp
 
 ### Low
 

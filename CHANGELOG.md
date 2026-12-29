@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- The selection filter has blocks, hatches, SubD, point clouds and lights too, and SelAll follows it.
+- UntrimHoles takes a single hole when you pick its edge. ProjectToCPlane flattens blocks into lines.
+- A misspelt command is answered with the nearest one. A command's choices are offered again next time.
+- Pull goes onto meshes. OffsetCrvOnSrf has Flip. EndBulge takes factors outside 0 to 1.
 - MeshSplit and MeshTrim can cut with curves. SetAnnotationStyle can copy another style (CopyFrom) and scale all sizes (ScaleSizes).
 - Paraboloid has MarkFocus. New materials: more metals and a few cut stones.
 - Push Pull mode, closer to SketchUp: Ctrl works when held through the click; Move stretches a face, edge or corner;

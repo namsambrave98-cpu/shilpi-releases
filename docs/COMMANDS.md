@@ -505,7 +505,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `NonmanifoldMerge` |  | All | Join surfaces so that more than two may share an edge |
 | `ObjectDisplayQuality` | ApplyMeshSettings | All | How finely the picked surfaces are drawn; File follows the file's DisplayQuality |
 | `Offset` | O | All | Offset a flat curve: click the side, with Distance, Loose, Corner, Trim, ThroughPoint, Tolerance, BothSides, Cap and OutputLayer (a typed negative distance goes the other way) |
-| `OffsetCrvOnSrf` |  | All | Offset a curve that lies on a surface, across the surface |
+| `OffsetCrvOnSrf` |  | All | Offset a curve that lies on a surface, across the surface (Flip: the other side) |
 | `OffsetMesh` |  | All | Copy meshes at a distance, or thicken them into closed ones |
 | `OffsetMultiple` |  | All | Several offsets of flat curves, evenly spaced |
 | `OffsetNormal` |  | Model | Lift a curve off a surface by a distance |

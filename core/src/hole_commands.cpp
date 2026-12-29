@@ -296,17 +296,48 @@ void registerHoleCommands(CommandRegistry& r) {
             if (off) c.print(std::to_string(off) + (off == 1 ? " hole falls" : " holes fall") + " off the part and cut nothing");
             finish(c, p.id, s, "hole");
           }});
-  InputSpec holed = objs("Surfaces or open polysurfaces", [](const Object& o) {
-    return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface;
+  InputSpec holed = objs("Surfaces or open polysurfaces (or a hole's edge, for that hole only)", [](const Object& o) {
+    // a picked edge is looked at as a curve of no object
+    return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface || (o.id == kNoObject && o.kind() == GeomKind::Curve);
   });
+  holed.acceptEdges = true;
   holed.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
   add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects", "Surfaces", Persona::Model,
           {holed},
           [](CommandContext& c) {
             const bool keep = c.a().opt("KeepTrimObjects") == "Yes";
-            for (auto id : c.objects(0)) {
-              const TopoDS_Shape s = c.doc().get(refObject(id))->shape;
+            std::map<ObjectId, std::vector<TopoDS_Shape>> picked;   // hole edges, per object
+            std::set<ObjectId> whole;
+            for (auto id : c.objects(0))
+              if (isSubRef(id)) picked[refObject(id)].push_back(shapeOfRef(c.doc(), id));
+              else whole.insert(id), picked[id];
+            for (auto& [id, edges] : picked) {
+              const TopoDS_Shape s = c.doc().get(id)->shape;
               std::vector<TopoDS_Shape> loops;
+              if (!whole.count(id)) {
+                // Only the holes whose edges were picked; a surface's outer boundary is left alone.
+                TopoDS_Shape now = s;
+                for (auto& e : edges) {
+                  bool outer = false, inner = false;
+                  for (TopExp_Explorer f(now, TopAbs_FACE); f.More(); f.Next()) {
+                    const TopoDS_Face face = TopoDS::Face(f.Current());
+                    const TopoDS_Wire rim = BRepTools::OuterWire(face);
+                    for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
+                      for (TopExp_Explorer k(w.Current(), TopAbs_EDGE); k.More(); k.Next())
+                        if (k.Current().IsSame(e)) (w.Current().IsSame(rim) ? outer : inner) = true;
+                  }
+                  if (outer && !inner) throw GeometryError("that edge is the outer boundary, not a hole");
+                  if (!inner) continue;   // that hole went with an edge picked before
+                  auto [next, loop] = srf::untrimLoop(now, e);
+                  if (loop.IsNull()) continue;
+                  now = next;
+                  loops.push_back(loop);
+                }
+                finish(c, id, now, "untrim");
+                if (keep)
+                  for (auto& w : loops) c.addResult({w, {}});
+                continue;
+              }
               if (keep)
                 for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next()) {
                   const TopoDS_Face face = TopoDS::Face(f.Current());
@@ -314,7 +345,7 @@ void registerHoleCommands(CommandRegistry& r) {
                   for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
                     if (!w.Current().IsSame(outer)) loops.push_back(w.Current());
                 }
-              finish(c, refObject(id), mdl::untrimHoles(s), "untrim");
+              finish(c, id, mdl::untrimHoles(s), "untrim");
               for (auto& w : loops) c.addResult({w, {}});
             }
           }});
