@@ -430,3 +430,44 @@ TEST_CASE("Groups: add by name, and take a copy out") {
   CHECK(d.objectCount() == before + 1);
   CHECK(!d.get(c)->groups.empty());
 }
+
+TEST_CASE("DraftCurve finds where a ball turns through an angle") {
+  Document d;
+  const ObjectId ball = CommandSession::runLine(d, "Sphere 0,0,0 10").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "DraftCurve #" + std::to_string(ball) + " enter 30");
+  REQUIRE(!made.empty());
+  const BBox b = geom::boundingBox(d.get(made[0])->shape);
+  CHECK(b.center().z == doctest::Approx(5).epsilon(0.02));   // 10 * sin 30
+}
+
+TEST_CASE("Rectangle from the middle of an edge, a chain by its length, and a hyperbola's asymptotes") {
+  Document d;
+  const auto r = CommandSession::runLine(d, "Rectangle EdgeMidpoint 0,0 5,0 4").at(0);
+  const BBox b = geom::boundingBox(d.get(r)->shape);
+  CHECK(b.min.x == doctest::Approx(-5));
+  CHECK(b.max.x == doctest::Approx(5));
+  CHECK(b.max.y - b.min.y == doctest::Approx(4));
+  const auto c = CommandSession::runLine(d, "Catenary 0,0 100,0 Length 150").at(0);
+  CHECK(geom::length(d.get(c)->shape) == doctest::Approx(150).epsilon(1e-3));
+  const auto t = CommandSession::runLine(d, "Catenary 0,0 100,0 ThroughPoint 30,0,-20").at(0);
+  CHECK(geom::boundingBox(d.get(t)->shape).min.z < -20);
+  const auto s = CommandSession::runLine(d, "Catenary 0,0 100,0 25").at(0);
+  CHECK(geom::boundingBox(d.get(s)->shape).min.z == doctest::Approx(-25).epsilon(1e-3));
+  CHECK(CommandSession::runLine(d, "Hyperbola ShowAsymptotes=Yes 0,0 10,0 20,15").size() == 3);
+}
+
+TEST_CASE("CutPlane along a line, through three points, and level") {
+  Document d;
+  const auto box = "#" + std::to_string(CommandSession::runLine(d, "Box 0,0,0 10,10,10 10").at(0));
+  d.clearSelection();
+  auto box3 = [&](const std::string& rest) {
+    d.clearSelection();
+    return geom::boundingBox(d.get(CommandSession::runLine(d, "CutPlane " + box + " enter " + rest).at(0))->shape);
+  };
+  CHECK(box3("0,5 10,5").size().y == doctest::Approx(0).epsilon(1e-6));
+  CHECK(box3("Level 0,0,4").center().z == doctest::Approx(4));
+  const BBox tilted = box3("3Point 0,0,0 10,0,0 0,10,5");
+  CHECK(tilted.size().z > 1);
+  CHECK(tilted.size().y > 1);
+}

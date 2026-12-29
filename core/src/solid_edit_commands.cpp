@@ -1074,15 +1074,51 @@ void registerSolidEditCommands(CommandRegistry& r) {
       out.push_back(geom::planeSurface(planeAt(at, q - at.xAxis * (w / 2) - at.yAxis * (w / 2)), w, w).shape);
     }
   };
-  add(r, {"CutPlane", {}, "Flat surfaces through objects along a line, to cut with", "Surfaces", Persona::Model, {objs("Objects", cuttable), pt("Start of the cutting line"), pt("End of the cutting line")}, [slicePlane](CommandContext& c) {
-            Plane p;
-            p.origin = c.point(1), p.xAxis = (c.point(2) - c.point(1)).normalized(), p.yAxis = c.cplane().normal();
-            if (p.xAxis.cross(p.yAxis).length() < 1e-6) throw GeometryError("the line needs two different points on the construction plane");
-            p.xAxis = (p.xAxis - p.yAxis * p.xAxis.dot(p.yAxis)).normalized();
-            std::vector<TopoDS_Shape> out;
-            slicePlane(c, p, c.objects(0), out);
-            for (auto& s : out) c.addResult(freshShape(s, "cutplane"));
-          }});
+  {
+    CommandDef d;
+    d.name = "CutPlane", d.group = "Surfaces", d.persona = Persona::Model;
+    d.help = "Flat surfaces through objects along a line, to cut with; 3Point for a tilted one, Level for one along the construction plane";
+    d.inputs = {objs("Objects", cuttable), pt("Start of the cutting line"), pt("End of the cutting line")};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      auto keyed = [](InputSpec s, const char* key) { s.key = key; return s; };
+      if (!a.has("objects")) return keyed(in[0], "objects");
+      if (!a.has("a")) {
+        InputSpec s = keyed(pt(a.on("Level") ? "Point the level plane goes through" : "Start of the cutting line"), "a");
+        if (!a.on("Level") && !a.on("3Point")) s.options = {OptionSpec::action("3Point"), OptionSpec::action("Level")};
+        return s;
+      }
+      if (a.on("Level")) return std::nullopt;
+      if (!a.has("b")) return keyed(a.on("3Point") ? pt("Second point of the plane") : in[2], "b");
+      if (a.on("3Point") && !a.has("third")) return keyed(pt("Third point of the plane"), "third");
+      return std::nullopt;
+    };
+    auto make = [slicePlane](CommandContext& c) {
+      const Answers a = c.a();
+      Plane p = c.cplane();
+      p.origin = a.point("a");
+      if (a.on("3Point")) {
+        p.xAxis = (a.point("b") - p.origin).normalized();
+        const Vec3 to = a.point("third") - p.origin;
+        const Vec3 y = to - p.xAxis * to.dot(p.xAxis);
+        if (p.xAxis.length() < 0.5 || y.length() < 1e-6) throw GeometryError("the three points must not be in one line");
+        p.yAxis = y.normalized();
+      } else if (!a.on("Level")) {
+        p.xAxis = (a.point("b") - p.origin).normalized(), p.yAxis = c.cplane().normal();
+        if (p.xAxis.cross(p.yAxis).length() < 1e-6) throw GeometryError("the line needs two different points on the construction plane");
+        p.xAxis = (p.xAxis - p.yAxis * p.xAxis.dot(p.yAxis)).normalized();
+      }
+      std::vector<TopoDS_Shape> out;
+      slicePlane(c, p, a.objects("objects"), out);
+      return out;
+    };
+    d.run = [make](CommandContext& c) {
+      for (auto& s : make(c)) c.addResult(freshShape(s, "cutplane"));
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      for (auto& s : make(c)) out.shapes.push_back(s);
+    };
+    add(r, std::move(d));
+  }
   add(r, {"InfinitePlane", {"IP"}, "Curves and points where an endless plane meets objects", "Curves", Persona::All, {objs("Objects", [](const Object& o) { return notMesh(o) || o.kind() == GeomKind::Mesh; }), pt("Point on the plane"), choice("Plane", {"CPlane", "XY", "YZ", "ZX", "TwoPoints"}, "CPlane"), pt("Second point, for a plane by two points", "0,0")}, [](CommandContext& c) {
             const std::string w = c.text(2);
             Plane p = c.cplane();

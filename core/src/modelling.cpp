@@ -1,4 +1,5 @@
 // Curve, transform and solid tools. See modelling.hpp.
+#include <functional>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <akriti/modelling.hpp>
@@ -313,6 +314,60 @@ TopoDS_Shape catenary(const Vec3& a0, const Vec3& b0, double sag, const Vec3& up
   pts.back() = hi;
   if (swapped) std::reverse(pts.begin(), pts.end());
   return interpolate(pts);
+}
+
+namespace {
+// The chain between two ends that hangs `sag` below the lower one: its length, and its height (above the
+// lower end) at `x` along the level from the lower end. `L` is the level span and `h` the difference in height.
+std::pair<double, double> chainAt(double L, double h, double sag, double x) {
+  auto span = [&](double a) { return a * (std::acosh(1 + sag / a) + std::acosh(1 + (h + sag) / a)); };
+  double lo = 1e-9 * (L + sag), hi = 1.0;
+  while (span(hi) < L) hi *= 2;
+  for (int i = 0; i < 200; ++i) {
+    const double m = 0.5 * (lo + hi);
+    (span(m) < L ? lo : hi) = m;
+  }
+  const double a = 0.5 * (lo + hi), x0 = a * std::acosh(1 + sag / a);
+  return {a * (std::sinh((L - x0) / a) + std::sinh(x0 / a)), a * std::cosh((x - x0) / a) - sag - a};
+}
+struct Span {
+  double L, h;
+  Vec3 lo, along;
+};
+Span chainSpan(const Vec3& a, const Vec3& b, const Vec3& up) {
+  const Vec3 lo = (b - a).dot(up) < 0 ? b : a, hi = (b - a).dot(up) < 0 ? a : b, d = hi - lo;
+  const double h = d.dot(up);
+  const Vec3 level = d - up * h;
+  require(level.length() > 1e-9, "the two ends are one above the other; a chain needs some horizontal span");
+  return {level.length(), h, lo, level / level.length()};
+}
+// The sag at which `over` turns from false to true.
+double sagWhere(double L, const std::function<bool(double)>& over) {
+  double lo = 1e-6 * L, hi = L;
+  for (int i = 0; i < 40 && !over(hi); ++i) hi *= 2;
+  for (int i = 0; i < 100; ++i) {
+    const double m = 0.5 * (lo + hi);
+    (over(m) ? hi : lo) = m;
+  }
+  return 0.5 * (lo + hi);
+}
+}  // namespace
+
+double catenarySagForLength(const Vec3& a, const Vec3& b, double length, const Vec3& up) {
+  const Span s = chainSpan(a, b, up.normalized());
+  const double least = chainAt(s.L, s.h, 1e-6 * s.L, 0).first;
+  require(length > least * (1 + 1e-9), ("the chain must be longer than " + std::to_string(least)).c_str());
+  require(length < 1000 * s.L, "that chain is too long for its span");
+  return sagWhere(s.L, [&](double sag) { return chainAt(s.L, s.h, sag, 0).first >= length; });
+}
+
+double catenarySagThrough(const Vec3& a, const Vec3& b, const Vec3& through, const Vec3& upIn) {
+  const Vec3 up = upIn.normalized();
+  const Span s = chainSpan(a, b, up);
+  const double x = (through - s.lo).dot(s.along), y = (through - s.lo).dot(up);
+  require(x > 1e-9 && x < s.L - 1e-9, "pick a point between the two ends");
+  require(y < chainAt(s.L, s.h, 1e-6 * s.L, x).second, "pick a point lower down: the chain cannot go through that one");
+  return sagWhere(s.L, [&](double sag) { return chainAt(s.L, s.h, sag, x).second <= y; });
 }
 
 TopoDS_Shape parabola(const Vec3& vertex, const Vec3& focus, const Vec3& end, const Vec3& fallbackNormal) {

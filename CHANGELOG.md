@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- CutPlane can go through three points, or lie level with the construction plane.
+- Rectangle and Plane can start from the middle of an edge; Catenary can go by chain length or through a point; Hyperbola can show its asymptotes.
+- Untrim AllSimilar takes every hole of the picked size; RoundHole can drill along two points; ArrayHole can slant its grid.
+- DraftCurve: curves where surfaces turn through a draft angle (0 is the parting line).
 - AddToGroup can name the group; RemoveFromGroup has Copy.
 - Stretch has Length, to type the new length.
 - Ribbon takes a point to go through, on whichever side you click.

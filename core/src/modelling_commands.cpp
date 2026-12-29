@@ -277,12 +277,35 @@ void registerModellingCommands(CommandRegistry& r) {
     add(r, std::move(d));
   }
   {
-    CommandDef d{"Catenary", {}, "Hanging chain between two points, by how far it sags", "Curves", Persona::All,
-          {pt("Start of catenary"), pt("End of catenary"), num("Sag below the lower end", "10")},
-          [](CommandContext& c) {
-            c.addResult(freshShape(mdl::catenary(c.point(0), c.point(1), c.number(2), c.cplane().normal()), "catenary"));
-          }};
-    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(mdl::catenary(c.point(0), c.point(1), c.number(2), c.cplane().normal())); };
+    CommandDef d;
+    d.name = "Catenary", d.group = "Curves", d.persona = Persona::All;
+    d.help = "Hanging chain between two points, by how far it sags, its Length, or a point it goes ThroughPoint";
+    d.inputs = {pt("Start of catenary"), pt("End of catenary"), num("Sag below the lower end", "10")};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      auto keyed = [](InputSpec s, const char* key) { s.key = key; return s; };
+      if (!a.has("a")) return keyed(in[0], "a");
+      if (!a.has("b")) return keyed(in[1], "b");
+      if (a.on("ThroughPoint")) {
+        if (!a.has("through")) return keyed(pt("Point the chain goes through"), "through");
+      } else if (a.on("Length")) {
+        if (!a.has("length")) return keyed(num("Length of the chain"), "length");
+      } else if (!a.has("sag")) {
+        InputSpec s = keyed(in[2], "sag");
+        s.options = {OptionSpec::action("Length"), OptionSpec::action("ThroughPoint")};
+        return s;
+      }
+      return std::nullopt;
+    };
+    auto make = [](CommandContext& c) {
+      const Answers a = c.a();
+      const Vec3 p = a.point("a"), q = a.point("b"), up = c.cplane().normal();
+      const double sag = a.on("ThroughPoint") ? mdl::catenarySagThrough(p, q, a.point("through"), up)
+                         : a.on("Length")     ? mdl::catenarySagForLength(p, q, a.number("length"), up)
+                                              : a.number("sag");
+      return mdl::catenary(p, q, sag, up);
+    };
+    d.run = [make](CommandContext& c) { c.addResult(freshShape(make(c), "catenary")); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c)); };
     add(r, std::move(d));
   }
   {
@@ -319,6 +342,7 @@ void registerModellingCommands(CommandRegistry& r) {
           s.options = {OptionSpec::action("Vertex"), OptionSpec::action("FromVertex"), OptionSpec::action("FromFoci")};
         s.options.push_back(OptionSpec::toggle("BothBranches", false, false));
         s.options.push_back(OptionSpec::toggle("MarkFoci", false, false));
+        s.options.push_back(OptionSpec::toggle("ShowAsymptotes", false, false));
         return s;
       }
       if (!a.has("q")) return point(vertex ? "Focus" : foci ? "Second focus" : a.on("Vertex") ? "Vertex" : "Focus", "q");
@@ -361,6 +385,14 @@ void registerModellingCommands(CommandRegistry& r) {
         gp_Trsf mirror;
         mirror.SetMirror(gp_Ax2(gp_Pnt(centre.x, centre.y, centre.z), gp_Dir(axis.x, axis.y, axis.z)));
         made.push_back(freshShape(BRepBuilderAPI_Transform(made[0].shape, mirror, true).Shape(), "hyperbola"));
+      }
+      if (a.on("ShowAsymptotes")) {   // the two lines through the centre that the branches close on
+        const double other = y / std::sinh(std::acosh(x / half));
+        const Vec3 side = (rel - axis * rel.dot(axis)).normalized();
+        for (double turn : {1.0, -1.0}) {
+          const Vec3 run = (axis * half + side * (turn * other)) * (x / half);
+          made.push_back(geom::line(centre - run, centre + run));
+        }
       }
       if (a.on("MarkFoci")) {
         const double other = y / std::sinh(std::acosh(x / half)), far = std::hypot(half, other);

@@ -53,15 +53,15 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - Curve: SubDFriendly is missing [Medium] - core/src/primitive_commands.cpp
-- Rectangle: AroundCurve works; EdgeMidpoint and conic corners are missing; 3Point stays level, so a tilted rectangle cannot be drawn [Medium] - core/src/primitive_commands.cpp, `rectangleOf`
+- Rectangle: AroundCurve and EdgeMidpoint work; conic corners are missing [Low] - core/src/primitive_commands.cpp, `rectangleOf`
 - HandleCurve: preview shows points and handles, not the curve; no kink and no closing options [Medium] - core/src/curve_commands.cpp
 - Sketch: one stroke a run, no Undo inside it, no click-to-sketch; not in the core, so scripts cannot use it [Medium] - app/src/window_commands.cpp
 - Ellipse: Vertical, AroundCurve and MarkFoci work; Deformable is missing [Low] - core/src/primitive_commands.cpp
 - Parabola: Half and MarkFocus work; only vertex, focus, end, no Focus way; the curve is shown while the last point is given [Medium] - core/src/modelling_commands.cpp
-- Hyperbola: FromFoci, FromVertex, MarkFoci and BothBranches work; FromCoefficient and ShowAsymptotes are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
+- Hyperbola: FromFoci, FromVertex, MarkFoci and BothBranches work; ShowAsymptotes works; FromCoefficient is missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Conic: curvature cannot be picked; Tangent, Perpendicular are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Spiral: Pitch and ReverseTwist work; Vertical, AroundCurve, Diameter, Flat and the start point are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
-- Catenary: only by sag; through a point, Length, Parameter, Apex height, axis direction are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
+- Catenary: by sag, Length or ThroughPoint; Parameter and an axis direction are missing [Low] - core/src/modelling_commands.cpp
 - Points: nothing is made until Enter, and Esc loses them [Medium] - core/src/modelling_commands.cpp
 - CurveThroughPt and CurveThroughPolyline: DeleteInput and OutputLayer work; Degree, CurveType and Knots are missing; repeated points are passed over now [Medium] - core/src/everyday_commands.cpp
 - TweenCurves: Refit and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
@@ -145,7 +145,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - The file's tolerance is used by Loft and Sweep1 now; Sweep2, NetworkSrf and Patch still have fixed figures [Medium] - core/src/surfaces.cpp
 - EdgeSrf: curves must meet within 0.1 % of the first one's size, and everything becomes degree 3 [Medium] - core/src/surfaces.cpp
-- Plane: AroundCurve works; EdgeMidpoint and Deformable are missing [Low] - core/src/primitive_commands.cpp
+- Plane: AroundCurve and EdgeMidpoint work; Deformable is missing [Low] - core/src/primitive_commands.cpp
 - ExtrudeSrf: shown while dragging, Direction, Solid=No and SetBasePoint work; ToBoundary is missing [Low] - core/src/builtin_commands.cpp
 - ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput works and the result is shown while the point is picked [Low] - core/src/builtin_commands.cpp
 - DevLoft: a preview now; ruling density, added rulings and untwist are missing [Medium] - core/src/surfaces.cpp
@@ -153,7 +153,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Ribbon: BothSides works, a click gives the side and passes through it, and it is shown before the distance is given; corners are missing, the Offset command has them [Low] - core/src/surfaces.cpp
 - Drape: a preview, Spacing, SamplesV and Objects=Selected now; depth is missing [Medium] - core/src/surfaces.cpp
 - Heightfield: mesh or interpolated output, texture, colours, separate U and V and a dragged rectangle are missing [Medium] - core/src/surfaces.cpp
-- CutPlane: a preview now; one line a run, no 3Point or CPlane [Medium] - core/src/solid_edit_commands.cpp
+- CutPlane: 3Point, Level (along the construction plane) and a preview work; one line a run [Low] - core/src/solid_edit_commands.cpp
 - Slab is a building floor, not Rhino's wall from an offset curve; keep it as Floor and add Rhino's [Medium] - core/src/builtin_commands.cpp
 
 ### Low
@@ -174,7 +174,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MatchSrf: a preview now; MultipleMatches, OnSurface, Flip and own tolerances are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - ExtendSrf: acts on the surface under the cursor now, Type and Merge too; edge picking, shrinking, keeping trims and a preview of the added part alone are missing [Medium] - core/src/builtin_commands.cpp
 - Trim and Split of surfaces: see Curves: editing; Split has Isocurve and Shrink now, without a moving preview [Medium] - core/src/builtin_commands.cpp
-- Untrim removes the picked trim now; AllSimilar is missing [Low] - core/src/builtin_commands.cpp
 - RebuildUV: trims and counts are right now, and DeleteInput; one direction cannot be left as it is, and Type, layer and degree for each direction are missing [Medium] - core/src/builtin_commands.cpp
 - CurvatureAnalysis in the view is a screen estimate without sign; Gaussian, Mean and the radii come as a painted copy (ExtractAnalysisMesh Colours=, with Range), not yet as a live view [Medium] - render/src/shaders.hpp, app/src/points_edit.cpp
 - DraftAngleAnalysis: two angles and a pull direction now; draft curves are missing [Low] - app/src/points_edit.cpp
@@ -284,10 +283,9 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MoveFace: Points and a preview now; several faces, ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
 - SplitFace: isocurves, a cut drawn on the face (Draw), Pull and curves lying on a side wall work now [Low] - core/src/builtin_commands.cpp
 - WireCut: Depth (closed curves), Line and keeping a picked piece work now; a second direction and AlongCurve are missing [Medium] - core/src/solid_edit_commands.cpp
-- RoundHole: several places, Diameter, DrillPointAngle, Direction=CPlane and a preview work; a direction by two points is missing [Low] - core/src/hole_commands.cpp
 - MakeHole: BothSides, DeleteInput, Direction=CPlane or two Points and a preview now; a dragged depth is missing [Medium] - core/src/hole_commands.cpp
 - Hole tools other than RoundHole and MakeHole: one hole a run; none has Undo inside it [Medium] - core/src/hole_commands.cpp
-- ArrayHole: holes that fall off the part are counted and the grid can be turned (Angle); slanted grids and picking are missing [Low] - core/src/hole_commands.cpp
+- ArrayHole: holes that fall off the part are counted and the grid can be turned (Angle); a slanted grid works (GridAngle); picking the spacing is missing [Low] - core/src/hole_commands.cpp
 - Sphere: 4Point and FitPoints work now; Tangent and AroundCurve are missing [Medium] - core/src/primitive_commands.cpp
 
 ### Medium

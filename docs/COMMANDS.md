@@ -43,7 +43,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Array` | ArrayRect | All | Copies in rows, columns and levels along the construction plane's axes |
 | `ArrayCrv` |  | All | Copies spaced along a curve, turning with it |
 | `ArrayCrvOnSrf` |  | All | Copies along a curve on a surface, standing on the surface's normal |
-| `ArrayHole` |  | Model | Copy a hole in rows and columns (Angle turns them) |
+| `ArrayHole` |  | Model | Copy a hole in rows and columns (Angle turns them, GridAngle slants them) |
 | `ArrayHolePolar` |  | Model | Copy a hole round a centre point |
 | `ArrayLinear` |  | All | Copies spaced along a line |
 | `ArrayPolar` | PolarArray | All | Copies turned around a centre or an axis |
@@ -87,7 +87,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Calc` |  | All | A calculator: 2*(3+4)^2, sqrt(2), sin(30); ans is the last answer |
 | `CalcRPN` |  | All | A calculator that takes numbers first and signs after: 3 4 + 2 * |
 | `Cap` |  | Model | Fill flat openings to make a closed solid |
-| `Catenary` |  | All | Hanging chain between two points, by how far it sags |
+| `Catenary` |  | All | Hanging chain between two points, by how far it sags, its Length, or a point it goes ThroughPoint |
 | `Centermark` | CentreMark | All | Mark the centre of circles and arcs |
 | `Chamfer` |  | All | Bevel the corner between two curves |
 | `ChamferEdge` |  | Model | Bevel edges of solids: the ones you pick, or all of them |
@@ -173,7 +173,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CurveThroughPolyline` |  | All | Smooth curve through the corners of polylines |
 | `CurveThroughPt` |  | All | Smooth curve through point objects, in the order picked |
 | `CurveThroughSrfControlPt` |  | All | Interpolated curve through one row of a surface's control points |
-| `CutPlane` |  | Model | Flat surfaces through objects along a line, to cut with |
+| `CutPlane` |  | Model | Flat surfaces through objects along a line, to cut with; 3Point for a tilted one, Level for one along the construction plane |
 | `CutVolume` |  | Model | The volume a closed solid shares with a box |
 | `Cylinder` | Cyl | Model | Cylinder on a round base (2Point, 3Point, Diameter); BothSides, Solid, Direction (to a point) |
 | `DecimationMaster` | Decimate | All | Fewer triangles with the least change of form |
@@ -231,6 +231,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DraftAngleAnalysis` |  | All | Colour faces by their draft angle to the construction plane (give the angles, or Direction=X) |
 | `DraftAngleAnalysisOff` |  | All | Turn draft angle colours off |
 | `DraftAnglePoint` |  | All | The draft angle of a surface at a point, against the construction plane |
+| `DraftCurve` | DraftAngleCurve | All | Curves where surfaces turn through a draft angle to the construction plane (0: the parting line) |
 | `Drape` |  | All | Lay a surface over the objects below a rectangle, like a sheet dropped on them (SamplesV, Spacing, Objects=Selected) |
 | `DrapePt` |  | Model | Points of a grid dropped onto objects |
 | `DupAnnotationStyle` | DupDimStyle | All | Copy an annotation style under a new name |
@@ -542,7 +543,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `PlanarMesh` |  | All | Fill flat closed curves with a mesh; curves inside others become holes |
 | `PlanarSrf` | PSrf | Model | Flat surface from flat curves that close, each by itself or several end to end; inner curves become holes |
 | `PlanarUnion` |  | All | Outline of closed flat curves merged together |
-| `Plane` |  | Model | Rectangular flat surface: two corners, or 3Point, Vertical or Center |
+| `Plane` |  | Model | Rectangular flat surface: two corners, or 3Point, Vertical, Center or EdgeMidpoint |
 | `PlaneThroughPt` |  | All | Best-fit flat surface through point objects |
 | `Point` | Pt | All | Place a point object |
 | `PointCloud` |  | All | Gather points, and the vertices of meshes, into one point cloud |
@@ -582,7 +583,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RebuildMesh` |  | All | Strip meshes down to vertices and faces: no colours, texture coordinates or stored shading |
 | `RebuildMeshNormals` |  | All | Work the shading of meshes out again from their faces |
 | `RebuildUV` |  | All | Rebuild a surface with its own point count in each direction; DeleteInput=No keeps the old one |
-| `Rectangle` | Rec, Rect | All | Rectangle: two corners, or 3Point, Vertical, Center or Rounded |
+| `Rectangle` | Rec, Rect | All | Rectangle: two corners, or 3Point, Vertical, Center, EdgeMidpoint or Rounded |
 | `RectangularLight` |  | Model | A panel that shines, such as a window or a softbox |
 | `Redo` |  | All | Redo the last undone change |
 | `RedoMultiple` |  | All | Redo several undone changes at once |
@@ -639,7 +640,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RotateCamera` |  | All | Turn the camera Left, Right, Up or Down by some degrees |
 | `RotateHole` |  | Model | Turn a hole round a centre point, about its own direction |
 | `RotateView` |  | All | Turn the active view Left, Right, Up or Down by some degrees |
-| `RoundHole` |  | Model | Drill round holes into a surface, polysurface or solid (Diameter, DrillPointAngle) |
+| `RoundHole` |  | Model | Drill round holes into a surface, polysurface or solid (Diameter, DrillPointAngle, Direction=Normal, CPlane or two Points) |
 | `SaveAnnotationStyle` |  | All | Make a new annotation style from a text or dimension as it is |
 | `Scale` | Sc, Scale3D | All | Scale objects equally in all three directions |
 | `Scale1D` |  | All | Scale objects in one direction, any direction; a factor of 0 flattens them |
@@ -923,7 +924,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `UnlockSelected` |  | All | Unlock some of the locked objects |
 | `UnpackTextures` |  | All | Every face shows the whole picture again |
 | `UnrollSrf` | Unroll, UnrollSrfUV | All | Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them; faces stay joined unless Explode=Yes; Labels=Yes puts the same number on each edge and on its flat copy |
-| `Untrim` |  | All | Remove the picked trim of a surface, or all of them (KeepTrimObjects) |
+| `Untrim` |  | All | Remove the picked trim of a surface, or all of them (KeepTrimObjects, AllSimilar) |
 | `UntrimAll` |  | All | Remove every trim from every face of surfaces and polysurfaces (KeepTrimObjects) |
 | `UntrimBorder` |  | Model | Take away one trimmed border of a surface: a hole, or the outside |
 | `UntrimHoles` |  | Model | Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects |
