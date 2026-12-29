@@ -224,14 +224,22 @@ void registerHoleCommands(CommandRegistry& r) {
     };
     add(r, std::move(d));
   }
-  add(r, {"PlaceHole", {}, "Place a closed curve on a surface as a hole, by its base point", "Solid tools",
+  InputSpec turned = num("Turn (degrees)", "0");
+  turned.options = {OptionSpec::toggle("Flip", false, false)};
+  add(r, {"PlaceHole", {}, "Place a closed curve on a surface as a hole, by its base point (Flip mirrors it)", "Solid tools",
           Persona::Model,
           {obj1("Closed curve for the hole", isClosedCurveObj), pt("Base point on the curve"),
            obj1("Object to cut", hasFaces), onSurface("Where the base point goes, on the surface", 2),
-           num("Depth (0 goes right through)", "0"), num("Turn (degrees)", "0")},
+           num("Depth (0 goes right through)", "0"), turned},
           [](CommandContext& c) {
             ObjectId target = c.object(2);
-            auto s = mdl::placeHole(c.doc().get(target)->shape, shapeOfRef(c.doc(), c.object(0)), c.point(1), c.point(3),
+            TopoDS_Shape curve = shapeOfRef(c.doc(), c.object(0));
+            if (c.a().on("Flip")) {   // mirrored about the line through the base point along the construction plane x axis
+              gp_Trsf mirror;
+              mirror.SetMirror(gp_Ax2(occ::P(c.point(1)), occ::D(c.cplane().yAxis)));
+              curve = BRepBuilderAPI_Transform(curve, mirror, true).Shape();
+            }
+            auto s = mdl::placeHole(c.doc().get(target)->shape, curve, c.point(1), c.point(3),
                                     c.number(4), c.number(5) * kPi / 180, c.cplane().normal());
             finish(c, target, s, "hole");
           }});

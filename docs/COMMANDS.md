@@ -384,7 +384,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `InfinitePlane` | IP | All | Curves and points where an endless plane meets objects |
 | `Insert` | I, InsertBlock | All | Put a block, or a whole file as a block, into the model |
 | `InsertControlPoint` |  | All | Add a control point to a curve, or a row of them to a surface, where you pick |
-| `InsertEdge` |  | Model | Put a row of edges into a SubD or mesh |
+| `InsertEdge` |  | Model | Put rows of edges into a SubD or mesh |
 | `InsertEditPoint` |  | All | Add an edit point to a curve or surface where you pick (the shape stays) |
 | `InsertField` | TextField | All | Add a fact that keeps itself up to date to a text: a date, a page number, a scale, the area of an object |
 | `InsertKink` |  | All | Put a kink-ready point in a curve: a full knot where you pick (the shape stays) |
@@ -538,7 +538,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `PerspectiveMatch` |  | All | Turn the camera so the model lies on the picture behind the view: six points of the model, each with its place in the picture |
 | `Picture` | PictureFrame | All | Lay a picture (PNG or JPG) in the model, to draw over or to show |
 | `Pipe` |  | Model | Round pipe along a curve, by radius or Diameter; EndRadius, WallThickness, Cap=None, Flat or Round |
-| `PlaceHole` |  | Model | Place a closed curve on a surface as a hole, by its base point |
+| `PlaceHole` |  | Model | Place a closed curve on a surface as a hole, by its base point (Flip mirrors it) |
 | `Plan` |  | All | Look straight down on the construction plane |
 | `PlanarDifference` |  | All | The first closed flat curve with the others cut away |
 | `PlanarIntersection` |  | All | Outline of the area that closed flat curves share |

@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- InsertEdge puts a row in for each edge picked; PlaceHole can mirror the curve (Flip).
 - Rib can make ribs from several curves in one run.
 - While editing a block in place, RemoveFromBlock takes objects out of it and leaves them in the model.
 - LayerState can take the layer states of another file (Import).
