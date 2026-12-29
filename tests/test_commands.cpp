@@ -369,3 +369,14 @@ TEST_CASE("SplitFace can pull a curve onto the face first") {
   TopExp::MapShapes(d.get(box)->shape, TopAbs_FACE, after);
   CHECK(after.Extent() == 7);
 }
+
+TEST_CASE("A star takes its usual inner radius on Enter, and a polygon by its edge can be flipped") {
+  Document d;
+  const ObjectId star = CommandSession::runLine(d, "Polygon Star NumSides=5 0,0 10 enter").at(0);
+  const BBox b = geom::boundingBox(d.get(star)->shape);
+  CHECK(b.max.x == doctest::Approx(10));
+  CHECK(geom::length(d.get(star)->shape) == doctest::Approx(10 * 7.2654253).epsilon(1e-4));
+  d.clearSelection();
+  const ObjectId tri = CommandSession::runLine(d, "Polygon NumSides=3 Edge 20,0 Flip=Yes 30,0").at(0);
+  CHECK(geom::boundingBox(d.get(tri)->shape).min.y < -8);
+}

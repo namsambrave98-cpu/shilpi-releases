@@ -690,7 +690,7 @@ Next askPolygon(const Answers& a) {
   const Opt sides = Opt::number("NumSides", "6").as("Number of sides");   // remembered from one polygon to the next
   if (a.on("Edge")) {
     if (!a.has("a")) return point("Start of a side", "a", {sides});
-    if (!a.has("b")) return point("End of the side", "b", {sides});
+    if (!a.has("b")) return point("End of the side", "b", {sides, Opt::toggle("Flip", false)});   // Flip: the other side of the edge
   } else {
     if (!a.has("centre"))
       return point("Centre of polygon", "centre", {sides, Opt::toggle("Circumscribed", false), Opt::action("Edge"), Opt::action("Star")});
@@ -703,6 +703,11 @@ Next askPolygon(const Answers& a) {
     if (a.on("Star") && !a.has("r2")) {
       InputSpec s = either("Inner radius", "r2", {sides});
       s.from = a.point("centre");
+      // Enter: the radius at which the star's points line up (a five-pointed star's usual look); half for 3 or 4.
+      const int n = std::max(3, int(std::lround(a.num("NumSides", 6))));
+      const double outer = a.isNumber("r") ? a.number("r") : flat(a.cplane, a.point("r") - a.point("centre")).length();
+      s.defaultValue = fmt(n > 4 ? outer * std::cos(2 * kPi / n) / std::cos(kPi / n) : outer / 2, 6);
+      s.fixedDefault = true;
       return s;
     }
   }
@@ -718,7 +723,7 @@ NamedShape polygonOf(const Answers& a, int sides) {
     if (len < 1e-9) throw GeometryError("the side needs a length");
     std::vector<Vec3> c{p};
     Vec3 step = flat(cp, u);
-    const double turn = 2 * kPi / sides;
+    const double turn = (a.on("Flip") ? -2 : 2) * kPi / sides;
     for (int i = 1; i < sides; ++i) {
       c.push_back(c.back() + step);
       step = step * std::cos(turn) + cp.normal().cross(step) * std::sin(turn);
