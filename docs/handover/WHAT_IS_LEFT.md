@@ -321,7 +321,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Double-click picks SubD edge loops now; rings, face and vertex loops and mesh loops are missing [Medium] - app/src/app.cpp
 - Bevel, Inset, Slide, ExtrudeSubD and OffsetSubD preview their default or measured value now; there is no dragging from the part and no last look before they run [High] - core/src/subd_commands.cpp
 - Bridge, Stitch, ToSubD, QuadRemesh, SubDLoft, the SubD sweeps, Mesh, ReduceMesh and mesh booleans have no preview (MultiPipe, OffsetMesh, ExtrudeMesh, Weld and ShrinkWrap have one now) [Medium] - core/src/mesh_cmd.hpp, `flow`
-- SubDCrease is on or off; soft creases (0 to 100 %) are missing in the data, the surface and the file format [High] - core/include/akriti/subd.hpp
+- Soft creases are set with Crease Sharpness; a sharpness that changes along an edge is taken at its middle, SubDCrease is still on or off, and the sharpness of picked edges cannot be read back or dragged [Medium] - core/src/subd_commands.cpp
 - SubD and mesh primitives: Diameter, BothSides and Center now; Diagonal, Cube, 3Point, Vertical, 2Point and sphere styles are missing [Medium] - core/src/mesh_commands.cpp
 - 3DFace: Chain now; SubD output, Append, FromEdge and a preview are missing [Medium] - core/src/mesh_commands.cpp
 - ToSubD: creases by fold angle or by weld now; control points or passing through cannot be chosen, and solids are always remeshed [Medium] - core/src/subd_commands.cpp

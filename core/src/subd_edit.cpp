@@ -71,10 +71,11 @@ std::vector<std::vector<int>> withPointsOnSides(const SubD& s, const Net& n, con
 }
 void splitCrease(SubD& s, const Net& n, int e, const std::vector<int>& in) {
   const Key k{n.edges[S(e)][0], n.edges[S(e)][1]};
+  const double h = sharpness(s.crease, k);
   if (!s.crease.erase(k)) return;
   int last = k.first;
-  for (int q : in) s.crease.insert(key(last, q)), last = q;
-  s.crease.insert(key(last, k.second));
+  for (int q : in) s.crease[key(last, q)] = h, last = q;
+  s.crease[key(last, k.second)] = h;
 }
 }  // namespace
 
@@ -90,16 +91,16 @@ SubD compact(SubD s) {
     if (to[i] == 0) to[i] = n++, v.push_back(s.v[i]);
   for (auto& f : s.f)
     for (int& k : f) k = to[S(k)];
-  std::set<Key> c;
-  for (auto [a, b] : s.crease)
-    if (S(b) < to.size() && to[S(a)] >= 0 && to[S(b)] >= 0) c.insert(key(to[S(a)], to[S(b)]));
+  Creases c;
+  for (auto& [k, h] : s.crease)
+    if (const auto [a, b] = k; S(b) < to.size() && to[S(a)] >= 0 && to[S(b)] >= 0) sharpen(c, key(to[S(a)], to[S(b)]), h);
   std::set<int> q;
   for (int k : s.corner)
     if (S(k) < to.size() && to[S(k)] >= 0) q.insert(to[S(k)]);
   s.v = std::move(v), s.corner = std::move(q), s.crease.clear();
   const Net net(s);
-  for (auto& k : c)
-    if (net.byEnds.count(k)) s.crease.insert(k);
+  for (auto& [k, h] : c)
+    if (net.byEnds.count(k)) s.crease[k] = h;
   return s;
 }
 
@@ -226,7 +227,7 @@ SubD dissolved(const SubD& s, const std::set<int>& edges) {
   std::set<Key> sides;
   for (auto& f : r.f)
     for (size_t j = 0; j < f.size(); ++j) sides.insert(key(f[j], f[(j + 1) % f.size()]));
-  std::erase_if(r.crease, [&](auto& c) { return !sides.count(c); });
+  std::erase_if(r.crease, [&](auto& c) { return !sides.count(c.first); });
   return compact(std::move(r));
 }
 
@@ -250,10 +251,10 @@ SubD extruded(const SubD& s, const std::set<int>& faces, const std::set<int>& op
       int inside = 0;
       for (int q : n.edgeFaces[S(e)]) inside += faces.count(q) ? 1 : 0;
       if (inside < 2) r.f.push_back({a, b, up(b), up(a)});
-      if (s.crease.count(key(a, b))) r.crease.insert(key(up(a), up(b)));
+      if (const double h = sharpness(s.crease, key(a, b)); h > 0) r.crease[key(up(a), up(b))] = h;
       if (inside < 2 && !faces.empty())
         for (int q : {a, b})
-          if (s.corner.count(q)) r.corner.insert(up(q)), r.crease.insert(key(q, up(q)));
+          if (s.corner.count(q)) r.corner.insert(up(q)), r.crease[key(q, up(q))] = kSharp;
     }
   for (int e : openEdges) {
     if (n.edgeFaces[S(e)].size() != 1) continue;
@@ -451,11 +452,13 @@ SubD beveled(const SubD& s, const std::set<int>& picked, double distance, int se
     if (whole && different.size() > 2 && different.size() == ring.size()) r.f.push_back(ring);
   }
   // Creases that were kept end where their edge now ends.
-  for (auto [a, b] : s.crease) {
+  for (auto& [k, h] : s.crease) {
+    const auto [a, b] = k;
     const int e = n.edge(a, b);
     if (e < 0 || edges.count(e)) continue;
-    r.crease.erase({a, b});
-    r.crease.insert(key(hit[S(a)] ? slide(e, a) : a, hit[S(b)] ? slide(e, b) : b));
+    r.crease.erase(k);
+    const int from = hit[S(a)] ? slide(e, a) : a, to = hit[S(b)] ? slide(e, b) : b;
+    r.crease[key(from, to)] = h;
   }
   return compact(std::move(r));
 }
@@ -838,9 +841,9 @@ SubD stitched(const SubD& s, const std::vector<int>& a, const std::vector<int>& 
     while (g.size() > 1 && g.front() == g.back()) g.pop_back();
     if (g.size() > 2) r.f.push_back(g);
   }
-  std::set<Key> c;
-  for (auto [x, y] : s.crease)
-    if (to[S(x)] != to[S(y)]) c.insert(key(to[S(x)], to[S(y)]));
+  Creases c;
+  for (auto& [k, h] : s.crease)
+    if (const auto [x, y] = k; to[S(x)] != to[S(y)]) sharpen(c, key(to[S(x)], to[S(y)]), h);
   r.crease = c;
   for (size_t i = 0; i < a.size(); ++i) r.corner.erase(a[i]), r.corner.erase(b[i]);
   if (const auto t = trouble(r); !t.empty()) throw GeometryError("those cannot be stitched: " + t);
@@ -935,7 +938,7 @@ SubD offset(const SubD& s, double d, bool solid) {
   for (size_t i = 0; i < s.v.size(); ++i) {
     if (n.vertexFaces[i].empty()) continue;
     int sharp = s.corner.count(int(i)) ? 3 : 0;
-    for (int e : n.vertexEdges[i]) sharp += s.crease.count({n.edges[S(e)][0], n.edges[S(e)][1]}) && !n.open(e) ? 1 : 0;
+    for (int e : n.vertexEdges[i]) sharp += sharpness(s.crease, {n.edges[S(e)][0], n.edges[S(e)][1]}) >= kSharp && !n.open(e) ? 1 : 0;
     Vec3 u = nrm[i];
     double k = 1;
     if (sharp > 1) {
@@ -965,14 +968,14 @@ SubD offset(const SubD& s, double d, bool solid) {
     for (int& k : g) k += m;
     r.f.push_back(d > 0 ? g : f), r.f.push_back(turn(d > 0 ? f : g));
   }
-  for (auto [a, b] : s.crease) r.crease.insert({a + m, b + m});
+  for (auto& [k, h] : s.crease) r.crease[{k.first + m, k.second + m}] = h;
   for (int c : s.corner) r.corner.insert(c + m);
   for (auto& l : openLoops(s))
     for (size_t k = 0; k < l.size(); ++k) {
       const int a = l[k], b = l[(k + 1) % l.size()];
       r.f.push_back(d > 0 ? std::vector<int>{a, b, b + m, a + m} : std::vector<int>{b, a, a + m, b + m});
-      r.crease.insert(key(a, b)), r.crease.insert(key(a + m, b + m));
-      if (s.corner.count(a)) r.crease.insert(key(a, a + m));
+      r.crease[key(a, b)] = kSharp, r.crease[key(a + m, b + m)] = kSharp;
+      if (s.corner.count(a)) r.crease[key(a, a + m)] = kSharp;
     }
   return r;
 }
@@ -1001,7 +1004,7 @@ SubD halfOf(const SubD& s, const Plane& p, std::vector<double>* far = nullptr) {
     return it->second;
   };
   std::vector<std::vector<int>> half;
-  std::set<Key> crease;
+  Creases crease;
   for (auto& f : s.f) {
     std::vector<int> g;
     bool any = false;
@@ -1010,15 +1013,13 @@ SubD halfOf(const SubD& s, const Plane& p, std::vector<double>* far = nullptr) {
       const double da = d[S(a)], db = d[S(b)];
       any |= da > 0;
       if (da >= 0) g.push_back(a);
-      const bool sharp = s.crease.count(key(a, b)) != 0;
+      const double sharp = sharpness(s.crease, key(a, b));
       if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
         const int c = between(a, b);
         g.push_back(c);
-        if (sharp) crease.insert(key(c, da > 0 ? a : b));
-      } else if (sharp && da >= 0 && db >= 0 && (da > 0 || db > 0)) {
-        crease.insert(key(a, b));
-      } else if (sharp && da == 0 && db == 0) {
-        crease.insert(key(a, b));
+        if (sharp > 0) crease[key(c, da > 0 ? a : b)] = sharp;
+      } else if (sharp > 0 && da >= 0 && db >= 0) {
+        crease[key(a, b)] = sharp;
       }
     }
     if (any && g.size() > 2) half.push_back(g);
@@ -1055,7 +1056,7 @@ SubD reflected(const SubD& s, const Plane& p, bool keepAlike) {
     for (auto k = f.rbegin(); k != f.rend(); ++k) g.push_back(image[S(*k)]);
     r.f.push_back(g);
   }
-  for (auto [a, b] : crease) r.crease.insert(key(image[S(a)], image[S(b)]));
+  for (auto& [k, h] : crease) r.crease[key(image[S(k.first)], image[S(k.second)])] = h;
   for (int c : corner) r.corner.insert(image[S(c)]);
   if (keepAlike) r.mirror = p;
   return compact(std::move(r));
@@ -1090,7 +1091,7 @@ SubD radiated(const SubD& s, const Plane& axis, int turns, bool keepAlike) {
       for (int& i : f) i += k * n;
       r.f.push_back(f);
     }
-    for (auto [a, b] : w.crease) r.crease.insert(key(a + k * n, b + k * n));
+    for (auto& [e, h] : w.crease) r.crease[key(e.first + k * n, e.second + k * n)] = h;
     for (int c : w.corner) r.corner.insert(c + k * n);
   }
   r = repaired(r, tol);
@@ -1129,7 +1130,7 @@ SubD foundAround(const SubD& s, int from, int to) {
       work.pop_back();
       for (int e : net.faceEdges[S(a)]) {
         const int g = net.edge(v[S(net.edges[S(e)][0])], v[S(net.edges[S(e)][1])]);
-        if (g < 0 || net.edgeFaces[S(g)].size() != net.edgeFaces[S(e)].size() || s.crease.count(key(net.edges[S(e)][0], net.edges[S(e)][1])) != s.crease.count(key(net.edges[S(g)][0], net.edges[S(g)][1]))) {
+        if (g < 0 || net.edgeFaces[S(g)].size() != net.edgeFaces[S(e)].size() || sharpness(s.crease, key(net.edges[S(e)][0], net.edges[S(e)][1])) != sharpness(s.crease, key(net.edges[S(g)][0], net.edges[S(g)][1]))) {
           ok = false;
           break;
         }
@@ -1259,21 +1260,21 @@ SubD alikeAround(const SubD& now, const SubD& before) {
   for (int k = 0; k < n; ++k)
     for (auto& f : fresh) faces.insert(turned(f, k));
   auto keysOf = [&](const SubD& s) {
-    std::pair<std::set<Key>, std::set<int>> out;
-    for (auto [a, b] : s.crease) out.first.insert(key(id(s.v[S(a)]), id(s.v[S(b)])));
+    std::pair<Creases, std::set<int>> out;
+    for (auto& [k, h] : s.crease) sharpen(out.first, key(id(s.v[S(k.first)]), id(s.v[S(k.second)])), h);
     for (int c : s.corner) out.second.insert(id(s.v[S(c)]));
     return out;
   };
   const auto k0 = keysOf(before), k1 = keysOf(now);
   auto spread = [&](const Key& e, int k) { return key(id(turnedAbout(axis, Vec3(all[S(e.first)]), k * step)), id(turnedAbout(axis, Vec3(all[S(e.second)]), k * step))); };
-  std::set<Key> crease = k1.first;
+  Creases crease = k1.first;
   std::set<int> corner = k1.second;
   for (int k = 1; k < n; ++k) {
-    for (auto& e : k0.first) if (!k1.first.count(e)) crease.erase(spread(e, k));
+    for (auto& [e, h] : k0.first) if (!k1.first.count(e)) crease.erase(spread(e, k));
     for (int c : k0.second) if (!k1.second.count(c)) corner.erase(id(turnedAbout(axis, Vec3(all[S(c)]), k * step)));
   }
   for (int k = 1; k < n; ++k) {
-    for (auto& e : k1.first) if (!k0.first.count(e)) crease.insert(spread(e, k));
+    for (auto& [e, h] : k1.first) if (sharpness(k0.first, e) != h) crease[spread(e, k)] = h;
     for (int c : k1.second) if (!k0.second.count(c)) corner.insert(id(turnedAbout(axis, Vec3(all[S(c)]), k * step)));
   }
   r.f.assign(faces.begin(), faces.end()), r.v = all, r.crease = crease, r.corner = corner;
@@ -1282,7 +1283,7 @@ SubD alikeAround(const SubD& now, const SubD& before) {
   // Changes that run into their own copies can't be told apart: then the change stays as made, by itself.
   const Net net(r);
   const bool fits = oriented(r) && std::all_of(net.edgeFaces.begin(), net.edgeFaces.end(), [](auto& u) { return u.size() < 3; }) &&
-                    std::all_of(r.crease.begin(), r.crease.end(), [&](auto& e) { return net.edge(e.first, e.second) >= 0; });
+                    std::all_of(r.crease.begin(), r.crease.end(), [&](auto& e) { return net.edge(e.first.first, e.first.second) >= 0; });
   if (!fits) {
     r = now, r.around.reset(), r.turns = 0;
     return r;
@@ -1327,7 +1328,7 @@ SubD joined(const std::vector<const SubD*>& parts, double tol, bool creaseSeams)
       for (int& k : f) k += m;
       r.f.push_back(f);
     }
-    for (auto [a, b] : p->crease) r.crease.insert({a + m, b + m});
+    for (auto& [k, h] : p->crease) r.crease[{k.first + m, k.second + m}] = h;
     for (int c : p->corner) r.corner.insert(c + m);
     r.flat |= p->flat;
   }
@@ -1348,8 +1349,8 @@ SubD joined(const std::vector<const SubD*>& parts, double tol, bool creaseSeams)
     if (before.open(int(e))) open.insert(key(to[S(before.edges[e][0])], to[S(before.edges[e][1])]));
   for (auto& f : r.f)
     for (int& k : f) k = to[S(k)];
-  std::set<Key> c;
-  for (auto [a, b] : r.crease) c.insert(key(to[S(a)], to[S(b)]));
+  Creases c;
+  for (auto& [k, h] : r.crease) sharpen(c, key(to[S(k.first)], to[S(k.second)]), h);
   r.crease = c;
   std::set<int> q;
   const Net after(r);
@@ -1363,7 +1364,7 @@ SubD joined(const std::vector<const SubD*>& parts, double tol, bool creaseSeams)
   r.corner = q;
   if (creaseSeams)
     for (auto& k : open)
-      if (const int e = after.edge(k.first, k.second); e >= 0 && after.edgeFaces[S(e)].size() == 2) r.crease.insert(k);
+      if (const int e = after.edge(k.first, k.second); e >= 0 && after.edgeFaces[S(e)].size() == 2) r.crease[k] = kSharp;
   // Neighbours go round the same way.
   std::string did;
   return repaired(r, 0, &did);
@@ -1396,9 +1397,9 @@ SubD repaired(const SubD& s, double tol, std::string* did) {
     }
     for (auto& f : r.f)
       for (int& k : f) k = to[S(k)];
-    std::set<Key> c;
-    for (auto [a, b] : r.crease)
-      if (to[S(a)] != to[S(b)]) c.insert(key(to[S(a)], to[S(b)]));
+    Creases c;
+    for (auto& [k, h] : r.crease)
+      if (const auto [a, b] = k; to[S(a)] != to[S(b)]) sharpen(c, key(to[S(a)], to[S(b)]), h);
     r.crease = c;
     note(n, "points joined");
   }
@@ -1494,7 +1495,7 @@ SubD fromMesh(const Mesh& m, double creaseAngle, bool corners) {
     const Net n(r);
     const double c = std::cos(creaseAngle * cmdutil::kPi / 180);
     for (size_t e = 0; e < n.edges.size(); ++e)
-      if (n.edgeFaces[e].size() == 2 && unit(normalOf(r, r.f[S(n.edgeFaces[e][0])])).dot(unit(normalOf(r, r.f[S(n.edgeFaces[e][1])]))) < c - 1e-9) r.crease.insert({n.edges[e][0], n.edges[e][1]});
+      if (n.edgeFaces[e].size() == 2 && unit(normalOf(r, r.f[S(n.edgeFaces[e][0])])).dot(unit(normalOf(r, r.f[S(n.edgeFaces[e][1])]))) < c - 1e-9) r.crease[{n.edges[e][0], n.edges[e][1]}] = kSharp;
   }
   if (corners) {
     const Net n(r);
@@ -1564,7 +1565,7 @@ SubD sweepRings(const std::vector<std::vector<Vec3>>& rings, bool closedRing, bo
     std::vector<int> a, b;
     for (int i = 0; i < m; ++i) a.push_back(at(0, m - 1 - i)), b.push_back(at(n - 1, i));
     r.f.push_back(a), r.f.push_back(b);
-    for (int i = 0; i < m; ++i) r.crease.insert(key(at(0, i), at(0, i + 1))), r.crease.insert(key(at(n - 1, i), at(n - 1, i + 1)));
+    for (int i = 0; i < m; ++i) r.crease[key(at(0, i), at(0, i + 1))] = kSharp, r.crease[key(at(n - 1, i), at(n - 1, i + 1))] = kSharp;
   }
   return through(r, r.v);
 }
@@ -1777,7 +1778,7 @@ SubD pipes(const std::vector<std::vector<Vec3>>& lines, double radius, bool caps
       row = ring(l.front(), way(0), up);
       if (caps) {
         r.f.push_back({row[3], row[2], row[1], row[0]});
-        for (int k = 0; k < 4; ++k) r.crease.insert(key(row[S(k)], row[S((k + 1) % 4)]));
+        for (int k = 0; k < 4; ++k) r.crease[key(row[S(k)], row[S((k + 1) % 4)])] = kSharp;
       }
     }
     if (s1 != ends.end()) skip1 = ((r.v[S(s1->second[0])] + r.v[S(s1->second[2])]) * 0.5 - l.back()).length();
@@ -1811,7 +1812,7 @@ SubD pipes(const std::vector<std::vector<Vec3>>& lines, double radius, bool caps
       row = next;
       if (k + 1 == n && caps) {
         r.f.push_back({row[0], row[1], row[2], row[3]});
-        for (int q = 0; q < 4; ++q) r.crease.insert(key(row[S(q)], row[S((q + 1) % 4)]));
+        for (int q = 0; q < 4; ++q) r.crease[key(row[S(q)], row[S((q + 1) % 4)])] = kSharp;
       }
     }
   }

@@ -60,6 +60,16 @@ namespace {
 
 constexpr int kRhino7 = 70;  // the version written: Rhino 7 and everything newer opens it
 
+// Soft creases are new in Rhino 8's files and an older one drops them, so a model that has any is written as that.
+int fileVersion(const Document& doc) {
+  auto soft = [](const ObjectPtr& o) { return o->subd && std::any_of(o->subd->cage.crease.begin(), o->subd->cage.crease.end(), [](auto& c) { return c.second < kSharp; }); };
+  for (auto& [id, o] : doc.state().objects)
+    if (soft(o)) return 80;
+  for (auto& b : doc.state().blocks)
+    if (std::any_of(b->objects.begin(), b->objects.end(), soft)) return 80;
+  return kRhino7;
+}
+
 std::string utf8(const ON_wString& w) {
   ON_String s(w);
   return s.Array() ? std::string(s.Array()) : std::string();
@@ -321,7 +331,7 @@ void export3dm(const Document& doc, const std::string& path, const ExportOptions
   fillModel(model, doc, opt);
   ON_wString errs;
   ON_TextLog log(errs);
-  if (!model.Write(path.c_str(), kRhino7, &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
+  if (!model.Write(path.c_str(), fileVersion(doc), &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
 }
 
 namespace {
@@ -406,7 +416,7 @@ void save3dm(const Document& doc, const std::string& path, const std::map<std::s
   auto write = [&] {
     ON_wString errs;
     ON_TextLog log(errs);
-    if (!model.Write(path.c_str(), kRhino7, &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
+    if (!model.Write(path.c_str(), fileVersion(doc), &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
   };
   write();
   ONX_Model back;

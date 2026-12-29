@@ -12,7 +12,7 @@ ON_SubD* write(const SubD& s) {
   auto* q = new ON_SubD();
   std::vector<int> sharp(s.v.size(), 0);
   for (std::size_t e = 0; e < n.edges.size(); ++e)
-    if (n.edgeFaces[e].size() != 2 || s.crease.count({n.edges[e][0], n.edges[e][1]}))
+    if (n.edgeFaces[e].size() != 2 || sharpness(s.crease, {n.edges[e][0], n.edges[e][1]}) >= kSharp)
       for (int v : n.edges[e]) ++sharp[std::size_t(v)];
   std::vector<ON_SubDVertex*> v;
   for (std::size_t i = 0; i < s.v.size(); ++i) {
@@ -23,8 +23,9 @@ ON_SubD* write(const SubD& s) {
   }
   std::vector<ON_SubDEdge*> es;
   for (std::size_t e = 0; e < n.edges.size(); ++e) {
-    const bool c = n.edgeFaces[e].size() != 2 || s.crease.count({n.edges[e][0], n.edges[e][1]});
-    es.push_back(q->AddEdge(c ? ON_SubDEdgeTag::Crease : ON_SubDEdgeTag::Smooth, v[std::size_t(n.edges[e][0])], v[std::size_t(n.edges[e][1])]));
+    const double h = n.edgeFaces[e].size() != 2 ? kSharp : sharpness(s.crease, {n.edges[e][0], n.edges[e][1]});
+    es.push_back(q->AddEdge(h >= kSharp ? ON_SubDEdgeTag::Crease : ON_SubDEdgeTag::Smooth, v[std::size_t(n.edges[e][0])], v[std::size_t(n.edges[e][1])]));
+    if (h > 0 && h < kSharp) es.back()->SetSharpnessForExperts(ON_SubDEdgeSharpness::FromConstant(h));
   }
   for (std::size_t i = 0; i < s.f.size(); ++i) {
     ON_SimpleArray<ON_SubDEdgePtr> side;
@@ -49,8 +50,12 @@ std::optional<SubD> read(const ON_SubD& q, double k) {
     s.v.push_back({p.x * k, p.y * k, p.z * k});
   }
   ON_SubDEdgeIterator es = q.EdgeIterator();
-  for (const ON_SubDEdge* e = es.FirstEdge(); e; e = es.NextEdge())
-    if (e->m_face_count == 2 && e->m_edge_tag == ON_SubDEdgeTag::Crease && e->Vertex(0) && e->Vertex(1)) s.crease.insert(subd::key(at[e->Vertex(0)->m_id], at[e->Vertex(1)->m_id]));
+  for (const ON_SubDEdge* e = es.FirstEdge(); e; e = es.NextEdge()) {
+    if (e->m_face_count != 2 || !e->Vertex(0) || !e->Vertex(1)) continue;
+    // A soft crease that is sharper at one end than the other is taken at its middle.
+    const double h = e->m_edge_tag == ON_SubDEdgeTag::Crease ? kSharp : std::min((e->EndSharpness(0u) + e->EndSharpness(1u)) / 2, kSoftest);
+    if (h > 0) s.crease[subd::key(at[e->Vertex(0)->m_id], at[e->Vertex(1)->m_id])] = h;
+  }
   ON_SubDFaceIterator fs = q.FaceIterator();
   for (const ON_SubDFace* f = fs.FirstFace(); f; f = fs.NextFace()) {
     std::vector<int> c;
