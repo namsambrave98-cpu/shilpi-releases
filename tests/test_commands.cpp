@@ -850,3 +850,11 @@ TEST_CASE("Section and CSec take several lines") {
   const auto made = CommandSession::runLine(d, "CSec Several=Yes" + profiles + " enter -50,0,0 50,0,0 0,-50,0 0,50,0 enter Closed=No");
   CHECK(made.size() == 2);
 }
+
+TEST_CASE("Pyramid standing upright") {
+  Document d;
+  const auto made = CommandSession::runLine(d, "Pyramid Vertical=Yes 0,0,0 10,0,0 4 30").at(0);
+  const BBox b = geom::boundingBox(d.get(made)->shape);
+  CHECK(b.size().z > 10);
+  CHECK(b.size().y == doctest::Approx(30).epsilon(0.01));
+}

@@ -1400,6 +1400,9 @@ void registerPrimitiveCommands(CommandRegistry& r) {
             return pyramidBase(a);
           });
 
+  orientable(r, "Ellipsoid", true);
+  orientable(r, "Pyramid", true);
+
   command(r, "Cylinder", {"Cyl"}, "Cylinder on a round base (2Point, 3Point, Diameter); BothSides, Solid, Direction (to a point)", "Solids", Persona::Model,
           {pt("Centre of base"), num("Radius"), num("Height")},
           [](const Answers& a) -> Next {
