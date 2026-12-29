@@ -324,3 +324,17 @@ TEST_CASE("Moments are given for several objects together too") {
   CHECK(said.find("All 2 together: volume 2000") != std::string::npos);
   CHECK(said.find("about the world axes") != std::string::npos);
 }
+
+TEST_CASE("Copy duplicates a picked face as a surface and an edge as a curve") {
+  Document d;
+  const ObjectId box = CommandSession::runLine(d, "Box 0,0,0 10,10,0 10").at(0);
+  d.clearSelection();
+  const auto face = CommandSession::runLine(d, "Copy #" + std::to_string(box) + ".f1 enter 0,0,0 30,0,0 enter");
+  REQUIRE(face.size() == 1);
+  CHECK(d.get(face[0])->kind() == GeomKind::Surface);
+  d.clearSelection();
+  const auto edge = CommandSession::runLine(d, "Copy #" + std::to_string(box) + ".e1 enter 0,0,0 0,30,0 enter");
+  REQUIRE(edge.size() == 1);
+  CHECK(d.get(edge[0])->kind() == GeomKind::Curve);
+  CHECK(geom::volume(d.get(box)->shape) == doctest::Approx(1000));
+}

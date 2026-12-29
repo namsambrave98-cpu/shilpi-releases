@@ -62,7 +62,7 @@ struct Placement {
 };
 // Apply placements. In place there must be one; copies of grouped objects form new groups.
 void run(CommandContext& c, const std::vector<ObjectId>& ids, const std::vector<Placement>& at, bool copy, const char* tag);
-void show(CommandContext& c, CommandPreview& out, const std::vector<ObjectId>& ids, const std::vector<Placement>& at);
+void show(CommandContext& c, CommandPreview& out, const std::vector<ObjectId>& ids, const std::vector<Placement>& at, bool copy = false);
 
 // Gives new names to the groups of one set of copies.
 class Regroup {
