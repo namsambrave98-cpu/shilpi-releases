@@ -93,6 +93,12 @@ std::vector<RenderMaterial> build() {
   m.metal("Bronze", {150, 104, 66}, 0.35f);
   m.metal("Copper", {222, 140, 100}, 0.25f);
   m.metal("Gold", {244, 196, 92}, 0.18f);
+  m.metal("Rose gold", {232, 172, 150}, 0.18f);
+  m.metal("Platinum", {214, 212, 206}, 0.14f);
+  m.metal("Titanium", {166, 156, 146}, 0.32f);
+  m.metal("Nickel", {196, 188, 174}, 0.18f);
+  m.metal("Zinc galvanised", {172, 178, 182}, 0.48f);
+  m.metal("Black anodised aluminium", {48, 48, 52}, 0.32f);
   m.metal("Mild steel", {126, 124, 122}, 0.5f);
   m.plain("Mild steel painted black", "Paint", {34, 34, 36}, 0.45f);
   m.pattern("Powder coat black", P::Speckle, {42, 42, 44}, {48, 48, 50}, 0.6f, 40, 0, 0, 0.03);
@@ -111,6 +117,14 @@ std::vector<RenderMaterial> build() {
     g.opacity = 0.45f, g.ior = 1.52f;
   }
   m.metal("Mirror", {244, 246, 248}, 0.03f);
+  // Cut stones: clear colour that bends light strongly.
+  struct Gem { const char* name; Color colour; float ior, opacity; };
+  for (const Gem& gem : {Gem{"Diamond", {242, 246, 250}, 2.42f, 0.14f}, Gem{"Ruby", {176, 18, 52}, 1.77f, 0.55f},
+                         Gem{"Sapphire", {26, 62, 164}, 1.77f, 0.55f}, Gem{"Emerald", {12, 132, 84}, 1.58f, 0.55f},
+                         Gem{"Amethyst", {130, 80, 170}, 1.54f, 0.45f}}) {
+    auto& g = m.plain(gem.name, "Glass", gem.colour, 0.02f);
+    g.opacity = gem.opacity, g.ior = gem.ior;
+  }
   m.group = "Paint and laminate";
   m.plain("White laminate", "Plastic", {240, 240, 236}, 0.35f);
   m.plain("Grey laminate", "Plastic", {150, 152, 154}, 0.35f);

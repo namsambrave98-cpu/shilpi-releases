@@ -148,12 +148,12 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Plane: AroundCurve works; EdgeMidpoint and Deformable are missing [Low] - core/src/primitive_commands.cpp
 - ExtrudeSrf: shown while dragging, Direction, Solid=No and SetBasePoint work; ToBoundary is missing [Low] - core/src/builtin_commands.cpp
 - ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput works and the result is shown while the point is picked [Low] - core/src/builtin_commands.cpp
-- DevLoft: ruling density, added rulings, untwist and a preview are missing [Medium] - core/src/surfaces.cpp
-- Fin: heights at several places, Tangent direction and SetBasePoint are missing [Medium] - core/src/surfaces.cpp
+- DevLoft: a preview now; ruling density, added rulings and untwist are missing [Medium] - core/src/surfaces.cpp
+- Fin: a preview now; heights at several places, Tangent direction and SetBasePoint are missing [Medium] - core/src/surfaces.cpp
 - Ribbon: BothSides works and it is shown before the distance is given; side by click, ThroughPoint and corners are missing; the Offset command has them [Low] - core/src/surfaces.cpp
-- Drape: Spacing, separate U and V, depth, a choice of objects and a preview are missing [Medium] - core/src/surfaces.cpp
+- Drape: a preview now; spacing, separate U and V, depth and a choice of objects are missing [Medium] - core/src/surfaces.cpp
 - Heightfield: mesh or interpolated output, texture, colours, separate U and V and a dragged rectangle are missing [Medium] - core/src/surfaces.cpp
-- CutPlane: one line a run; 3Point, CPlane and a preview are missing [Medium] - core/src/solid_edit_commands.cpp
+- CutPlane: a preview now; one line a run, no 3Point or CPlane [Medium] - core/src/solid_edit_commands.cpp
 - Slab is a building floor, not Rhino's wall from an offset curve; keep it as Floor and add Rhino's [Medium] - core/src/builtin_commands.cpp
 
 ### Low
@@ -296,10 +296,10 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Base circles: Circumference and Area work; Tangent, FitPoints and Orientation are missing; `askBase` serves six tools [Medium] - core/src/primitive_commands.cpp
 - Torus: Vertical, FixInnerDimension and TubeDiameter work [Low] - core/src/primitive_commands.cpp
-- TruncatedPyramid and Paraboloid: base options, picking by focus or end point, MarkFocus and a preview are missing [Medium] - core/src/everyday_commands.cpp
-- Boss and Rib: preview, several curves, draft for Rib [Medium] - core/src/solid_edit_commands.cpp
-- MoveEdge: direction constraints, several edges and a preview are missing [Medium] - core/src/shaping_commands.cpp
-- FoldFace: Symmetrical, picking the angle and a preview are missing [Medium] - core/src/shaping_commands.cpp
+- TruncatedPyramid and Paraboloid: a preview and MarkFocus work; base options and picking by focus or end point are missing [Low] - core/src/everyday_commands.cpp
+- Boss and Rib: a preview now; several curves and draft for Rib are missing [Low] - core/src/solid_edit_commands.cpp
+- MoveEdge: a preview now; direction constraints and several edges are missing [Medium] - core/src/shaping_commands.cpp
+- FoldFace: a preview now; Symmetrical and picking the angle are missing [Medium] - core/src/shaping_commands.cpp
 - PlaceHole and RevolvedHole: Flip, Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
 - UntrimHoles: picking single holes, MaximumEdgeLength and KeepTrimObjects are missing [Medium] - core/src/hole_commands.cpp
 
@@ -346,7 +346,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - ToNURBS makes one surface for each face of the cage; packing and smoothness at irregular points are missing [Medium] - core/src/subd_commands.cpp
 - ExtractControlPolygon gives the cage of a SubD now; meshes are their own polygon [Low] - core/src/curve_commands.cpp
 - MeshPatch works flat to the construction plane, so steep shapes fold; a starting surface is missing [Medium] - core/src/mesh_commands.cpp
-- MeshSplit and MeshTrim take no curves or plane, MeshTrim ends after one click, and nothing pulls a curve onto a mesh [Medium] - core/src/mesh_commands.cpp
+- MeshSplit and MeshTrim take curves now but no endless plane, MeshTrim ends after one click, and nothing pulls a curve onto a mesh [Medium] - core/src/mesh_commands.cpp
 - Mesh primitives: base methods are missing [Medium] - core/src/mesh_commands.cpp
 - Weld and Unweld: ModifyNormals, highlight of the edges and loop picking are missing [Medium] - core/src/mesh_edit_commands.cpp
 - MatchMeshEdge has only a distance; PickEdges, averaging and Join are missing [Medium] - core/src/mesh_edit_commands.cpp
@@ -448,7 +448,7 @@ a real Windows PC, printed on a printer, or opened in Rhino itself.
 
 ## Styles
 - Done: stacked fractions and height, underline, line between when arrows are outside, tolerance in second units, faces view, reads from behind.
-- Not done: arrow from a block, Thinner arrow (still read as Long), adjusted height shown, scale all sizes, match one style to another,
+- Not done: arrow from a block, Thinner arrow (still read as Long), adjusted height shown,
   own zero settings for second units.
 
 ## Exchange
@@ -521,7 +521,7 @@ Never tried: a real Windows PC, a file opened and saved in Rhino itself (the .3d
 ## Features
 - 1 Panel: Done: material from a set of pictures, search in notes, filters used / shown by the selection, marks for the selection and for a missing picture, assign to the ground, picture file dropped on an object. Not done: list and tree, tags, multi-select, copy and paste between files, instancing, floating editor, zip.
 - 2 Library: Done: own library folder. Not done: .rmtl, name-clash question.
-- 3 Types: Blend and DoubleSided Done; colour mask Done. Not done: reflection colour of its own, kelvin list, more metal and gem presets.
+- 3 Types: Blend and DoubleSided Done; colour mask Done. Not done: reflection colour of its own, kelvin list.
 - 4 Physical settings: Done: specular tint, sheen tint, opacity roughness, subsurface (a look, not true scattering), anisotropy with turn. Not done: textures for these, clearcoat bump, displacement, ambient occlusion, alpha as its own value.
 - 5 Assigning: Done: by parent (MaterialByParent, Properties), message about faces and blocks that keep their own.
 - 6 Texture types: picture formats Done (TIFF, HDR, EXR, DDS, GIF, PSD; not JPEG-in-TIFF, BigTIFF, tiled EXR). Not done: textures inside textures, solid textures, more pattern settings, cube maps, a Textures panel.
