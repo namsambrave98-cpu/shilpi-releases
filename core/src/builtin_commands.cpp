@@ -1200,11 +1200,26 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"EdgeSrf", {}, "Surface from 2, 3 or 4 edge curves", "Surfaces", Persona::All,
             {crv("Two, three or four edge curves", 2)},
             [fresh](CommandContext& c) { c.addResult(fresh(srf::edgeSrf(c.shapes(0)), "edgesrf")); }});
-    add(r, {"NetworkSrf", {}, "Surface through a network of curves in two directions", "Surfaces", Persona::All,
-            {crv("Curves in both directions", 4)},
+    InputSpec net = crv("Curves in both directions", 4);
+    net.options = {OptionSpec::list("Match", {"Position", "Tangency", "Curvature"}, "Position").as("At surface edges")};
+    net.options.back().remember = false;
+    add(r, {"NetworkSrf", {}, "Surface through a network of curves in two directions; with Match=Tangency or Curvature the sides on surface edges blend into them",
+            "Surfaces", Persona::All, {net},
             [fresh](CommandContext& c) {
               std::string note;
-              c.addResult(fresh(srf::networkSrf(c.shapes(0), &note), "network"));
+              TopoDS_Shape made = srf::networkSrf(c.shapes(0), &note);
+              if (const std::string level = c.a().opt("Match"); level == "Tangency" || level == "Curvature") {
+                std::vector<nurbs::EdgeOf> sides;
+                for (auto& [edge, face] : surfaceEdgesOf(c.doc(), c.objects(0))) sides.push_back({edge, face});
+                int matched = 0;
+                nurbs::Continuity worst;
+                std::string why;
+                made = nurbs::matchNeighbours(made, sides, level == "Curvature" ? nurbs::Match::Curvature : nurbs::Match::Tangency, &matched, &worst, &why);
+                if (matched) c.print(std::to_string(matched) + (matched == 1 ? " side" : " sides") + " matched to the surfaces there: " + worst.grade());
+                if (sides.empty()) why = "none of the curves is a surface edge";
+                if (!why.empty()) c.print("Not matched: " + why);
+              }
+              c.addResult(fresh(made, "network"));
               if (!note.empty()) c.print(note);
             }});
     {
@@ -1221,13 +1236,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> tangentTo;
                 const auto shapes = c.shapes(0);
                 if (c.a().on("Tangent")) {
-                  const auto refs = c.objects(0);
-                  for (std::size_t i = 0; i < refs.size() && i < shapes.size(); ++i) {
-                    if (!isEdgeRef(refs[i])) continue;
-                    TopTools_IndexedDataMapOfShapeListOfShape of;
-                    TopExp::MapShapesAndAncestors(c.doc().get(refObject(refs[i]))->shape, TopAbs_EDGE, TopAbs_FACE, of);
-                    if (of.Contains(shapes[i]) && !of.FindFromKey(shapes[i]).IsEmpty()) tangentTo.push_back({shapes[i], of.FindFromKey(shapes[i]).First()});
-                  }
+                  tangentTo = surfaceEdgesOf(c.doc(), c.objects(0));
                   if (tangentTo.empty()) note = "Tangent needs surface edges among the curves; none was picked";
                 }
                 c.addResult(fresh(srf::patch(shapes, c.integer(1), c.text(2) == "Yes", &note, tangentTo), "patch"));

@@ -119,6 +119,8 @@ inline int refFace(ObjectId id) { return refEdge(id); }
 inline int refVertex(ObjectId id) { return refEdge(id); }
 // The shape an id stands for: the object's shape, or one of its edges or faces.
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id);
+// Which of these are edges of surfaces, each with its face, as {edge, face}.
+std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> surfaceEdgesOf(const Document& doc, const std::vector<ObjectId>& ids);
 
 inline bool operator==(const InputSpec& a, const InputSpec& b) {
   return a.kind == b.kind && a.key == b.key && a.prompt == b.prompt;

@@ -139,7 +139,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - RailRevolve: Enter for the axis and a preview now; ScaleHeight is missing [Medium] - core/src/builtin_commands.cpp
 - Revolve: Enter at the end of the axis and StartAngle work now; Deformable is missing [Low] - core/src/builtin_commands.cpp
 - Pipe: EndRadius, WallThickness and a preview now; radii at points between the ends, FitRail and ShapeBlending are missing, and two radii need a rail without corners [Medium] - core/src/builtin_commands.cpp
-- No tangency or curvature match to neighbouring surfaces in Loft, Sweep1, Sweep2, NetworkSrf and Patch; nurbs_match.cpp and nurbs_blend.cpp could supply it [High] - core/src/nurbs_match.cpp
+- Loft, Sweep1, Sweep2 and NetworkSrf blend into surfaces at picked surface edges now (Match=Tangency or Curvature); results of several faces are not matched, the sides cannot be set one by one, and Patch has tangency only (Tangent=Yes) [Medium] - core/src/nurbs_match.cpp
 - Loft and Sweep1 keep seams as drawn on request (Seams=AsDrawn, set them first with CrvSeam); there is no clicking of seam points on screen, and Sweep2 has no choice [Medium] - core/src/review_commands.cpp
 - No preview in EdgeSrf and NetworkSrf before Enter [Low] - core/src/builtin_commands.cpp
 

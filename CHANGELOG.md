@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: `Loft`, `Sweep1`, `Sweep2` and `NetworkSrf` have **Match** (Tangency or Curvature): where a curve picked is the
+  edge of a surface, the new surface blends into that surface.
 - Added: display quality for curved surfaces: **Jagged**, **Normal**, **Smooth** or your own numbers, for the whole file
   (View, Display quality, or `DisplayQuality`) or one object (Properties, or `ObjectDisplayQuality`).
 
