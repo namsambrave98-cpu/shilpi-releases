@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- QuadRemesh runs its faces along the form (Method=Even gives the old even ones).
 - ZRemesher is new: only four-sided faces, in rows that run along the form, with sharp edges, creases and open rims
   kept. It is quicker on large meshes. New on its panel: Half, Same and Double, adaptive size, more or fewer faces
   where masked, polygroup borders, both sides alike, and guide lines drawn on the form.
