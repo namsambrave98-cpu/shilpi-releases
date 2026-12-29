@@ -2367,13 +2367,22 @@ void registerBuiltinCommands(CommandRegistry& r) {
               int n = c.integer(2);
               c.addResult(fresh(srf::drape(targets, c.point(0), c.point(1), c.cplane().normal() * -1.0, n, n), "drape"));
             }});
-    add(r, {"FitSrf", {}, "Refit surfaces with fewer control points within a tolerance", "Surfaces", Persona::All,
-            {objs("Single surfaces", [](const Object& o) { return o.kind() == GeomKind::Surface; }), num("Degree", "3"),
-             sized(num("Fitting tolerance", "0.01"))},
+    InputSpec fitTolerance = sized(num("Fitting tolerance", "0.01"));
+    fitTolerance.options = {OptionSpec::toggle("DeleteInput", true)};
+    add(r, {"FitSrf", {}, "Refit surfaces with fewer control points within a tolerance; DeleteInput=No keeps the old ones", "Surfaces",
+            Persona::All,
+            {objs("Single surfaces", [](const Object& o) { return o.kind() == GeomKind::Surface; }), num("Degree", "3"), fitTolerance},
             [replaceEach](CommandContext& c) {
               int d = c.integer(1);
               double t = c.number(2);
-              replaceEach(c, 0, [=](const TopoDS_Shape& s) { return srf::fitSrf(s, d, t); }, "fit");
+              if (c.a().opt("DeleteInput") != "No") {
+                replaceEach(c, 0, [=](const TopoDS_Shape& s) { return srf::fitSrf(s, d, t); }, "fit");
+                return;
+              }
+              for (auto id : c.objects(0)) {
+                const Object src = *c.doc().get(id);
+                addBeside(c, src, srf::fitSrf(src.shape, d, t), "fit");
+              }
             }});
     add(r, {"ArraySrf", {}, "Copies of objects in rows and columns over a surface, following its normal", "Surfaces",
             Persona::All, {objs("Objects to array"), pt("Base point"), srfIn("Surface", false), num("Number in U", "4"),

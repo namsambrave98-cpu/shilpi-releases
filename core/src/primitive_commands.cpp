@@ -302,6 +302,32 @@ Base baseOf(const Answers& a) {
   return {pl, radius};
 }
 
+// The height of a round solid, or with Direction the far end of its axis, which may lean any way.
+Next askAxis(const Answers& a, std::vector<Opt> options) {
+  if (a.on("Direction")) {
+    if (!a.has("aim")) return point("End of the axis", "aim", std::move(options));
+    return std::nullopt;
+  }
+  if (a.has("height")) return std::nullopt;
+  const Plane base = baseOf(a).plane;
+  options.push_back(Opt::action("Direction"));
+  return askRise("Height", "height", base.origin, base.normal(), std::move(options));
+}
+
+// The height those answers give; with Direction the base is turned square to the axis.
+double axisOf(const Answers& a, Base& b) {
+  if (!a.on("Direction")) return rise(a, "height", b.plane.origin, b.plane.normal());
+  const Vec3 to = a.point("aim") - b.plane.origin;
+  const double h = to.length();
+  if (h < 1e-9) throw GeometryError("the axis needs a length");
+  const Vec3 n = to * (1.0 / h);
+  Vec3 x = b.plane.xAxis - n * b.plane.xAxis.dot(n);
+  if (x.length() < 1e-9) x = b.plane.yAxis - n * b.plane.yAxis.dot(n);
+  b.plane.xAxis = x.normalized();
+  b.plane.yAxis = n.cross(b.plane.xAxis);
+  return h;
+}
+
 // The base circle, shown while the rest of a round solid is still to be given.
 std::function<std::optional<TopoDS_Shape>(CommandContext&)> baseCircle(const std::string& until) {
   return [until](CommandContext& c) -> std::optional<TopoDS_Shape> {
@@ -1346,40 +1372,32 @@ void registerPrimitiveCommands(CommandRegistry& r) {
             return pyramidBase(a);
           });
 
-  command(r, "Cylinder", {"Cyl"}, "Cylinder on a round base (2Point, 3Point, Diameter); BothSides, Solid", "Solids", Persona::Model,
+  command(r, "Cylinder", {"Cyl"}, "Cylinder on a round base (2Point, 3Point, Diameter); BothSides, Solid, Direction (to a point)", "Solids", Persona::Model,
           {pt("Centre of base"), num("Radius"), num("Height")},
           [](const Answers& a) -> Next {
             const std::vector<Opt> o{Opt::toggle("BothSides", false, false), Opt::toggle("Solid", true)};
             if (Next s = askBase(a, "Centre of base", "Radius", o, true)) return s;
-            if (a.has("height")) return std::nullopt;
-            {
-              const Plane base = baseOf(a).plane;
-              return askRise("Height", "height", base.origin, base.normal(), o);
-            }
+            return askAxis(a, o);
           },
           [](CommandContext& c) {
             const Answers a = c.a();
             Base b = baseOf(a);
-            double h = rise(a, "height", b.plane.origin, b.plane.normal());
+            double h = axisOf(a, b);
             if (a.on("BothSides")) b.plane.origin = b.plane.origin - b.plane.normal() * h, h *= 2;
             NamedShape s = geom::cylinder(b.plane, b.radius, h);
             return std::vector<NamedShape>{a.opt("Solid") == "No" ? open(s) : s};
           }, {}, {}, baseCircle("height"));
-  command(r, "Cone", {}, "Cone with a point on a round base (2Point, 3Point, Diameter); Solid", "Solids", Persona::Model,
+  command(r, "Cone", {}, "Cone with a point on a round base (2Point, 3Point, Diameter); Solid, Direction (to a point)", "Solids", Persona::Model,
           {pt("Centre of base"), num("Radius"), num("Height")},
           [](const Answers& a) -> Next {
             const std::vector<Opt> o{Opt::toggle("Solid", true)};
             if (Next s = askBase(a, "Centre of base", "Radius", o, true)) return s;
-            if (a.has("height")) return std::nullopt;
-            {
-              const Plane base = baseOf(a).plane;
-              return askRise("Height", "height", base.origin, base.normal(), o);
-            }
+            return askAxis(a, o);
           },
           [](CommandContext& c) {
             const Answers a = c.a();
             Base b = baseOf(a);
-            double h = rise(a, "height", b.plane.origin, b.plane.normal());
+            double h = axisOf(a, b);
             if (h < 0) b.plane.yAxis = -b.plane.yAxis, h = -h;  // the point goes down
             NamedShape s = geom::cone(b.plane, b.radius, 0, h);
             return std::vector<NamedShape>{a.opt("Solid") == "No" ? open(s) : s};
