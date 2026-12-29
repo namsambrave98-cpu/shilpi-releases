@@ -474,10 +474,10 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MeshRepair` |  | All | Check and mend meshes: bad and double faces, gaps, holes, faces the wrong way round |
 | `MeshSelfIntersect` |  | All | Curves where a mesh passes through itself |
 | `MeshSphere` |  | All | Sphere as a mesh, by rings or by even quads |
-| `MeshSplit` |  | All | Cut meshes into pieces where other meshes or surfaces pass through them |
+| `MeshSplit` |  | All | Cut meshes into pieces where other meshes, surfaces or curves (seen from above) pass through them |
 | `MeshToNURB` | MeshToBrep | All | Turn meshes into polysurfaces with flat faces, or solids when closed |
 | `MeshTorus` |  | All | Torus as a mesh |
-| `MeshTrim` |  | All | Cut meshes with others and take away the piece you click |
+| `MeshTrim` |  | All | Cut meshes with others (or curves, seen from above) and take away the piece you click |
 | `MeshTruncatedCone` |  | All | Cone with its tip cut off, as a mesh |
 | `Mirror` | Mi | All | Mirror objects across a line, an axis, three points or a flat object |
 | `MirrorAndWeld` |  | All | Add the mirror image of meshes across a world plane and join the two |
@@ -525,7 +525,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Pan` |  | All | Move the active view Left, Right, Up or Down |
 | `Parabola` |  | All | Parabola by vertex, focus and how far it runs out |
 | `Parabola3Pt` |  | All | Parabola through three points |
-| `Paraboloid` |  | Model | Paraboloid dish by vertex, focus distance and depth |
+| `Paraboloid` |  | Model | Paraboloid dish by vertex, focus distance and depth (MarkFocus) |
 | `Parallel` |  | All | Draw the active perspective view without perspective |
 | `Patch` |  | All | Surface fitted through curves, points and meshes; with Tangent=Yes it leaves the surface edges picked tangent to their faces |
 | `PatchSingleFace` |  | Model | Close a hole of a mesh one face at a time: pick three or four corners of it |

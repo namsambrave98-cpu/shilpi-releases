@@ -379,8 +379,10 @@ void registerEverydayCommands(CommandRegistry& r) {
             auto t = geom::polygon(top, c.number(2), c.integer(3));
             c.addResult(geom::loft({b, t}, true, true));
           }});
-  add(r, {"Paraboloid", {}, "Paraboloid dish by vertex, focus distance and depth", "Solids", Persona::Model,
-          {pt("Vertex"), num("Focal length", "10"), num("Depth", "20"), choice("Solid", {"Yes", "No"}, "Yes")},
+  InputSpec dishVertex = pt("Vertex");
+  dishVertex.options = {OptionSpec::toggle("MarkFocus", false, false)};
+  add(r, {"Paraboloid", {}, "Paraboloid dish by vertex, focus distance and depth (MarkFocus)", "Solids", Persona::Model,
+          {dishVertex, num("Focal length", "10"), num("Depth", "20"), choice("Solid", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {
             double f = c.number(1), h = c.number(2);
             if (f <= 0 || h <= 0) throw GeometryError("the focal length and depth must be more than zero");
@@ -397,6 +399,7 @@ void registerEverydayCommands(CommandRegistry& r) {
             } else {
               c.addResult(dish);
             }
+            if (c.a().on("MarkFocus")) c.addResult(geom::point(v + n * f));
           }});
 
   // ---------------------------------------------------------------- curves

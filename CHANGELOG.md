@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- MeshSplit and MeshTrim can cut with curves. SetAnnotationStyle can copy another style (CopyFrom) and scale all sizes (ScaleSizes).
+- Paraboloid has MarkFocus. New materials: more metals and a few cut stones.
 - Push Pull mode: Scale has grips that stretch one side or two; Follow Me runs a shape round a face; a double-click
   takes a face with its edges and a third click all that is joined; Delete and Move (with Ctrl, a copy) work on what
   was picked; Shift and Ctrl with the Eraser hide and soften edges (`UnhideEdges` brings them back).
