@@ -54,13 +54,13 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Curve: SubDFriendly is missing [Medium] - core/src/primitive_commands.cpp
 - Rectangle: AroundCurve and EdgeMidpoint work; conic corners are missing [Low] - core/src/primitive_commands.cpp, `rectangleOf`
-- HandleCurve: preview shows points and handles, not the curve; no kink and no closing options [Medium] - core/src/curve_commands.cpp
+- HandleCurve: the curve is shown while drawn and Closed works; no kink option [Low] - core/src/curve_commands.cpp
 - Sketch: one stroke a run, no Undo inside it, no click-to-sketch; not in the core, so scripts cannot use it [Medium] - app/src/window_commands.cpp
 - Ellipse: Vertical, AroundCurve and MarkFoci work; Deformable is missing [Low] - core/src/primitive_commands.cpp
 - Parabola: Half and MarkFocus work; only vertex, focus, end, no Focus way; the curve is shown while the last point is given [Medium] - core/src/modelling_commands.cpp
 - Hyperbola: FromFoci, FromVertex, MarkFoci and BothBranches work; ShowAsymptotes works; FromCoefficient is missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Conic: curvature cannot be picked; Tangent, Perpendicular are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
-- Spiral: Pitch and ReverseTwist work; Vertical, AroundCurve, Diameter, Flat and the start point are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
+- Spiral: Pitch and ReverseTwist work; Vertical, AroundCurve and the start point are missing (Diameter works; give the same axis point for a flat one); the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Catenary: by sag, Length or ThroughPoint; Parameter and an axis direction are missing [Low] - core/src/modelling_commands.cpp
 - Points: nothing is made until Enter, and Esc loses them [Medium] - core/src/modelling_commands.cpp
 - CurveThroughPt has CurveType and Degree now; Knots are missing, and CurveThroughPolyline has none of the three [Low] - core/src/everyday_commands.cpp
@@ -87,7 +87,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Extend: several ends a run (Several) and arcs about a centre (Center) work now; Undo and surface edges are missing [Medium] - core/src/curve_commands.cpp
 - Rebuild: DeleteInput, PointCountV, OutputLayer, a preview and the largest deviation work now; no window with the present counts, separate V degree or master curve [Low] - core/src/builtin_commands.cpp
 - CrvSeam: several selected curves and Flip now; no arrows or seam points to drag, no Automatic or Natural. Needed before Loft and Sweep [Medium] - core/src/nurbs_edit_commands.cpp
-- Project and Pull: points, Loose, DeleteInput and OutputLayer work now, and Project goes onto meshes; SubD targets, Direction and a preview are missing [Medium] - core/src/builtin_commands.cpp
+- Project and Pull: points, Loose, DeleteInput and OutputLayer work now, and Project goes onto meshes; Project has Direction; SubD targets and a preview are missing [Medium] - core/src/builtin_commands.cpp
 - Section: ExtendSection, OutputLayer and GroupOutput work; several lines a run and output as hatches are missing; curves give points now [Medium] - core/src/builtin_commands.cpp
 - ExtractIsocurve: the pick stays on the surface, ExtractAll and IgnoreTrims now; no moving preview, repeated picks or Toggle [Medium] - core/src/builtin_commands.cpp
 - PointsOn, SolidPtOn and EditPtOn: joined curves work and the commands ask for objects now; the control polygon cannot be clicked or double-clicked [Medium] - app/src/points_edit.cpp
@@ -291,7 +291,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Torus: Vertical, FixInnerDimension and TubeDiameter work [Low] - core/src/primitive_commands.cpp
 - TruncatedPyramid and Paraboloid: a preview and MarkFocus work; base options and picking by focus or end point are missing [Low] - core/src/everyday_commands.cpp
 - Boss and Rib: a preview now; several curves and draft for Rib are missing [Low] - core/src/solid_edit_commands.cpp
-- MoveEdge: a preview now; direction constraints and several edges are missing [Medium] - core/src/shaping_commands.cpp
 - FoldFace: a preview now; Symmetrical and picking the angle are missing [Medium] - core/src/shaping_commands.cpp
 - PlaceHole and RevolvedHole: Flip, Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
 

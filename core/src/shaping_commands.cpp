@@ -393,12 +393,44 @@ void registerShapingCommands(CommandRegistry& r) {
     };
     add(r, d);
   };
-  mover("MoveEdge", "Move an edge of a solid or a joined surface; the faces around it follow", true, [](CommandContext& c, ObjectId ref, const Vec3& by) {
-    const TopoDS_Shape s = c.doc().get(refObject(ref))->shape, e = shapeOfRef(c.doc(), ref);
-    std::vector<int> v;
-    for (auto& p : corners::of(e)) v.push_back(corners::nearest(s, p));
-    put(c, refObject(ref), corners::move(s, v, by), "moveedge");
-  });
+  {
+    CommandDef d;
+    d.name = "MoveEdge", d.group = "Solids", d.persona = Persona::Model;
+    d.help = "Move edges of a solid or a joined surface; the faces around them follow (Several; Along keeps to one axis of the construction plane)";
+    InputSpec pick = partInput("Edge to move", true);
+    pick.options = {OptionSpec::toggle("Several", false, false), OptionSpec::list("Along", {"Any", "X", "Y", "Z"}, "Any")};
+    d.inputs = {pick, pt("Point to move from"), pt("Point to move to")};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i)
+        if (const std::string key = std::to_string(i); !a.has(key)) {
+          InputSpec s = in[i];
+          s.key = key;
+          if (i == 0 && a.on("Several")) s.repeat = true, s.prompt = "Edges to move";
+          if (i > 0) s.options = {in[0].options[1]};
+          return s;
+        }
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      Vec3 by = c.point(2) - c.point(1);
+      const std::string along = c.a().opt("Along");
+      const Plane cp = c.cplane();
+      if (along == "X" || along == "Y" || along == "Z") {
+        const Vec3 axis = along == "X" ? cp.xAxis : along == "Y" ? cp.yAxis : cp.normal();
+        by = axis * by.dot(axis);
+      }
+      if (by.length() < 1e-9) throw GeometryError("pick two different points");
+      std::map<ObjectId, std::set<int>> v;   // the corners that move, per object
+      for (auto ref : c.objects(0)) {
+        const auto o = c.doc().get(refObject(ref));
+        if (!o || !hasFaces(*o)) throw GeometryError("pick a part of a surface, a polysurface or a solid, not of a mesh or a block");
+        if (!isEdgeRef(ref)) throw GeometryError("pick edges (click them, or type #object.eN)");
+        for (auto& p : corners::of(shapeOfRef(c.doc(), ref))) v[o->id].insert(corners::nearest(o->shape, p));
+      }
+      for (auto& [id, k] : v) put(c, id, corners::move(c.doc().get(id)->shape, {k.begin(), k.end()}, by), "moveedge");
+    };
+    add(r, std::move(d));
+  }
   add(r, {"FoldFace", {}, "Turn faces of a solid or a joined surface about an axis; the faces around follow", "Solids", Persona::Model,
           {partInput("Faces to fold", false), pt("Start of the axis"), pt("End of the axis"),
            measuring(num("Angle in degrees", "15"), InputSpec::Measure::Angle)}, [](CommandContext& c) {

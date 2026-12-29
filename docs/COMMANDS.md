@@ -352,7 +352,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Gumball` |  | All | Turn the gumball on or off |
 | `GumballAlignment` |  | All | Align the gumball to the construction plane or the world |
 | `GumballRelocate` |  | All | Move the gumball without its objects: a new origin, then points for x and y (Enter keeps the directions) |
-| `HandleCurve` |  | All | Curve drawn by points with handles, as in drawing programs |
+| `HandleCurve` |  | All | Curve drawn by points with handles, as in drawing programs (Closed joins the last point to the first) |
 | `Hatch` | H | All | Fill closed curves, flat surfaces, or areas you click in, with a pattern |
 | `HatchBase` |  | All | Move the point hatch patterns start from |
 | `HatchBoundary` | DupHatchBoundary | All | Curves round hatches |
@@ -490,7 +490,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ModifyRadius` |  | All | Give circles and arcs another radius |
 | `Move` | M | All | Move objects from one point to another |
 | `MoveCrv` |  | All | Move one piece of a polyline or joined curve; its neighbours follow |
-| `MoveEdge` |  | Model | Move an edge of a solid or a joined surface; the faces around it follow |
+| `MoveEdge` |  | Model | Move edges of a solid or a joined surface; the faces around them follow (Several; Along keeps to one axis of the construction plane) |
 | `MoveExtractedIsocurve` |  | All | Slide a curve taken from a surface to another place on it |
 | `MoveFace` |  | Model | Move a face of a solid along its normal (a distance, or from and to Points); the faces around it follow |
 | `MoveHole` |  | Model | Move a hole: it closes where it was and opens where you put it |
@@ -563,7 +563,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Polyline` | PL, Pline | All | Connected straight segments: Close, Undo, PersistentClose |
 | `PolylineOnMesh` |  | All | Polyline that lies on a mesh, by clicking points on it |
 | `PrevViewport` |  | All | Make the previous view active |
-| `Project` |  | All | Project curves and points onto surfaces or meshes along the construction plane normal (Loose, DeleteInput, OutputLayer) |
+| `Project` |  | All | Project curves and points onto surfaces or meshes along the construction plane normal, or two points (Direction); Loose, DeleteInput, OutputLayer |
 | `ProjectToCPlane` |  | All | Flatten objects onto the construction plane |
 | `Pull` |  | All | Pull curves and points onto a surface along its normals (Loose, DeleteInput, OutputLayer) |
 | `Purge` |  | All | Delete blocks, layers, materials, styles and linetypes nothing uses |

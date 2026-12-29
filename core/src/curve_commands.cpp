@@ -840,13 +840,20 @@ void registerCurveCommands(CommandRegistry& r) {
             if (!atEnd) k.reverse();
             change(c, id, k.shape());
           }});
-  add(r, {"HandleCurve", {}, "Curve drawn by points with handles, as in drawing programs", "Curves", Persona::All, {pts("Point, then its handle, then the next point and handle", 4)}, [](CommandContext& c) {
+  InputSpec handles = pts("Point, then its handle, then the next point and handle", 4);
+  handles.options = {OptionSpec::toggle("Closed", false, false)};
+  add(r, {"HandleCurve", {}, "Curve drawn by points with handles, as in drawing programs (Closed joins the last point to the first)", "Curves", Persona::All, {handles}, [](CommandContext& c) {
             const auto p = c.points(0);
             Chain k;
-            for (std::size_t i = 0; i + 3 < p.size(); i += 2) {
+            auto piece = [&](const Vec3& a, const Vec3& leaving, const Vec3& arriving, const Vec3& b) {
               TColgp_Array1OfPnt q(1, 4);
-              q(1) = occ::P(p[i]), q(2) = occ::P(p[i + 1]), q(3) = occ::P(p[i + 2] * 2 - p[i + 3]), q(4) = occ::P(p[i + 2]);
+              q(1) = occ::P(a), q(2) = occ::P(leaving), q(3) = occ::P(arriving), q(4) = occ::P(b);
               k.segs.push_back({new Geom_BezierCurve(q), 0, 1});
+            };
+            for (std::size_t i = 0; i + 3 < p.size(); i += 2) piece(p[i], p[i + 1], p[i + 2] * 2 - p[i + 3], p[i + 2]);
+            if (c.a().on("Closed") && p.size() >= 4) {
+              const std::size_t last = p.size() / 2 * 2 - 2;
+              piece(p[last], p[last + 1], p[0] * 2 - p[1], p[0]);
             }
             c.addResult({k.shape(), {}});
             if (p.size() % 2) c.print("The last point had no handle and was left out");
