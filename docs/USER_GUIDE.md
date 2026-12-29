@@ -192,8 +192,8 @@ back. The left panel holds its tools. One key starts a tool with no Enter, and i
 | Key | Tool | Key | Tool |
 |---|---|---|---|
 | Space | Select | P | Push/Pull (double-click repeats the last distance) |
-| E | Eraser | F | Offset |
-| B | Paint | M | Move (tap Ctrl to copy, then type `x5` or `/5`) |
+| E | Eraser | F | Offset (double-click repeats) |
+| B | Paint | M | Move |
 | L | Line | Q | Rotate |
 | R | Rectangle | S | Scale |
 | C | Circle | T | Tape measure and guides |
@@ -205,6 +205,22 @@ that close a flat outline make a surface, a line drawn across a face splits it, 
 an edge joins the faces beside it. The cursor snaps to ends, middles, edges and faces; the arrow keys lock a direction,
 Shift holds the one you are on, and Esc cancels. The middle button orbits, with Shift it pans, and the wheel zooms at
 the cursor. Everything drawn is ordinary Design Studio geometry and saves to `.3dm` as usual.
+
+**Move** takes what is selected. With nothing selected it takes the face, edge or corner under the cursor, and what
+joins it stretches to follow, so that dragging a ridge line up makes a roof.
+
+**Ctrl**, tapped or held through the click, gives a tool its other way:
+
+| Tool | With Ctrl |
+|---|---|
+| Push/Pull | Starts a new face: the old outline stays, to build storey on storey |
+| Move, Rotate | Copies; then type `x5` for five in a row, or `/5` to share five over the distance or angle |
+| Rectangle | Draws from the centre |
+| Scale | Scales about the middle |
+| Tape | Measures without placing a guide |
+| Paint | Paints the whole object; Shift paints everything that looks the same |
+
+With Select, Ctrl adds to the selection and Shift adds or takes away.
 
 ## Mouse
 

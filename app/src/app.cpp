@@ -1422,7 +1422,10 @@ void App::viewport(ViewPanel& v, int index) {
               subSel_.clear();
               // A grouped object brings the rest of its group with it.
               auto ids = withGroups({hit.id});
-              if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
+              if (pushPulling() && io.KeyShift)  // SketchUp: Shift takes in or lets go, Ctrl takes in
+                for (auto id : ids) doc_.select(id, !doc_.selection().count(id));
+              else if (pushPulling() && io.KeyCtrl) for (auto id : ids) doc_.select(id);
+              else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
               else if (ImGui::IsKeyDown(ImGuiMod_Shift)) for (auto id : ids) doc_.select(id, true);
               else doc_.selectOnly(ids);
             } else if (!ImGui::IsKeyDown(ImGuiMod_Shift)) {

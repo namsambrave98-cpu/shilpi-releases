@@ -624,6 +624,9 @@ class App {
   void ppRotate(const std::vector<ObjectId>& ids, const Plane& at, double degrees, bool copy);
   void ppScale(const std::vector<ObjectId>& ids, const Vec3& base, double factor);
   void ppGuide(const Vec3& at, const Vec3& direction);
+  ObjectId ppPartAt(const PpInference& h, const render::PickHit& near) const;
+  void ppStretch(const Vec3& delta);        // moves the picked face, edge or corner
+  void ppSwitch();                          // Ctrl: the running tool's other way
   void ppPaint(ObjectId face);
 
   // ---- sculpt_app.cpp: ZBrush-style sculpting of a mesh in the 3D screen

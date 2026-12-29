@@ -8,6 +8,7 @@
 #include "materials_panel.hpp"
 #include "layers_panel.hpp"
 #include "layout_view.hpp"
+#include "pushpull_ui.hpp"
 
 #include <akriti/geometry.hpp>
 
@@ -705,6 +706,7 @@ void App::handleKeys() {
     if (!s.command.empty() && pressed(s)) {
       took = true;
       shortcutTaken_ = io.KeyCtrl;  // else Ctrl+V pastes text into the command line as well as objects
+      if (pp_ && pp_->switched) ppSwitch(), pp_->switched = false;  // that Ctrl was for the shortcut
       runMacro(s.command);
       // Nothing selected: all of them, without asking, so that a stray Tab leaves no command waiting.
       if (lower(s.command) == "subddisplaytoggle" && session_.status() == CommandSession::Status::Collecting) session_.enter();
@@ -723,6 +725,7 @@ void App::handleKeys() {
     if (!took && ImGui::IsKeyPressed(ImGuiKey_PageUp)) z = 1;
     if (!took && ImGui::IsKeyPressed(ImGuiKey_PageDown)) z = -1;
     if (walking_ && !io.KeyAlt) x = y = z = 0;  // WalkAbout has the arrows (extra_commands.cpp)
+    if (pushPulling() && !io.KeyAlt && !io.KeyCtrl) x = y = 0;  // Push Pull locks a direction with them
     if (x != 0 || y != 0 || z != 0) {
       ViewPanel& v = views_[activeView_];
       // Arrows alone nudge where that is chosen and something is there to move; Alt then turns the view.

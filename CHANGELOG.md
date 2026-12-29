@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Push Pull mode, closer to SketchUp: Ctrl works when held through the click; Move stretches a face, edge or corner;
+  Offset repeats on double-click; Rotate makes arrays; Ctrl draws rectangles and scales from the middle; the arrow
+  keys no longer turn the view while they lock a direction.
 - SketchUp files: flat faces come in whole (no more lines across them from hidden edges or triangles), section planes
   go on a layer that is off, faces that reach a hole along a slit are rebuilt, and a window asks what to bring in.
 - Sculpt brushes follow a pen's pressure on every tablet: with Windows Ink, and now without it (Wintab), as many tablets
