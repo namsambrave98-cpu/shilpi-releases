@@ -174,7 +174,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - VariableFilletSrf, VariableChamferSrf and VariableBlendSrf: sizes part way along (Handles=0.5:3), and the result shown with its start and end named; dragging handles and rail types are missing [Medium] - core/src/solid_edit_commands.cpp
 - MatchSrf: a preview now; MultipleMatches, OnSurface, Flip and own tolerances are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - ExtendSrf: acts on the surface under the cursor now, Type and Merge too; edge picking, shrinking, keeping trims and a preview of the added part alone are missing [Medium] - core/src/builtin_commands.cpp
-- OffsetSrf: Corner, BothSides, Flip, Solid, DeleteInput, ThroughPoint and a preview work [Low] - core/src/review_commands.cpp
 - Trim and Split of surfaces: see Curves: editing; Split has Isocurve and Shrink now, without a moving preview [Medium] - core/src/builtin_commands.cpp
 - Untrim removes the picked trim now; AllSimilar is missing [Low] - core/src/builtin_commands.cpp
 - RebuildUV: trims and counts are right now, and DeleteInput; one direction cannot be left as it is, and Type, layer and degree for each direction are missing [Medium] - core/src/builtin_commands.cpp
@@ -201,13 +200,12 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - EndBulge does not take surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - SoftEditSrf: separate U and V distance, FixEdges and a direction limit are missing [Medium] - core/src/curve_commands.cpp
 - JoinEdge asks for objects and a gap instead of two edges, and closes every gap up to that size [Medium] - core/src/nurbs_edit_commands.cpp
-- ExtractSrf: Copy works; OutputLayer is missing [Low] - core/src/builtin_commands.cpp
 - EMap: one built-in sky; choice of picture and blending are missing [Medium] - render/src/shaders.hpp
 - EdgeContinuity: a typed report; hair lines, colours, labels at the worst place and live update are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - Analysis displays apply to every object in every view; choosing objects, mesh density and a window are missing [Medium] - app/src/points_edit.cpp
 - Squish and Smash: one surface, one method; results lie side by side now; deformation modes, material, seams, marks and carried curves are missing [Medium] - core/src/surfaces.cpp
-- Shell: DeleteInput and EditThickness are missing [Medium] - core/src/solid_edit_commands.cpp
-- BooleanUnion: DeleteInput works; MergeCoplanarFaces=No is missing; when only some of the objects touch, the rest stay in the same object in pieces [Medium] - core/src/builtin_commands.cpp
+- Shell: DeleteInput works; EditThickness is missing [Low] - core/src/solid_edit_commands.cpp
+- BooleanUnion: DeleteInput and MergeCoplanarFaces work; when only some of the objects touch, the rest stay in the same object in pieces [Low] - core/src/builtin_commands.cpp
 - Boolean2Objects: InverseIntersection works; results are chosen by a word, not by clicking through them [Low] - core/src/modelling_commands.cpp
 - Many surface tools refuse a face of a polysurface: Rebuild, FilletSrf, Untrim, ExtendSrf [Medium] - core/src/builtin_commands.cpp
 
@@ -325,7 +323,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Bridge: rows of open edges work now, with Seam, Join=No, Straightness, and the result shown before Enter; flip is missing [Low] - core/src/subd_commands.cpp
 - Inset: flat faces of solids and surfaces work now; a distance by two points is missing [Low] - core/src/subd_commands.cpp
 - ExtrudeSubD and ExtrudeMesh: ExtrudeMesh goes along X, Y or Z now; a direction by two points, square to an open face, EdgeLoop and SetBasePoint are missing; ExtrudeMesh takes faces only [Medium] - core/src/subd_commands.cpp, core/src/mesh_edit_commands.cpp
-- InsertEdge: a Distance now; Range, several edges, choosing the side and picking the place are missing; a loop stops silently at a face without four sides [Medium] - core/src/subd_commands.cpp
+- InsertEdge: a Distance now, and it says when the row stops short; Range, several edges, choosing the side and picking the place are missing [Medium] - core/src/subd_commands.cpp
 - Slide: a Distance now; vertices, Smoothness, Along and dragging are missing [Medium] - core/src/subd_commands.cpp
 - Crease and RemoveCrease: mesh edges now; single points are missing [Low] - core/src/subd_commands.cpp
 - MergeFaces and MergeCoplanarFace: SubDs stay SubDs now; meshes are refused [Medium] - core/src/solid_edit_commands.cpp
@@ -384,7 +382,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Block manager: search, preview, nested tree, Duplicate, Export and changing a link are missing [Medium] - app/src/block_panel.cpp
 - Angle by two objects works (TwoObjects); live Radius and Diameter, and the curvature circle are missing [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
 - AreaCentroid and VolumeCentroid give a combined value now; the moments work one object at a time; Units and world axes are missing [Low] - core/src/everyday_commands.cpp
-- BoundingBox: CPlane and Cumulative=No work; a choice of output is missing [Low] - core/src/builtin_commands.cpp
 - What gives type and counts only; the Details window has the rest [Medium] - core/src/builtin_commands.cpp
 
 ### Low

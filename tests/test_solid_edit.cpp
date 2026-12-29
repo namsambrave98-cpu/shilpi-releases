@@ -571,3 +571,22 @@ TEST_CASE("Angle of two lines picked, InverseIntersection, and a combined centro
   CommandSession::runLine(b, "VolumeCentroid", Plane::worldXY(), say);
   CHECK(said.find("All together: centroid = 7.5") != std::string::npos);
 }
+
+TEST_CASE("Union keeping seams, box edges, a shell beside the original") {
+  Document d;
+  run(d, "Box 0,0,0 10,10,0 10");
+  run(d, "Box 10,0,0 20,10,0 10");
+  d.clearSelection();
+  run(d, "BooleanUnion #1 #2 enter MergeCoplanarFaces=No");
+  CHECK(faces(d, 1) == 10);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  b.clearSelection();
+  run(b, "BoundingBox #1 enter Output=Curves");
+  CHECK(b.objectCount() == 13);
+  Document s;
+  run(s, "Box 0,0,0 10,10,0 10");
+  s.clearSelection();
+  run(s, "Shell #1 enter DeleteInput=No 1");
+  CHECK(s.objectCount() == 2);
+}

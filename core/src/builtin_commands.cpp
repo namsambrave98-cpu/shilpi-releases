@@ -239,7 +239,7 @@ void addOutputOptions(CommandRegistry& r) {
   for (const Wants& w : {Wants{"Convert", false, true}, {"CurveThroughPolyline", true, true}, {"CurveThroughPt", true, true}, {"FitCrv", true, true},
                          {"DupEdge", false, true, true}, {"DupBorder", false, true, true}, {"DupFaceBorder", false, true}, {"Intersect", false, true, true},
                          {"IntersectTwoSets", false, true}, {"Contour", false, true, true}, {"Section", false, true, true}, {"TweenCurves", false, true},
-                         {"ExtrudeCrvToPoint", true, false}, {"ExtrudeSrfToPoint", true, false}, {"ExtractIsocurve", false, true}, {"CSec", false, true}}) {
+                         {"ExtrudeCrvToPoint", true, false}, {"ExtrudeSrfToPoint", true, false}, {"ExtractIsocurve", false, true}, {"CSec", false, true}, {"ExtractSrf", false, true}}) {
     const CommandDef* found = r.find(w.name);
     if (!found || found->inputs.empty() || found->inputs[0].kind != InputKind::Objects) continue;
     CommandDef d = *found;
@@ -839,14 +839,14 @@ void registerBuiltinCommands(CommandRegistry& r) {
 
   // ---------------------------------------------------------------- solid editing
   InputSpec unite = objs("Solids to union", hasFaces, 2);
-  unite.options = {OptionSpec::toggle("DeleteInput", true, false)};
+  unite.options = {OptionSpec::toggle("DeleteInput", true, false), OptionSpec::toggle("MergeCoplanarFaces", true, false)};
   add(r, {"BooleanUnion", {"Union", "BU"}, "Join solids into one (DeleteInput=No keeps the originals)", "Solid tools", Persona::Model,
           {unite},
           [](CommandContext& c) {
             std::vector<NamedShape> s;
             auto ids = c.objects(0);
             for (auto id : ids) s.push_back(named(c.doc(), id));
-            auto res = geom::booleanUnion(s);
+            auto res = geom::booleanUnion(s, c.a().opt("MergeCoplanarFaces") != "No");
             // Solids that nowhere meet come back as they were: say so and leave them apart.
             auto solids = [](const TopoDS_Shape& x) {
               int n = 0;
@@ -2758,7 +2758,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   });
   total("Length", {"Len"}, "Length of curves or edges", "", [](const TopoDS_Shape& s) { return geom::length(s); });
   InputSpec boxed = objs("Objects to measure");
-  boxed.options = {OptionSpec::list("CoordinateSystem", {"World", "CPlane"}, "World"), OptionSpec::toggle("Cumulative", true, false)};
+  boxed.options = {OptionSpec::list("CoordinateSystem", {"World", "CPlane"}, "World"), OptionSpec::toggle("Cumulative", true, false), OptionSpec::list("Output", {"Solid", "Curves"}, "Solid")};
   add(r, {"BoundingBox", {"BBox"}, "Make the box around objects and give its size (CoordinateSystem=CPlane; Cumulative=No makes one for each)", "Analysis", Persona::All, {boxed},
           [](CommandContext& c) {
             const Plane cp = c.a().opt("CoordinateSystem") == "CPlane" ? c.cplane() : Plane::worldXY();
@@ -2778,7 +2778,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
             auto flat = [](double v) { return v < 1e-6; };
             const int thin = int(flat(z.x)) + int(flat(z.y)) + int(flat(z.z));
             auto out = [&](const Vec3& p) { return cp.toWorld(p.x, p.y, p.z); };
-            if (thin == 0) c.addResult(geom::boxOnPlane(cp, out(all.min), z.x, z.y, z.z));
+            if (thin == 0 && c.a().opt("Output") == "Curves") {
+              for (auto& e : srf::dupEdges(geom::boxOnPlane(cp, out(all.min), z.x, z.y, z.z).shape)) c.addResult({e, {}});
+            } else if (thin == 0) c.addResult(geom::boxOnPlane(cp, out(all.min), z.x, z.y, z.z));
             else if (thin == 1) {
               const Vec3 a = all.min, b = all.max;
               const Vec3 u = flat(z.x) ? Vec3{a.x, b.y, a.z} : Vec3{b.x, a.y, a.z};
