@@ -1,6 +1,7 @@
 // Hiding, showing, locking and isolating objects (Hide, Show, Lock, Unlock, Isolate ...).
 // A hidden object is not drawn, picked or exported as visible; a locked one is drawn
 // and snapped to, but cannot be picked or changed until it is unlocked.
+#include <akriti/edge_looks.hpp>
 #include <akriti/commands.hpp>
 
 #include "command_helpers.hpp"
@@ -52,6 +53,13 @@ void registerVisibilityCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             int n = change(c, [](const Object& o) { return o.hidden != 0; }, [](Object& o) { o.hidden = 0; });
             c.resultMessage = n ? "Showed " + count(n, "object") : "Nothing is hidden";
+          }});
+  add(r, {"UnhideEdges", {}, "Draw the hidden and softened edges again, of the selected objects or of all", "Visibility", Persona::All, {},
+          [](CommandContext& c) {
+            const std::set<ObjectId> picked(c.doc().selection().begin(), c.doc().selection().end());
+            int n = change(c, [&](const Object& o) { return (picked.empty() || picked.count(o.id)) && (o.userText.count("HiddenEdges") || o.userText.count("SoftEdges")); },
+                           [](Object& o) { edgelooks::showAll(o); });
+            c.resultMessage = n ? "Showed the edges of " + count(n, "object") : "No edges are hidden";
           }});
   add(r, {"ShowSelected", {}, "Show some of the hidden objects", "Visibility", Persona::All,
           {anyStateObjs("Hidden objects to show", [](const Object& o) { return o.hidden != 0; })},

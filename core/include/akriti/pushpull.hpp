@@ -54,5 +54,8 @@ void erase(Document& doc, ObjectId ref);
 
 // Follow Me: the face swept along a line. The face's own surface goes when it stood alone.
 ObjectId followMe(Document& doc, ObjectId faceRef, ObjectId path);
+// Follow Me round a face: the profile is swept along the other face's border, mitred at the corners.
+// Where both belong to one solid, a profile inside it is carved out and one outside it is added.
+ObjectId followMeRound(Document& doc, ObjectId profileFace, ObjectId pathFace);
 
 }  // namespace ak::pp

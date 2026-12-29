@@ -13,6 +13,14 @@
 #include "command_helpers.hpp"
 
 #include <BOPAlgo_Builder.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepTools_WireExplorer.hxx>
+#include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepBuilderAPI_TransitionMode.hxx>
+#include <BRepAlgoAPI_Common.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
@@ -872,6 +880,111 @@ ObjectId followMe(Document& doc, ObjectId ref, ObjectId path) {
   Step step(doc, "Follow Me");
   const ObjectId made = addAs(doc, was, out, "followme");
   if (was.kind() == GeomKind::Surface) doc.remove(id);
+  step.commit();
+  return made;
+}
+
+ObjectId followMeRound(Document& doc, ObjectId ref, ObjectId pathRef) {
+  const TopoDS_Face profile = faceAt(doc, ref), round = faceAt(doc, pathRef);
+  if (profile.IsSame(round)) throw GeometryError("draw the shape to sweep first, apart from the face to go round");
+  const auto standing = facePlane(doc, ref);
+  if (!standing) throw GeometryError("the shape to sweep must be flat");
+  const TopoDS_Wire border = BRepTools::OuterWire(round);
+  GProp_GProps middle;
+  BRepGProp::SurfaceProperties(profile, middle);
+  const gp_Pnt at = middle.CentreOfMass();
+  const Vec3 n = standing->normal(), centre{at.X(), at.Y(), at.Z()};
+  std::vector<TopoDS_Edge> sides;
+  for (BRepTools_WireExplorer x(border, round); x.More(); x.Next()) sides.push_back(x.Current());
+  if (sides.empty()) throw GeometryError("that face has no border to follow");
+  auto point = [](const gp_Pnt& p) { return Vec3{p.X(), p.Y(), p.Z()}; };
+  auto from = [&](const TopoDS_Edge& e) { return point(BRep_Tool::Pnt(TopExp::FirstVertex(e, true))); };
+  auto to = [&](const TopoDS_Edge& e) { return point(BRep_Tool::Pnt(TopExp::LastVertex(e, true))); };
+  TopoDS_Shape swept;
+  if (sides.size() == 1 && BRepAdaptor_Curve(sides[0]).GetType() == GeomAbs_Circle) {
+    // Round a whole circle the sweep is a turn about its axis, wherever the shape stands.
+    BRepPrimAPI_MakeRevol turn(profile, BRepAdaptor_Curve(sides[0]).Circle().Axis());
+    if (!turn.IsDone()) throw GeometryError("the face could not go round that border");
+    swept = turn.Shape();
+  } else {
+    // The side the shape stands across: a straight one running square to it, and nearest to it.
+    int stands = -1;
+    double along = 0, nearest = 1e300;
+    for (std::size_t i = 0; i < sides.size(); ++i) {
+      if (BRepAdaptor_Curve(sides[i]).GetType() != GeomAbs_Line) continue;
+      const Vec3 a = from(sides[i]), run = to(sides[i]) - a;
+      const double length = run.length();
+      if (length < 1e-9) continue;
+      const Vec3 dir = run * (1 / length);
+      if (std::abs(dir.dot(n)) < 0.999) continue;
+      const double t = (centre - a).dot(n) / dir.dot(n);
+      if (t < -1e-6 || t > length + 1e-6) continue;
+      const double d = (a + dir * t - centre).length();
+      if (d < nearest) nearest = d, stands = int(i), along = t;
+    }
+    if (stands < 0) throw GeometryError("stand the shape across one of the straight edges of that face");
+    const Vec3 a = from(sides[stands]), b = to(sides[stands]), half = a + (b - a) * 0.5;
+    const Vec3 shift = (b - a) * (0.5 - along / (b - a).length());
+    gp_Trsf move;
+    move.SetTranslation(gp_Vec(shift.x, shift.y, shift.z));
+    const TopoDS_Face stood = TopoDS::Face(BRepBuilderAPI_Transform(profile, move, true).Shape());
+    // The way round starts in the middle of that side, so every corner is mitred alike. Sides
+    // that run on in a straight line are joined up first.
+    struct Side { Vec3 from, to; TopoDS_Edge edge; bool straight; };
+    std::vector<Side> way{{half, b, {}, true}};
+    for (std::size_t i = 1; i <= sides.size(); ++i) {
+      const std::size_t k = (std::size_t(stands) + i) % sides.size();
+      const bool last = i == sides.size();
+      const bool straight = BRepAdaptor_Curve(sides[k]).GetType() == GeomAbs_Line;
+      const Side next{from(sides[k]), last ? half : to(sides[k]), last ? TopoDS_Edge{} : sides[k], straight};
+      Side& was = way.back();
+      if (straight && was.straight && (was.to - was.from).normalized().dot((next.to - next.from).normalized()) > 0.999999)
+        was.to = next.to, was.edge = {};
+      else way.push_back(next);
+    }
+    BRepBuilderAPI_MakeWire make;
+    for (const Side& side : way) {
+      auto p = [](const Vec3& v) { return gp_Pnt(v.x, v.y, v.z); };
+      if (side.straight) make.Add(BRepBuilderAPI_MakeEdge(p(side.from), p(side.to)).Edge());
+      else make.Add(side.edge);
+      if (!make.IsDone()) throw GeometryError("the border of that face could not be followed");
+    }
+    BRepOffsetAPI_MakePipeShell pipe(make.Wire());
+    pipe.SetMode(false);
+    pipe.SetTransitionMode(BRepBuilderAPI_RightCorner);
+    pipe.Add(BRepTools::OuterWire(stood));
+    if (!pipe.IsReady()) throw GeometryError("the face could not go round that border");
+    pipe.Build();
+    if (!pipe.IsDone() || !pipe.MakeSolid()) throw GeometryError("the face could not go round that border");
+    swept = pipe.Shape();
+  }
+  for (TopExp_Explorer x(swept, TopAbs_SOLID); x.More(); x.Next()) {
+    TopoDS_Solid solid = TopoDS::Solid(x.Current());
+    BRepLib::OrientClosedSolid(solid);
+    swept = solid;
+    break;
+  }
+  if (!BRepCheck_Analyzer(swept).IsValid()) throw GeometryError("the face crosses itself going round that border: try a smaller one");
+  const ObjectId id = refObject(ref);
+  const Object was = *doc.get(id);
+  Step step(doc, "Follow Me");
+  ObjectId made = id;
+  if (was.kind() == GeomKind::Solid && refObject(pathRef) == id) {
+    auto volume = [](const TopoDS_Shape& shape) {
+      GProp_GProps p;
+      BRepGProp::VolumeProperties(shape, p);
+      return std::abs(p.Mass());
+    };
+    const bool inside = volume(BRepAlgoAPI_Common(was.shape, swept).Shape()) > 0.5 * volume(swept);
+    const TopoDS_Shape out = inside ? BRepAlgoAPI_Cut(was.shape, swept).Shape() : BRepAlgoAPI_Fuse(was.shape, swept).Shape();
+    TopExp_Explorer x(out, TopAbs_SOLID);
+    if (!x.More()) throw GeometryError("nothing would be left of the solid");
+    put(doc, id, x.Current(), "followme");
+    for (x.Next(); x.More(); x.Next()) addAs(doc, was, x.Current(), "followme");
+  } else {
+    made = addAs(doc, was, swept, "followme");
+    if (was.kind() == GeomKind::Surface) doc.remove(id);
+  }
   step.commit();
   return made;
 }

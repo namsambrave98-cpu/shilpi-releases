@@ -8,6 +8,7 @@
 #include "snaps.hpp"
 #include "tool_text.hpp"
 
+#include <akriti/edge_looks.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/materials.hpp>
 #include <akriti/pushpull.hpp>
@@ -57,7 +58,7 @@ struct ToolInfo {
 };
 const ToolInfo kTools[] = {
     {PpTool::Select, "Select", "Space", "SelAll", "Click to select, drag a box for several"},
-    {PpTool::Eraser, "Eraser", "E", "Delete", "Click or drag over edges to erase them"},
+    {PpTool::Eraser, "Eraser", "E", "Delete", "Click or drag over edges to erase them; Shift hides them, Ctrl softens"},
     {PpTool::Paint, "Paint", "B", "AssignMaterial", "Click a face to paint it; pick the colour in the panel"},
     {PpTool::Line, "Line", "L", "Line", "Click point after point; a closed outline becomes a surface"},
     {PpTool::Rectangle, "Rectangle", "R", "Rectangle", "Click two corners, or type width,height"},
@@ -760,7 +761,15 @@ bool App::ppInput(ViewPanel& v, int index, bool hovered, double mx, double my, s
         const auto hit = under(render::PickFirst::Edges);
         if (hit) {
           const auto o = doc_.get(hit.id);
-          if (o && o->kind() == GeomKind::Curve && hit.edge <= 0) ppTry([&] { pp::erase(doc_, hit.id); });
+          // With Shift the edge is only hidden, with Ctrl softened as well; the shape stays.
+          if ((io.KeyShift || io.KeyCtrl) && o && o->kind() != GeomKind::Curve) {
+            Object looks = *o;
+            if (pickable(*o) && edgelooks::hide(looks, hit.edge, io.KeyCtrl)) ppTry([&] {
+              doc_.begin(io.KeyCtrl ? "Soften edge" : "Hide edge");
+              doc_.replace(hit.id, std::move(looks));
+              doc_.commit();
+            });
+          } else if (o && o->kind() == GeomKind::Curve && hit.edge <= 0) ppTry([&] { pp::erase(doc_, hit.id); });
           else if (o && pickable(*o) && hit.edge > 0) ppTry([&] { pp::erase(doc_, edgeRef(hit.id, hit.edge)); });
           else if (o && o->kind() == GeomKind::Curve) ppTry([&] { pp::erase(doc_, hit.id); });
           doc_.clearSelection();
@@ -1427,6 +1436,8 @@ void App::ppOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float sc
                        : s.tool == PpTool::PushPull && s.keep                        ? "+ new face"
                        : (s.tool == PpTool::Rectangle || s.tool == PpTool::Scale) && s.centre ? "from centre"
                        : s.tool == PpTool::Tape && s.measureOnly                      ? "measure only"
+                       : s.tool == PpTool::Eraser && ImGui::GetIO().KeyCtrl           ? "soften"
+                       : s.tool == PpTool::Eraser && ImGui::GetIO().KeyShift          ? "hide"
                                                                                       : "";
     if (*mode) text = mode + (text.empty() ? std::string() : "   " + text);
     const std::string value = s.typed.empty() ? (!s.points.empty() || s.face != kNoObject ? s.measure : "") : s.typed + "_";

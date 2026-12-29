@@ -14,6 +14,7 @@
 #include <akriti/clipping.hpp>
 #include <akriti/lighting.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/edge_looks.hpp>
 #include <akriti/sections.hpp>
 #include <akriti/work.hpp>
 
@@ -570,6 +571,7 @@ void SceneCache::sync(const Document& doc) {
         auto& p = entries_[partId(id, n++)];
         p.id = id, p.revision = o->revision, p.part = m;
         auto t = std::make_shared<DisplayMesh>(tessellate(m->shape, displayQuality(m->displayQuality.empty() ? fine : m->displayQuality, {.isocurves = m->isocurves})));
+        edgelooks::apply(*t, *m);
         upload(p, t, m->kind() == GeomKind::Curve);
         if (m->annotation) p.pointCount = 0;
         all.push_back(*t);
@@ -582,6 +584,7 @@ void SceneCache::sync(const Document& doc) {
     // The same goes for the deviation colours laid on a fine mesh.
     if (o->userText.count("Thickness") || o->userText.count("Deviation")) t->edgePoints.clear(), t->segmentEdge.clear();
     if (o->subd) withoutSpokes(*t, *o->subd);
+    edgelooks::apply(*t, *o);
     upload(e, t, o->kind() == GeomKind::Curve);
     if (o->annotation) e.pointCount = 0;  // text has points at its corners; they are not point objects
   });

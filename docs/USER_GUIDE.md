@@ -209,6 +209,9 @@ the cursor. Everything drawn is ordinary Design Studio geometry and saves to `.3
 **Move** takes what is selected. With nothing selected it takes the face, edge or corner under the cursor, and what
 joins it stretches to follow, so that dragging a ridge line up makes a roof.
 
+**Edges you don't want to see** can be left in place: with the Eraser, Shift+click hides an edge and Ctrl+click also
+softens it, so that the faces shade smoothly across. Type `UnhideEdges` to draw them again.
+
 **Ctrl**, tapped or held through the click, gives a tool its other way:
 
 | Tool | With Ctrl |

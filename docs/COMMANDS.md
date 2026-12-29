@@ -912,6 +912,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `UndoView` |  | All | Go back to the previous view |
 | `Ungroup` |  | All | Break the outermost group of the picked objects |
 | `UngroupAll` |  | All | Remove the picked objects from every group they are in |
+| `UnhideEdges` |  | All | Draw the hidden and softened edges again, of the selected objects or of all |
 | `UnifyMeshNormals` |  | All | Turn mesh faces so that they all look out the same side |
 | `Unisolate` |  | All | Show the objects that Isolate hid |
 | `UnisolateLock` |  | All | Unlock the objects that IsolateLock locked |
