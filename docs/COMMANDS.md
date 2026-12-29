@@ -508,7 +508,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Offset` | O | All | Offset a flat curve: click the side, with Distance, Loose, Corner, Trim, ThroughPoint, Tolerance, BothSides, Cap and OutputLayer (a typed negative distance goes the other way) |
 | `OffsetCrvOnSrf` |  | All | Offset a curve that lies on a surface, across the surface (Flip: the other side; Number: several, each as far again) |
 | `OffsetMesh` |  | All | Copy meshes at a distance, or thicken them into closed ones |
-| `OffsetMultiple` |  | All | Several offsets of flat curves, evenly spaced |
+| `OffsetMultiple` |  | All | Several offsets of flat curves, evenly spaced (Corner: what fills an outside corner) |
 | `OffsetNormal` |  | Model | Lift a curve off a surface by a distance |
 | `OffsetSrf` |  | Model | Offset surfaces or solids by a distance; Corner=Sharp or Round, BothSides, Solid=Yes gives a surface thickness, DeleteInput |
 | `OffsetSubD` |  | Model | A second skin at a distance; closed at the rims when solid |
@@ -840,7 +840,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SplitByPlane` |  | Model | Cut objects into pieces with a vertical plane through a line |
 | `SplitDisjointMesh` |  | All | Make separate meshes of parts that do not touch |
 | `SplitEdge` |  | All | Split an edge in two at a point |
-| `SplitFace` |  | All | Split one face of a polysurface with curves seen along the construction plane normal, or with Isocurve along the face's own lines through picked points |
+| `SplitFace` |  | All | Split one face of a polysurface with curves seen along the construction plane normal, or pulled onto it first (Pull), or with Isocurve along the face's own lines through picked points |
 | `SplitMeshEdge` |  | All | Put a vertex on a mesh edge and divide the faces beside it |
 | `SplitMeshWithCurve` |  | All | Cut meshes along curves seen square to the construction plane |
 | `SplitRefitSurface` | SplitRefitSrf | All | Split a surface with curves and rebuild the parts so the cuts are their own edges |

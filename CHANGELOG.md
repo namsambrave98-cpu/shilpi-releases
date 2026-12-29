@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- A star's inner radius has a default on Enter; a polygon by its Edge has Flip.
+- SplitFace can pull the cutting curves onto the face first (Pull).
+- Copy takes picked faces, edges and vertices. OffsetMultiple has Corner. Intersect joins pieces within the file's tolerance.
 - BIM, services: Connect fixtures joins a floor's fixtures, lights, sockets and machines to their sources round the walls, with falling
   drains, circuits and a proposal shown first; Apply sizes, Boards and phases (R, Y, B), a board schedule and a single-line diagram; pumps,
   tanks, geysers, air conditioners, DG sets and other equipment that connects; Indian starting values (docs/BIM_MEP.md).

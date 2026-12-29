@@ -96,8 +96,9 @@ TopoDS_Shape extrudeSrfTapered(const TopoDS_Shape& surface, const Vec3& normal, 
 // ExtrudeSrfAlongCrv / ExtrudeCrvAlongCrv along a path curve (the profile is moved, not rotated).
 TopoDS_Shape extrudeAlongCurve(const TopoDS_Shape& profile, const TopoDS_Shape& path);
 // Intersect: curves and points where shapes meet.
-std::vector<TopoDS_Shape> intersect(const std::vector<TopoDS_Shape>& shapes);
-std::vector<TopoDS_Shape> intersectTwoSets(const std::vector<TopoDS_Shape>& a, const std::vector<TopoDS_Shape>& b);
+// `tolerance`: how far apart the ends of two pieces may be and still make one curve.
+std::vector<TopoDS_Shape> intersect(const std::vector<TopoDS_Shape>& shapes, double tolerance = 1e-6);
+std::vector<TopoDS_Shape> intersectTwoSets(const std::vector<TopoDS_Shape>& a, const std::vector<TopoDS_Shape>& b, double tolerance = 1e-6);
 // Project: curves projected along a direction onto surfaces (Rhino projects along the CPlane normal).
 std::vector<TopoDS_Shape> project(const std::vector<TopoDS_Shape>& curves, const std::vector<TopoDS_Shape>& targets,
                                   const Vec3& direction);

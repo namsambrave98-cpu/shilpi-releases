@@ -81,7 +81,7 @@ void addTransform(CommandRegistry& r, Transform t) {
     auto a = c.a();
     if (!a.has("obj")) return;
     if (t.extra) t.extra(a, out);
-    xf::show(c, out, a.objects("obj"), t.where(a));
+    xf::show(c, out, a.objects("obj"), t.where(a), t.copies(a));
   };
   add(r, std::move(d));
 }

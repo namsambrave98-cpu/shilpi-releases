@@ -1602,7 +1602,7 @@ TopoDS_Shape extrudeAlongCurve(const TopoDS_Shape& profile, const TopoDS_Shape& 
   return out;
 }
 
-static void sectionInto(const TopoDS_Shape& a, const TopoDS_Shape& b, std::vector<TopoDS_Shape>& out) {
+static void sectionInto(const TopoDS_Shape& a, const TopoDS_Shape& b, std::vector<TopoDS_Shape>& out, double tolerance = 1e-6) {
   BRepAlgoAPI_Section sec(a, b, Standard_False);
   sec.ComputePCurveOn1(Standard_False);
   sec.Approximation(Standard_True);
@@ -1614,7 +1614,7 @@ static void sectionInto(const TopoDS_Shape& a, const TopoDS_Shape& b, std::vecto
   for (TopExp_Explorer e(r, TopAbs_EDGE); e.More(); e.Next()) edges->Append(e.Current());
   if (edges->Length() > 0) {
     Handle(TopTools_HSequenceOfShape) wires;
-    ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-6, Standard_False, wires);
+    ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, std::max(tolerance, 1e-7), Standard_False, wires);
     for (int i = 1; i <= wires->Length(); ++i) out.push_back(wires->Value(i));
   }
   TopTools_IndexedMapOfShape used;
@@ -1623,19 +1623,19 @@ static void sectionInto(const TopoDS_Shape& a, const TopoDS_Shape& b, std::vecto
     if (!used.Contains(v.Current())) out.push_back(v.Current());
 }
 
-std::vector<TopoDS_Shape> intersect(const std::vector<TopoDS_Shape>& shapes) {
+std::vector<TopoDS_Shape> intersect(const std::vector<TopoDS_Shape>& shapes, double tolerance) {
   require(shapes.size() >= 2, "pick two or more objects to intersect");
   std::vector<TopoDS_Shape> out;
   for (std::size_t i = 0; i < shapes.size(); ++i)
-    for (std::size_t j = i + 1; j < shapes.size(); ++j) sectionInto(shapes[i], shapes[j], out);
+    for (std::size_t j = i + 1; j < shapes.size(); ++j) sectionInto(shapes[i], shapes[j], out, tolerance);
   require(!out.empty(), "these objects do not meet");
   return out;
 }
 
-std::vector<TopoDS_Shape> intersectTwoSets(const std::vector<TopoDS_Shape>& a, const std::vector<TopoDS_Shape>& b) {
+std::vector<TopoDS_Shape> intersectTwoSets(const std::vector<TopoDS_Shape>& a, const std::vector<TopoDS_Shape>& b, double tolerance) {
   std::vector<TopoDS_Shape> out;
   for (auto& x : a)
-    for (auto& y : b) sectionInto(x, y, out);
+    for (auto& y : b) sectionInto(x, y, out, tolerance);
   require(!out.empty(), "the two sets do not meet");
   return out;
 }
