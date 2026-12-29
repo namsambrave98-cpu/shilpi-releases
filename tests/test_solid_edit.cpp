@@ -360,3 +360,15 @@ TEST_CASE("VariableFilletSrf takes a size part way along") {
   auto blendArea = [](Document& doc) { return geom::area(doc.get(doc.objectIds().back())->shape); };
   CHECK(blendArea(handled) > blendArea(plain) * 1.5);
 }
+
+TEST_CASE("FlowAlongSrf takes the clicked corner of the base to the clicked corner of the target") {
+  Document d;
+  run(d, "Plane 0,0,0 100,60,0");
+  run(d, "Plane 200,0,0 300,60,0");
+  run(d, "Point 10,10,0");
+  run(d, "FlowAlongSrf #3 enter #1@1,1,0 #2@299,59,0 Copy=Yes");
+  REQUIRE(d.objectCount() == 4);
+  const Vec3 p = geom::boundingBox(d.get(d.objectIds().back())->shape).center();
+  CHECK(p.x == doctest::Approx(290).epsilon(1e-4));
+  CHECK(p.y == doctest::Approx(50).epsilon(1e-4));
+}

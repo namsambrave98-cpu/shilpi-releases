@@ -123,6 +123,22 @@ Warp flowWarp(const TopoDS_Shape& baseCurve, const TopoDS_Shape& targetCurve, co
   };
 }
 
+std::pair<int, int> cornerNear(const TopoDS_Shape& surface, const Vec3& at) {
+  TopExp_Explorer e(surface, TopAbs_FACE);
+  require(e.More(), "pick a surface");
+  const TopoDS_Face f = TopoDS::Face(e.Current());
+  const Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+  require(!g.IsNull(), "pick a surface");
+  double u[2], v[2];
+  BRepTools::UVBounds(f, u[0], u[1], v[0], v[1]);
+  std::pair<int, int> best{0, 0};
+  double least = 1e300;
+  for (int i : {0, 1})
+    for (int j : {0, 1})
+      if (const double d = (toVec(g->Value(u[i], v[j])) - at).length(); d < least - 1e-9) least = d, best = {i, j};
+  return best;
+}
+
 Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target, const SrfFlowOptions& o) {
   struct Sheet {
     Handle(Geom_Surface) g;

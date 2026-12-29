@@ -481,16 +481,27 @@ void registerReviewCommands(CommandRegistry& r) {
       o.reverseU = a.on("ReverseU"), o.reverseV = a.on("ReverseV"), o.swap = a.on("SwapUV"), o.otherSide = a.on("OtherSide");
       if (a.on("ConstrainNormal")) o.upright = a.cplane.normal();
       TopoDS_Shape from;
+      std::optional<std::pair<int, int>> corner;   // the base corner picked
       if (a.on("Plane")) {   // a rectangle on the construction plane, from its lower left round
         const Vec3 p = a.point("c1"), d = a.point("c2") - p, x = a.cplane.xAxis, y = a.cplane.yAxis;
+        corner = std::pair{d.dot(x) < 0 ? 1 : 0, d.dot(y) < 0 ? 1 : 0};
         const double w = d.dot(x), h = d.dot(y);
         if (std::abs(w) < 1e-9 || std::abs(h) < 1e-9) throw GeometryError("the flat base needs a width and a height");
         const Vec3 low = p + x * std::min(w, 0.0) + y * std::min(h, 0.0);
         from = srf::srfPt({low, low + x * std::abs(w), low + x * std::abs(w) + y * std::abs(h), low + y * std::abs(h)});
       } else {
         from = shapeOfRef(a.doc, a.object("base"));
+        if (const auto p = a.picked(a.object("base"))) corner = srf::cornerNear(from, *p);
       }
-      return srf::flowAlongSrfWarp(from, shapeOfRef(a.doc, a.object("target")), o);
+      const TopoDS_Shape to = shapeOfRef(a.doc, a.object("target"));
+      // The corner clicked on the base goes to the corner clicked on the target; the toggles turn from there.
+      if (const auto p = a.picked(a.object("target")); p && corner) {
+        const auto t = srf::cornerNear(to, *p);
+        auto [i, j] = *corner;
+        if (o.swap) std::swap(i, j);
+        o.reverseU = o.reverseU != (i != t.first), o.reverseV = o.reverseV != (j != t.second);
+      }
+      return srf::flowAlongSrfWarp(from, to, o);
     });
   }
 

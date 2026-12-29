@@ -226,6 +226,8 @@ struct SrfFlowOptions {
 };
 // Past the border of the base, places go on past the border of the target.
 Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target, const SrfFlowOptions& o = {});
+// Which corner of a surface a picked point is nearest, as 0 or 1 along U and along V.
+std::pair<int, int> cornerNear(const TopoDS_Shape& surface, const Vec3& at);
 Warp twistWarp(const Vec3& a, const Vec3& b, double degrees, bool infinite = false);  // infinite: on past both ends of the axis
 // flat: only across this direction's perpendicular (the plane stays as thick as it was); infinite: the
 // taper goes on past both ends of the axis.
