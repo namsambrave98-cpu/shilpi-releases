@@ -179,8 +179,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Trim and Split of surfaces: see Curves: editing; Split has Isocurve and Shrink now, without a moving preview [Medium] - core/src/builtin_commands.cpp
 - Untrim removes the picked trim now; AllSimilar is missing [Low] - core/src/builtin_commands.cpp
 - RebuildUV: trims and counts are right now, and DeleteInput; one direction cannot be left as it is, and Type, layer and degree for each direction are missing [Medium] - core/src/builtin_commands.cpp
-- SetPt, Move, Rotate, Scale and Align do not work on picked control points; see Transforms [High] - app/src/points_edit.cpp
-- CurvatureAnalysis is a screen estimate without sign that depends on zoom; Gaussian, Mean, Min and Max radius, range and AutoRange are missing [High] - render/src/shaders.hpp, app/src/points_edit.cpp
+- CurvatureAnalysis in the view is a screen estimate without sign; Gaussian, Mean and the radii come as a painted copy (ExtractAnalysisMesh Colours=, with Range), not yet as a live view [Medium] - render/src/shaders.hpp, app/src/points_edit.cpp
 - DraftAngleAnalysis: two angles and a pull direction now; draft curves are missing [Low] - app/src/points_edit.cpp
 - Zebra: direction and size now; colour and mesh density are missing [Medium] - render/src/shaders.hpp
 - UnrollSrf: curves and points are carried along now (Curves=Yes, on flat, cylinder and cone faces) and edge labels exist; other developable surfaces and curves on ruled lofts are missing [Medium] - core/src/surfaces.cpp
@@ -225,7 +224,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Transform commands act on picked faces, edges and vertices now (Move, Rotate, Scale and the other moves); picked control points still only move by dragging, and SetPt, Align, Distribute, SoftMove and CageEdit take whole objects [Medium] - app/src/points_edit.cpp, `pickedPointsCommand`
+- Transform commands act on picked faces, edges, vertices and control points now (SetPt too); Align, Distribute, SoftMove and CageEdit take whole objects [Medium] - app/src/points_edit.cpp, `pickedPointsCommand`
 - Flow: Copy, Stretch, Rigid, Reverse, Line and a preview now; Local, TargetSurface, Roadlike and PreserveStructure are missing, and up is always the construction plane normal [High] - core/src/review_commands.cpp; core/src/flow.cpp
 - FlowAlongSrf: Rigid, ReverseU, ReverseV, SwapUV, OtherSide, a drawn flat base (Plane), ConstrainNormal and a preview now; it does not go by the corners you click, and AutoAdjust and PreserveStructure are missing [High] - core/src/review_commands.cpp
 - Taper: Flat and Infinite work now; no preview, Rigid or PreserveStructure, and still a fixed list of questions [Medium] - core/src/builtin_commands.cpp
@@ -334,7 +333,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MergeFaces and MergeCoplanarFace: SubDs stay SubDs now; meshes are refused [Medium] - core/src/solid_edit_commands.cpp
 - OffsetSubD: BothSides and DeleteInput work now; FlipAll and arrows are missing [Medium] - core/src/subd_commands.cpp
 - QuadRemesh gives even quads that do not follow the form; a field-aligned method, edge length, adaptive size, symmetry, guide curves and a preview are missing [High] - core/src/mesh_quad.cpp
-- Mesh: density slider and presets with a preview, minimum edge, aspect ratio, simple planes and SubD level are missing [High] - core/src/mesh_commands.cpp
+- Mesh: a Density from coarse to fine exists now; presets with a preview, minimum edge and aspect ratio are missing [Medium] - core/src/mesh_commands.cpp
 - ShrinkWrap: points, inward offset and a size from the objects now; optimisation and a preview are missing [Medium] - core/src/mesh_wrap.cpp
 - OffsetMesh: a preview now; direction by picking and clicks to flip are missing [Medium] - core/src/mesh_edit_commands.cpp
 - ReduceMesh: a preview now; locked points and planar only are missing [Medium] - core/src/mesh_edit_commands.cpp
@@ -368,7 +367,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - SelVolumePipe and SelBoundary have only part of SelectionMode (the other volume selections have it all) [Low] - core/src/selection_commands.cpp
 - Block and Insert: Embedded and linked, Reference layers are missing; a taken name can be renamed, replaced or kept (IfNameTaken); the scale can be picked now (PickScale); inserted files are brought to the model's unit now [High] - core/src/block_commands.cpp
-- Properties: units are right now; hyperlink, own mesh per object, display mode per view and By Parent colour are missing [High] - app/src/properties_panel.cpp
+- Properties: hyperlink, display quality per object and units work now; display mode per view and By Parent colour are missing [Medium] - app/src/properties_panel.cpp
 - Distance: Units and angles now. Length has no Units; neither measures part of a curve or works inside another command [Medium] - core/src/builtin_commands.cpp
 - Dir and ShowDir: ReverseU, ReverseV and SwapUV work for single surfaces now; arrows to click, colours and a window are missing [Medium] - core/src/modelling_commands.cpp, app/src/view_commands.cpp
 - ShowEdges covers the selected objects or the whole model now; All, Next, Previous, Mark and zooming to one edge are missing [Medium] - app/src/points_edit.cpp

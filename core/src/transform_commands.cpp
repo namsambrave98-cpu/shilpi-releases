@@ -1259,9 +1259,14 @@ void registerTransformCommands(CommandRegistry& r) {
     d.aliases = {"SetPoints"};
     d.help = "Line objects up on a point in X, Y and/or Z. Curves and single surfaces flatten onto it, others move by their centre";
     d.group = "Transform";
-    d.inputs = {xf::objects("Select objects"), pt("Location for the points")};
-    d.next = [](const Answers& a) -> Next {
-      if (!a.has("obj")) return xf::objects("Select objects");
+    d.inputs = {[] {
+                  InputSpec s = xf::objects("Select objects");
+                  s.takesParts = true;
+                  return s;
+                }(),
+                pt("Location for the points")};
+    d.next = [first = d.inputs.front()](const Answers& a) -> Next {
+      if (!a.has("obj")) return first;
       if (a.has("at")) return std::nullopt;
       auto s = keyed(pt("Location for the points"), "at",
                      {Opt::toggle("X", false), Opt::toggle("Y", false), Opt::toggle("Z", true),
@@ -1289,16 +1294,28 @@ void registerTransformCommands(CommandRegistry& r) {
       auto a = c.a();
       bool copy = a.on("Copy");
       xf::Regroup regroup(c.doc());
+      std::vector<ObjectId> parts;   // picked points and faces: each goes onto the place by itself
       for (auto ref : a.objects("obj")) {
-        ObjectId id = refObject(ref);
+        if (isSubRef(ref)) {
+          parts.push_back(ref);
+          continue;
+        }
+        ObjectId id = ref;
         ObjectId n = xf::place(c, id, mapFor(a, id), copy ? "setpt" : nullptr);
         if (copy) regroup(n);
         c.created.push_back(n);
       }
+      if (!parts.empty()) {
+        const bool x = a.on("X"), y = a.on("Y"), z = a.on("Z");
+        if (!x && !y && !z) throw GeometryError("tick at least one of X, Y and Z");
+        const Plane p = a.opt("AlignTo") == "CPlane" ? a.cplane : Plane::worldXY();
+        xf::run(c, parts, {{Map::scale(p, a.point("at"), x ? 0 : 1, y ? 0 : 1, z ? 0 : 1)}}, copy, "setpt");
+      }
     };
     d.preview = [mapFor](CommandContext& c, CommandPreview& out) {
       auto a = c.a();
-      for (auto id : a.objects("obj")) xf::show(c, out, {refObject(id)}, {{mapFor(a, refObject(id))}});
+      for (auto id : a.objects("obj"))
+        if (!isSubRef(id)) xf::show(c, out, {id}, {{mapFor(a, id)}});
     };
     add(r, d);
   }

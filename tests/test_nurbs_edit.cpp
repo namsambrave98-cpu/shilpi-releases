@@ -1193,3 +1193,32 @@ TEST_CASE("MatchSrf shows the matched surface before it is made") {
   }
   CHECK(shown == 1);
 }
+
+TEST_CASE("Move, Scale and SetPt take control points") {
+  Document d;
+  CommandSession::runLine(d, "Curve 0,0,0 10,10,0 20,10,0 30,0,0 enter");
+  auto points = [&] { return nurbs::controlPoints(d.get(1)->shape).at; };
+  auto with = [&](const std::string& command, std::vector<int> which, const std::vector<std::string>& then) {
+    d.clearSelection();
+    CommandSession s(d);
+    s.start(command);
+    std::vector<ObjectId> refs;
+    for (int i : which) refs.push_back(vertexRef(1, i));
+    const auto before = s.answered();
+    s.feedObjects(refs);
+    if (s.answered() == before) s.enter();
+    for (auto& t : then) s.feedText(t);
+    s.finishWithDefaults();
+  };
+  with("Move", {2, 3}, {"0,0,0", "0,0,5"});
+  auto p = points();
+  REQUIRE(p.size() == 4);
+  CHECK(p[1].z == doctest::Approx(5));
+  CHECK(p[2].z == doctest::Approx(5));
+  CHECK(p[0].z == doctest::Approx(0));
+  with("SetPt", {2, 3, 4}, {"0,3,0"});   // Z only
+  p = points();
+  CHECK(p[1].z == doctest::Approx(0));
+  CHECK(p[2].z == doctest::Approx(0));
+  CHECK(p[1].y == doctest::Approx(10));
+}

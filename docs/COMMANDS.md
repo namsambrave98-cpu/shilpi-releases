@@ -273,7 +273,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Extend` | Ex, ExtendDynamic | All | Make a curve longer: by a length, to a point, or to other objects |
 | `ExtendCrvOnSrf` |  | Model | Make a curve on a surface longer, to the surface's edges |
 | `ExtendSrf` |  | All | Lengthen a surface past the edge nearest a point: Type=Smooth or Line; Merge=No adds the new part on its own |
-| `ExtractAnalysisMesh` |  | All | Copy a finer mesh, as the surface analysis displays use |
+| `ExtractAnalysisMesh` | CurvatureColours, CurvatureColors | All | Copy a finer mesh, as the surface analysis displays use; Colours= paints it by the surface's curvature |
 | `ExtractBadSrf` |  | Model | Pull the faces that fail the check out of polysurfaces, as separate surfaces |
 | `ExtractClippingSections` |  | Model | Curves and hatches where clipping planes cut objects |
 | `ExtractClippingSlices` |  | Model | Surfaces where clipping planes cut solids |

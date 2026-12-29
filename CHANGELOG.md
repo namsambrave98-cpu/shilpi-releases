@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Added: `ExtractAnalysisMesh` with `Colours=Gaussian`, `Mean`, `MaxRadius` or `MinRadius` makes a copy painted by curvature.
+- Added: `Mesh` has `Density` (0 coarse to 1 fine); Properties has a Hyperlink field.
+- Added: with control points picked, `Move`, `Rotate`, `Scale`, `SetPt` and the other transforms act on those points.
 - Added: `MatchSrf` shows the matched surface before it is made.
 - Added: `PushPull` shows the result while you drag or type the distance. `WireCut` has `Depth` for a pocket.
 - Added: `UnrollSrf` with `Curves=Yes` lays curves and points on the surfaces flat with them.
