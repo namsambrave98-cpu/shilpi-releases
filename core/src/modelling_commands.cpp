@@ -591,12 +591,14 @@ void registerModellingCommands(CommandRegistry& r) {
             }
           }});
   InputSpec across = num("Distance (negative: other side)", "5");
-  across.options = {OptionSpec::toggle("Flip", false, false)};
-  add(r, {"OffsetCrvOnSrf", {}, "Offset a curve that lies on a surface, across the surface (Flip: the other side)", "Curves", Persona::All,
+  across.options = {OptionSpec::toggle("Flip", false, false), OptionSpec::number("Number", "1", false)};
+  add(r, {"OffsetCrvOnSrf", {}, "Offset a curve that lies on a surface, across the surface (Flip: the other side; Number: several, each as far again)", "Curves", Persona::All,
           {curveIn("Curve on the surface"), objs("Surface", isSurfaceLike, 1, false), across},
           [](CommandContext& c) {
             const double d = c.a().on("Flip") ? -c.number(2) : c.number(2);
-            c.addResult(freshShape(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], d), "offsetonsrf"));
+            const int copies = std::clamp(int(std::lround(c.a().num("Number", 1))), 1, 1000);
+            for (int i = 1; i <= copies; ++i)
+              c.addResult(freshShape(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], d * i), "offsetonsrf"));
           }});
   InputSpec flipIt = choice("Flip", {"Yes", "No"}, "No");
   flipIt.options = {OptionSpec::toggle("ReverseU", false, false), OptionSpec::toggle("ReverseV", false, false), OptionSpec::toggle("SwapUV", false, false)};
