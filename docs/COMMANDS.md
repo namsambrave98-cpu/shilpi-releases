@@ -632,7 +632,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Revolve` | Rev | Model | Revolve curves around an axis, by an angle or FullCircle; StartAngle; Enter at the end of the axis: straight up |
 | `RevolvedHole` |  | Model | Revolve a profile round its axis and sink it into a surface as a hole |
 | `Rib` |  | Model | Thicken a flat curve into a rib that runs into a solid |
-| `Ribbon` |  | All | A flat strip from a curve and its offset (BothSides for one each way) |
+| `Ribbon` |  | All | A flat strip from a curve and its offset: a distance, or a point it goes through (BothSides for one each way) |
 | `RibbonOffset` |  | Model | Offset a flat closed curve and fill the strip between with a surface |
 | `Rotate` | Ro | All | Rotate objects about a centre on the construction plane |
 | `Rotate3D` |  | All | Rotate objects about any axis in space |

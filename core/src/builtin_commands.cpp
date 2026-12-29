@@ -2048,12 +2048,35 @@ void registerBuiltinCommands(CommandRegistry& r) {
     {
       InputSpec along = crv("Curve", 1, false);
       along.options = {OptionSpec::toggle("BothSides", false, false)};
-      add(r, {"Ribbon", {}, "A flat strip from a curve and its offset (BothSides for one each way)", "Surfaces", Persona::All,
-              {along, num("Offset distance", "20")},
-              [fresh](CommandContext& c) {
-                c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), c.number(1)), "ribbon"));
-                if (c.a().on("BothSides")) c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), -c.number(1)), "ribbon"));
-              }});
+      InputSpec wide = pt("Offset distance, or a point to go through");
+      wide.orNumber = true, wide.defaultValue = "20", wide.rubberBand = false;
+      along.key = "0", wide.key = "1";
+      CommandDef strip{"Ribbon", {}, "A flat strip from a curve and its offset: a distance, or a point it goes through (BothSides for one each way)", "Surfaces",
+                       Persona::All, {along, wide},
+                       [fresh](CommandContext& c) {
+                         const Answers a = c.a();
+                         const TopoDS_Shape curve = c.shapes(0)[0];
+                         const Vec3 up = c.cplane().normal();
+                         double d = a.isNumber("1") ? a.number("1") : 0;
+                         if (a.isPoint("1")) {   // through the point, on the side the point is
+                           const Vec3 p = a.point("1");
+                           Vec3 off = p - geom::closestPoint(curve, p);
+                           off = off - up * off.dot(up);
+                           const double size = off.length();
+                           if (size < 1e-9) throw GeometryError("the point has to be beside the curve");
+                           const TopoDS_Shape at = geom::point(p - up * (p - geom::closestPoint(curve, p)).dot(up)).shape;
+                           const double one = geom::distance(srf::ribbon(curve, up, size), at), other = geom::distance(srf::ribbon(curve, up, -size), at);
+                           d = one <= other ? size : -size;
+                         }
+                         c.addResult(fresh(srf::ribbon(curve, up, d), "ribbon"));
+                         if (a.on("BothSides")) c.addResult(fresh(srf::ribbon(curve, up, -d), "ribbon"));
+                       }};
+      strip.next = [in = strip.inputs](const Answers& a) -> std::optional<InputSpec> {
+        for (auto& s : in)
+          if (!a.has(s.key)) return s;
+        return std::nullopt;
+      };
+      add(r, std::move(strip));
     }
     {
       InputSpec on = onPicked(pts("Points on the surface", 2));

@@ -150,7 +150,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput works and the result is shown while the point is picked [Low] - core/src/builtin_commands.cpp
 - DevLoft: a preview now; ruling density, added rulings and untwist are missing [Medium] - core/src/surfaces.cpp
 - Fin: a preview now; heights at several places, Tangent direction and SetBasePoint are missing [Medium] - core/src/surfaces.cpp
-- Ribbon: BothSides works and it is shown before the distance is given; side by click, ThroughPoint and corners are missing; the Offset command has them [Low] - core/src/surfaces.cpp
+- Ribbon: BothSides works, a click gives the side and passes through it, and it is shown before the distance is given; corners are missing, the Offset command has them [Low] - core/src/surfaces.cpp
 - Drape: a preview, Spacing, SamplesV and Objects=Selected now; depth is missing [Medium] - core/src/surfaces.cpp
 - Heightfield: mesh or interpolated output, texture, colours, separate U and V and a dragged rectangle are missing [Medium] - core/src/surfaces.cpp
 - CutPlane: a preview now; one line a run, no 3Point or CPlane [Medium] - core/src/solid_edit_commands.cpp

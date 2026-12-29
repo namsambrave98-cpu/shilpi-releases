@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Ribbon takes a point to go through, on whichever side you click.
 - RemoveKnot, InsertControlPoint and RemoveControlPoint take several places in one go (Several).
 - A star's inner radius has a default on Enter; a polygon by its Edge has Flip.
 - SplitFace can pull the cutting curves onto the face first (Pull).

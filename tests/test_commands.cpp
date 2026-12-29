@@ -390,3 +390,16 @@ TEST_CASE("Several control points are taken out in one go") {
   CommandSession::runLine(d, "RemoveControlPoint #" + std::to_string(curve) + " Several=Yes 10,10 40,0 enter");
   CHECK(poles() == before - 2);
 }
+
+TEST_CASE("Ribbon goes through a clicked point, on its side") {
+  Document d;
+  const ObjectId line = CommandSession::runLine(d, "Line 0,0 100,0").at(0);
+  d.clearSelection();
+  const auto below = CommandSession::runLine(d, "Ribbon #" + std::to_string(line) + " 50,-15");
+  REQUIRE(below.size() == 1);
+  CHECK(geom::boundingBox(d.get(below[0])->shape).min.y == doctest::Approx(-15).epsilon(1e-3));
+  d.clearSelection();
+  const auto typed = CommandSession::runLine(d, "Ribbon #" + std::to_string(line) + " 8");
+  REQUIRE(typed.size() == 1);
+  CHECK(geom::area(d.get(typed[0])->shape) == doctest::Approx(800).epsilon(1e-3));
+}
