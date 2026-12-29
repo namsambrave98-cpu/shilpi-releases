@@ -125,9 +125,10 @@ void command(CommandRegistry& r, const std::string& name, std::vector<std::strin
 // shape up on its first direction, AroundCurve turns it to face along the curve at its first point.
 void orientable(CommandRegistry& r, const std::string& name, bool upright) {
   CommandDef d = *r.find(name);
-  auto turned = [](CommandContext& c) -> std::optional<gp_Trsf> {
+  auto turned = [upright](CommandContext& c) -> std::optional<gp_Trsf> {
     const Answers a = c.a();
-    const bool stand = a.on("Vertical"), around = a.on("AroundCurve");
+    // Rectangle and Plane have a Vertical of their own, drawn by their points.
+    const bool stand = upright && a.on("Vertical"), around = a.on("AroundCurve");
     const char* first = a.isPoint("centre") ? "centre" : a.isPoint("a") ? "a" : nullptr;
     if (!first || (!stand && !around)) return std::nullopt;
     const Vec3 at = a.point(first), n = c.cplane().normal();
