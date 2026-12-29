@@ -1,6 +1,7 @@
 // The built-in command set. Names follow the habits of NURBS modellers people
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
+#include <TopLoc_Location.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
@@ -2679,7 +2680,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             else sets.push_back(c.objects(0));
             for (const auto& set : sets) {
             BBox all;
-            for (auto id : set) all.add(geom::boundingBox(BRepBuilderAPI_Transform(c.doc().get(id)->shape, home, true).Shape(), true));
+            for (auto id : set) all.add(geom::boundingBox(c.doc().get(id)->shape.Moved(TopLoc_Location(home)), true));  // moved, not rebuilt: meshes too
             if (!all.valid()) throw GeometryError("there is nothing to measure");
             const Vec3 z = all.size();
             auto flat = [](double v) { return v < 1e-6; };
