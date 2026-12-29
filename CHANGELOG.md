@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Nudge steps are in the file's own units (1 inch in an inch file, no longer 1 mm), and each nudge says how far it went.
 - UntrimHoles can fill only small holes (MaximumEdgeLength); CurveThroughPt can take the points as control points; MoveFace can move several faces.
 - The Point snap takes shown control and edit points, and the places blocks were inserted.
 - The Circle, Ellipse, Rectangle and Polygon tools and menu entries list the ways to draw them; What gives each object's size.

@@ -239,7 +239,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SoftMove: several points, curves or surfaces, LinkAll and handles are missing [Medium] - core/src/transform_commands.cpp
 - SoftTransform is a one-off command; Rhino's is a mode that carries neighbouring points along in drags and moves [Medium] - core/src/more_commands.cpp
 - BoxEdit runs once; Rhino's stays open, with Uniform, steppers and more pivots [Medium] - core/src/transform_commands.cpp
-- Nudge: plain arrows and world, view, UVN and polygon directions now; steps are still in mm in every file and there is no readout [Medium] - app/src/cursor_aids.cpp, app/src/options.cpp
+- Nudge: plain arrows and world, view, UVN and polygon directions now; steps are in the file's units now and each nudge says how far; the readout is in the command line only [Low] - app/src/cursor_aids.cpp, app/src/options.cpp
 - MoveCrv: Copy and a preview work; End is missing [Low] - core/src/object_commands.cpp
 
 ### Low

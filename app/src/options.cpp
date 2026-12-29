@@ -421,7 +421,7 @@ void App::optionsWindow() {
       changed |= prefPage(page, k);
     } else if (page == "Nudge") {
       changed |= prefPage(page, k);
-      ImGui::SeparatorText("Steps (mm)");
+      ImGui::SeparatorText("Steps (in the file's units)");
       number("on their own", nudgeStep_[0], 1e-6, 1e6);
       number("with Ctrl", nudgeStep_[1], 1e-6, 1e6);
       number("with Shift", nudgeStep_[2], 1e-6, 1e6);
