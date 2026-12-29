@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: `PushPull` shows the result while you drag or type the distance. `WireCut` has `Depth` for a pocket.
 - Added: `UnrollSrf` with `Curves=Yes` lays curves and points on the surfaces flat with them.
 - Added: `FilletEdge` and `ChamferEdge` have `EachEdge` (a size for each pick) and `FaceEdges` (click a face for the edges
   round it).

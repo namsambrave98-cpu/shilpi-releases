@@ -297,3 +297,26 @@ TEST_CASE("FilletEdge takes a face for the edges round it, and a radius for each
   run(d, "ChamferEdge EachEdge=Yes " + a + " " + b + " enter 10 20");
   CHECK(vol(d, 1) == doctest::Approx(240000 - (50 + 200) * 40));
 }
+
+TEST_CASE("WireCut to a depth cuts a pocket, and PushPull shows what it will make") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "Circle 50,30,40 10");
+  run(d, "WireCut #2 #1 CurveNormal Yes Depth=15");
+  REQUIRE(d.objectCount() == 3);
+  double total = 0, small = 1e300;
+  for (auto id : d.objectIds())
+    if (d.get(id)->kind() == GeomKind::Solid) total += vol(d, id), small = std::min(small, vol(d, id));
+  CHECK(total == doctest::Approx(240000));
+  CHECK(small == doctest::Approx(kPi * 100 * 15));
+  // The preview of a push.
+  Document e;
+  run(e, "Box 0,0,0 100,60,0 40");
+  CommandSession s(e);
+  s.start("PushPull");
+  s.feedText(part(e, 1, 'f', {50, 30, 40}));
+  const auto shown = s.preview(Vec3{50, 30, 55});
+  REQUIRE(shown);
+  REQUIRE(shown->shapes.size() == 1);
+  CHECK(geom::volume(shown->shapes[0]) > 240000);
+}

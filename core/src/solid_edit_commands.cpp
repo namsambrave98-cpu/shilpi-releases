@@ -703,8 +703,8 @@ void registerSolidEditCommands(CommandRegistry& r) {
               if (join) put(c, id, made, "rib");
               else c.addResult(freshShape(made, "rib"));
             }});
-    CommandDef pp{"PushPull", {"ExtrudeFace"}, "Pull a flat face out to add to a solid, or push it in to cut; Direction=Yes goes along two "
-                  "picked points instead of square to the face", "Solid tools", Persona::Model, {faceInput("Flat face", 1, false), distanceFromFace()}, [](CommandContext& c) {
+    // What the object becomes.
+    auto pushed = [](CommandContext& c) -> TopoDS_Shape {
       const TopoDS_Face f = pickedFace(c, c.object(0));
       const ObjectId id = refObject(c.object(0));
       const double d = c.a().number("1");
@@ -720,14 +720,20 @@ void registerSolidEditCommands(CommandRegistry& r) {
       const Vec3 by = way * d;
       const TopoDS_Shape s = c.doc().get(id)->shape, bar = BRepPrimAPI_MakePrism(f, occ::V(by)).Shape();
       // One open surface becomes a block; an open polysurface keeps its other faces.
-      if (!isSolid(*c.doc().get(id))) return put(c, id, pushedOpen(s, f, by, tolOf(c.doc())), "push");
+      if (!isSolid(*c.doc().get(id))) return pushedOpen(s, f, by, tolOf(c.doc()));
       TopoDS_Shape out = by.dot(n) > 0 ? BRepAlgoAPI_Fuse(s, bar).Shape() : BRepAlgoAPI_Cut(s, bar).Shape();
       out = unified(out);
       std::vector<TopoDS_Shape> solids;
       for (TopExp_Explorer x(out, TopAbs_SOLID); x.More(); x.Next()) solids.push_back(x.Current());
       if (solids.empty()) throw GeometryError("nothing would be left of the solid");
-      put(c, id, solids.size() == 1 ? solids[0] : out, "push");
-    }};
+      return solids.size() == 1 ? solids[0] : out;
+    };
+    CommandDef pp{"PushPull", {"ExtrudeFace"}, "Pull a flat face out to add to a solid, or push it in to cut; Direction=Yes goes along two "
+                  "picked points instead of square to the face", "Solid tools", Persona::Model, {faceInput("Flat face", 1, false), distanceFromFace()},
+                  [pushed](CommandContext& c) { put(c, refObject(c.object(0)), pushed(c), "push"); }};
+    pp.preview = [pushed](CommandContext& c, CommandPreview& out) {
+      if (c.a().isNumber("1")) out.shapes.push_back(pushed(c));
+    };
     pp.next = [](const Answers& a) -> std::optional<InputSpec> {
       if (!a.has("0")) {
         InputSpec s = faceInput("Flat face", 1, false);
@@ -916,13 +922,36 @@ void registerSolidEditCommands(CommandRegistry& r) {
             const auto ids = a.objects("1");
             for (auto id : ids) b.add(geom::boundingBox(c.doc().get(id)->shape));
             const double far = b.diagonal() * 2 + 1;
+            // Depth: not right through, only so far from the curve into the objects, as a pocket.
+            const double depth = std::abs(a.num("Depth", 0));
+            if (depth > 0 && !k.closed()) throw GeometryError("a depth needs a closed curve; an open one is cut right through");
             if (!k.closed())
               for (bool atEnd : {false, true}) k.extend(atEnd, far, Chain::By::Line);  // the wire goes right through
-            const TopoDS_Shape wall = BRepPrimAPI_MakePrism(geom::move({k.shape(), {}}, d * -far).shape, occ::V(d * (2 * far))).Shape();
+            TopoDS_Shape wall;
+            if (depth > 0) {
+              BBox targets;
+              for (auto id : ids) targets.add(geom::boundingBox(c.doc().get(id)->shape));
+              const double side = (targets.center() - k.point(0)).dot(d) >= 0 ? 1 : -1;
+              TopoDS_Shape flat;
+              try {
+                flat = geom::planarSurface({k.shape()}).shape;
+              } catch (const GeometryError&) {
+                throw GeometryError("a depth needs a flat closed curve");
+              }
+              wall = BRepPrimAPI_MakePrism(flat, occ::V(d * (side * depth))).Shape();
+            } else
+              wall = BRepPrimAPI_MakePrism(geom::move({k.shape(), {}}, d * -far).shape, occ::V(d * (2 * far))).Shape();
             int cut = 0;
             for (auto id : ids) {
               const auto src = c.doc().get(id);
-              auto pieces = cutBy(src->shape, wall);
+              std::vector<TopoDS_Shape> pieces;
+              if (depth > 0) {
+                // What is left, and the plug that came out.
+                const TopoDS_Shape rest = BRepAlgoAPI_Cut(src->shape, wall).Shape(), plug = BRepAlgoAPI_Common(src->shape, wall).Shape();
+                for (auto& part : {rest, plug})
+                  for (TopExp_Explorer x(part, TopAbs_SOLID); x.More(); x.Next()) pieces.push_back(x.Current());
+              } else
+                pieces = cutBy(src->shape, wall);
               if (pieces.size() < 2) continue;
               ++cut;
               // The largest first: by volume, and surfaces, which have none, by area.
@@ -961,14 +990,18 @@ void registerSolidEditCommands(CommandRegistry& r) {
     } else if (!a.has("0")) {
       return lineOption(ask(wire, "0"));
     }
-    if (!a.has("1")) return ask(solids, "1");
+    if (!a.has("1")) {
+      InputSpec s = ask(solids, "1");
+      s.options.push_back(OptionSpec::number("Depth", "0", false));
+      return s;
+    }
     if (!a.has("2")) return ask(cutting, "2");
     if (!a.has("3")) return ask(kept, "3");
     if (a.text("3") == "Pick" && !a.has("at")) return ask(pt("Point in or beside the piece to keep"), "at");
     if (a.text("3") == "No" && !a.has("4")) return ask(otherSide, "4");
     return std::nullopt;
   };
-  wc.trailing = {OptionSpec::toggle("DeleteInput", true)};   // may be typed after the last answer too
+  wc.trailing = {OptionSpec::toggle("DeleteInput", true), OptionSpec::number("Depth", "0", false)};   // may be typed after the last answer too
   add(r, std::move(wc));
   auto slicePlane = [](CommandContext& c, const Plane& pl, const std::vector<ObjectId>& ids, std::vector<TopoDS_Shape>& out) {
     for (auto id : ids) {
