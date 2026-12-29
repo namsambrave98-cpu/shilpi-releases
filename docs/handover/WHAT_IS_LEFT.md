@@ -290,7 +290,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - TruncatedPyramid and Paraboloid: a preview and MarkFocus work; base options and picking by focus or end point are missing [Low] - core/src/everyday_commands.cpp
 - Boss and Rib: a preview now; Rib takes several curves; draft for Rib is missing [Low] - core/src/solid_edit_commands.cpp
 - FoldFace: a preview now; Symmetrical and picking the angle are missing [Medium] - core/src/shaping_commands.cpp
-- PlaceHole and RevolvedHole: Flip, Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
+- PlaceHole has Flip; Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
 
 ### Low
 
@@ -310,7 +310,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Bridge: rows of open edges work now, with Seam, Join=No, Straightness, and the result shown before Enter; flip is missing [Low] - core/src/subd_commands.cpp
 - Inset: flat faces of solids and surfaces work now; a distance by two points is missing [Low] - core/src/subd_commands.cpp
 - ExtrudeSubD and ExtrudeMesh: ExtrudeMesh goes along X, Y, Z or two points now; square to an open face, EdgeLoop and SetBasePoint are missing; ExtrudeMesh takes faces only [Medium] - core/src/subd_commands.cpp, core/src/mesh_edit_commands.cpp
-- InsertEdge: a Distance now, and it says when the row stops short; Range, several edges, choosing the side and picking the place are missing [Medium] - core/src/subd_commands.cpp
+- InsertEdge: a Distance now, and it says when the row stops short; Range, choosing the side and picking the place are missing [Medium] - core/src/subd_commands.cpp
 - Slide: a Distance now; vertices, Smoothness, Along and dragging are missing [Medium] - core/src/subd_commands.cpp
 - Crease and RemoveCrease: mesh edges now; single points are missing [Low] - core/src/subd_commands.cpp
 - MergeFaces and MergeCoplanarFace: SubDs stay SubDs now; meshes are refused [Medium] - core/src/solid_edit_commands.cpp

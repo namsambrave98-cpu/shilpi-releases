@@ -1069,13 +1069,21 @@ void registerSubDCommands(CommandRegistry& r) {
         const double d = a.has("a1") ? a.number("a1") : 0;
         return d > 0 ? subd::beveled(h.cage, h.edges, d, 2, true) : h.cage;
       })));
-  CommandDef insert = change("InsertEdge", "Put a row of edges into a SubD or mesh", {edgesIn("Edge beside which it goes, or which it crosses", false), num("Place, 0 to 1 along the faces", "0.5")},
+  CommandDef insert = change("InsertEdge", "Put rows of edges into a SubD or mesh", {edgesIn("Edges beside which they go, or which they cross"), num("Place, 0 to 1 along the faces", "0.5")},
                 {Opt::list("Way", {"Loop", "Ring"}, "Ring").as("Along the edge, or across it"), Opt::toggle("BothSides", false),
                  Opt::number("Distance", "0").as("Distance, 0 to go by the place")},
                 [](const Host& h, const Answers& a) {
                   if (h.order.empty()) throw GeometryError("pick an edge");
-                  return subd::withLoop(h.cage, h.order[0], a.has("a1") ? a.number("a1") : 0.5, a.opt("Way") == "Ring", a.on("BothSides"),
-                                        a.num("Distance", 0));
+                  // One row for each edge picked. Edges are found again by their ends: numbers change as rows go in.
+                  const Net first(h.cage);
+                  SubD s = h.cage;
+                  for (std::size_t i = 0; i < h.order.size(); ++i) {
+                    int edge = h.order[i];
+                    if (i) edge = Net(s).edge(first.edges[S(h.order[i])][0], first.edges[S(h.order[i])][1]);
+                    if (edge < 0) continue;   // a row put in before went across this one
+                    s = subd::withLoop(s, edge, a.has("a1") ? a.number("a1") : 0.5, a.opt("Way") == "Ring", a.on("BothSides"), a.num("Distance", 0));
+                  }
+                  return s;
                 });
   insert.run = [run = insert.run](CommandContext& c) {
     // A loop ends at a face without four sides, which is left with a point more on its side: say so.

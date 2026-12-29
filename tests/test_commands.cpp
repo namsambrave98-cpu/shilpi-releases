@@ -2,12 +2,14 @@
 #include <akriti/io.hpp>
 #include <filesystem>
 #include <akriti/modelling.hpp>
+#include <akriti/subd.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
 
 #include <doctest.h>
 #include <TopExp.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <TopoDS.hxx>
@@ -668,4 +670,33 @@ TEST_CASE("Rib takes several curves") {
   r.clearSelection();
   CommandSession::runLine(r, "Rib #" + std::to_string(a) + " #" + std::to_string(b) + " enter 4 #" + std::to_string(l) + " AcrossCurvePlane");
   CHECK(geom::volume(r.get(l)->shape) == doctest::Approx(was + 55.0 * 55 * 4).epsilon(1e-6));
+}
+
+TEST_CASE("InsertEdge puts in a row for each edge picked") {
+  Document d;
+  const auto box = CommandSession::runLine(d, "SubDBox 0,0 20,20 20 XFaces=1 YFaces=1 ZFaces=1").at(0);
+  d.clearSelection();
+  const std::size_t before = d.get(box)->subd->cage.f.size();
+  CommandSession::runLine(d, "InsertEdge #" + std::to_string(box) + ".e1 0.5 Way=Ring BothSides=No");
+  const std::size_t once = d.get(box)->subd->cage.f.size();
+  CommandSession::runLine(d, "Undo");
+  d.clearSelection();
+  CommandSession::runLine(d, "InsertEdge #" + std::to_string(box) + ".e1 #" + std::to_string(box) + ".e2 enter 0.5 Way=Ring BothSides=No");
+  CHECK(once > before);
+  CHECK(d.get(box)->subd->cage.f.size() > once);
+}
+
+TEST_CASE("PlaceHole can mirror the curve") {
+  for (const bool flip : {false, true}) {
+    Document d;
+    const auto box = CommandSession::runLine(d, "Box 0,0,0 100,100,0 10").at(0);
+    // A triangle above its base point.
+    const auto t = CommandSession::runLine(d, "Polyline 200,0 210,0 205,10 close").at(0);
+    d.clearSelection();
+    CommandSession::runLine(d, "PlaceHole #" + std::to_string(t) + " 205,0 #" + std::to_string(box) + " 50,50,10 0 0" + (flip ? " Flip=Yes" : "") + " enter");
+    CAPTURE(flip);
+    // The hole is above the point it was placed at, or below it when mirrored.
+    BRepClass3d_SolidClassifier in(d.get(box)->shape, gp_Pnt(50, 53, 5), 1e-6);
+    CHECK((in.State() == TopAbs_OUT) == !flip);
+  }
 }
