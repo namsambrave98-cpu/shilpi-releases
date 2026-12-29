@@ -22,7 +22,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Align` |  | All | Line objects up by their edges or centres, or onto a curve, a line or a plane |
 | `AlignProfiles` |  | Model | Move and stretch a curve so that it is as long as another one in a direction |
 | `AlignVertices` |  | Model | Bring mesh vertices that nearly meet to one place, within one mesh or between several |
-| `Angle` |  | All | Measure the angle between two lines given by points |
+| `Angle` |  | All | Measure the angle between two lines given by points, or two straight curves or edges (TwoObjects=Yes) |
 | `AnnotationOverride` | DimOverride | All | Change one setting of chosen text and dimensions, over their style |
 | `ApplyBoxMapping` |  | All | Lay a texture on objects from the six sides of a box |
 | `ApplyCrv` | ApplyCurves | All | Wrap curves drawn on the XY plane onto a surface, reading x and y as its (u, v) |
@@ -631,7 +631,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Revolve` | Rev | Model | Revolve curves around an axis, by an angle or FullCircle; StartAngle; Enter at the end of the axis: straight up |
 | `RevolvedHole` |  | Model | Revolve a profile round its axis and sink it into a surface as a hole |
 | `Rib` |  | Model | Thicken a flat curve into a rib that runs into a solid |
-| `Ribbon` |  | All | A flat strip from a curve and its offset |
+| `Ribbon` |  | All | A flat strip from a curve and its offset (BothSides for one each way) |
 | `RibbonOffset` |  | Model | Offset a flat closed curve and fill the strip between with a surface |
 | `Rotate` | Ro | All | Rotate objects about a centre on the construction plane |
 | `Rotate3D` |  | All | Rotate objects about any axis in space |

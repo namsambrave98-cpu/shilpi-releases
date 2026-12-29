@@ -523,3 +523,51 @@ TEST_CASE("DeleteInput and OutputLayer on commands that make new objects") {
   REQUIRE(d.objectCount() == 1);
   CHECK(d.layer(d.get(d.objectIds()[0])->layer)->name == "Below");
 }
+
+TEST_CASE("Ribbon on both sides, Length in another unit, grouped contours and flats side by side") {
+  Document d;
+  run(d, "Line 0,0 100,0");
+  run(d, "Ribbon #1 enter 10 BothSides=Yes");
+  CHECK(d.objectCount() == 3);
+  std::string said;
+  d.clearSelection();
+  CommandSession::runLine(d, "Length #1 enter Units=cm", Plane::worldXY(), [&](const std::string& m) { said += m; });
+  d.clearSelection();
+  CHECK(said.find("10 cm") != std::string::npos);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  run(b, "Contour #1 enter 0,0,0 0,0,1 4 GroupOutput=Yes");
+  REQUIRE(b.objectCount() > 2);
+  CHECK(!b.get(b.objectIds().back())->groups.empty());
+  Document f;
+  run(f, "Plane 0,0,0 10,10,0");
+  run(f, "Smash #1");
+  f.clearSelection();
+  run(f, "Smash #1");
+  const auto ids = f.objectIds();
+  CHECK(geom::boundingBox(f.get(ids[ids.size() - 1])->shape).min.x > geom::boundingBox(f.get(ids[ids.size() - 2])->shape).max.x);
+}
+
+TEST_CASE("Angle of two lines picked, InverseIntersection, and a combined centroid") {
+  Document d;
+  run(d, "Line 0,0 10,0");
+  run(d, "Line 0,0 10,10");
+  std::string said;
+  auto say = [&](const std::string& m) { said += m; };
+  d.clearSelection();
+  CommandSession::runLine(d, "Angle TwoObjects=Yes #1 #2", Plane::worldXY(), say);
+  CHECK(said.find("45") != std::string::npos);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  run(b, "Box 5,0,0 15,10,0 10");
+  b.clearSelection();
+  run(b, "Boolean2Objects #1 #2 InverseIntersection");
+  double v = 0;
+  for (auto id : b.objectIds()) v += geom::volume(b.get(id)->shape);
+  CHECK(v == doctest::Approx(1000));
+  said.clear();
+  b.clearSelection();
+  CommandSession::runLine(b, "SelAll", Plane::worldXY(), say);
+  CommandSession::runLine(b, "VolumeCentroid", Plane::worldXY(), say);
+  CHECK(said.find("All together: centroid = 7.5") != std::string::npos);
+}

@@ -114,7 +114,7 @@ SubD withoutFaces(const SubD& s, const std::set<int>& faces);
 SubD dissolved(const SubD& s, const std::set<int>& edges);                         // edges go, the faces beside them become one
 SubD extruded(const SubD& s, const std::set<int>& faces, const std::set<int>& openEdges, const std::function<Vec3(int, const Vec3&)>& to, std::vector<int>* made = nullptr);
 SubD inset(const SubD& s, const std::set<int>& faces, double distance, bool each);
-SubD beveled(const SubD& s, const std::set<int>& edges, double distance, int segments, bool keepMiddle);
+SubD beveled(const SubD& s, const std::set<int>& edges, double distance, int segments, bool keepMiddle, bool* cut = nullptr);   // cut: the distance was cut down somewhere
 // InsertEdge. With `distance` above 0 the row lies that far along every face it crosses, and `at` is not used.
 SubD withLoop(const SubD& s, int edge, double at, bool ring, bool both = false, double distance = 0);
 SubD withPath(const SubD& s, const std::vector<Vec3>& points);                     // InsertPoint
