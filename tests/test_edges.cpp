@@ -52,7 +52,7 @@ TEST_CASE("Edges where faces run on into each other are smooth") {
   Document d;
   const auto id = CommandSession::runLine(d, "Box 0,0,0 40,40 40")[0];
   CommandSession::runLine(d, "FilletEdge #" + std::to_string(id) + ".e1 enter 5");
-  const TopoDS_Shape shape = d.state().objects.rbegin()->second->shape;
+  const TopoDS_Shape shape = d.get(d.objectIds().back())->shape;
   auto n = kinds(tessellate(shape));
   CHECK(n[LineKind::Smooth] == 2);
   CHECK(n[LineKind::Naked] == 0);
@@ -65,12 +65,16 @@ TEST_CASE("Edges where faces run on into each other are smooth") {
     at[{std::lround(m.positions[3 * i] * 1000), std::lround(m.positions[3 * i + 1] * 1000), std::lround(m.positions[3 * i + 2] * 1000)}].push_back(
         {m.normals[3 * i], m.normals[3 * i + 1], m.normals[3 * i + 2]});
   int shared = 0;
-  for (auto& [p, all] : at)
-    for (std::size_t i = 1; i < all.size(); ++i) {
-      const double c = all[0].dot(all[i]);
-      CHECK((c > 0.99999 || c < 0.8));   // the same, or a real corner
-      shared += c > 0.99999;
-    }
+  for (auto& [p, all] : at) {
+    bool same = false;
+    for (std::size_t i = 0; i < all.size(); ++i)
+      for (std::size_t j = 0; j < i; ++j) {
+        const double c = all[i].dot(all[j]);
+        CHECK((c > 0.99999 || c < 0.8));   // the same, or a real corner
+        same = same || c > 0.99999;
+      }
+    shared += same;
+  }
   CHECK(shared >= 4);
 }
 

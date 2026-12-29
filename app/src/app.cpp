@@ -309,8 +309,9 @@ void App::noticeActivity() {
   bool on = io.MouseDelta.x != 0 || io.MouseDelta.y != 0 || io.MouseWheel != 0 || io.MouseWheelH != 0 || io.InputQueueCharacters.Size > 0 ||
             ImGui::IsAnyMouseDown() || io.KeyCtrl || io.KeyShift || io.KeyAlt;
   for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !on; ++k) on = ImGui::IsKeyDown(ImGuiKey(k)) || ImGui::IsKeyReleased(ImGuiKey(k));
+  if (on) lastInput_ = ImGui::GetTime();
   const std::uint64_t seen = doc_.changeCounter() + log_.size();
-  on = on || seen != lastSeen_ || cache_.materials().busy() || reverse_->moving() || scenes_->moving() || ImGui::GetTime() - refiningAt_ < 0.1;
+  on = on || seen != lastSeen_ || cache_.materials().busy() || reverse_->moving() || scenes_->moving() || ImGui::GetFrameCount() - refiningAt_ <= 1;
   for (auto& v : views_) on = on || (v.vr && v.vr->warming());
   if (on) lastActive_ = ImGui::GetTime(), lastSeen_ = seen;
 }
@@ -1455,9 +1456,16 @@ void App::viewport(ViewPanel& v, int index) {
   v.opt.sharpness = smooth_.sharpness(v, ImGui::GetTime());
   sculptShow(v, index);
   render::DisplayOptions shown = styled(v);
-  if (smooth_.level) shown.refine = std::min(shown.refine, 4);   // a slow graphics card
+  // A still view is evened out while nothing is asked of the program: on a slow graphics card typing would drag.
+  if (ImGui::GetFrameCount() - evenedAt_ == 1 && ImGui::GetIO().DeltaTime > 0.1f) slowToEven_ = true;
+  if (smooth_.level || slowToEven_) shown.refine = std::min(shown.refine, 4);
+  const int evened = shown.refine;
+  const bool asked = ImGui::GetTime() - lastInput_ < 0.25;
+  if (asked) shown.refine = 0;
+  if (shown.sharpness < 1) shown.fine = 0;                       // and it moves
   if (!redrawOff_ && v.vr->render(shownDoc(), v.cam, shown, laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
-  if (v.vr->refining()) refiningAt_ = ImGui::GetTime();
+  if (v.vr->refining() || (asked && shown.rendered && v.vr->samples() < evened)) refiningAt_ = ImGui::GetFrameCount();
+  if (v.vr->refining() && v.vr->samples() > 0) evenedAt_ = ImGui::GetFrameCount();
   v.opt.sharpness = 1;
   t1.emplace("view: drawing over it");
   ImDrawList* dl = ImGui::GetWindowDrawList();

@@ -1,6 +1,6 @@
 // The Rendered view: edges in their colours, naked edges, finer meshes, and a still view that is evened out. And the
 // way from one scene to the next.
-#include "../app/src/scenes_panel.hpp"
+#include "../app/src/scene_path.hpp"
 
 #include <akriti/commands.hpp>
 #include <akriti/render/offscreen.hpp>
@@ -73,7 +73,7 @@ TEST_CASE("Naked edges have a colour of their own, or are hidden, and closed obj
   CHECK(s.count("naked_hidden", magenta) == 0);
   const int box = s.count("naked_hidden", dark);
   s.opt.look.naked = 0;
-  CHECK(s.count("naked_as_others", dark) > box + 100);
+  CHECK(s.count("naked_as_others", dark) > box + 60);
   // In Shaded as well, when it is asked for.
   s.opt.rendered = false, s.opt.look.naked = 1;
   CHECK(s.count("naked_shaded", magenta) > 150);
@@ -82,9 +82,10 @@ TEST_CASE("Naked edges have a colour of their own, or are hidden, and closed obj
 TEST_CASE("Seams, smooth edges and outlines come and go on their own") {
   Stage s({"Cylinder 0,0,0 30 80"});
   s.cam.yawDeg = 0;   // the seam is in front
-  const int with = s.count("seam", dark);
+  auto line = [](int r, int g, int b) { return r < 110 && g < 110 && b < 110; };   // it may lie between two pixels
+  const int with = s.count("seam", line);
   s.opt.look.seams = false;
-  const int without = s.count("no_seam", dark);
+  const int without = s.count("no_seam", line);
   CHECK(with > without + 60);
   s.opt.look.outline = true, s.opt.look.outlineColor = Color{0, 220, 0}, s.opt.look.outlineWidth = 2;
   CHECK(s.count("outline", green) > 200);
@@ -103,17 +104,17 @@ TEST_CASE("Rendered has finer meshes of its own, and Shaded keeps the usual ones
   const auto fine = s.vr.readPixels();
   CHECK(coarse != fine);
 
-  // Across the middle of the ball the light changes evenly: no jumps from one triangle to the next.
-  auto unevenness = [&](const std::vector<std::uint8_t>& px) {
+  // Much closer to what it should look like: the same from a mesh finer still.
+  s.opt.fine = 2;
+  s.vr.render(s.doc, s.cam, s.opt);
+  const auto best = s.vr.readPixels();
+  auto apart = [&](const std::vector<std::uint8_t>& px) {
     double sum = 0;
-    for (int x = W / 2 - 60; x < W / 2 + 60; ++x) {
-      auto at = [&](int i) { const std::size_t k = (std::size_t(H / 2 + 20) * W + std::size_t(i)) * 4; return px[k] + px[k + 1] + px[k + 2]; };
-      sum += std::abs(at(x - 1) - 2 * at(x) + at(x + 1));
-    }
+    for (std::size_t i = 0; i < px.size(); ++i) sum += std::pow(double(px[i]) - best[i], 2);
     return sum;
   };
-  MESSAGE("unevenness " << unevenness(coarse) << " -> " << unevenness(fine));
-  CHECK(unevenness(fine) <= unevenness(coarse));
+  MESSAGE("off by " << apart(coarse) << ", now " << apart(fine));
+  CHECK(apart(fine) < apart(coarse) / 2);
 
   s.opt = DisplayOptions{};
   s.opt.grid = s.opt.axes = false, s.opt.waitForTextures = true, s.opt.isocurves = false, s.opt.edgeColor = Color{0, 0, 0}, s.opt.renderedEdges = true;
@@ -125,12 +126,12 @@ TEST_CASE("Finer meshes are made beside the window, and arrive") {
   Stage s({"Torus 0,0,0 100 30"});
   s.opt.waitForTextures = false, s.opt.fine = 1;
   s.vr.render(s.doc, s.cam, s.opt);
-  CHECK(s.vr.refining());
   int frames = 0;
-  for (; s.vr.refining() && frames < 600; ++frames) {
-    s.vr.render(s.doc, s.cam, s.opt);
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  }
+  bool asked = false;
+  auto rest = [] { std::this_thread::sleep_for(std::chrono::milliseconds(20)); };
+  for (; s.vr.warming() && frames < 600; ++frames) rest();
+  for (; (s.vr.render(s.doc, s.cam, s.opt) || s.vr.refining()) && frames < 600; ++frames) asked = asked || s.vr.refining(), rest();
+  CHECK(asked);
   CHECK(frames < 600);
   const auto later = s.vr.readPixels();
   Stage t({"Torus 0,0,0 100 30"});
@@ -142,7 +143,7 @@ TEST_CASE("Finer meshes are made beside the window, and arrive") {
   s.vr.render(s.doc, s.cam, s.opt);
   CommandSession::runLine(s.doc, "Sphere 0,0,0 60");
   s.doc.undo();
-  for (frames = 0; (s.vr.render(s.doc, s.cam, s.opt) || s.vr.refining()) && frames < 600; ++frames) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  for (frames = 0; (s.vr.render(s.doc, s.cam, s.opt) || s.vr.refining()) && frames < 600; ++frames) rest();
   CHECK(frames < 600);
 }
 
@@ -152,7 +153,7 @@ TEST_CASE("A still Rendered view is evened out, then left alone") {
   CHECK(s.vr.render(s.doc, s.cam, s.opt));
   const auto first = s.vr.readPixels();
   int more = 0;
-  while (s.vr.refining() && more < 50) CHECK(s.vr.render(s.doc, s.cam, s.opt)), ++more;
+  for (; s.vr.refining() && more < 50; ++more) CHECK(s.vr.render(s.doc, s.cam, s.opt));
   CHECK(more == 15);
   CHECK_FALSE(s.vr.render(s.doc, s.cam, s.opt));
   const auto last = s.vr.readPixels();

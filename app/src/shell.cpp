@@ -861,7 +861,7 @@ void App::edgeControls(ModeStyle& style) {
     if (ImGui::SliderFloat(id, &f, 0.5f, 6, "%.1f px")) w = std::round(f * 2) / 2;
     changed |= ImGui::IsItemDeactivatedAfterEdit();
   };
-  const float second = 118 * u;
+  const float second = 100 * u, half = 130 * u;
   ImGui::SeparatorText("Edges");
   ImGui::BeginDisabled(!views_[activeView_].opt.edges || !style.edges);
   ImGui::AlignTextToFramePadding();
@@ -876,11 +876,11 @@ void App::edgeControls(ModeStyle& style) {
   width("##edge width", style.edgeWidth);
   changed |= ImGui::Checkbox("Smooth edges", &style.smoothEdges);
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Where two faces run on into each other");
-  ImGui::SameLine(second);
+  ImGui::SameLine(half);
   changed |= ImGui::Checkbox("Seams", &style.seams);
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Where a closed face, such as a cylinder's, meets itself");
   changed |= ImGui::Checkbox("Isocurves", &style.isocurves);
-  ImGui::SameLine(second);
+  ImGui::SameLine(half);
   changed |= ImGui::Checkbox("Mesh wires", &style.meshWires);
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("Naked edges");
@@ -888,7 +888,7 @@ void App::edgeControls(ModeStyle& style) {
   ImGui::SameLine(second);
   if (style.naked == 1) colour("##naked colour", style.nakedColour), ImGui::SameLine();
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-  changed |= ImGui::Combo("##naked", &style.naked, "As the others\0Their own colour\0Hidden\0");
+  changed |= ImGui::Combo("##naked", &style.naked, "As the others\0Own colour\0Hidden\0");
   if (style.naked == 1) ImGui::Dummy({second - ImGui::GetStyle().ItemSpacing.x, 1}), ImGui::SameLine(second), width("##naked width", style.nakedWidth);
   ImGui::EndDisabled();
   if (mode != 0) {
@@ -900,7 +900,7 @@ void App::edgeControls(ModeStyle& style) {
     ImGui::SeparatorText("Smoothness");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
     changed |= ImGui::Combo("##smoothness", &style.smoothness, "As in Shaded\0Smooth\0Very smooth\0");
-    changed |= ImGui::Checkbox("Even out a view that stands still", &style.still);
+    changed |= ImGui::Checkbox("Even out a still view", &style.still);
   }
   if (changed) savePrefs();
 }

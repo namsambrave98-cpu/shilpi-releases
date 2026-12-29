@@ -844,7 +844,9 @@ class App {
   std::set<ObjectId> showDir_, showEnds_;
   bool leftBar_ = true, rightBar_ = true;
   bool panelsLeft_ = false;                  // the panels stand on the left, beside the tools
-  double refiningAt_ = -10;                  // when a view on screen last became smoother
+  int refiningAt_ = -10, evenedAt_ = -10;    // the frames in which a view on screen last got better, and was evened out
+  bool slowToEven_ = false;                  // that took long
+  double lastInput_ = -10;                   // the last key, click or move of the mouse
   bool snapBar_ = true;                               // Osnap and selection filter strip
   bool snapBarFilter_ = false;                        // it shows the filter instead of the snaps
   bool lightTheme_ = true;

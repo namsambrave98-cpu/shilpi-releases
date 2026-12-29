@@ -647,6 +647,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ScaleNU` |  | All | Scale objects by different factors in x, y and z |
 | `ScalePositions` |  | All | Spread objects out or draw them together without changing their size |
 | `ScaleTextHeight` |  | All | Make text larger or smaller by a factor, where it stands |
+| `Scene` |  | All | Save, Update, Restore, Next, Previous, Play, Rename, Delete or List scenes: the camera, hidden objects, layers, clipping planes, display mode and sun under one name |
+| `Scenes` |  | All | Show the Scenes panel |
 | `Schedule` | BOQ | All | Quantity schedule by class, level and material |
 | `Section` | Contour1 | All | Section curves where a vertical plane through a line cuts objects; ExtendSection=No stops at the line's ends |
 | `SectionStyleSource` |  | Model | Take objects' section style from their layer or from the clipping plane |

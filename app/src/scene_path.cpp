@@ -1,5 +1,5 @@
-// The way of a view from one scene to the next; apart from the panel so that it is tested on its own.
-#include "scenes_panel.hpp"
+// Apart from the Scenes panel, so that it is tested on its own.
+#include "scene_path.hpp"
 
 #include <algorithm>
 #include <cmath>

@@ -282,6 +282,7 @@ class ViewportRenderer {
   std::vector<std::uint8_t> readPixels();
   // The picture is still getting better: draw again, nothing else needed (DisplayOptions::fine and refine).
   bool refining() const { return moreToCome_; }
+  int samples() const { return samples_; }   // how many more pictures the one on show is made of
   // What is under a pixel (searching `radius` pixels around it); renders the ID pass on demand.
   // edgesFirst: any edge or curve within the radius wins over the face under the cursor.
   PickHit pick(const Document& doc, const Camera& cam, int x, int y, int radius = 4, PickFirst first = PickFirst::Nearest);

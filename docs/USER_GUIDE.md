@@ -140,8 +140,8 @@ A scene keeps how the model looks now under a name, as in SketchUp: where the vi
 - **Go to one:** click it. The view glides there, and Undo takes back what it changed in the model.
 - **Change one:** set the view up again and press the round arrow (Update).
 - **Name and order:** double-click a scene to rename it, drag it up or down, right-click for the rest.
-- **What it brings back:** below the list, untick what a scene should leave alone, such as the layers.
-- **Play:** shows them one after another; Esc stops. *From one to the next* sets how long the way takes and how long each stands. Right-click a scene to leave it out.
+- **What it brings back:** press the sliders button, then untick what a scene should leave alone, such as the layers.
+- **Play:** shows them one after another; Esc stops. Under the sliders button you set how long the way takes and how long each stands. Right-click a scene to leave it out.
 
 Named views, and the scenes of a SketchUp file, are listed there too, with their camera alone until you press Update. Typed: `Scene Save|Update|Restore|Next|Previous|Play|Stop|Rename|Delete|List`. Scenes are kept in the file, a `.3dm` too, until another program saves it again.
 
@@ -151,7 +151,7 @@ The *Display* panel has the edges of the display mode the view is in: their colo
 
 - **Smooth edges:** where two faces run on into each other, as along a fillet.
 - **Seams:** where a closed face, such as a cylinder's, meets itself.
-- **Naked edges:** edges of one face only, the rim of a surface or a gap in what should be closed. *Their own colour* makes gaps easy to find; edges with more than two faces are then orange.
+- **Naked edges:** edges of one face only, the rim of a surface or a gap in what should be closed. *Own colour* makes gaps easy to find; edges with more than two faces are then orange.
 - **Isocurves**, **Mesh wires:** lines along surfaces, and the edges inside meshes. Rendered starts without them.
 - **Outline:** a line where a round form turns away from you.
 

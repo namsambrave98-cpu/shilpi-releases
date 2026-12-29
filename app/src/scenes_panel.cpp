@@ -3,6 +3,7 @@
 #include "app.hpp"
 
 #include "motion.hpp"
+#include "scene_path.hpp"
 #include "scenes_panel.hpp"
 
 #include <akriti/render/offscreen.hpp>
@@ -37,6 +38,11 @@ std::optional<Plane> planeFrom(const std::string& text) {
   Plane p;
   if (in >> p.origin.x >> p.origin.y >> p.origin.z >> p.xAxis.x >> p.xAxis.y >> p.xAxis.z >> p.yAxis.x >> p.yAxis.y >> p.yAxis.z) return p;
   return std::nullopt;
+}
+// Whether two cameras see the same; what is only worked out for them, such as the size of the model, may differ.
+bool sameView(const render::Camera& a, render::Camera b) {
+  b.sceneRadius = a.sceneRadius, b.customCPlane = a.customCPlane;
+  return a == b;
 }
 }  // namespace
 
@@ -101,7 +107,9 @@ bool App::sceneSave(const std::string& name) {
       if (s.layers.empty()) s.keep = scenes::kAll;   // a named view becomes a whole scene
     }
     s.name = name;
-    sceneTake(views_[std::size_t(sceneView(false))], s);
+    ViewPanel& v = views_[std::size_t(sceneView(false))];
+    if (v.fitPending && v.size.x > 4 && v.size.y > 4) v.cam.zoomExtents(doc_.boundingBox(), double(v.size.x) / v.size.y), v.fitPending = false;   // asked for, not drawn yet
+    sceneTake(v, s);
     scenes::put(doc_, s, before);
     st.current = name, st.reveal = true;
     return true;
@@ -140,11 +148,13 @@ bool App::sceneGo(const std::string& name, bool quiet) {
       to.customCPlane = (usual.origin - p->origin).length() < 1e-9 && (usual.xAxis - p->xAxis).length() < 1e-9 && (usual.yAxis - p->yAxis).length() < 1e-9 ? std::nullopt : std::optional<Plane>(*p);
     }
   st.current = name, st.going = false;
+  if (camera) v.fitPending = false;
+  st.view = k, st.stood = to;
   if (!(v.cam == to)) {
     if (!st.playing) saveView(v);
     const double takes = motion::on() ? scenes::pace(doc_).change : 0;
     if (takes > 0 && camera) {
-      st.going = true, st.view = k, st.from = st.at = v.cam, st.to = to, st.since = ImGui::GetTime(), st.takes = takes;
+      st.going = true, st.from = st.at = v.cam, st.to = to, st.since = ImGui::GetTime(), st.takes = takes;
       v.cam.customCPlane = st.from.customCPlane = st.at.customCPlane = to.customCPlane;
     } else {
       v.cam = to;
@@ -160,7 +170,7 @@ void App::sceneFrame() {
   auto& st = *scenes_;
   if (st.going) {
     ViewPanel& v = views_[std::size_t(st.view)];
-    if (!(v.cam == st.at)) {   // turned by hand meanwhile: it is the person's now
+    if (!sameView(v.cam, st.at)) {   // turned by hand meanwhile: it is the person's now
       st.going = st.playing = false;
     } else {
       const double t = (ImGui::GetTime() - st.since) / st.takes;
@@ -168,8 +178,8 @@ void App::sceneFrame() {
       if (t >= 1) v.cam = st.to, st.going = false;
     }
   } else if (st.playing) {
-    if (!(views_[std::size_t(sceneView(false))].cam == st.at) && st.at == st.to && ImGui::GetTime() - st.stands > 0.05 && ImGui::IsMouseDown(ImGuiMouseButton_Right)) st.playing = false;
-    if (ImGui::GetTime() - st.stands >= scenes::pace(doc_).wait) {
+    if (!sameView(views_[std::size_t(st.view)].cam, st.stood)) st.playing = false;   // turned by hand
+    else if (ImGui::GetTime() - st.stands >= scenes::pace(doc_).wait) {
       const std::string next = scenes::beside(doc_, st.current, 1, true);
       if (next.empty() || next == st.current || !sceneGo(next, true)) st.playing = false;
     }
@@ -329,6 +339,15 @@ void App::scenesPanel() {
           d->AddLine({c.x + (st.bigPictures ? -s : 0), y}, {c.x + s, y}, k, 1.6f);
         }
       })) st.bigPictures = !st.bigPictures, savePrefs();
+  if (st.details) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_TabSelected));
+  const bool held = st.details;
+  if (button("details", "What the chosen scene brings back, and how scenes follow one another", [](ImDrawList* d, ImVec2 c, float s, ImU32 k) {
+        for (int i = -1; i <= 1; ++i) {   // three sliders
+          const float y = c.y + float(i) * s * 0.8f, x = c.x + (i == 0 ? 0.45f : -0.35f) * s;
+          d->AddLine({c.x - s, y}, {c.x + s, y}, k, 1.4f), d->AddCircleFilled({x, y}, s * 0.28f, k);
+        }
+      })) st.details = !st.details;
+  if (held) ImGui::PopStyleColor();
   ImGui::NewLine();
   ImGui::Spacing();
 
@@ -341,8 +360,8 @@ void App::scenesPanel() {
 
   // ---- the scenes
   const float tall = st.bigPictures ? 56 * u : h, wide = tall * float(kWide) / float(kHigh);
-  const float below = ImGui::GetFrameHeightWithSpacing() * 2 + 6 * u;   // the two headings under it
-  ImGui::BeginChild("scenes", {0, std::max(tall * 1.5f, std::min(ImGui::GetContentRegionAvail().y - below, (tall + 6 * u) * float(names.size()) + 4 * u))});
+  const float room = ImGui::GetContentRegionAvail().y, below = st.details ? std::max(ImGui::GetFrameHeightWithSpacing() * 2, room * 0.55f) : 0;
+  ImGui::BeginChild("scenes", {0, std::max(tall * 1.5f, std::min(room - below, (tall + 6 * u) * float(names.size()) + 4 * u))});
   ImDrawList* dl = ImGui::GetWindowDrawList();
   int drop = -1;
   for (int i = 0; i < int(names.size()); ++i) {
@@ -439,8 +458,13 @@ void App::scenesPanel() {
   }
   ImGui::EndChild();
 
+  if (!st.details) {
+    if (!todo.empty()) sceneCommand(todo);
+    return;
+  }
   // ---- the chosen one, and how they follow one another
-  if (const auto s = st.current.empty() ? std::nullopt : scenes::get(doc_, st.current); s && ImGui::CollapsingHeader("What it brings back")) {
+  if (const auto s = st.current.empty() ? std::nullopt : scenes::get(doc_, st.current)) {
+    ImGui::SeparatorText("What it brings back");
     for (auto& k : scenes::keepNames()) {
       bool on = s->keep & k.what;
       if (ImGui::Checkbox(k.label, &on)) {
@@ -465,7 +489,8 @@ void App::scenesPanel() {
       scenes::put(doc_, c);
     }
   }
-  if (ImGui::CollapsingHeader("From one to the next")) {
+  {
+    ImGui::SeparatorText("From one to the next");
     scenes::Pace pace = scenes::pace(doc_);
     static scenes::Pace edited;
     static bool editing = false;

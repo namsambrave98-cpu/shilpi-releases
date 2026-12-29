@@ -331,7 +331,7 @@ void readPrefs(Prefs& p, const std::map<std::string, std::string>& values) {
   for (auto& f : prefFields())
     if (auto it = values.find(f.key); it != values.end()) setPrefText(p, f, it->second);
   // Written before Rendered showed edges: its isocurves were on and did nothing then.
-  if (!values.count("mode.Rendered.meshwires")) p.mode[2].isocurves = false;
+  if (!values.count("mode.rendered.meshwires")) p.mode[2].isocurves = false;
 }
 
 void writePrefs(const Prefs& p, std::map<std::string, std::string>& values) {
