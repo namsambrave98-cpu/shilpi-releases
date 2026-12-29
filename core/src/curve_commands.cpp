@@ -4,6 +4,7 @@
 #include "nurbs_core.hpp"
 #include "xform.hpp"
 
+#include <akriti/subd.hpp>
 #include <akriti/hatching.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/surfaces.hpp>
@@ -961,10 +962,12 @@ void registerCurveCommands(CommandRegistry& r) {
           }});
 
   // ---- taking curves and surfaces apart
-  add(r, {"ExtractControlPolygon", {}, "Polylines through the control points of curves and surfaces", "Curves", Persona::All, {objs("Curves or surfaces", [](const Object& o) { return isCrv(o) || faceOne(o); })}, [](CommandContext& c) {
+  add(r, {"ExtractControlPolygon", {}, "Polylines through the control points of curves and surfaces; the cage of a SubD", "Curves", Persona::All, {objs("Curves, surfaces or SubD", [](const Object& o) { return isCrv(o) || faceOne(o) || o.subd; })}, [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
-              if (isCurve(*o)) {
+              if (o->subd) {
+                c.addResult({mesh::toShape(subd::cageMesh(o->subd->cage)), {}});
+              } else if (isCurve(*o)) {
                 Handle(Geom_BSplineCurve) b = nurbs::wholeCurve(o->shape);
                 std::vector<Vec3> p;
                 for (int i = 1; i <= b->NbPoles(); ++i) p.push_back(occ::toVec(b->Pole(i)));

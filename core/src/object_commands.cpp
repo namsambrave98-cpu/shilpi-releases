@@ -355,6 +355,7 @@ void registerObjectCommands(CommandRegistry& r) {
   {
     InputSpec piece = objs("Piece of a polyline or joined curve", isCurve, 1, false);
     piece.acceptEdges = piece.acceptSegments = true, piece.fresh = true;
+    piece.options = {OptionSpec::toggle("Copy", false, false)};
     add(r, {"MoveCrv", {}, "Move one piece of a polyline or joined curve; its neighbours follow", "Curves", Persona::All, {piece, pt("Point to move from"), pt("Point to move to")}, [](CommandContext& c) {
               const ObjectId ref = c.object(0), id = refObject(ref);
               Chain k(c.doc().get(id)->shape);
@@ -392,6 +393,12 @@ void registerObjectCommands(CommandRegistry& r) {
               if (n > 1 && (i > 0 || ring)) follow((i + n - 1) % n, true);
               if (n > 1 && (i + 1 < n || ring)) follow((i + 1) % n, false);
               k.segs[i].c = Handle(Geom_Curve)::DownCast(k.segs[i].c->Transformed(t));
+              if (c.a().on("Copy")) {   // the curve with its piece moved, beside the one it was
+                Object o = *c.doc().get(id);
+                o.id = kNoObject, o.shape = k.shape(), o.names = nameFresh(o.shape, nextTag("movecrv")), o.history.reset();
+                c.created.push_back(c.doc().add(std::move(o)));
+                return;
+              }
               c.doc().replaceShape(id, k.shape(), {});
               c.created.push_back(id);
             }});

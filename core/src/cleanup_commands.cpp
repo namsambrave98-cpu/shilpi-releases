@@ -230,24 +230,11 @@ void registerCleanupCommands(CommandRegistry& r) {
             auto* l = c.doc().layerByName(c.text(0));
             if (!l) throw GeometryError("there is no layer called " + c.text(0));
             if (c.doc().layerByName(c.text(1))) throw GeometryError("there is already a layer called " + c.text(1));
-            LayerId src = l->id;
-            Layer copy = *l;
-            LayerId nid = c.doc().addLayer(c.text(1), copy.color);
-            copy.id = nid;
-            copy.name = c.text(1);
-            c.doc().setLayer(copy);
-            xf::Regroup regroup(c.doc());
-            if (c.text(2) == "Yes")
-              for (auto id : c.doc().objectIds()) {
-                auto o = c.doc().get(id);
-                if (!o || o->layer != src) continue;
-                Object n = *o;
-                n.id = kNoObject;
-                n.layer = nid;
-                n.names = nameFresh(n.shape, nextTag("duplayer"));
-                c.created.push_back(c.doc().add(n));
-                regroup(c.created.back());
-              }
+            const LayerId src = l->id;
+            const auto made = layers::duplicate(c.doc(), {src}, c.text(2) == "Yes");
+            if (made.empty()) throw GeometryError("that layer could not be copied");
+            layers::rename(c.doc(), made.front(), c.text(1));
+            for (auto id : layers::objectsOn(c.doc(), made, true)) c.created.push_back(id);
           }});
 
   // ---------------------------------------------------------------- curve clean-up

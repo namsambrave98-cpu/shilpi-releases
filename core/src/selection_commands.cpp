@@ -441,12 +441,14 @@ void registerSelectionCommands(CommandRegistry& r) {
   addSel(r, "SelCrv", "Select all curves", [](const Document&, const Object& o) { return plainCurve(o); });
   addSel(r, "SelPt", "Select all point objects", [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Point; });
   addSel(r, "SelSrf", "Select all single surfaces",
-         [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Surface; });
+         [](const Document&, const Object& o) {  // a ball or a ring is one surface that happens to close
+           return !o.annotation && (o.kind() == GeomKind::Surface || (o.kind() == GeomKind::Solid && faceCount(o.shape) == 1));
+         });
   addSel(r, "SelPolysrf", "Select all polysurfaces, open or closed", [](const Document&, const Object& o) {
     return !o.annotation && (o.kind() == GeomKind::PolySurface || (o.kind() == GeomKind::Solid && faceCount(o.shape) > 1));
   });
   addSel(r, "SelClosedPolysrf", "Select all closed polysurfaces (solids)",
-         [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Solid; });
+         [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Solid && faceCount(o.shape) > 1; });
   addSel(r, "SelOpenPolysrf", "Select all open polysurfaces", [](const Document&, const Object& o) {
     return !o.annotation && o.kind() == GeomKind::PolySurface && nakedEdges(o.shape) > 0;
   });

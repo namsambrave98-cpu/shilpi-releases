@@ -453,3 +453,73 @@ TEST_CASE("Divide measures from the other end, and CloseCrv leaves wide gaps") {
   CHECK_THROWS(run(d, "CloseCrv #" + std::to_string(open) + " enter Tolerance=1 Line"));
   run(d, "CloseCrv #" + std::to_string(open) + " enter Tolerance=20 Line");
 }
+
+TEST_CASE("Small options: union keeping the originals, boxes one each, copies of pieces and faces, sublayers") {
+  Document d;
+  run(d, "Box 0,0,0 10,10,0 10");
+  run(d, "Box 5,0,0 15,10,0 10");
+  run(d, "BooleanUnion #1 #2 enter DeleteInput=No");
+  CHECK(d.objectCount() == 3);
+  run(d, "BoundingBox #1 #2 enter Cumulative=No");
+  CHECK(d.objectCount() == 5);
+  run(d, "ExtractSrf " + part(d, 1, 'f', {5, 5, 10}) + " enter Copy=Yes");
+  CHECK(d.objectCount() == 6);
+  CHECK(faces(d, 1) == 6);
+
+  Document l;
+  run(l, "Layer New A");
+  l.addLayer("A::B", Color{0, 0, 0});
+  run(l, "DupLayer A C No");
+  CHECK(l.layerAt("C::B"));
+
+  Document t;
+  run(t, "Box 0,0,0 10,10,0 10");
+  run(t, "Taper #1 enter 5,5,0 5,5,10 5 2 Rigid=Yes No");
+  CHECK(geom::volume(t.get(1)->shape) == doctest::Approx(1000));
+  run(t, "Stretch #1 enter Rigid=Yes 0,0,0 10,0,0 2");
+  CHECK(geom::volume(t.get(1)->shape) == doctest::Approx(1000));
+  Document ball;
+  run(ball, "Sphere 0,0,0 5");
+  ball.clearSelection();
+  run(ball, "SelClosedPolysrf");
+  CHECK(ball.selection().empty());
+  run(ball, "SelSrf");
+  CHECK(ball.selection().size() == 1);
+}
+
+TEST_CASE("Polygon, Ellipse and Rectangle can stand up or face along a curve") {
+  Document d;
+  run(d, "Polygon Vertical=Yes 0,0,0 10 6");
+  CHECK(geom::boundingBox(d.get(1)->shape).size().z > 10);
+  run(d, "Line 100,0,0 200,0,0");
+  run(d, "Ellipse AroundCurve=Yes 150,0,0 10 5");
+  const Vec3 size = geom::boundingBox(d.get(d.objectIds().back())->shape).size();
+  CHECK(size.x < 1e-3);
+  CHECK(size.z > 5);
+}
+
+TEST_CASE("Offset and Trim take an edge of a surface as a curve") {
+  Document d;
+  run(d, "Plane 0,0,0 100,60,0");
+  run(d, "Offset " + part(d, 1, 'e', {50, 0, 0}) + " 50,-10,0 Distance=5");
+  REQUIRE(d.objectCount() == 2);
+  CHECK(geom::boundingBox(d.get(d.objectIds().back())->shape).center().y == doctest::Approx(-5));
+  run(d, "Line 50,-30,0 50,-20,0");
+  run(d, "Line -10,30,0 120,30,0");
+  const ObjectId cut = d.objectIds().back();
+  run(d, "Trim " + part(d, 1, 'e', {0, 30, 0}) + " enter #" + std::to_string(cut) + "@-5,30,0 enter");
+  CHECK(geom::boundingBox(d.get(cut)->shape).min.x == doctest::Approx(0).epsilon(1e-6));
+}
+
+TEST_CASE("DeleteInput and OutputLayer on commands that make new objects") {
+  Document d;
+  run(d, "Layer Below");
+  run(d, "Point 0,0");
+  run(d, "Point 10,5");
+  run(d, "Point 20,0");
+  run(d, "Layer Above");
+  d.clearSelection();
+  run(d, "CurveThroughPt DeleteInput=Yes OutputLayer=Input #1 #2 #3 enter");
+  REQUIRE(d.objectCount() == 1);
+  CHECK(d.layer(d.get(d.objectIds()[0])->layer)->name == "Below");
+}

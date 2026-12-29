@@ -44,7 +44,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - InterpCrvOnSrf: Closed and a true preview now; there is no Edit [Low] - core/src/builtin_commands.cpp
 - Arc: Tangent, Tilted and Deformable are missing [Medium] - core/src/builtin_commands.cpp
 - Circle: Deformable, and Tangent from one point or curves outside the construction plane, are missing [Low] - core/src/builtin_commands.cpp
-- Polygon: no Vertical, AroundCurve, Edge Flip or automatic star radius [Medium] - core/src/primitive_commands.cpp
+- Polygon: Vertical and AroundCurve work; Edge Flip and an automatic star radius are missing [Low] - core/src/primitive_commands.cpp
 - Helix: no AroundCurve [Medium] - core/src/modelling_commands.cpp
 - Divide: by length it can measure from the other end (Reverse) and the points are shown before; EqualChordLength is missing [Low] - core/src/modelling_commands.cpp
 - ArcBlend: takes the ends you click, Ratio and Join now; AlternateSolution, RadiusDifference, Trim and a preview are missing [Medium] - core/src/modelling_commands.cpp
@@ -54,19 +54,19 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - Curve: SubDFriendly is missing [Medium] - core/src/primitive_commands.cpp
-- Rectangle: EdgeMidpoint, AroundCurve and conic corners are missing; 3Point stays level, so a tilted rectangle cannot be drawn [Medium] - core/src/primitive_commands.cpp, `rectangleOf`
+- Rectangle: AroundCurve works; EdgeMidpoint and conic corners are missing; 3Point stays level, so a tilted rectangle cannot be drawn [Medium] - core/src/primitive_commands.cpp, `rectangleOf`
 - HandleCurve: preview shows points and handles, not the curve; no kink and no closing options [Medium] - core/src/curve_commands.cpp
 - Sketch: one stroke a run, no Undo inside it, no click-to-sketch; not in the core, so scripts cannot use it [Medium] - app/src/window_commands.cpp
-- Ellipse: Vertical, AroundCurve, MarkFoci as an option and Deformable are missing [Medium] - core/src/primitive_commands.cpp
+- Ellipse: Vertical and AroundCurve work; MarkFoci as an option and Deformable are missing [Low] - core/src/primitive_commands.cpp
 - Parabola: only vertex, focus, end; no Focus way, Half or MarkFocus; the curve is shown while the last point is given [Medium] - core/src/modelling_commands.cpp
 - Hyperbola: FromCoefficient, FromFoci, FromVertex, MarkFoci, BothBranches, ShowAsymptotes are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Conic: curvature cannot be picked; Tangent, Perpendicular are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Spiral: Pitch, Vertical, AroundCurve, Diameter, Flat, ReverseTwist, the start point are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Catenary: only by sag; through a point, Length, Parameter, Apex height, axis direction are missing; the curve is shown while the last point or number is given [Medium] - core/src/modelling_commands.cpp
 - Points: nothing is made until Enter, and Esc loses them [Medium] - core/src/modelling_commands.cpp
-- CurveThroughPt and CurveThroughPolyline: Degree, CurveType, Knots and DeleteInput are missing; repeated points are not removed [Medium] - core/src/everyday_commands.cpp
+- CurveThroughPt and CurveThroughPolyline: DeleteInput and OutputLayer work; Degree, CurveType and Knots are missing; repeated points are not removed [Medium] - core/src/everyday_commands.cpp
 - TweenCurves: Refit, OutputLayer and clicking an end to flip are missing [Medium] - core/src/curve_commands.cpp
-- AroundCurve and Vertical are missing on circles, ellipses, polygons, helices and spirals; one shared piece would serve all [Medium] - core/src/primitive_commands.cpp
+- AroundCurve on helices and spirals (winding along a curve) is missing [Low] - core/src/modelling_commands.cpp
 - Numbers go back to fixed defaults each run in the older commands; Circle offers none [Medium] - core/src/commands.cpp
 - Menus and toolbar flyouts do not list the ways to draw: Circle, Ellipse, Rectangle and Polygon have empty flyouts [Medium] - app/src/toolbars.cpp, app/src/shell.cpp
 
@@ -102,7 +102,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - OffsetCrvOnSrf: ThroughPoint, Flip, Number and a preview are missing [Medium] - core/src/modelling_commands.cpp
 - Chamfer and Connect: ExtendOtherCurvesBy and a preview are missing [Medium] - core/src/curve_commands.cpp
 - Join: one-by-one picking with Undo, JoinDisjointMeshes=No and joining a surface edge with a curve are missing [Medium] - core/src/nurbs_edit_commands.cpp
-- FitCrv: tolerance 0 for the file's tolerance, AngleTolerance and OutputLayer are missing [Medium] - core/src/modelling_commands.cpp
+- FitCrv: OutputLayer works; tolerance 0 for the file's tolerance and AngleTolerance are missing [Low] - core/src/modelling_commands.cpp
 - SimplifyCrv: does not merge neighbouring straight or round pieces or break a NURBS made of lines and arcs (common in imported DXF) [Medium] - core/src/cleanup_commands.cpp
 - Match: takes the ends you click now; Merge, preview and square to a surface edge are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - CloseCrv: a Tolerance leaves wider gaps open; a choice of line or moved end for each gap is missing [Low] - core/src/modelling_commands.cpp
@@ -110,14 +110,13 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - InsertKnot: Midpoints does what Rhino calls Automatic; several knots a run, a typed parameter, Undo and an isocurve at the cursor are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - EndBulge: by a typed factor on curves only; no dragging, continuity for each end or surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - HBar: one shot, curves only, no preview [Medium] - core/src/shaping_commands.cpp
-- Convert: AngleTolerance, MinLength, MaxLength, SimplifyInput, DeleteInput and OutputLayer are missing [Medium] - core/src/curve_commands.cpp
+- Convert: OutputLayer works; AngleTolerance, MinLength, MaxLength, SimplifyInput and DeleteInput are missing [Medium] - core/src/curve_commands.cpp
 - SubCrv and ExtractSubCrv: Copy, MarkEnds, FromMidpoint, typed length and picking segments are missing; `subcrv` cannot be typed inside other commands [Medium] - core/src/everyday_commands.cpp
 - Dir: a text report; no arrows, U and V reverse, SwapUV or click to flip [Medium] - core/src/modelling_commands.cpp
-- DupEdge: OutputLayer, mesh and SubD edges and picking loops are missing [Medium] - core/src/builtin_commands.cpp
-- Intersect and IntersectTwoSets: OutputLayer is missing and the tolerance is fixed [Medium] - core/src/surfaces.cpp
+- DupEdge: OutputLayer works; mesh and SubD edges and picking loops are missing [Medium] - core/src/builtin_commands.cpp
+- Intersect and IntersectTwoSets: OutputLayer works; the tolerance is fixed [Low] - core/src/surfaces.cpp
 - Contour: Range, preview, output as hatches, grouping and curves as input (points) are missing [Medium] - core/src/builtin_commands.cpp
-- OutputLayer exists only in Offset, and DeleteInput is missing in Project, Pull, Convert and CurveThroughPolyline; add one shared set [Medium] - core/src/primitive_commands.cpp
-- Surface edges are not taken as curves in Offset, OffsetMultiple, Fillet, Chamfer, Connect, Extend and as Trim cutters [Medium] - core/src/curve_commands.cpp
+- Surface edges are not taken as curves in OffsetMultiple, Fillet, Chamfer, Connect and Extend (Offset and Trim cutters take them now) [Medium] - core/src/curve_commands.cpp
 - Commands stop after one action where Rhino goes on: Extend, Fillet, InsertKnot, CSec, ExtractIsocurve [Medium] - core/src/curve_commands.cpp
 - Split, Trim and Intersect use a fixed 1e-6 and FitCrv, Fair, SimplifyCrv and Convert fixed defaults, not the file's tolerance [Medium] - core/src/drafting.cpp
 
@@ -147,9 +146,9 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - The file's tolerance is used by Loft and Sweep1 now; Sweep2, NetworkSrf and Patch still have fixed figures [Medium] - core/src/surfaces.cpp
 - EdgeSrf: curves must meet within 0.1 % of the first one's size, and everything becomes degree 3 [Medium] - core/src/surfaces.cpp
-- Plane: EdgeMidpoint, AroundCurve and Deformable are missing [Medium] - core/src/primitive_commands.cpp
+- Plane: AroundCurve works; EdgeMidpoint and Deformable are missing [Low] - core/src/primitive_commands.cpp
 - ExtrudeSrf: shown while dragging now; Direction, Solid=No, ToBoundary and SetBasePoint are missing, and it goes along the construction plane normal [Medium] - core/src/builtin_commands.cpp
-- ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput and a preview are missing [Medium] - core/src/builtin_commands.cpp
+- ExtrudeCrvToPoint and ExtrudeSrfToPoint: DeleteInput works and the result is shown while the point is picked [Low] - core/src/builtin_commands.cpp
 - DevLoft: ruling density, added rulings, untwist and a preview are missing [Medium] - core/src/surfaces.cpp
 - Fin: heights at several places, Tangent direction and SetBasePoint are missing [Medium] - core/src/surfaces.cpp
 - Ribbon: side by click, ThroughPoint, BothSides, corners and a preview are missing; the Offset command already has them [Medium] - core/src/surfaces.cpp
@@ -202,13 +201,13 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - EndBulge does not take surface edges [Medium] - core/src/nurbs_edit_commands.cpp
 - SoftEditSrf: separate U and V distance, FixEdges and a direction limit are missing [Medium] - core/src/curve_commands.cpp
 - JoinEdge asks for objects and a gap instead of two edges, and closes every gap up to that size [Medium] - core/src/nurbs_edit_commands.cpp
-- ExtractSrf: Copy and OutputLayer are missing [Medium] - core/src/builtin_commands.cpp
+- ExtractSrf: Copy works; OutputLayer is missing [Low] - core/src/builtin_commands.cpp
 - EMap: one built-in sky; choice of picture and blending are missing [Medium] - render/src/shaders.hpp
 - EdgeContinuity: a typed report; hair lines, colours, labels at the worst place and live update are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - Analysis displays apply to every object in every view; choosing objects, mesh density and a window are missing [Medium] - app/src/points_edit.cpp
 - Squish and Smash: one surface, one method; deformation modes, material, seams, marks and carried curves are missing, and results lie on top of each other at the origin [Medium] - core/src/surfaces.cpp
 - Shell: DeleteInput and EditThickness are missing [Medium] - core/src/solid_edit_commands.cpp
-- BooleanUnion: DeleteInput and MergeCoplanarFaces=No are missing; when only some of the objects touch, the rest stay in the same object in pieces [Medium] - core/src/builtin_commands.cpp
+- BooleanUnion: DeleteInput works; MergeCoplanarFaces=No is missing; when only some of the objects touch, the rest stay in the same object in pieces [Medium] - core/src/builtin_commands.cpp
 - Boolean2Objects: results are chosen by a word, not by clicking through them; InverseIntersection is missing [Medium] - core/src/modelling_commands.cpp
 - Many surface tools refuse a face of a polysurface: Rebuild, FilletSrf, Untrim, ExtendSrf [Medium] - core/src/builtin_commands.cpp
 
@@ -235,20 +234,20 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Twist and Bend: PreserveStructure is missing; Twist does not blend in and out at the ends of its axis [Medium] - core/src/review_commands.cpp
 - Blocks stop every bending command; Rhino moves them rigidly [Medium] - core/src/surfaces.cpp, `deform`
-- Rigid is missing in Taper, Stretch and Maelstrom; RigidGroups has no option of its own [Medium] - core/src/transform_commands.cpp
+- Rigid works in Taper, Stretch and Maelstrom now; RigidGroups has no option of its own [Low] - core/src/transform_commands.cpp
 - Scale1D by 0 on a solid or polysurface is refused; Rhino flattens it [Medium] - core/src/xform.cpp
 - OrientOnSrf: Scale=Prompt and Rotation=Prompt are missing; Rigid=No is likely slow, as in Splop [Medium] - core/src/transform_commands.cpp
 - OrientCrvToEdge: goes by the clicked end now; a curve already on the edge should keep its own angle [Medium] - core/src/transform_commands.cpp
 - ProjectToCPlane turns a solid or polysurface into its edges only, and has no branch for blocks [Medium] - core/src/transform_commands.cpp
 - ArrayCrv: starts at the clicked end now; with Basepoint the first copy is turned too (compare with Rhino) [Medium] - core/src/array_commands.cpp
 - ArrayHole: directions are fixed to the construction plane [Medium] - core/src/hole_commands.cpp
-- Stretch: Rigid and Length are missing; parts beside the cut lines can go slightly out of shape, as no knot is placed there [Medium] - core/src/transform_commands.cpp
+- Stretch: Rigid works; Length is missing; parts beside the cut lines can go slightly out of shape, as no knot is placed there [Medium] - core/src/transform_commands.cpp
 - CageEdit: Region Other, Deformation, PreserveStructure, Rigid, control points as captives and blocks are missing [Medium] - core/src/cage.cpp
 - SoftMove: several points, curves or surfaces, LinkAll and handles are missing [Medium] - core/src/transform_commands.cpp
 - SoftTransform is a one-off command; Rhino's is a mode that carries neighbouring points along in drags and moves [Medium] - core/src/more_commands.cpp
 - BoxEdit runs once; Rhino's stays open, with Uniform, steppers and more pivots [Medium] - core/src/transform_commands.cpp
 - Nudge: plain arrows and world, view, UVN and polygon directions now; steps are still in mm in every file and there is no readout [Medium] - app/src/cursor_aids.cpp, app/src/options.cpp
-- MoveCrv: End, Copy and a preview are missing [Medium] - core/src/object_commands.cpp
+- MoveCrv: Copy works; End and a preview are missing [Low] - core/src/object_commands.cpp
 
 ### Low
 
@@ -305,7 +304,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Boss and Rib: preview, several curves, draft for Rib [Medium] - core/src/solid_edit_commands.cpp
 - MoveEdge: direction constraints, several edges and a preview are missing [Medium] - core/src/shaping_commands.cpp
 - FoldFace: Symmetrical, picking the angle and a preview are missing [Medium] - core/src/shaping_commands.cpp
-- Inset takes meshes and SubD only, not solids or surfaces [Medium] - core/src/subd_commands.cpp
 - PlaceHole and RevolvedHole: Flip, Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
 - UntrimHoles: picking single holes, MaximumEdgeLength and KeepTrimObjects are missing [Medium] - core/src/hole_commands.cpp
 
@@ -350,7 +348,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Fill: whole openings only, with one face; other fills and keeping the rim's creases are missing [Medium] - core/src/subd_commands.cpp
 - SubDExpandEdges: Single, A-half, B-half and proportional sizes are missing [Medium] - core/src/subd_commands.cpp
 - ToNURBS makes one surface for each face of the cage; packing and smoothness at irregular points are missing [Medium] - core/src/subd_commands.cpp
-- ExtractControlPolygon refuses SubD and meshes [Medium] - core/src/curve_commands.cpp
+- ExtractControlPolygon gives the cage of a SubD now; meshes are their own polygon [Low] - core/src/curve_commands.cpp
 - MeshPatch works flat to the construction plane, so steep shapes fold; a starting surface is missing [Medium] - core/src/mesh_commands.cpp
 - MeshSplit and MeshTrim take no curves or plane, MeshTrim ends after one click, and nothing pulls a curve onto a mesh [Medium] - core/src/mesh_commands.cpp
 - Mesh primitives: base methods are missing [Medium] - core/src/mesh_commands.cpp
@@ -377,17 +375,16 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - OneLayerOff and OneLayerOn ask for a typed name; Rhino lets you click an object [Medium] - core/src/cleanup_commands.cpp
-- ChangeLayer and CopyToLayer: a list with New and Select from object is missing; DupLayer leaves out sublayers [Medium] - core/src/builtin_commands.cpp
+- ChangeLayer and CopyToLayer: a list with New and Select from object is missing [Medium] - core/src/builtin_commands.cpp
 - SelColor, SelLayer, SelName, SelGroup and fonts take typed text only; lists are missing [Medium] - core/src/selection_commands.cpp
 - SelVisible selects everything visible, not what is in front; SelLast means created, not changed [Medium] - core/src/selection_commands.cpp
-- SelSrf and SelClosedPolysrf count a sphere or torus as a solid [Medium] - core/src/selection_commands.cpp
 - Selection filter: see Command behaviour [Medium] - app/src/select_tools.cpp
 - Hide, Show, Lock and Unlock: named sets are missing [Medium] - core/src/visibility_commands.cpp
 - BlockEdit: set base point, remove an object and By Parent colour, linetype and print settings are missing (By Parent material works) [Medium] - core/src/block_commands.cpp, core/src/blocks.cpp
 - Block manager: search, preview, nested tree, Duplicate, Export and changing a link are missing [Medium] - app/src/block_panel.cpp
 - Angle by two objects, live Radius and Diameter, and the curvature circle are missing [Medium] - core/src/modelling_commands.cpp, core/src/everyday_commands.cpp
 - AreaCentroid, VolumeCentroid and the moments work one object at a time; combined values, Units and world axes are missing [Medium] - core/src/everyday_commands.cpp
-- BoundingBox: CPlane, Cumulative=No and a choice of output are missing [Medium] - core/src/builtin_commands.cpp
+- BoundingBox: CPlane and Cumulative=No work; a choice of output is missing [Low] - core/src/builtin_commands.cpp
 - What gives type and counts only; the Details window has the rest [Medium] - core/src/builtin_commands.cpp
 
 ### Low

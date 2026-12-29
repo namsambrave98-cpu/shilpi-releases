@@ -1513,12 +1513,11 @@ void registerTransformCommands(CommandRegistry& r) {
     std::string tag = name;
     d.run = [warp, tag](CommandContext& c) {
       auto a = c.a();
-      warpObjects(c, a.objects("obj"), warp(a), a.on("Copy"), tag.c_str());
+      warpOrCarry(c, a.objects("obj"), warp(a), a.on("Copy"), a.on("Rigid"), tag.c_str());
     };
     d.preview = [warp](CommandContext& c, CommandPreview& out) {
       auto a = c.a();
-      auto w = warp(a);
-      for (auto id : a.objects("obj")) out.moved.push_back({id, w});
+      showWarpOrCarry(c, out, a.objects("obj"), warp(a), a.on("Rigid"));
     };
     add(r, d);
   };
@@ -1526,7 +1525,7 @@ void registerTransformCommands(CommandRegistry& r) {
       "Stretch", "Lengthen the part of objects between two points; the rest keeps its shape",
       {pt("Start of stretch axis"), pt("End of stretch axis"), num("Stretch factor", "1")},
       [](const Answers& a) -> Next {
-        if (!a.has("p1")) return keyed(pt("Start of stretch axis"), "p1", {xf::copyOption()});
+        if (!a.has("p1")) return keyed(pt("Start of stretch axis"), "p1", {xf::copyOption(), Opt::toggle("Rigid", false)});
         if (!a.has("p2")) return keyed(pt("End of stretch axis"), "p2", {xf::copyOption()});
         if (!a.has("to")) {
           auto s = orNumber(keyed(pt("Stretch factor, or point to stretch to"), "to", {xf::copyOption()}));
@@ -1551,7 +1550,7 @@ void registerTransformCommands(CommandRegistry& r) {
       "Maelstrom", "Swirl objects in a spiral about a centre",
       {pt("Centre"), num("First radius", "0"), num("Second radius", "100"), num("Twist angle", "90")},
       [](const Answers& a) -> Next {
-        if (!a.has("p1")) return keyed(pt("Centre"), "p1", {xf::copyOption()});
+        if (!a.has("p1")) return keyed(pt("Centre"), "p1", {xf::copyOption(), Opt::toggle("Rigid", false)});
         for (auto [k, p] : {std::pair{"r1", "First radius"}, std::pair{"r2", "Second radius"}})
           if (!a.has(k)) {
             auto s = orNumber(keyed(pt(p), k));
