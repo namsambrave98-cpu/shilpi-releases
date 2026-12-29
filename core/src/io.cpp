@@ -586,7 +586,7 @@ std::string toAkrString(const Document& doc, const std::map<std::string, std::st
     j["blocks"].push_back(std::move(jb));
   }
   if (st.blockEdit)
-    j["blockEdit"] = {{"block", st.blockEdit->block}, {"use", objectJson(st.blockEdit->use)}, {"members", st.blockEdit->members}, {"first", st.blockEdit->first}};
+    j["blockEdit"] = {{"block", st.blockEdit->block}, {"use", objectJson(st.blockEdit->use)}, {"members", st.blockEdit->members}, {"first", st.blockEdit->first}, {"left", st.blockEdit->left}};
   j["objects"] = json::array();
   for (auto& [id, o] : st.objects) {
     j["objects"].push_back(objectJson(o));
@@ -639,6 +639,7 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
     e.block = j["blockEdit"].value("block", 0);
     e.members = j["blockEdit"]["members"].get<std::vector<ObjectId>>();
     e.first = j["blockEdit"].value("first", ObjectId(0));
+    e.left = j["blockEdit"].value("left", std::vector<ObjectId>{});
     Object u = objectFrom(doc, j["blockEdit"]["use"]);
     if (u.block && blocks::find(doc, e.block)) {
       u.shape = blocks::use(doc, e.block, u.block->at).shape;
