@@ -200,6 +200,7 @@ struct SweepOptions {
   bool closed = false;    // several sections on a closed rail: on from the last one back to the first
   bool asDrawn = false;   // seams and directions of the sections stay as they are
   std::vector<Vec3> tips;  // points the surface comes to, each at the end of an open rail nearer to it
+  std::vector<TopoDS_Shape> align;  // surfaces beside the rail: the sections keep their angle to them
 };
 TopoDS_Shape sweepOneRail(const TopoDS_Shape& rail, const std::vector<TopoDS_Shape>& sections, const SweepOptions& o, double tol);
 

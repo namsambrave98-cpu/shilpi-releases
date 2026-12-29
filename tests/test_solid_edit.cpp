@@ -320,3 +320,71 @@ TEST_CASE("WireCut to a depth cuts a pocket, and PushPull shows what it will mak
   REQUIRE(shown->shapes.size() == 1);
   CHECK(geom::volume(shown->shapes[0]) > 240000);
 }
+
+TEST_CASE("SplitFace takes a cut drawn on a face, a side wall included") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  const std::string wall = part(d, 1, 'f', {50, 0, 20});
+  run(d, "SplitFace " + wall + " Draw=Yes 0,0,20 100,0,20 enter");
+  CHECK(faces(d, 1) == 7);
+  CHECK(vol(d, 1) == doctest::Approx(240000));
+}
+
+TEST_CASE("Inset splits a flat face of a solid with a smaller copy of its outline") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "Inset " + part(d, 1, 'f', {50, 30, 40}) + " enter 10");
+  CHECK(faces(d, 1) == 7);
+  CHECK(vol(d, 1) == doctest::Approx(240000));
+  const std::string in = part(d, 1, 'f', {50, 30, 40});
+  CHECK(geom::area(shapeOfRef(d, faceRef(1, std::stoi(in.substr(in.find(".f") + 2))))) == doctest::Approx(80 * 40).epsilon(1e-6));
+}
+
+TEST_CASE("FilletSrf takes a face of a solid, which comes away as its own surface") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "Plane 40,0,20 140,60,20");
+  run(d, "FilletSrf 100,30,35 125,30,20 5");
+  CHECK(d.objectCount() == 4);
+}
+
+TEST_CASE("VariableFilletSrf takes a size part way along") {
+  Document plain, handled;
+  for (auto [doc, handles] : {std::pair{&plain, ""}, std::pair{&handled, " Handles=0.5:8"}}) {
+    run(*doc, "Plane 0,0,0 100,60,0");
+    run(*doc, "Line 50,0,-20 50,60,-20");
+    run(*doc, "ExtrudeCrv #2 enter 40");
+    run(*doc, std::string("VariableFilletSrf #1@10,30,0 #3@50,30,15 2 2 TrimAndJoin=No") + handles);
+    REQUIRE(doc->objectCount() >= 3);
+  }
+  auto blendArea = [](Document& doc) { return geom::area(doc.get(doc.objectIds().back())->shape); };
+  CHECK(blendArea(handled) > blendArea(plain) * 1.5);
+}
+
+TEST_CASE("FlowAlongSrf takes the clicked corner of the base to the clicked corner of the target") {
+  Document d;
+  run(d, "Plane 0,0,0 100,60,0");
+  run(d, "Plane 200,0,0 300,60,0");
+  run(d, "Point 10,10,0");
+  run(d, "FlowAlongSrf #3 enter #1@1,1,0 #2@299,59,0 Copy=Yes");
+  REQUIRE(d.objectCount() == 4);
+  const Vec3 p = geom::boundingBox(d.get(d.objectIds().back())->shape).center();
+  CHECK(p.x == doctest::Approx(290).epsilon(1e-4));
+  CHECK(p.y == doctest::Approx(50).epsilon(1e-4));
+}
+
+TEST_CASE("Sweep1 runs along a rail of two pieces and keeps to a surface") {
+  Document d;
+  run(d, "Line 0,0,0 100,0,0");
+  run(d, "Line 100,0,0 200,40,0");
+  run(d, "Line 0,0,0 0,0,20");
+  run(d, "Sweep1 ChainEdges=Yes #1 #2 enter #3 enter");
+  REQUIRE(d.objectCount() == 4);
+  CHECK(geom::area(d.get(d.objectIds().back())->shape) > 100 * 20 + 90 * 20);
+
+  Document s;
+  run(s, "Cylinder 0,0,0 50 100");
+  run(s, "Line 50,0,100 60,0,100");
+  run(s, "Sweep1 " + part(s, 1, 'e', {-50, 0, 100}) + " #2 enter AlignWithSurface=Yes");
+  CHECK(s.objectCount() == 3);
+}

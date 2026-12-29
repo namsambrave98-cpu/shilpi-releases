@@ -604,9 +604,34 @@ void registerModellingCommands(CommandRegistry& r) {
             c.doc().remove(c.object(0));
             c.doc().remove(c.object(1));
           }});
+  // Where the cut does not go all the way round: the loose ends of the lines in which the objects meet.
+  auto whereItStops = [](const TopoDS_Shape& solid, const std::vector<TopoDS_Shape>& tools) {
+    std::string out;
+    try {
+      std::vector<Vec3> ends;
+      for (auto& tool : tools)
+        for (auto& line : srf::intersect({solid, tool})) {
+          Vec3 a, b, ta, tb;
+          mdl::curveEnds(line, a, b, ta, tb);
+          if ((a - b).length() > 1e-4) ends.push_back(a), ends.push_back(b);
+        }
+      int shown = 0;
+      for (std::size_t i = 0; i < ends.size() && shown < 3; ++i) {
+        int near = 0;
+        for (auto& q : ends) near += (q - ends[i]).length() < 1e-3 ? 1 : 0;
+        if (near > 1) continue;
+        char at[96];
+        std::snprintf(at, sizeof at, "%s (%.4g, %.4g, %.4g)", shown ? " and" : ". The cut stops at", ends[i].x, ends[i].y, ends[i].z);
+        out += at, ++shown;
+      }
+      if (ends.empty()) out = ". The objects do not cross";
+    } catch (const std::exception&) {  // where it stops cannot be said
+    }
+    return out;
+  };
   add(r, {"BooleanSplit", {}, "Split solids into the parts inside and outside other objects", "Solids", Persona::Model,
           {objs("Solids to split", hasFaces), objs("Cutting objects", hasFaces), choice("Delete cutting objects", {"No", "Yes"}, "No")},
-          [](CommandContext& c) {
+          [whereItStops](CommandContext& c) {
             std::vector<TopoDS_Shape> tools;
             for (auto id : c.objects(1)) tools.push_back(c.doc().get(id)->shape);
             int missed = 0;
@@ -617,6 +642,7 @@ void registerModellingCommands(CommandRegistry& r) {
                 keep = mdl::booleanSplit(c.doc().get(id)->shape, tools);
               } catch (const GeometryError& e) {  // the others may still be crossed
                 ++missed, why = e.what();
+                why += whereItStops(c.doc().get(id)->shape, tools);
                 continue;
               }
               auto src = c.doc().get(id);

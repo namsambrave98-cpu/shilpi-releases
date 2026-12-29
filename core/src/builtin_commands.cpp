@@ -1,6 +1,8 @@
 // The built-in command set. Names follow the habits of NURBS modellers people
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -1283,7 +1285,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       in.acceptEdges = true;
       InputSpec spans = num("Spans", "10");
       spans.options = {OptionSpec::toggle("Tangent", false, false)};
-      add(r, {"Patch", {}, "Surface fitted through curves, points and meshes; with Tangent=Yes it leaves the surface edges picked tangent to their faces",
+      CommandDef patching{"Patch", {}, "Surface fitted through curves, points and meshes; with Tangent=Yes it leaves the surface edges picked tangent to their faces",
               "Surfaces", Persona::All, {in, spans, choice("Trim", {"Yes", "No"}, "Yes")},
               [fresh](CommandContext& c) {
                 std::string note;
@@ -1293,9 +1295,26 @@ void registerBuiltinCommands(CommandRegistry& r) {
                   tangentTo = surfaceEdgesOf(c.doc(), c.objects(0));
                   if (tangentTo.empty()) note = "Tangent needs surface edges among the curves; none was picked";
                 }
-                c.addResult(fresh(srf::patch(shapes, c.integer(1), c.text(2) == "Yes", &note, tangentTo), "patch"));
+                TopoDS_Shape start;
+                if (c.a().on("StartingSurface") && c.a().has("start")) start = shapeOfRef(c.doc(), c.a().object("start"));
+                c.addResult(fresh(srf::patch(shapes, c.integer(1), c.text(2) == "Yes", &note, tangentTo, start, int(std::lround(c.a().num("Samples", 12)))), "patch"));
                 if (!note.empty()) c.print(note);
-              }});
+              }};
+      patching.next = [first = in, second = spans](const Answers& a) -> std::optional<InputSpec> {
+        const std::vector<OptionSpec> more{OptionSpec::toggle("StartingSurface", false, false), OptionSpec::number("Samples", "12", false)};
+        InputSpec s;
+        if (!a.has("0")) s = first, s.key = "0";
+        else if (!a.has("1")) s = second, s.key = "1";
+        else if (!a.has("2")) s = choice("Trim", {"Yes", "No"}, "Yes"), s.key = "2";
+        else if (a.on("StartingSurface") && !a.has("start")) {
+          s = objs("Surface to start from", [](const Object& o) { return o.kind() == GeomKind::Surface; }, 1, false);
+          s.key = "start", s.fresh = true;
+        } else
+          return std::nullopt;
+        s.options.insert(s.options.end(), more.begin(), more.end());
+        return s;
+      };
+      add(r, std::move(patching));
     }
     {
       InputSpec corners = pts("Corner of surface", 3);
@@ -1360,17 +1379,60 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 c.addResult(fresh(srf::extrudeCrvToPoint(s, c.point(1), c.text(2) == "Yes"), "extrudept"));
             }});
     {
-      InputSpec angle = num("Draft angle", "5");
-      angle.options = {OptionSpec::toggle("FlipAngle", false, false)};
-      add(r, {"ExtrudeCrvTapered", {}, "Extrude flat curves with a draft angle: closed ones narrow, open ones lean to one side", "Surfaces", Persona::All,
-              {crv("Curves to extrude"), num("Extrusion distance", "100"), angle},
-              [fresh](CommandContext& c) {
-                const double a = c.a().on("FlipAngle") ? -c.number(2) : c.number(2);
-                for (auto& s : c.shapes(0))
-                  c.addResult(fresh(drafting::isClosed(s) ? srf::extrudeCrvTapered(s, c.cplane().normal(), c.number(1), a)
-                                                           : srf::extrudeOpenTapered(s, c.cplane(), c.number(1), a),
-                                    "taper"));
-              }});
+      // Curves (or flat surfaces), then the distance, dragged or typed, then the draft angle.
+      auto tapered = [fresh, &r](const char* name, const char* help, const InputSpec& what, bool curves) {
+        auto make = [fresh, curves](CommandContext& c, double angle) {
+          const Answers a = c.a();
+          const Vec3 n = c.cplane().normal();
+          double h = 100;   // shown before there is an answer
+          if (a.isNumber("1")) h = a.number("1");
+          else if (a.has("1")) {
+            BBox b;
+            for (auto id : a.objects("0")) b.add(geom::boundingBox(shapeOfRef(c.doc(), id)));
+            h = (a.point("1") - b.center()).dot(n);
+          }
+          std::vector<NamedShape> out;
+          for (auto id : a.objects("0")) {
+            const TopoDS_Shape s = shapeOfRef(c.doc(), id);
+            if (!curves) out.push_back(fresh(srf::extrudeSrfTapered(s, n, h, angle), "srftaper"));
+            else
+              out.push_back(fresh(drafting::isClosed(s) ? srf::extrudeCrvTapered(s, n, h, angle) : srf::extrudeOpenTapered(s, c.cplane(), h, angle), "taper"));
+          }
+          return out;
+        };
+        auto angleOf = [curves](const Answers& a) {
+          const double v = a.isNumber("2") ? a.number("2") : 5;
+          return curves && a.on("FlipAngle") ? -v : v;
+        };
+        CommandDef d{name, {}, help, "Surfaces", Persona::All, {what, num("Extrusion distance", "100"), num("Draft angle", "5")},
+                     [make, angleOf](CommandContext& c) {
+                       for (auto& s : make(c, angleOf(c.a()))) c.addResult(s);
+                     }};
+        d.next = [what, curves](const Answers& a) -> std::optional<InputSpec> {
+          InputSpec s;
+          if (!a.has("0")) s = what, s.key = "0";
+          else if (!a.has("1")) {
+            BBox b;
+            for (auto id : a.objects("0")) b.add(geom::boundingBox(shapeOfRef(a.doc, id)));
+            s = pt("Extrusion distance", "100");
+            s.key = "1", s.orNumber = true, s.from = b.center();
+            s.alongLine = std::pair<Vec3, Vec3>{b.center(), a.cplane.normal()};
+          } else if (!a.has("2")) {
+            s = num("Draft angle", "5"), s.key = "2";
+            if (curves) s.options = {OptionSpec::toggle("FlipAngle", false, false)};
+          } else
+            return std::nullopt;
+          return s;
+        };
+        if (curves) d.trailing = {OptionSpec::toggle("FlipAngle", false, false)};   // may be typed after the angle too
+        d.preview = [make, angleOf](CommandContext& c, CommandPreview& out) {
+          if (!c.a().has("0")) return;
+          for (auto& s : make(c, angleOf(c.a()))) out.shapes.push_back(s.shape);
+        };
+        add(r, std::move(d));
+      };
+      tapered("ExtrudeCrvTapered", "Extrude flat curves with a draft angle: closed ones narrow, open ones lean to one side", crv("Curves to extrude"), true);
+      tapered("ExtrudeSrfTapered", "Extrude flat surfaces with a draft angle", srfIn("Flat surfaces to extrude"), false);
     }
     {
       CommandDef d{"RailRevolve", {}, "Revolve a profile about an axis with a rail setting its size; Enter at the end of the axis: straight up",
@@ -1597,12 +1659,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [fresh](CommandContext& c) {
               for (auto& s : c.shapes(0)) c.addResult(fresh(srf::extrudeSrfToPoint(s, c.point(1)), "srftopt"));
             }});
-    add(r, {"ExtrudeSrfTapered", {}, "Extrude flat surfaces with a draft angle", "Surfaces", Persona::All,
-            {srfIn("Flat surfaces to extrude"), num("Extrusion distance", "100"), num("Draft angle", "5")},
-            [fresh](CommandContext& c) {
-              for (auto& s : c.shapes(0))
-                c.addResult(fresh(srf::extrudeSrfTapered(s, c.cplane().normal(), c.number(1), c.number(2)), "srftaper"));
-            }});
     {
       auto along = [fresh](const char* name, const char* help, InputSpec what) {
         return CommandDef{name, {}, help, "Surfaces", Persona::All, {what, [] {
@@ -1738,11 +1794,51 @@ void registerBuiltinCommands(CommandRegistry& r) {
                }()},
               [chamfer](CommandContext& c) {
                 auto under = [&](std::size_t i) {
-                  const ObjectId id = c.pointObject(i);
-                  return id != kNoObject ? id : nearestSurface(c.doc(), c.point(i));
+                  ObjectId id = c.pointObject(i);
+                  if (id != kNoObject) return id;
+                  // A typed point: the nearest face, whether its own surface or one of a polysurface or solid.
+                  const TopoDS_Shape at = geom::point(c.point(i)).shape;
+                  double least = 1e300;
+                  for (auto other : c.doc().objectIds()) {
+                    const auto o = c.doc().get(other);
+                    if (!o || !c.doc().isVisible(*o) || (o->kind() != GeomKind::Surface && o->kind() != GeomKind::PolySurface && o->kind() != GeomKind::Solid)) continue;
+                    for (TopExp_Explorer f(o->shape, TopAbs_FACE); f.More(); f.Next())
+                      if (const double d = geom::distance(f.Current(), at); d < least) least = d, id = other;
+                  }
+                  if (id == kNoObject) throw GeometryError("no surface near that point");
+                  return id;
                 };
-                const ObjectId ia = under(0), ib = under(1);
-                if (ia == ib) throw GeometryError("pick two different surfaces");
+                ObjectId ia = under(0), ib = under(1);
+                // A face of a polysurface or solid comes away as a surface of its own, and that is what is rounded.
+                auto ownFace = [&](ObjectId& id, const Vec3& at) {
+                  const Object whole = *c.doc().get(id);
+                  TopTools_IndexedMapOfShape faces;
+                  TopExp::MapShapes(whole.shape, TopAbs_FACE, faces);
+                  if (faces.Extent() < 2) return;
+                  const TopoDS_Vertex v = BRepBuilderAPI_MakeVertex(gp_Pnt(at.x, at.y, at.z));
+                  int best = 1;
+                  double least = 1e300;
+                  for (int i = 1; i <= faces.Extent(); ++i) {
+                    BRepExtrema_DistShapeShape d(v, faces(i));
+                    if (d.IsDone() && d.Value() < least) least = d.Value(), best = i;
+                  }
+                  auto [rest, out] = srf::extractFaces(whole.shape, {faces(best)});
+                  Object o = whole;
+                  o.shape = rest;
+                  o.names = nameFresh(rest, nextTag("rest"));
+                  c.doc().replace(id, o);
+                  o.id = kNoObject, o.shape = out.front(), o.names = nameFresh(out.front(), nextTag("face")), o.history.reset();
+                  id = c.doc().add(std::move(o));
+                };
+                if (ia == ib) {
+                  const auto before = c.doc().get(ia)->shape;
+                  ownFace(ia, c.point(0));
+                  ownFace(ib, c.point(1));
+                  if (c.doc().get(ia)->shape.IsSame(before) || ia == ib) throw GeometryError("pick two different surfaces");
+                } else {
+                  ownFace(ia, c.point(0));
+                  ownFace(ib, c.point(1));
+                }
                 auto res = srf::filletSrf(c.doc().get(ia)->shape, c.point(0), c.doc().get(ib)->shape, c.point(1),
                                           c.number(2), chamfer, c.a().num("SecondDistance", 0));
                 if (c.a().on("Join") && c.a().opt("Trim") != "No") {   // the two sides and the blend as one, in the first's place
@@ -2067,7 +2163,31 @@ void registerBuiltinCommands(CommandRegistry& r) {
                         const std::string way = c.a().opt("Direction").empty() ? "U" : c.a().opt("Direction");
                         o.shape = srf::splitFaceAtIsocurves(o.shape, shapeOfRef(c.doc(), ref), c.points(1), way);
                       } else {
-                        o.shape = srf::splitFace(o.shape, shapeOfRef(c.doc(), ref), c.shapes(1), c.cplane().normal());
+                        const TopoDS_Shape face = shapeOfRef(c.doc(), ref);
+                        std::vector<TopoDS_Shape> cutters;
+                        if (c.a().on("Draw")) {
+                          std::vector<Vec3> at = c.points(1);
+                          const bool closed = at.size() > 2 && (at.front() - at.back()).length() < 1e-6;
+                          if (closed) at.pop_back();
+                          if (at.size() < 2) throw GeometryError("draw the cut with two points or more");
+                          cutters.push_back(geom::polyline(at, closed).shape);
+                        } else
+                          cutters = c.shapes(1);
+                        // Curves that lie on a flat face cut it where they are, so that a side wall can be split too.
+                        Vec3 along = c.cplane().normal();
+                        const BRepAdaptor_Surface under(TopoDS::Face(face));
+                        if (under.GetType() == GeomAbs_Plane) {
+                          const gp_Pln pl = under.Plane();
+                          bool on = true;
+                          for (auto& curve : cutters)
+                            for (TopExp_Explorer e(curve, TopAbs_EDGE); e.More(); e.Next()) {
+                              const BRepAdaptor_Curve k(TopoDS::Edge(e.Current()));
+                              for (int i = 0; i <= 8; ++i)
+                                on = on && pl.Distance(k.Value(k.FirstParameter() + (k.LastParameter() - k.FirstParameter()) * i / 8)) < 1e-5;
+                            }
+                          if (on) along = occ::toVec(pl.Axis().Direction());
+                        }
+                        o.shape = srf::splitFace(o.shape, face, cutters, along);
                       }
                       o.names = nameFresh(o.shape, nextTag("splitface"));
                       c.doc().replace(id, o);
@@ -2080,10 +2200,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
           return s;
         }
         if (a.has("1")) return std::nullopt;
-        InputSpec s = a.on("Isocurve") ? pts("Points on the face to split through", 1) : cutters;
+        InputSpec s = a.on("Isocurve") ? pts("Points on the face to split through", 1) : a.on("Draw") ? pts("Points of the cut on the face", 2) : cutters;
         s.key = "1";
         if (a.on("Isocurve")) s.options = {OptionSpec::list("Direction", {"U", "V", "Both"}, "U")};
-        else s.options = {OptionSpec::action("Isocurve")};
+        else s.options = {OptionSpec::action("Isocurve"), OptionSpec::toggle("Draw", a.on("Draw"), false)};
         return s;
       };
       add(r, std::move(sf));

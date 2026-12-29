@@ -4,6 +4,12 @@
 // the section keeps its place in that frame, so it draws a row along the rail. At a corner the rows
 // are lengthened or shortened to end on the plane halfway between the two directions (a mitre).
 // Between several sections the places in the frame change smoothly.
+#include <Geom_Surface.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS.hxx>
+#include <TopExp_Explorer.hxx>
+#include <BRep_Tool.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
 
@@ -72,6 +78,28 @@ struct Rail {
   bool closed = false, upright = false;
   gp_Vec up;
   double spin = 0;  // over the whole closed rail, so that the end meets the start
+  std::vector<TopoDS_Face> beside;  // surfaces the sections stay square to (AlignWithSurface)
+
+  // Which way the surface beside the rail faces at a place.
+  gp_Vec facing(const gp_Pnt& q) const {
+    double least = 1e300;
+    gp_Vec out(0, 0, 1);
+    for (const TopoDS_Face& f : beside) {
+      const Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+      GeomAPI_ProjectPointOnSurf on(q, g);
+      if (!on.NbPoints() || on.LowerDistance() >= least) continue;
+      double u, v;
+      on.LowerDistanceParameters(u, v);
+      gp_Pnt at;
+      gp_Vec du, dv;
+      g->D1(u, v, at, du, dv);
+      gp_Vec n = du.Crossed(dv);
+      if (n.Magnitude() < 1e-12) continue;
+      if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+      least = on.LowerDistance(), out = n.Normalized();
+    }
+    return out;
+  }
 
   explicit Rail(const Curve& whole, bool roadlike, const gp_Vec& upIn) : closed(isClosedCurve(whole)), upright(roadlike), up(upIn) {
     std::vector<double> cut{whole->FirstParameter()};
@@ -117,7 +145,11 @@ struct Rail {
     f.o = s.at(v);
     const gp_Vec d = s.speed(v);
     f.z = d.Normalized();
-    if (upright) {
+    if (!beside.empty()) {
+      f.x = facing(f.o).Crossed(f.z);
+      require(f.x.Magnitude() > 1e-3, "the rail runs straight out of the surface somewhere; turn AlignWithSurface off");
+      f.x.Normalize();
+    } else if (upright) {
       f.x = up.Crossed(f.z);
       require(f.x.Magnitude() > 1e-3, "the rail runs straight up somewhere; use Frame=Freeform");
       f.x.Normalize();
@@ -220,7 +252,10 @@ TopoDS_Shape sweepOneRail(const TopoDS_Shape& railIn, const std::vector<TopoDS_S
     for (auto& s : at) s.u = std::clamp((s.u - a) / (b - a), 0.0, 1.0);
   }
   whole = toCurve(line);
-  const Rail rail(whole, o.roadlike, up);
+  Rail rail(whole, o.roadlike, up);
+  for (const TopoDS_Shape& s : o.align)
+    for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) rail.beside.push_back(TopoDS::Face(e.Current()));
+  if (!rail.beside.empty()) rail.spin = 0;
   for (std::size_t i = 0; i + 1 < at.size(); ++i) require(at[i + 1].u - at[i].u > 1e-6, "two cross sections stand at the same place of the rail");
 
   // The sections as the travelling frame sees them.

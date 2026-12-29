@@ -319,6 +319,7 @@ void registerReviewCommands(CommandRegistry& r) {
                         sectionExtras(o, a);
                         if (a.has("rail") && a.objects("obj").size() > 1 && drawnClosed(shapeOfRef(a.doc, a.object("rail")))) o.push_back(Opt::toggle("Closed", false).as("Closed, back to the first section"));
                         o.push_back(Opt::toggle("Point", false, false).as("End at a point"));
+                        if (a.has("rail") && !surfaceEdges(a.doc, a.objects("rail")).empty()) o.push_back(Opt::toggle("AlignWithSurface", false, false).as("Keep the angle to the rail's surface"));
                         if (a.has("rail") && a.has("obj")) {
                           auto ids = a.objects("obj");
                           ids.push_back(a.object("rail"));
@@ -329,11 +330,30 @@ void registerReviewCommands(CommandRegistry& r) {
                       {"CapEnds"}, "Choose how the sections travel, then press Enter");
     d.next = [rest](const Answers& a) -> Next {
       if (a.on("Point") && a.has("obj") && !a.has("tip")) return keyed(pt("Point the surface comes to, near one end of the rail"), "tip");
-      return rest(a);
+      Next in = rest(a);
+      if (in && in->key == "rail") {   // the rail may be a run of several curves or edges
+        if (a.on("ChainEdges")) {
+          auto options = in->options;
+          *in = curves("Rail pieces that meet end to end, then press Enter", 1, true);
+          in->key = "rail", in->options = options;
+        }
+        in->options.push_back(Opt::toggle("ChainEdges", false, false).as("A rail of several pieces"));
+      }
+      return in;
     };
     addMaker(r, std::move(d), [](CommandContext& c) {
       const Answers a = c.a();
-      const TopoDS_Shape rail = shapeOfRef(c.doc(), a.object("rail"));
+      TopoDS_Shape rail = shapeOfRef(c.doc(), a.object("rail"));
+      if (a.objects("rail").size() > 1) {
+        std::vector<TopoDS_Shape> pieces;
+        for (auto id : a.objects("rail")) pieces.push_back(shapeOfRef(c.doc(), id));
+        const auto run = geom::joinCurves(pieces, std::max(c.doc().state().absoluteTolerance, 1e-4));
+        int edges = 0, wires = 0;
+        for (TopExp_Explorer w(run.shape, TopAbs_WIRE); w.More(); w.Next()) ++wires;
+        for (TopExp_Explorer e(run.shape, TopAbs_EDGE, TopAbs_WIRE); e.More(); e.Next()) ++edges;
+        if (wires + edges != 1) throw GeometryError("the rail pieces have to meet end to end");
+        rail = run.shape;
+      }
       std::vector<TopoDS_Shape> s;
       bool closed = true;
       for (auto id : a.objects("obj")) {
@@ -350,6 +370,20 @@ void registerReviewCommands(CommandRegistry& r) {
       o.roadlike = a.opt("Frame") == "Roadlike", o.up = a.cplane.normal(), o.closed = a.on("Closed");
       o.asDrawn = a.opt("Seams") == "AsDrawn";
       if (a.on("Point") && a.isPoint("tip")) o.tips = {a.point("tip")};
+      if (a.on("AlignWithSurface"))
+        for (auto id : a.objects("rail")) {
+          if (!isEdgeRef(id)) continue;
+          const auto owner = c.doc().get(refObject(id));
+          const TopoDS_Shape edge = shapeOfRef(c.doc(), id);
+          for (TopExp_Explorer f(owner->shape, TopAbs_FACE); f.More(); f.Next()) {
+            bool has = false;
+            for (TopExp_Explorer e(f.Current(), TopAbs_EDGE); e.More(); e.Next()) has = has || e.Current().IsSame(edge);
+            if (has) {
+              o.align.push_back(f.Current());
+              break;
+            }
+          }
+        }
       std::vector<ObjectId> picked = a.objects("obj");
       picked.push_back(a.object("rail"));
       TopoDS_Shape made = matchedToEdges(c, nurbs::sweepOneRail(rail, s, o, toleranceOf(c.doc())), picked);
@@ -391,6 +425,19 @@ void registerReviewCommands(CommandRegistry& r) {
       for (auto id : a.objects("obj")) s.push_back(prepared(shapeOfRef(c.doc(), id), a));
       std::vector<ObjectId> picked = a.objects("obj");
       picked.push_back(a.object("rail")), picked.push_back(a.object("rail2"));
+      // A section that does not reach a rail is moved onto it: say how far, so that a slip is seen.
+      double moved = 0;
+      const TopoDS_Shape one = shapeOfRef(c.doc(), a.object("rail")), two = shapeOfRef(c.doc(), a.object("rail2"));
+      for (auto& section : s) {
+        const Chain k(section);
+        if (k.closed()) continue;
+        for (const Vec3& end : {k.point(0), k.point(k.end())}) {
+          const auto at = geom::point(end).shape;
+          moved = std::max(moved, std::min(geom::distance(one, at), geom::distance(two, at)));
+        }
+      }
+      if (moved > std::max(1e-3, c.doc().state().absoluteTolerance))
+        c.print("Section ends did not reach the rails and were moved onto them, by up to " + fmt(moved, 3) + " " + unitName(c.doc().state().units));
       return matchedToEdges(c, srf::sweep2(shapeOfRef(c.doc(), a.object("rail")), shapeOfRef(c.doc(), a.object("rail2")), s, a.on("MaintainHeight")), picked);
     }, "sweep2");
   }
@@ -468,16 +515,27 @@ void registerReviewCommands(CommandRegistry& r) {
       o.reverseU = a.on("ReverseU"), o.reverseV = a.on("ReverseV"), o.swap = a.on("SwapUV"), o.otherSide = a.on("OtherSide");
       if (a.on("ConstrainNormal")) o.upright = a.cplane.normal();
       TopoDS_Shape from;
+      std::optional<std::pair<int, int>> corner;   // the base corner picked
       if (a.on("Plane")) {   // a rectangle on the construction plane, from its lower left round
         const Vec3 p = a.point("c1"), d = a.point("c2") - p, x = a.cplane.xAxis, y = a.cplane.yAxis;
+        corner = std::pair{d.dot(x) < 0 ? 1 : 0, d.dot(y) < 0 ? 1 : 0};
         const double w = d.dot(x), h = d.dot(y);
         if (std::abs(w) < 1e-9 || std::abs(h) < 1e-9) throw GeometryError("the flat base needs a width and a height");
         const Vec3 low = p + x * std::min(w, 0.0) + y * std::min(h, 0.0);
         from = srf::srfPt({low, low + x * std::abs(w), low + x * std::abs(w) + y * std::abs(h), low + y * std::abs(h)});
       } else {
         from = shapeOfRef(a.doc, a.object("base"));
+        if (const auto p = a.picked(a.object("base"))) corner = srf::cornerNear(from, *p);
       }
-      return srf::flowAlongSrfWarp(from, shapeOfRef(a.doc, a.object("target")), o);
+      const TopoDS_Shape to = shapeOfRef(a.doc, a.object("target"));
+      // The corner clicked on the base goes to the corner clicked on the target; the toggles turn from there.
+      if (const auto p = a.picked(a.object("target")); p && corner) {
+        const auto t = srf::cornerNear(to, *p);
+        auto [i, j] = *corner;
+        if (o.swap) std::swap(i, j);
+        o.reverseU = o.reverseU != (i != t.first), o.reverseV = o.reverseV != (j != t.second);
+      }
+      return srf::flowAlongSrfWarp(from, to, o);
     });
   }
 

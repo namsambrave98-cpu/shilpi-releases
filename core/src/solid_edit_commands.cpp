@@ -1,6 +1,10 @@
 // More commands for solids and surfaces: rounding and bevelling picked edges, bosses and ribs,
 // push-pull, merging faces, cutting with curves, variable offsets and blends, tweening, and
 // measuring clashes, floating bodies and cut volumes.
+#include <akriti/annotation.hpp>
+#include <sstream>
+#include <gp_Pnt2d.hxx>
+#include <TColgp_Array1OfPnt2d.hxx>
 #include "curve_chain.hpp"
 #include "nurbs_core.hpp"
 #include "xform.hpp"
@@ -419,7 +423,22 @@ TopoDS_Shape variableOffset(const TopoDS_Shape& f, const std::vector<double>& d)
 }
 
 // The fillet, chamfer or blend between two crossing surfaces with a radius that changes along it.
-srf::FilletResult between(const TopoDS_Shape& a, const Vec3& pa, const TopoDS_Shape& b, const Vec3& pb, double r1, double r2, const std::string& what) {
+// "0.5:3,0.8:1.5": the size wanted at places along the way, as a share of the length from the start.
+std::vector<std::pair<double, double>> handlesOf(const std::string& text) {
+  std::vector<std::pair<double, double>> out;
+  std::stringstream all(text);
+  for (std::string one; std::getline(all, one, ',');) {
+    if (one.empty() || one == "0") continue;
+    double at = 0, size = 0;
+    if (std::sscanf(one.c_str(), "%lf:%lf", &at, &size) != 2 || !(at > 0 && at < 1) || !(size > 0))
+      throw GeometryError("write handles as place:size, the place between 0 and 1, for example 0.5:3,0.8:1.5");
+    out.emplace_back(at, size);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+srf::FilletResult between(const TopoDS_Shape& a, const Vec3& pa, const TopoDS_Shape& b, const Vec3& pb, double r1, double r2, const std::string& what,
+                          const std::vector<std::pair<double, double>>& handles = {}, std::pair<Vec3, Vec3>* ends = nullptr) {
   if (!(r1 > 0) || !(r2 > 0)) throw GeometryError("both radii must be more than zero");
   auto keep = [](const TopoDS_Shape& s, const TopoDS_Shape& tool, const Vec3& at) {
     BRepAlgoAPI_Splitter sp;
@@ -446,16 +465,44 @@ srf::FilletResult between(const TopoDS_Shape& a, const Vec3& pa, const TopoDS_Sh
     if (ef(i).Extent() == 2 && !BRep_Tool::IsClosed(TopoDS::Edge(ef.FindKey(i)), TopoDS::Face(ef(i).First()))) shared.push_back(TopoDS::Edge(ef.FindKey(i)));
   if (shared.empty()) throw GeometryError("the two surfaces have to cross each other, or share an edge");
   BRepFilletAPI_MakeFillet m(sew.SewedShape());
-  if (shared.size() == 1) m.Add(r1, r2, shared[0]);
-  else {
+  // The size along the way: the two ends, and any handles between them.
+  std::vector<std::pair<double, double>> sizes{{0, r1}};
+  sizes.insert(sizes.end(), handles.begin(), handles.end());
+  sizes.emplace_back(1, r2);
+  auto sizeAt = [&](double u) {
+    for (std::size_t i = 1; i < sizes.size(); ++i)
+      if (u <= sizes[i].first) return sizes[i - 1].second + (sizes[i].second - sizes[i - 1].second) * (u - sizes[i - 1].first) / (sizes[i].first - sizes[i - 1].first);
+    return r2;
+  };
+  if (shared.size() == 1) {
+    if (ends) *ends = {Chain(shared[0]).point(0), Chain(shared[0]).point(Chain(shared[0]).end())};
+    if (handles.empty()) m.Add(r1, r2, shared[0]);
+    else {
+      TColgp_Array1OfPnt2d law(1, int(sizes.size()));
+      for (std::size_t i = 0; i < sizes.size(); ++i) law.SetValue(int(i) + 1, gp_Pnt2d(sizes[i].first, sizes[i].second));
+      m.Add(law, shared[0]);
+    }
+  } else {
     // Along a chain the radius goes by the length covered.
     std::vector<TopoDS_Shape> parts(shared.begin(), shared.end());
     const Chain all(geom::joinCurves(parts, 1e-4).shape);
     const double len = all.length();
+    if (ends) *ends = {all.point(0), all.point(all.end())};
     for (auto& e : shared) {
       const Chain k(e);
-      auto at = [&](double s) { return r1 + (r2 - r1) * std::clamp(all.length(0, all.nearest(k.point(s))) / len, 0.0, 1.0); };
-      m.Add(at(0), at(k.end()), e);
+      auto share = [&](double s) { return std::clamp(all.length(0, all.nearest(k.point(s))) / len, 0.0, 1.0); };
+      const double from = share(0), to = share(k.end());
+      std::vector<std::pair<double, double>> inside{{0, sizeAt(from)}, {1, sizeAt(to)}};
+      for (auto& [u, r] : handles)
+        if (std::abs(to - from) > 1e-9)
+          if (const double t = (u - from) / (to - from); t > 1e-3 && t < 1 - 1e-3) inside.emplace_back(t, r);
+      std::sort(inside.begin(), inside.end());
+      if (inside.size() == 2) m.Add(inside[0].second, inside[1].second, e);
+      else {
+        TColgp_Array1OfPnt2d law(1, int(inside.size()));
+        for (std::size_t i = 0; i < inside.size(); ++i) law.SetValue(int(i) + 1, gp_Pnt2d(inside[i].first, inside[i].second));
+        m.Add(law, e);
+      }
     }
   }
   m.Build();
@@ -1063,7 +1110,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
     d.inputs = {obj1("First surface", faceOne), obj1("Second surface", faceOne), num("Radius at the start", "1"), num("Radius at the end", "2"), choice("Trim and join", {"Trim", "TrimAndJoin", "No"}, "Trim")};
     const std::string word = what == "chamfer" ? "Distance" : "Radius";
     d.next = [word](const Answers& a) -> Next {
-      const std::vector<Opt> o{Opt::list("TrimAndJoin", {"Trim", "TrimAndJoin", "No"}, "Trim")};
+      const std::vector<Opt> o{Opt::list("TrimAndJoin", {"Trim", "TrimAndJoin", "No"}, "Trim"), Opt::text("Handles", "0", false)};
       auto face = [&](const std::string& p) {
         InputSpec s = obj1(p, faceOne);
         s.fresh = true;
@@ -1073,15 +1120,41 @@ void registerSolidEditCommands(CommandRegistry& r) {
       if (!a.has("b")) return keyed(face("Second surface, on the side to keep"), "b", o);
       if (!a.has("r1")) return keyed(num(word + " at the start", "1"), "r1", o);
       if (!a.has("r2")) return keyed(num(word + " at the end", "2"), "r2", o);
+      if (!a.has("accept")) return xf::review(o, {}, "Press Enter to accept (Handles=0.5:3 gives a size part way along)");
       return std::nullopt;
     };
-    d.run = [what](CommandContext& c) {
+    auto build = [what](CommandContext& c, std::pair<Vec3, Vec3>* ends) {
+      const Answers a = c.a();
+      const ObjectId i = a.object("a"), j = a.object("b");
+      const auto A = c.doc().get(i), B = c.doc().get(j);
+      const Vec3 pa = geom::closestPoint(A->shape, a.picked(i).value_or(geom::centroid(A->shape))), pb = geom::closestPoint(B->shape, a.picked(j).value_or(geom::centroid(B->shape)));
+      return between(A->shape, pa, B->shape, pb, a.number("r1"), a.number("r2"), what, handlesOf(a.opt("Handles")), ends);
+    };
+    // The blend as it would be, with its two ends named so that the sizes are not put the wrong way round.
+    d.preview = [build](CommandContext& c, CommandPreview& out) {
+      const Answers a = c.a();
+      if (!a.has("r2") || a.object("a") == a.object("b")) return;
+      std::pair<Vec3, Vec3> ends;
+      for (auto& s : build(c, &ends).blend) out.shapes.push_back(s);
+      for (auto [at, text] : {std::pair{ends.first, "start " + std::to_string(a.number("r1"))}, std::pair{ends.second, "end " + std::to_string(a.number("r2"))}}) {
+        while (text.find('.') != std::string::npos && (text.back() == '0' || text.back() == '.')) {
+          const bool dot = text.back() == '.';
+          text.pop_back();
+          if (dot) break;
+        }
+        Annotation n;
+        n.text = text;
+        n.plane = c.cplane();
+        n.plane.origin = at;
+        out.notes.push_back(n);
+      }
+    };
+    d.run = [what, build](CommandContext& c) {
       const Answers a = c.a();
       const ObjectId i = a.object("a"), j = a.object("b");
       if (i == j) throw GeometryError("pick two different surfaces");
-      const auto A = c.doc().get(i), B = c.doc().get(j);
-      const Vec3 pa = geom::closestPoint(A->shape, a.picked(i).value_or(geom::centroid(A->shape))), pb = geom::closestPoint(B->shape, a.picked(j).value_or(geom::centroid(B->shape)));
-      const auto f = between(A->shape, pa, B->shape, pb, a.number("r1"), a.number("r2"), what);
+      const auto A = c.doc().get(i);
+      const auto f = build(c, nullptr);
       const std::string trim = a.opt("TrimAndJoin");
       if (trim == "TrimAndJoin") {
         std::vector<TopoDS_Shape> all{f.a, f.b};

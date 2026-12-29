@@ -1112,8 +1112,11 @@ std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<I
   try {
     def_->preview(ctx, out);
   } catch (const std::exception& e) {
-    if (!step_ || !step_->review) return std::nullopt;  // not enough answers yet, or no solution at this place
-    // Every answer is in, so this is what stands in the way.
+    // Before every answer is in there is nothing to say, except where a size is being given and does not work
+    // ("try a smaller radius"): that is shown beside the cursor, as it is when every answer is in.
+    const InputSpec* in = currentInput();
+    const bool sizing = next && in && (in->kind == InputKind::Number || (in->kind == InputKind::Point && in->orNumber)) && std::string(e.what()).rfind("missing", 0) != 0;
+    if (!sizing && (!step_ || !step_->review)) return std::nullopt;
     out = {};
     out.label = e.what();
   } catch (...) {

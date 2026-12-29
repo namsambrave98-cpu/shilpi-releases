@@ -130,12 +130,12 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Loft: styles, Closed, Rebuild, Refit, edges, point ends, a preview and tangency or curvature to the surfaces at its ends (Match) exist now; seam editing on screen and Split at tangents are missing [Medium] - core/src/review_commands.cpp
-- Sweep1: several sections, Freeform, Roadlike, closed and mitred now; Align with surface, chain edges, seam, global shape blending are missing; a point end exists now (Point=Yes) [High] - core/src/review_commands.cpp
-- Sweep2: preview and MaintainHeight now; tangency or curvature for each rail, closed sweep, slash lines, preserve ends, points, seam and chain edges are missing; it moves section ends to the rails without saying how far [High] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
+- Sweep1: several sections, Freeform, Roadlike, closed, mitred, a point end, a rail of several pieces (ChainEdges) and AlignWithSurface work; a movable seam and global shape blending are missing [Low] - core/src/review_commands.cpp
+- Sweep2: preview, MaintainHeight and tangency or curvature to surface-edge rails (Match) work now, and it says how far section ends were moved; closed sweep, slash lines, preserve ends, points, seam and chain edges are missing [Medium] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
 - NetworkSrf: tangency or curvature to surface edges exists now (Match); tolerances, manual sorting and a preview are missing [Medium] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
-- Patch: Stiffness, separate U and V, starting surface and sample spacing are missing; meshes and tangency to picked surface edges (Tangent=Yes) work now [High] - core/src/surfaces.cpp
+- Patch: a starting surface, samples along the curves, meshes and tangency to picked surface edges work now; Stiffness and separate U and V are missing [Medium] - core/src/surfaces.cpp
 - ExtrudeCrv: Direction and SetBasePoint work now; ToBoundary and SplitAtTangents are missing [Medium] - core/src/builtin_commands.cpp
-- ExtrudeCrvTapered and ExtrudeSrfTapered: open curves and FlipAngle work for curves now; corner styles and dragging the distance are missing [High] - core/src/builtin_commands.cpp
+- ExtrudeCrvTapered and ExtrudeSrfTapered: the distance can be dragged with a preview, open curves and FlipAngle work; corner styles are missing [Medium] - core/src/builtin_commands.cpp
 - RailRevolve: Enter for the axis and a preview now; ScaleHeight is missing [Medium] - core/src/builtin_commands.cpp
 - Revolve: Enter at the end of the axis and StartAngle work now; Deformable is missing [Low] - core/src/builtin_commands.cpp
 - Pipe: EndRadius, WallThickness and a preview now; radii at points between the ends, FitRail and ShapeBlending are missing, and two radii need a rail without corners [Medium] - core/src/builtin_commands.cpp
@@ -171,8 +171,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- FilletSrf and ChamferSrf: act on the surface under the cursor now; Split, Extend, section types, and faces of a polysurface are missing; ChamferSrf takes two distances now (SecondDistance); Join exists [High] - core/src/builtin_commands.cpp
-- VariableFilletSrf, VariableChamferSrf and VariableBlendSrf: two sizes only; handles, rail types, and a sign of which end is the start are missing [High] - core/src/solid_edit_commands.cpp
+- FilletSrf and ChamferSrf: a picked face of a polysurface or solid comes away as its own surface; two distances and Join work; Split, Extend and section types are missing [Medium] - core/src/builtin_commands.cpp
+- VariableFilletSrf, VariableChamferSrf and VariableBlendSrf: sizes part way along (Handles=0.5:3), and the result shown with its start and end named; dragging handles and rail types are missing [Medium] - core/src/solid_edit_commands.cpp
 - MatchSrf: a preview now; MultipleMatches, OnSurface, Flip and own tolerances are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - ExtendSrf: acts on the surface under the cursor now, Type and Merge too; edge picking, shrinking, keeping trims and a preview of the added part alone are missing [Medium] - core/src/builtin_commands.cpp
 - OffsetSrf: Corner, BothSides, Flip, Solid, DeleteInput and a preview and ThroughPoint now; Loose, Tolerance and direction arrows are missing [Medium] - core/src/review_commands.cpp
@@ -185,7 +185,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - UnrollSrf: curves and points are carried along now (Curves=Yes, on flat, cylinder and cone faces) and edge labels exist; other developable surfaces and curves on ruled lofts are missing [Medium] - core/src/surfaces.cpp
 - FilletEdge and ChamferEdge: a preview, a size for each pick (EachEdge) and a face for its edges (FaceEdges) now; handles on the edges, rail types and Edit are missing, and without FaceEdges a click beside an edge takes the whole solid [Medium] - core/src/solid_edit_commands.cpp
 - BlendEdge: a preview now; one radius; handles, chains and rail types are missing [Medium] - core/src/modelling_commands.cpp
-- BooleanSplit: open surfaces cut solids now; places where a boolean fails are not marked [High] - core/src/modelling_commands.cpp
+- BooleanSplit: open surfaces cut solids now; a failed split says where the cut stops, in text only; no marks are drawn in the view [Low] - core/src/modelling_commands.cpp
 
 ### Medium
 
@@ -226,7 +226,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Transform commands act on picked faces, edges, vertices and control points now (SetPt too); Align, Distribute, SoftMove and CageEdit take whole objects [Medium] - app/src/points_edit.cpp, `pickedPointsCommand`
 - Flow: Copy, Stretch, Rigid, Reverse, Line and a preview now; Local, TargetSurface, Roadlike and PreserveStructure are missing, and up is always the construction plane normal [High] - core/src/review_commands.cpp; core/src/flow.cpp
-- FlowAlongSrf: Rigid, ReverseU, ReverseV, SwapUV, OtherSide, a drawn flat base (Plane), ConstrainNormal and a preview now; it does not go by the corners you click, and AutoAdjust and PreserveStructure are missing [High] - core/src/review_commands.cpp
+- FlowAlongSrf: the corner clicked on the base goes to the corner clicked on the target; Rigid, the turning options, a drawn flat base, ConstrainNormal and a preview work; AutoAdjust and PreserveStructure are missing [Low] - core/src/review_commands.cpp
 - Taper: Flat and Infinite work now; no preview, Rigid or PreserveStructure, and still a fixed list of questions [Medium] - core/src/builtin_commands.cpp
 - ArraySrf: a preview now; the up direction, Mode=Isocurve and changing the numbers before accepting are missing; first face of a polysurface only [Medium] - core/src/builtin_commands.cpp
 - Smooth: meshes, SubD and a preview now; picked points only, Cage and World or CPlane axes are missing [Medium] - core/src/nurbs_edit_commands.cpp
@@ -263,7 +263,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SelChain: ChainContinuity works now; it takes whole curves and all branches; surface edges, Direction, tolerances and use inside commands are missing [Medium] - core/src/selection_commands.cpp
 - The file's tolerance reaches joins, Loft, Sweep1 and curve tools; curve Trim and Split too now; Sweep2, NetworkSrf, Patch and Booleans still use fixed figures [Medium] - core/src/geometry.cpp
 - Display quality: Jagged, Normal, Smooth and Custom for the file and per object exist now (DisplayQuality, ObjectDisplayQuality); Rhino's finer settings (aspect ratio, simple planes, edge length) are missing [Medium] - core/src/tessellate.cpp
-- Preview: bent and rebuilt shapes are drawn as lines only, and the reason a preview fails shows only in the window of the review commands [High] - app/src/command_options.cpp
+- Preview: the reason a size does not work shows beside the cursor now; bent and rebuilt shapes are still drawn as lines only [Medium] - app/src/command_options.cpp
 
 ### Medium
 
@@ -289,7 +289,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Pyramid: Circumscribed, Edge, Star, Solid=No and a preview now; Vertical and AroundCurve are missing [Low] - core/src/primitive_commands.cpp
 - PushPull: a live preview while dragging or typing, and Direction by two points, work now; Extend mode, regions, curved faces and SetBasePoint are missing [Medium] - core/src/solid_edit_commands.cpp
 - MoveFace: Points and a preview now; several faces, ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
-- SplitFace: isocurves now (Isocurve, Direction); drawing the cut on the face and Pull are missing; a side wall cannot be split by a curve on it [High] - core/src/builtin_commands.cpp
+- SplitFace: isocurves, a cut drawn on the face (Draw) and curves lying on a side wall work now; Pull is missing [Low] - core/src/builtin_commands.cpp
 - WireCut: Depth (closed curves), Line and keeping a picked piece work now; a second direction and AlongCurve are missing [Medium] - core/src/solid_edit_commands.cpp
 - RoundHole: several places, Diameter, DrillPointAngle and a preview now; Direction is missing [Medium] - core/src/hole_commands.cpp
 - MakeHole: BothSides, DeleteInput and a preview now; Direction and a dragged depth are missing [Medium] - core/src/hole_commands.cpp
@@ -318,14 +318,14 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Double-click picks SubD edge loops now; rings, face and vertex loops and mesh loops are missing [Medium] - app/src/app.cpp
-- Bevel, Inset, Slide, ExtrudeSubD and OffsetSubD preview their default or measured value now; there is no dragging from the part and no last look before they run [High] - core/src/subd_commands.cpp
+- Bevel, Inset, Slide, ExtrudeSubD and OffsetSubD show the result and wait for Enter before they run; there is no dragging from the part [Medium] - core/src/subd_commands.cpp
 - Bridge, Stitch, ToSubD, QuadRemesh, SubDLoft, the SubD sweeps, Mesh, ReduceMesh and mesh booleans have no preview (MultiPipe, OffsetMesh, ExtrudeMesh, Weld and ShrinkWrap have one now) [Medium] - core/src/mesh_cmd.hpp, `flow`
 - Soft creases are set with Crease Sharpness; a sharpness that changes along an edge is taken at its middle, SubDCrease is still on or off, and the sharpness of picked edges cannot be read back or dragged [Medium] - core/src/subd_commands.cpp
 - SubD and mesh primitives: Diameter, BothSides and Center now; Diagonal, Cube, 3Point, Vertical, 2Point and sphere styles are missing [Medium] - core/src/mesh_commands.cpp
 - 3DFace: Chain now; SubD output, Append, FromEdge and a preview are missing [Medium] - core/src/mesh_commands.cpp
 - ToSubD: creases by fold angle or by weld now; control points or passing through cannot be chosen, and solids are always remeshed [Medium] - core/src/subd_commands.cpp
-- Bridge: rows of open edges work now, with Seam and Join=No; Straightness, flip and a preview are missing [High] - core/src/subd_commands.cpp
-- Inset: solids and surfaces, and a distance by two points [High] - core/src/subd_commands.cpp
+- Bridge: rows of open edges work now, with Seam, Join=No, Straightness, and the result shown before Enter; flip is missing [Low] - core/src/subd_commands.cpp
+- Inset: flat faces of solids and surfaces work now; a distance by two points is missing [Low] - core/src/subd_commands.cpp
 - ExtrudeSubD and ExtrudeMesh: ExtrudeMesh goes along X, Y or Z now; a direction by two points, square to an open face, EdgeLoop and SetBasePoint are missing; ExtrudeMesh takes faces only [Medium] - core/src/subd_commands.cpp, core/src/mesh_edit_commands.cpp
 - InsertEdge: a Distance now; Range, several edges, choosing the side and picking the place are missing; a loop stops silently at a face without four sides [Medium] - core/src/subd_commands.cpp
 - Slide: a Distance now; vertices, Smoothness, Along and dragging are missing [Medium] - core/src/subd_commands.cpp
@@ -398,7 +398,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Gumball: faces and edges of solids can only be moved, turned and scaled evenly [High] - app/src/soft_edit.cpp, `changeParts`
+- Gumball: faces and edges of solids can now be scaled one way more than another (straight edges and flat faces; not tried on screen); curved faces that would twist are refused [Low] - app/src/soft_edit.cpp, `changeParts`
 
 ### Medium
 

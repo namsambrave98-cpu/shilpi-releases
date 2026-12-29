@@ -529,8 +529,9 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves, std::string* no
 }
 
 TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim, std::string* note,
-                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo) {
+                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo, const TopoDS_Shape& start, int samples) {
   require(!input.empty(), "pick curves or points to fit");
+  samples = std::clamp(samples, 3, 200);
   for (std::size_t i = 0; i < input.size(); ++i)
     if (mesh::isMesh(input[i])) {   // a mesh is fitted through its points, a few hundred of them at most
       std::vector<TopoDS_Shape> with(input.begin(), input.end());
@@ -541,7 +542,7 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim,
       const std::size_t step = std::max<std::size_t>(1, m->v.size() / 300);
       for (std::size_t k = 0; k < m->v.size(); k += step) b.Add(points, BRepBuilderAPI_MakeVertex(P(m->v[k])).Vertex());
       with[i] = points;
-      return patch(with, spans, trim, note, tangentTo);
+      return patch(with, spans, trim, note, tangentTo, start, samples);
     }
   // Trim=Yes with one closed boundary: fill inside it, so the patch ends at it. The boundary may
   // be one closed curve or several that meet end to end (four lines round a square).
@@ -559,12 +560,13 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim,
           std::vector<TopoDS_Shape> one{wires->Value(1)};
           for (auto& s : input)
             if (isPoint(s)) one.push_back(s);
-          return patch(one, spans, trim, note, tangentTo);
+          return patch(one, spans, trim, note, tangentTo, start, samples);
         }
       }
     }
     if (closedCount == 1) {
-      BRepOffsetAPI_MakeFilling fill(3, 15, 2, Standard_False, 1e-5, 1e-4, 0.01, 0.1, 8, std::clamp(spans, 1, 30));
+      BRepOffsetAPI_MakeFilling fill(3, std::max(samples, 3), 2, Standard_False, 1e-5, 1e-4, 0.01, 0.1, 8, std::clamp(spans, 1, 30));
+      if (!start.IsNull()) fill.LoadInitSurface(firstFace(start));
       for (TopExp_Explorer e(input[closedIndex], TopAbs_EDGE); e.More(); e.Next()) {
         const TopoDS_Edge edge = TopoDS::Edge(e.Current());
         const TopoDS_Shape* face = nullptr;
@@ -590,7 +592,8 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim,
     }
     if (closedCount > 1 && note) *note = "Only one closed boundary can trim a patch: this one is not trimmed";
   }
-  GeomPlate_BuildPlateSurface plate(3, 15, 2);
+  GeomPlate_BuildPlateSurface plate(3, std::max(samples + 3, 6), 2);
+  if (!start.IsNull()) plate.LoadInitSurface(BRep_Tool::Surface(firstFace(start)));
   int constraints = 0;
   bool closedCurve = false;
   for (auto& s : input) {
@@ -603,7 +606,7 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim,
     }
     for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
       Handle(BRepAdaptor_Curve) ad = new BRepAdaptor_Curve(TopoDS::Edge(e.Current()));
-      plate.Add(new GeomPlate_CurveConstraint(ad, 0, 12, 1e-4));
+      plate.Add(new GeomPlate_CurveConstraint(ad, 0, samples, 1e-4));
       ++constraints;
     }
     if (BRep_Tool::IsClosed(toWire(s))) closedCurve = true;

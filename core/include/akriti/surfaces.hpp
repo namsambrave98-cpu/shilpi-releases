@@ -31,7 +31,8 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves, std::string* no
 // `tangentTo`: surface edges among the curves, each with its face; a patch filled inside them leaves them tangent.
 // Meshes count by their points.
 TopoDS_Shape patch(const std::vector<TopoDS_Shape>& curvesAndPoints, int spans = 10, bool trim = true, std::string* note = nullptr,
-                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo = {});
+                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo = {},
+                   const TopoDS_Shape& start = {}, int samples = 12);   // a surface to begin from; points taken along each curve
 // Surface from 3 or 4 corner points.
 TopoDS_Shape srfPt(const std::vector<Vec3>& corners);
 // Extrude surfaces into solids (or open polysurfaces when the surface is open on its own).
@@ -225,6 +226,8 @@ struct SrfFlowOptions {
 };
 // Past the border of the base, places go on past the border of the target.
 Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target, const SrfFlowOptions& o = {});
+// Which corner of a surface a picked point is nearest, as 0 or 1 along U and along V.
+std::pair<int, int> cornerNear(const TopoDS_Shape& surface, const Vec3& at);
 Warp twistWarp(const Vec3& a, const Vec3& b, double degrees, bool infinite = false);  // infinite: on past both ends of the axis
 // flat: only across this direction's perpendicular (the plane stays as thick as it was); infinite: the
 // taper goes on past both ends of the axis.
