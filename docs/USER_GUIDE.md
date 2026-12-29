@@ -441,6 +441,9 @@ ShrinkWrap makes one closed mesh round anything, open or overlapping, for printi
   *Close holes* off leaves an open surface open, *Extra detail* adds smaller faces where fine detail needs them.
 - Sculpting on levels: *Divide* (Ctrl+D) adds a finer level. Shift+D goes down to shape the large forms, D up again to
   the detail, which follows. *Keep the detail as levels* builds levels over a DynaMesh, ZRemesher or Decimate result.
+- *ZRemesher* makes new four-sided faces in rows that run along the form. *Half*, *Same* and *Double* set the target from
+  what there is. *Adaptive size* puts smaller faces where the form bends. Paint a mask to have more faces there, or
+  fewer. *Draw guide lines*, then draw on the form where rows should run. With symmetry on, both sides come out the same.
 
 ## SubD
 SubD objects are smooth forms shaped by a cage of points, edges and faces, as in Rhino. The SubD menu and the SubD Tools tab hold them.

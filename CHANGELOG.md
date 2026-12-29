@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- ZRemesher is new: only four-sided faces, in rows that run along the form, with sharp edges, creases and open rims
+  kept. It is quicker on large meshes. New on its panel: Half, Same and Double, adaptive size, more or fewer faces
+  where masked, polygroup borders, both sides alike, and guide lines drawn on the form.
+- The DynaMesh and ZRemesher buttons on the right sculpt panel work again; they clashed with their headings.
 - Rendered shows edges, black or in any colour and width, or each object's own. Smooth edges, seams, isocurves, mesh wires
   and naked (open) edges can each be shown or hidden, naked ones in a colour of their own, and round forms can have an
   outline. The controls are in the Display panel and under Options > Display modes, for every display mode.

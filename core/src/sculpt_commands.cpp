@@ -113,7 +113,7 @@ void registerSculptCommands(CommandRegistry& r) {
                }},
               {Opt::number("Resolution", "256"), Opt::toggle("Project", true), Opt::toggle("KeepSharpEdges", true), Opt::number("SharperThan", "30"),
                Opt::toggle("CloseHoles", false), Opt::number("ExtraDetail", "0")}));
-  add(r, flow({"ZRemesher", {}, "Remesh to even quads that keep the form and its folds", "Mesh", Persona::All, {keyed(meshes(), "obj")},
+  add(r, flow({"ZRemesher", {}, "Remesh to four-sided faces that run along the form and keep its folds", "Mesh", Persona::All, {keyed(meshes(), "obj")},
                [](CommandContext& c) {
                  sculpt::RemeshOptions opt;
                  const double faces = c.a().num("TargetFaces", 5000);
@@ -121,9 +121,12 @@ void registerSculptCommands(CommandRegistry& r) {
                  opt.target = std::size_t(faces * (c.a().on("Quads") ? 2 : 1));
                  opt.quads = c.a().on("Quads");
                  opt.sharpAngle = float(c.a().num("KeepFoldsSharperThan", 40));
-                 each(c, [&](const sculpt::TriMesh& m) { return sculpt::remesh(m, opt); });
+                 const double adapt = c.a().num("AdaptiveSize", 0);
+                 if (!(adapt >= 0 && adapt <= 100)) throw GeometryError("AdaptiveSize goes from 0 to 100");
+                 opt.adapt = float(adapt / 100);
+                 each(c, [&](const sculpt::TriMesh& m) { return opt.quads ? sculpt::quadFlow(m, opt) : sculpt::remesh(m, opt); });
                }},
-              {Opt::number("TargetFaces", "5000"), Opt::toggle("Quads", true), Opt::number("KeepFoldsSharperThan", "40")}));
+              {Opt::number("TargetFaces", "5000"), Opt::toggle("Quads", true), Opt::number("KeepFoldsSharperThan", "40"), Opt::number("AdaptiveSize", "0")}));
   add(r, flow({"DecimationMaster", {"Decimate"}, "Fewer triangles with the least change of form", "Mesh", Persona::All, {keyed(meshes(), "obj")},
                [](CommandContext& c) {
                  const double pct = c.a().num("Percent", 20);
