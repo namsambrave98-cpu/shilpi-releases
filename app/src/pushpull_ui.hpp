@@ -47,7 +47,12 @@ struct PushPullState {
   double value = 0;                  // distance, angle or factor so far
   bool keep = false;                 // Ctrl: push-pull leaves the old outline
   bool copy = false;                 // Ctrl: Move and Rotate make copies
-  double lastPush = 0;
+  bool centre = false;               // Ctrl: Rectangle and Scale go from the middle
+  bool measureOnly = false;          // Ctrl: Tape measures and leaves no guide
+  bool switched = false;             // the Ctrl now down has switched one of these
+  double lastPush = 0, lastOffset = 0;
+  bool onParts = false;              // Move: a face, edge or corner is being moved, not whole objects
+  ObjectId hoverPart = kNoObject;    // Move: the one a click would take
 
   std::vector<ObjectId> ids;         // Move, Rotate, Scale
   ObjectId path = kNoObject;         // Follow Me

@@ -1,4 +1,5 @@
 #include "../app/src/fingers.hpp"
+#include "../app/src/pen_pressure.hpp"
 
 #include <doctest.h>
 
@@ -45,4 +46,41 @@ TEST_CASE("fingers: one drags, a tap clicks, a long press is the other button, t
   CHECK(got.size() == 2);
   f.down(1, 0, 0, 10), f.up(1, 0, 0, 10.1);
   CHECK(got.size() == 4);
+}
+
+TEST_CASE("pen: pressure becomes strength, evenly along a stroke, and a mouse beside a tablet is a mouse") {
+  using namespace ak::app;
+  for (float soft : {0.0f, 50.0f, 100.0f}) {
+    CHECK(penStrength(1, soft) == doctest::Approx(1));
+    CHECK(penStrength(0, soft) == doctest::Approx(0.02));
+    for (float p = 0.1f; p < 1; p += 0.1f) CHECK(penStrength(p, soft) > penStrength(p - 0.1f, soft));
+  }
+  CHECK(penStrength(0.3f, 100) > penStrength(0.3f, 50));
+  CHECK(penStrength(0.3f, 50) > penStrength(0.3f, 0));
+
+  // Four stamps due in one frame while the press goes from 0.2 to 0.6: even steps, not one jump.
+  PenStroke k;
+  k.begin(0.2f);
+  k.read(0.6f);
+  CHECK(k.step(1.0f / 4) == doctest::Approx(0.3));
+  CHECK(k.step(1.0f / 3) == doctest::Approx(0.4));
+  CHECK(k.step(1.0f / 2) == doctest::Approx(0.5));
+  CHECK(k.step(1) == doctest::Approx(0.6));
+  k.read(0.1f);
+  CHECK(k.most == doctest::Approx(0.6));
+
+  TabletPen t;
+  t.press(1000);
+  CHECK(!t.stroke);                  // nothing heard of a pen
+  t.packet(0, false, true, 2000);    // it hovers
+  t.press(2010);
+  CHECK(t.stroke);
+  t.packet(0.4f, false, true, 2020);
+  CHECK(t.pressure == doctest::Approx(0.4));
+  t.press(9000);                     // it lies on the tablet while the mouse is used
+  CHECK(!t.stroke);
+  t.packet(0.4f, true, false, 9100);
+  CHECK(t.pressure == 0);
+  t.press(9110);
+  CHECK(!t.stroke);
 }

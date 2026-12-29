@@ -2,6 +2,8 @@
 // mesh is being sculpted, the work itself. The App methods are in sculpt_app.cpp.
 #pragma once
 
+#include "pen_pressure.hpp"
+#include "pen_touch.hpp"
 #include "render_tools.hpp"  // ScreenPicture
 
 #include <akriti/mesh.hpp>
@@ -10,6 +12,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <memory>
@@ -28,10 +31,17 @@ struct SculptSettings {
   float intensity[kBrushes];         // Z intensity, per brush
   float focal[kBrushes];             // focal shift, per brush
   int alpha[kBrushes];               // -1 none
+  bool oneAlpha = true;              // picking an alpha picks it for every brush
+  void pickAlpha(int i) {
+    if (oneAlpha) std::fill(alpha, alpha + kBrushes, i);
+    else alpha[int(brush)] = i;
+  }
   sculpt::BrushFeel feel[kBrushes];  // falloff, accumulate, what strokes are kept to
   bool subtract = false;             // ZSub
   bool frontOnly = true;
   bool pressureSize = false, pressureIntensity = true;
+  float penSoftness = 50;            // 0 a hard press is needed .. 100 a light touch does
+  PenDriver penDriver = PenDriver::Automatic;
   StrokeKind stroke = StrokeKind::Dots;
   float spacing = 0.15f;             // of the radius
   bool lazy = false;
@@ -77,6 +87,7 @@ struct SculptStroke {
   float screenRadius = 30;           // pixels
   ImVec2 start{0, 0}, last{0, 0}, lazy{0, 0};
   sculpt::V3 anchor, previous, planeNormal;
+  PenStroke pen;                     // the pressure along it
   bool applied = false;              // DragRect: a stamp is in place to be taken back
   int dabs = 0;
   bool guide = false;                // a guide line for ZRemesher is being drawn

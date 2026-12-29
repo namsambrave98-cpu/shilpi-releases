@@ -9,6 +9,21 @@
 - BIM opens Revit families (.rfa, saved by Revit 2020 or later) with their materials, types and sizes.
 - AI apps: a box in the connection's settings, not ticked, lets the app work in Design Studio without asking at each step; pictures of
   BIM plans; the time BIM takes to start no longer counts against a script. Coming back from BIM to 3D is quicker.
+- Push Pull mode, closer to SketchUp: Ctrl works when held through the click; Move stretches a face, edge or corner;
+  Offset repeats on double-click; Rotate makes arrays; Ctrl draws rectangles and scales from the middle; the arrow
+  keys no longer turn the view while they lock a direction.
+- SketchUp files: flat faces come in whole (no more lines across them from hidden edges or triangles), section planes
+  go on a layer that is off, faces that reach a hole along a slit are rebuilt, and a window asks what to bring in.
+- Sculpt brushes follow a pen's pressure on every tablet: with Windows Ink, and now without it (Wintab), as many tablets
+  are set. Move, Elastic Move, Move Topological and Twist follow it too, and Snake Hook pulls a thinner horn with a lighter
+  press. Pressure changes evenly along a fast stroke. New under Brush: *Pen softness*, and a bar that shows the pressure.
+- An alpha picked in Sculpt is used by every brush. *One alpha for every brush* off gives each brush its own again.
+- SelBoundary and SelVolumePipe can select what is not inside.
+- SimplifyCrv joins pieces that carry straight on or follow one circle; UntrimAll keeps meeting faces joined.
+- OffsetMultiple takes several curves; Rebuild, RebuildUV and FitSrf have OutputLayer.
+- Bending commands (Twist, Bend, Taper, Flow ...) carry blocks along instead of stopping.
+- Dimensions can be in yards or miles; degrees-minutes-seconds shows decimals of a second.
+- QuadRemesh runs its faces along the form (Method=Even gives the old even ones).
 - ZRemesher is new: only four-sided faces, in rows that run along the form, with sharp edges, creases and open rims
   kept. It is quicker on large meshes. New on its panel: Half, Same and Double, adaptive size, more or fewer faces
   where masked, polygroup borders, both sides alike, and guide lines drawn on the form.
@@ -24,6 +39,9 @@
   them in order, play them one after another. Named views and the scenes of SketchUp files are listed there too.
   Typed: `Scene Save`, `Restore`, `Update`, `Next`, `Previous`, `Play`, `Rename`, `Delete`.
 - `ToolbarReset` and `Reset` put the panels on the right back as they were too, as they said they did.
+- Cylinder and Cone can point any way (Direction); Divide by equal straight distances (Chord); FitSrf can keep the old surface.
+- Length measures the part between two points (Part); MergeSrf says how far smoothing moved; OffsetSubD has FlipAll.
+- About forty more commands show what they would make.
 - CopyToLayer can take the layer of a clicked object; SubCrv has Copy; CurveBoolean can make surfaces.
 - FitCrv with tolerance 0 uses the file's; MakeHole has Direction=CPlane; Smooth can go by the construction plane's axes.
 - FindText takes a regular expression (Regex); curves through points pass over repeated points.

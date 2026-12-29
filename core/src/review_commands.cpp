@@ -210,15 +210,34 @@ std::vector<std::pair<std::vector<ObjectId>, xf::Map>> rigidly(const Document& d
 }
 
 }  // namespace
+namespace {
+// Blocks cannot be bent: like Rhino, they are carried along as they are.
+std::pair<std::vector<ObjectId>, std::vector<ObjectId>> blocksApart(const Document& doc, const std::vector<ObjectId>& ids) {
+  std::pair<std::vector<ObjectId>, std::vector<ObjectId>> out;
+  for (auto id : ids) {
+    const auto o = doc.get(refObject(id));
+    (o && o->block ? out.first : out.second).push_back(id);
+  }
+  return out;
+}
+}  // namespace
 void warpOrCarry(CommandContext& c, const std::vector<ObjectId>& ids, const srf::Warp& w, bool copy, bool carried, const char* tag) {
-  if (!carried) return warpObjects(c, ids, w, copy, tag);
+  if (!carried) {
+    const auto [blocks, rest] = blocksApart(c.doc(), ids);
+    for (auto& [unit, m] : rigidly(c.doc(), blocks, w)) xf::run(c, unit, {{m}}, copy, tag);
+    if (!rest.empty()) warpObjects(c, rest, w, copy, tag);
+    return;
+  }
   for (auto& [unit, m] : rigidly(c.doc(), ids, w)) xf::run(c, unit, {{m}}, copy, tag);
 }
 void showWarpOrCarry(CommandContext& c, CommandPreview& out, const std::vector<ObjectId>& ids, const srf::Warp& w, bool carried) {
   if (carried)
     for (auto& [unit, m] : rigidly(c.doc(), ids, w)) xf::show(c, out, unit, {{m}});
-  else
-    for (auto id : ids) out.moved.push_back({id, w});
+  else {
+    const auto [blocks, rest] = blocksApart(c.doc(), ids);
+    for (auto& [unit, m] : rigidly(c.doc(), blocks, w)) xf::show(c, out, unit, {{m}});
+    for (auto id : rest) out.moved.push_back({id, w});
+  }
 }
 namespace {
 using WarpOf = std::function<srf::Warp(const Answers&)>;

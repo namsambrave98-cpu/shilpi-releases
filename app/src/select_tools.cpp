@@ -378,6 +378,7 @@ void App::useValues(const std::map<std::string, std::string>& s) {
       }
     }
     if (k == "export.dxf") dxfScheme_ = std::clamp(std::atoi(v.c_str()), 0, 2);
+    if (k == "import.skp") skpBits_ = std::atoi(v.c_str()) & 127;
     if (k == "ui.look") look_ = std::clamp(std::atoi(v.c_str()), 0, kLooks - 1);
     if (k == "ui.iconStyle") iconStyle_ = std::clamp(std::atoi(v.c_str()), 0, 5);
     if (k == "ui.icons") iconInk_ = std::clamp(std::atoi(v.c_str()), 0, 2);
@@ -482,6 +483,7 @@ std::map<std::string, std::string> App::prefValues() const {
   s["ui.iconStyle"] = std::to_string(iconStyle_);
   s["ui.icons"] = std::to_string(iconInk_);
   s["export.dxf"] = std::to_string(dxfScheme_);
+  s["import.skp"] = std::to_string(skpBits_);
   std::string stacks;
   for (auto& p : stacks_) {
     stacks += std::to_string(p.open);

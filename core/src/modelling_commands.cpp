@@ -162,6 +162,25 @@ TopoDS_Shape spiralOf(CommandContext& c) {
                      c.cplane().xAxis, a.on("ReverseTwist"));
 }
 
+// Points along a curve each the same straight distance from the one before.
+std::vector<Vec3> divideChord(const TopoDS_Shape& s, double chord) {
+  if (chord <= 1e-9) throw GeometryError("the length must be more than zero");
+  const std::vector<Vec3> fine = mdl::divideCount(s, 4000);   // close enough together to step between
+  std::vector<Vec3> out{fine.front()};
+  for (std::size_t i = 1; i < fine.size(); ++i)
+    while ((fine[i] - out.back()).length() >= chord - 1e-9) {
+      // Where between the last two the distance from the last mark is reached.
+      double lo = 0, hi = 1;
+      for (int k = 0; k < 50; ++k) {
+        const double mid = (lo + hi) / 2;
+        ((fine[i - 1] + (fine[i] - fine[i - 1]) * mid - out.back()).length() < chord ? lo : hi) = mid;
+      }
+      out.push_back(fine[i - 1] + (fine[i] - fine[i - 1]) * hi);
+      if (out.size() > 100000) throw GeometryError("that makes too many points; use a longer length");
+    }
+  return out;
+}
+
 }  // namespace
 
 void registerModellingCommands(CommandRegistry& r) {
@@ -499,7 +518,10 @@ void registerModellingCommands(CommandRegistry& r) {
       s.options.push_back(OptionSpec::toggle("Split", false, false));
       s.options.push_back(OptionSpec::toggle("MarkEnds", true));
       s.options.push_back(OptionSpec::toggle("GroupOutput", false));
-      if (length) s.options.push_back(OptionSpec::toggle("Reverse", false, false).as("Measure from the other end"));
+      if (length) {
+        s.options.push_back(OptionSpec::toggle("Reverse", false, false).as("Measure from the other end"));
+        s.options.push_back(OptionSpec::toggle("Chord", false, false).as("Equal straight distances"));
+      }
       return s;
     };
     d.run = [](CommandContext& c) {
@@ -510,6 +532,7 @@ void registerModellingCommands(CommandRegistry& r) {
         auto p = a.on("Length") ? mdl::divideLength(s, a.number("n")) : mdl::divideCount(s, int(std::lround(a.number("n"))));
         // Measured from the other end: the same points on the curve turned round.
         if (a.on("Length") && a.on("Reverse")) p = mdl::divideLength(mdl::reverseCurve(s), a.number("n"));
+        if (a.on("Length") && a.on("Chord")) p = divideChord(a.on("Reverse") ? mdl::reverseCurve(s) : s, a.number("n"));
         std::vector<ObjectId> made;
         if (a.on("Split")) {
           if (isSubRef(id)) throw GeometryError("Split works on whole curves; DupEdge the edge first");

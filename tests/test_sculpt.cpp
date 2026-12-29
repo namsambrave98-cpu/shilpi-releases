@@ -36,7 +36,7 @@ sc::TriMesh ball(int levels, float R) {
 }
 
 // One stroke across the top of a ball.
-void stroke(sc::Session& s, sc::Brush brush, const sc::Detail& detail = {}, const sc::Symmetry& sym = {}) {
+void stroke(sc::Session& s, sc::Brush brush, const sc::Detail& detail = {}, const sc::Symmetry& sym = {}, float press = 1) {
   sc::BrushSettings b;
   b.brush = brush, b.radius = 30, b.intensity = 0.5f;
   s.beginStroke(b, sym, detail);
@@ -47,6 +47,7 @@ void stroke(sc::Session& s, sc::Brush brush, const sc::Detail& detail = {}, cons
     sc::Dab d;
     d.centre = h.point, d.view = {0, 0, 1}, d.up = {0, 1, 0};
     d.drag = brush == sc::Brush::Move ? sc::V3{0, float(i), float(i)} : sc::V3{5, 0, 1};
+    d.strength = press;
     s.dab(d);
   }
   s.endStroke();
@@ -83,6 +84,48 @@ TEST_CASE("sculpt: every brush changes the mesh, keeps it closed and can be undo
     REQUIRE(s.redo());
     CHECK(furthest(s.mesh(), out) == 0);
   }
+}
+
+TEST_CASE("sculpt: a lighter press does less with every brush") {
+  sc::TriMesh m = ball(4, 100);
+  for (auto& p : m.v) p = p * (1 + 0.01f * std::sin(p.x * 0.6f) * std::sin(p.y * 0.6f));  // something to smooth and polish
+  auto done = [&](sc::Brush b, float press) {
+    sc::Session s(m);
+    if (b == sc::Brush::Morph) s.storeMorph(), stroke(s, sc::Brush::Standard);
+    const auto from = s.mesh();
+    stroke(s, b, {}, {}, press);
+    const auto to = s.mesh();
+    double sum = 0;
+    for (std::size_t i = 0; i < from.v.size(); ++i) sum += (to.v[i] - from.v[i]).length() + (b == sc::Brush::Mask ? std::abs(to.maskAt(i) - from.maskAt(i)) : 0);
+    return sum;
+  };
+  for (int k = 0; k < int(sc::Brush::Count); ++k) {
+    const auto b = sc::Brush(k);
+    // Painting a group is all or nothing, and Snake Hook follows the pen: there a lighter press makes it thinner.
+    if (b == sc::Brush::PaintGroup || b == sc::Brush::SnakeHook) continue;
+    CAPTURE(sc::brushName(b));
+    const double light = done(b, 0.2f), middle = done(b, 0.5f), hard = done(b, 1);
+    CHECK(light > 0);
+    CHECK(light < middle * 0.95);
+    CHECK(middle < hard * 0.97);
+  }
+}
+
+TEST_CASE("sculpt: the Layer brush keeps its height as the pen lifts") {
+  const sc::TriMesh m = ball(4, 100);
+  sc::Session s(m);
+  sc::BrushSettings b;
+  b.brush = sc::Brush::Layer, b.radius = 30, b.intensity = 1;
+  s.beginStroke(b, {}, {});
+  sc::Dab d;
+  d.centre = {0, 0, 100}, d.view = {0, 0, 1};
+  s.dab(d);
+  const float high = furthest(s.mesh(), m);
+  d.strength = 0.05f;
+  s.dab(d);
+  s.endStroke();
+  CHECK(high > 1);
+  CHECK(furthest(s.mesh(), m) >= high * 0.99f);
 }
 
 TEST_CASE("sculpt: symmetry mirrors the stroke, and held points stay") {

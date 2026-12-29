@@ -37,6 +37,22 @@ std::string thousands(std::size_t n) {
   return std::to_string(n);
 }
 
+// How the pen is set, kept from one start to the next.
+void readPen(SculptSettings& s) {
+  std::ifstream f(settingsFolder() / "sculpt-pen.txt");
+  std::string tag;
+  int d = 0;
+  bool strength = true, size = false;
+  float soft = 50;
+  if (!(f >> tag >> strength >> size >> soft >> d) || tag != "pen1") return;
+  s.pressureIntensity = strength, s.pressureSize = size, s.penSoftness = std::clamp(soft, 0.0f, 100.0f);
+  s.penDriver = PenDriver(std::clamp(d, 0, int(PenDriver::Count) - 1));
+}
+void writePen(const SculptSettings& s) {
+  std::ofstream(settingsFolder() / "sculpt-pen.txt", std::ios::trunc)
+      << "pen1 " << s.pressureIntensity << ' ' << s.pressureSize << ' ' << s.penSoftness << ' ' << int(s.penDriver) << '\n';
+}
+
 // Brushes saved under a name, one line each in the settings folder.
 void readPresets(SculptState& s) {
   if (s.presetsRead) return;
@@ -82,7 +98,7 @@ SculptSettings::SculptSettings() {
 }
 
 SculptState& App::sculptState() {
-  if (!sculpt_) sculpt_ = std::make_shared<SculptState>();
+  if (!sculpt_) sculpt_ = std::make_shared<SculptState>(), readPen(sculpt_->set);
   return *sculpt_;
 }
 
@@ -135,6 +151,7 @@ bool App::sculptStart() {
   s.revisions.clear();
   for (auto id : ids) s.revisions.push_back(doc_.get(id)->revision);
   s.layer = std::make_unique<render::SculptLayer>(*s.session, s.origin, s.ids);
+  penDriver(s.set.penDriver), penListen(true);
   s.stroke = {};
   s.note = ids.size() > 1 ? std::to_string(ids.size()) + " meshes are sculpted as one. DynaMesh fuses them." : "";
   doc_.clearSelection();
@@ -207,6 +224,7 @@ void App::sculptFinish(bool keep) {
   s.wallStack = -1;
   s.quick = 0, s.palette = false, s.showHoles = false, s.planeShown = 0;
   s.rims.clear(), s.rimsOf = 0, s.offset = s.wall = s.extract = 0, s.polycount = 0;
+  penListen(false);
   s.guides.clear(), s.drawGuides = false;
   s.holes.clear(), s.holesOf = 0, s.holePicked = -1, s.pickHole = s.splitOnDone = false, s.weldOf = 0, s.weldAsked = -1;
   s.layer.reset();
@@ -741,9 +759,13 @@ void App::sculptStamp(ViewPanel& v, ImVec2 at, std::uint32_t pw, std::uint32_t p
   sculpt::Dab d;
   d.view = -ray.d;
   d.up = asV3(v.cam.up());
-  const PenState& pen = penState();
-  if (pen.pen && s.set.pressureIntensity) d.strength = std::clamp(pen.pressure * 1.6f, 0.02f, 1.0f);
-  if (pen.pen && s.set.pressureSize) d.radiusScale = 0.3f + 0.7f * pen.pressure;
+  if (penState().pen) {
+    const float press = penStrength(k.pen.from, s.set.penSoftness);
+    // Snake Hook goes where the pen goes, so there a lighter press pulls a thinner horn instead.
+    if (s.set.pressureIntensity && k.brush == Brush::SnakeHook) d.radiusScale = 0.35f + 0.65f * press;
+    else if (s.set.pressureIntensity) d.strength = press;
+    if (s.set.pressureSize) d.radiusScale *= 0.3f + 0.7f * press;
+  }
   const ImVec2 step{at.x - k.last.x, at.y - k.last.y};
   if (s.set.turnAlpha && (step.x != 0 || step.y != 0)) d.angle = std::atan2(-step.x, -step.y);
   if (k.brush == Brush::SnakeHook || k.brush == Brush::Nudge) {
@@ -894,6 +916,8 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
         if (onPlane(ray, k.anchor, k.planeNormal, now)) {
           sculpt::Dab d;
           d.centre = k.anchor, d.view = -ray.d, d.up = asV3(v.cam.up()), d.drag = now - k.anchor;
+          // As far as the hardest press so far: what was pulled does not go back as the pen lifts.
+          if (penState().pen && s.set.pressureIntensity) k.pen.read(penState().pressure), d.strength = penStrength(k.pen.most, s.set.penSoftness);
           s.session->dab(d);
         }
         k.last = m;
@@ -937,10 +961,12 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
       to = k.lazy;
     }
     const float gap = std::max(1.0f, s.set.spacing * k.screenRadius);
+    k.pen.read(penState().pressure);
     for (int n = 0; n < 48; ++n) {
       const float dx = to.x - k.last.x, dy = to.y - k.last.y, len = std::hypot(dx, dy);
       if (len < gap) break;
       const ImVec2 at{k.last.x + dx * gap / len, k.last.y + dy * gap / len};
+      k.pen.step(gap / len);
       sculptStamp(v, at, pw, ph);
       k.last = at;
     }
@@ -980,6 +1006,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   const bool hit = s.session->raycast(ray.o, ray.d, h);
   k = {};
   k.on = true, k.view = index, k.start = k.last = k.lazy = m;
+  k.pen.begin(pen.pressure);
   // Ctrl+Shift draws round what is to be shown (Alt: hidden); Ctrl from beside the mesh, round what is to be masked.
   if (!pen.touch && io.KeyCtrl && (io.KeyShift || !hit)) {
     k.area = io.KeyShift ? 2 : 1;
@@ -1335,8 +1362,27 @@ void App::sculptPanel() {
     ImGui::SameLine();
     if (ImGui::RadioButton("ZSub", set.subtract)) set.subtract = true;
     ImGui::Checkbox("Front faces only", &set.frontOnly);
-    ImGui::Checkbox("Pen pressure sets strength", &set.pressureIntensity);
-    ImGui::Checkbox("Pen pressure sets size", &set.pressureSize);
+    bool pen = ImGui::Checkbox("Pen pressure sets strength", &set.pressureIntensity);
+    pen = ImGui::Checkbox("Pen pressure sets size", &set.pressureSize) || pen;
+    if (set.pressureIntensity || set.pressureSize) {
+      ImGui::SetNextItemWidth(width);
+      ImGui::SliderFloat("##soft", &set.penSoftness, 0, 100, "Pen softness %.0f");
+      pen = ImGui::IsItemDeactivatedAfterEdit() || pen;
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Higher: a light touch already gives a strong stroke");
+      const PenHeard heard = penHeard();
+      char text[64];
+      if (heard.driver) std::snprintf(text, sizeof text, "Pressure %.0f (%s)", heard.pressure * 100, heard.driver);
+      else std::snprintf(text, sizeof text, "No pen seen yet");
+      ImGui::ProgressBar(heard.driver ? heard.pressure : 0, {width, 0}, text);
+#if defined(_WIN32)
+      static const char* const drivers[] = {"Pen driver: automatic", "Pen driver: Windows Ink", "Pen driver: Wintab"};
+      int d = int(set.penDriver);
+      ImGui::SetNextItemWidth(width);
+      if (ImGui::Combo("##driver", &d, drivers, int(PenDriver::Count))) set.penDriver = PenDriver(d), penDriver(set.penDriver), pen = true;
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("If the bar above stays empty while you press, try another one");
+#endif
+    }
+    if (pen) writePen(set);
   }
   };
   auto secStrokeFeel = [&] {

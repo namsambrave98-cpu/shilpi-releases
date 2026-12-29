@@ -109,6 +109,10 @@ bool isRevitFile(const std::string& p) {
   return e == ".rvt" || e == ".rte" || e == ".rfa";
 }
 
+bool endsWithSkp(const std::string& p) {
+  return p.size() > 4 && p[p.size() - 4] == '.' && std::tolower((unsigned char)p[p.size() - 3]) == 's' &&
+         std::tolower((unsigned char)p[p.size() - 2]) == 'k' && std::tolower((unsigned char)p[p.size() - 1]) == 'p';
+}
 std::string fileName(const std::string& p) {
   auto s = p.find_last_of("/\\");
   return s == std::string::npos ? p : p.substr(s + 1);
@@ -646,11 +650,60 @@ void App::loadFile(const std::string& path, bool own) {
     return;
   }
   if (isRevitFile(path)) return openRevit(path);
+  if (!scripted_ && endsWithSkp(path)) {  // ask what to take first
+    skpAsking_ = path;
+    return;
+  }
+  importNow(path);
+}
+
+namespace {
+io::SkpOptions skpOptions(int bits) {
+  io::SkpOptions o;
+  bool* at[] = {&o.joinFlatFaces, &o.joinTriangles, &o.looseLines, &o.notes, &o.guides, &o.sectionPlanes, &o.hidden};
+  for (int i = 0; i < 7; ++i) *at[i] = (bits >> i) & 1;
+  return o;
+}
+}  // namespace
+
+void App::skpFrame() {
+  if (skpAsking_.empty()) return;
+  const char* title = "Bring in a SketchUp file";
+  if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2}, ImGuiCond_Appearing, {0.5f, 0.5f});
+  if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) return;
+  static const char* boxes[][2] = {
+      {"Make flat faces whole", "Faces that SketchUp shows as one, split by hidden or softened lines, come in as one face."},
+      {"Also join triangles", "For models made from meshes: flat faces cut into triangles by lines come in as one face."},
+      {"Lines that are not on a face", "Such as a plan drawn in the model."},
+      {"Text and dimensions", nullptr},
+      {"Guides", nullptr},
+      {"Section planes", "On a layer of their own, switched off."},
+      {"Hidden things", "They stay hidden."}};
+  ImGui::TextUnformatted(fileName(skpAsking_).c_str());
+  ImGui::Separator();
+  for (int i = 0; i < 7; ++i) {
+    bool on = (skpBits_ >> i) & 1;
+    if (ImGui::Checkbox(boxes[i][0], &on)) skpBits_ ^= 1 << i;
+    if (boxes[i][1] && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", boxes[i][1]);
+  }
+  ImGui::Separator();
+  const bool go = ImGui::Button("Import") || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+  ImGui::SameLine();
+  const bool stop = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+  const std::string path = skpAsking_;
+  if (go || stop) skpAsking_.clear(), ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+  if (go) importNow(path);
+}
+
+void App::importNow(const std::string& path) {
   try {
     io::ImportReport r;
     doc_.begin("Import");  // one step, so that Esc takes all of it back
     try {
-      work::run("Importing " + fileName(path), [&] { r = io::importFile(doc_, path); });
+      work::run("Importing " + fileName(path), [&] { r = io::importFile(doc_, path, skpOptions(skpBits_)); });
     } catch (...) {
       doc_.rollback();
       throw;
@@ -800,6 +853,7 @@ void App::frame() {
   at("keys");
   sculptFrame();
   ppFrame();
+  skpFrame();
   materialsUi_->newFrame();
   sceneFrame();
   noticeActivity();
@@ -1368,7 +1422,10 @@ void App::viewport(ViewPanel& v, int index) {
               subSel_.clear();
               // A grouped object brings the rest of its group with it.
               auto ids = withGroups({hit.id});
-              if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
+              if (pushPulling() && io.KeyShift)  // SketchUp: Shift takes in or lets go, Ctrl takes in
+                for (auto id : ids) doc_.select(id, !doc_.selection().count(id));
+              else if (pushPulling() && io.KeyCtrl) for (auto id : ids) doc_.select(id);
+              else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
               else if (ImGui::IsKeyDown(ImGuiMod_Shift)) for (auto id : ids) doc_.select(id, true);
               else doc_.selectOnly(ids);
             } else if (!ImGui::IsKeyDown(ImGuiMod_Shift)) {

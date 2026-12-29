@@ -348,6 +348,8 @@ class App {
   double panelSplit_ = 0.45;                          // height of the upper one
   std::string panelDrag_;
   int dxfScheme_ = 0;                                 // 0 default, 1 fine, 2 coarse
+  int skpBits_ = 127;                                 // what a SketchUp import takes, one bit per box of its window
+  std::string skpAsking_;                             // the file that window is about
   bool viewWidgets_ = false;                          // the cameras of the named views are drawn
   std::string viewWidgetHot_;                         // the one under the mouse
   int viewWidgetIn_ = -1;
@@ -622,6 +624,9 @@ class App {
   void ppRotate(const std::vector<ObjectId>& ids, const Plane& at, double degrees, bool copy);
   void ppScale(const std::vector<ObjectId>& ids, const Vec3& base, double factor);
   void ppGuide(const Vec3& at, const Vec3& direction);
+  ObjectId ppPartAt(const PpInference& h, const render::PickHit& near) const;
+  void ppStretch(const Vec3& delta);        // moves the picked face, edge or corner
+  void ppSwitch();                          // Ctrl: the running tool's other way
   void ppPaint(ObjectId face);
 
   // ---- sculpt_app.cpp: ZBrush-style sculpting of a mesh in the 3D screen
@@ -690,6 +695,8 @@ class App {
   void loadBimLibrary();                  // the BIM library's items into the tools' own lists
   // A Revit file is read in the BIM screen, once Lapin is up there; what came in is said in a box.
   void openRevit(const std::string& path);
+  void skpFrame();                          // the window that asks how to bring a .skp in
+  void importNow(const std::string& path);  // another file's contents, into the model
   void readRevit();
   std::string revitWaiting_, revitReport_;
   bool bimPull();                         // takes Lapin's model into this file; true when it changed
