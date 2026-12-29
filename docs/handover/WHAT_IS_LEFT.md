@@ -93,7 +93,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Joined curves: HBar and FixedLengthCrvEdit still do not work piece by piece (not run) [Medium] - core/src/shaping_commands.cpp
 - Offset: InCPlane, SubCrv and surface edges as input are missing [Medium] - core/src/primitive_commands.cpp
 - OffsetMultiple: several curves, Corner and a preview now; no side click [Low] - core/src/cleanup_commands.cpp
-- OffsetCrvOnSrf: Flip and Number work; ThroughPoint is missing [Medium] - core/src/modelling_commands.cpp
 - Chamfer and Connect: ExtendOtherCurvesBy and a preview are missing [Medium] - core/src/curve_commands.cpp
 - Join: one-by-one picking with Undo, JoinDisjointMeshes=No and joining a surface edge with a curve are missing [Medium] - core/src/nurbs_edit_commands.cpp
 - FitCrv: OutputLayer works and a tolerance of 0 is the file's; AngleTolerance is missing [Low] - core/src/modelling_commands.cpp

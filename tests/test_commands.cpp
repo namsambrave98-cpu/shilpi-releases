@@ -803,3 +803,17 @@ TEST_CASE("CurveBoolean SimplifyCurves joins split straight pieces") {
   REQUIRE(made.size() == 1);
   CHECK(edges(made[0]) == 4);
 }
+
+TEST_CASE("OffsetCrvOnSrf through a point") {
+  Document d;
+  const auto srf = CommandSession::runLine(d, "Plane 0,0 100,100").at(0);
+  d.clearSelection();
+  const auto line = CommandSession::runLine(d, "Line 10,50,0 90,50,0").at(0);
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "OffsetCrvOnSrf #" + std::to_string(line) + " #" + std::to_string(srf) + " ThroughPoint 40,70,0");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::boundingBox(d.get(made[0])->shape).min.y == doctest::Approx(70).epsilon(0.001));
+  d.clearSelection();
+  const auto other = CommandSession::runLine(d, "OffsetCrvOnSrf #" + std::to_string(line) + " #" + std::to_string(srf) + " ThroughPoint 40,35,0");
+  CHECK(geom::boundingBox(d.get(other.at(0))->shape).min.y == doctest::Approx(35).epsilon(0.001));
+}

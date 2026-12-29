@@ -673,15 +673,61 @@ void registerModellingCommands(CommandRegistry& r) {
             }
           }});
   InputSpec across = num("Distance (negative: other side)", "5");
-  across.options = {OptionSpec::toggle("Flip", false, false), OptionSpec::number("Number", "1", false)};
-  add(r, {"OffsetCrvOnSrf", {}, "Offset a curve that lies on a surface, across the surface (Flip: the other side; Number: several, each as far again)", "Curves", Persona::All,
-          {curveIn("Curve on the surface"), objs("Surface", isSurfaceLike, 1, false), across},
-          [](CommandContext& c) {
-            const double d = c.a().on("Flip") ? -c.number(2) : c.number(2);
-            const int copies = std::clamp(int(std::lround(c.a().num("Number", 1))), 1, 1000);
-            for (int i = 1; i <= copies; ++i)
-              c.addResult(freshShape(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], d * i), "offsetonsrf"));
-          }});
+  across.options = {OptionSpec::toggle("Flip", false, false), OptionSpec::number("Number", "1", false), OptionSpec::action("ThroughPoint")};
+  {
+    CommandDef d{"OffsetCrvOnSrf", {}, "Offset a curve that lies on a surface, across the surface (ThroughPoint; Flip: the other side; Number: several, each as far again)",
+                 "Curves", Persona::All, {curveIn("Curve on the surface"), objs("Surface", isSurfaceLike, 1, false), across},
+                 [](CommandContext& c) {
+                   const int copies = std::clamp(int(std::lround(c.a().num("Number", 1))), 1, 1000);
+                   double d = 0;
+                   if (c.a().on("ThroughPoint")) {
+                     // How far across the surface the point is, and on which side: the offset is moved until it passes through.
+                     const Vec3 p = c.a().point("p");
+                     const TopoDS_Vertex v = BRepBuilderAPI_MakeVertex(occ::P(p));
+                     auto away = [&](const TopoDS_Shape& s) {
+                       BRepExtrema_DistShapeShape meet(v, s);
+                       return meet.IsDone() ? meet.Value() : 1e300;
+                     };
+                     const double reach = away(c.shapes(0)[0]), close = std::max(1e-6, c.doc().state().absoluteTolerance);
+                     if (reach <= close) throw GeometryError("that point is on the curve");
+                     double left = 1e300;
+                     for (const double side : {1.0, -1.0}) {
+                       try {
+                         double at = side * reach;
+                         for (int i = 0; i < 12; ++i) {
+                           const double miss = away(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], at));
+                           if (miss < left) left = miss, d = at;
+                           if (miss <= close) break;
+                           at += side * miss;   // the straight distance is never more than the way over the surface
+                         }
+                       } catch (const std::exception&) {
+                       }
+                       if (left <= close) break;
+                     }
+                     if (left > std::max(10 * close, 0.01 * reach)) throw GeometryError("no offset on the surface passes through that point");
+                   } else
+                     d = c.a().on("Flip") ? -c.number(2) : c.number(2);
+                   for (int i = 1; i <= copies; ++i)
+                     c.addResult(freshShape(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], d * i), "offsetonsrf"));
+                 }};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i) {
+        if (i == 2 && a.on("ThroughPoint")) {
+          if (a.has("p")) return std::nullopt;
+          InputSpec s = pt("Point to offset through");
+          s.key = "p", s.rubberBand = false;
+          s.options = {OptionSpec::number("Number", "1", false)};
+          return s;
+        }
+        if (a.has(std::to_string(i))) continue;
+        InputSpec s = in[i];
+        s.key = std::to_string(i);
+        return s;
+      }
+      return std::nullopt;
+    };
+    add(r, std::move(d));
+  }
   InputSpec flipIt = choice("Flip", {"Yes", "No"}, "No");
   flipIt.options = {OptionSpec::toggle("ReverseU", false, false), OptionSpec::toggle("ReverseV", false, false), OptionSpec::toggle("SwapUV", false, false)};
   add(r, {"Dir", {}, "Show which way curves run and which way surfaces face, and flip them; ReverseU, ReverseV and SwapUV turn a surface's directions",

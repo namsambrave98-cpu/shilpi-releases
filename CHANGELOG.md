@@ -1,7 +1,7 @@
 # Changes
 
 ## Next
-- CurveBoolean has SimplifyCurves; Convert has SimplifyInput.
+- CurveBoolean has SimplifyCurves; Convert has SimplifyInput; OffsetCrvOnSrf has ThroughPoint.
 - MeshSphere and SubDSphere can be drawn by 2Point or 3Point.
 - SubCrv and ExtractSubCrv have FromMidpoint and MarkEnds; CurveThroughPolyline has CurveType and Degree.
 - Helix and Spiral can wind round a curve (AroundCurve).
