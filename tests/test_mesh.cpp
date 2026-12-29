@@ -408,3 +408,15 @@ TEST_CASE("3DFace with Chain goes on face after face") {
     for (int k = 0; k < f.size(); ++k) ++used[{f[k], f[(k + 1) % f.size()]}];
   for (const auto& [e, n] : used) CHECK(n == 1);
 }
+
+TEST_CASE("MeshSplit takes a curve as a cutter, seen from above") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId box = run("MeshBox 0,0,0 20,10 10").at(0);
+  const ObjectId line = run("Line 10,-5 10,15").at(0);
+  const auto pieces = run("MeshSplit #" + std::to_string(box) + " enter #" + std::to_string(line) + " enter");
+  CHECK(pieces.size() == 2);
+}
