@@ -261,3 +261,19 @@ TEST_CASE("push pull: taking a face out leaves the rest") {
   CHECK(ofKind(e, GeomKind::Surface).empty());
   CHECK(ofKind(e, GeomKind::Curve).size() == 4);
 }
+
+TEST_CASE("push pull: a picked face is copied on its own") {
+  Document d;
+  rectangle(d, {0, 0, 0}, {100, 60, 0});
+  pp::pushPull(d, d.objectIds()[0], 40);
+  const ObjectId box = ofKind(d, GeomKind::Solid).at(0);
+  const auto made = pp::copyParts(d, {faceNear(d, box, {50, 30, 40})}, {0, 0, 10});
+  REQUIRE(made.size() == 1);
+  CHECK(d.get(made[0])->kind() == GeomKind::Surface);
+  const auto at = pp::facePlane(d, made[0]);
+  REQUIRE(at);
+  CHECK(at->origin.z == doctest::Approx(50));
+  CHECK(count(d.get(box)->shape, TopAbs_FACE) == 6);
+  CHECK(pp::copyParts(d, {edgeRef(box, 1)}, {0, 0, 100}).size() == 1);
+  CHECK(ofKind(d, GeomKind::Curve).size() == 1);
+}

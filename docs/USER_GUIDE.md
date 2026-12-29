@@ -210,9 +210,12 @@ the cursor. Everything drawn is ordinary Design Studio geometry and saves to `.3
 joins it stretches to follow, so that dragging a ridge line up makes a roof.
 
 **Select** takes a whole shape with one click. A double-click takes just the face with its edges (or an edge with the
-faces beside it), which Move then stretches and Delete takes out; a third click takes everything joined to the shape.
+faces beside it), which Move then stretches (or, with Ctrl, copies on its own) and Delete takes out; a third click takes everything joined to the shape.
 To run a moulding round a face, double-click the face (or Alt+click it with Follow Me) and then click the small shape
 standing across one of its edges.
+
+**Scale** puts grips on the box round what is selected. Drag a corner to size it evenly, or an edge or face grip to
+stretch it that way only; Shift swaps the two, Ctrl works from the middle, and a typed `2` or `2,1.5` sets the factor.
 
 **Edges you don't want to see** can be left in place: with the Eraser, Shift+click hides an edge and Ctrl+click also
 softens it, so that the faces shade smoothly across. Type `UnhideEdges` to draw them again.

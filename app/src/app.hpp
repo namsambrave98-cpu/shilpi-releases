@@ -612,6 +612,8 @@ class App {
   void ppPanel(const ImVec2& pos, const ImVec2& size);
   bool ppTry(const std::function<void()>& step);
   bool ppLength(const std::string& text, double& out) const;
+  void ppCopyParts(const std::vector<ObjectId>& parts, const Vec3& delta);  // Move with Ctrl and picked faces
+  void ppStretchScale(const std::vector<ObjectId>& ids, const Vec3& base, const Vec3& factors, const int axes[3]);
   std::vector<ObjectId> ppTransform(const std::string& command, const std::vector<ObjectId>& ids, const Plane& plane, const Vec3& from,
                                     const std::string& amount, const std::optional<Vec3>& to, bool copy);
   void ppRemember(std::function<bool(const std::string&)> again);

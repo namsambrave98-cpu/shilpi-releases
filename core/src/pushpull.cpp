@@ -819,6 +819,34 @@ void removeFaces(Document& doc, const std::vector<ObjectId>& refs) {
   step.commit();
 }
 
+std::vector<ObjectId> copyParts(Document& doc, const std::vector<ObjectId>& refs, const Vec3& by) {
+  gp_Trsf move;
+  move.SetTranslation(gp_Vec(by.x, by.y, by.z));
+  std::map<ObjectId, std::vector<ObjectId>> picked;
+  bool anyFace = false;
+  for (ObjectId r : refs)
+    if (isFaceRef(r)) anyFace = true;
+  for (ObjectId r : refs)
+    if (anyFace ? isFaceRef(r) : isEdgeRef(r)) picked[refObject(r)].push_back(r);
+  std::vector<ObjectId> made;
+  Step step(doc, "Copy");
+  for (const auto& [id, parts] : picked) {
+    const auto o = doc.get(id);
+    if (!o || o->block) continue;
+    Object like = *o;
+    if (anyFace) {
+      std::vector<TopoDS_Face> faces;
+      for (ObjectId r : parts) faces.push_back(TopoDS::Face(BRepBuilderAPI_Transform(TopoDS::Face(shapeOfRef(doc, r)), move, true).Shape()));
+      for (const auto& shape : sewn(faces, tolOf(doc))) made.push_back(addAs(doc, like, shape, "copy"));
+    } else {
+      like.material.clear();
+      for (ObjectId r : parts) made.push_back(addAs(doc, like, BRepBuilderAPI_Transform(shapeOfRef(doc, r), move, true).Shape(), "line"));
+    }
+  }
+  step.commit();
+  return made;
+}
+
 void erase(Document& doc, ObjectId ref) {
   const ObjectId id = refObject(ref);
   const auto o = doc.get(id);
