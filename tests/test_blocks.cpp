@@ -38,7 +38,9 @@ TEST_CASE("Blocks: make, insert, move, scale and take apart") {
   CHECK(geom::boundingBox(d.get(two[0])->shape).max.z == doctest::Approx(47).epsilon(1e-6));
   CHECK(d.get(two[0])->block->at[11] == doctest::Approx(7));
   CHECK(tessellate(d.get(id)->shape).triangleCount() == 1212);
-  CHECK_THROWS(run(d, "Bend #" + std::to_string(id) + " enter 0,0,0 0,0,20 45"));
+  run(d, "Bend #" + std::to_string(id) + " enter 0,0,0 0,0,20 45");   // a block is carried along, not bent
+  REQUIRE(d.get(id)->block);
+  CHECK(tessellate(d.get(id)->shape).triangleCount() == 1212);
   auto parts = run(d, "Explode #" + std::to_string(two[0]) + " enter");
   CHECK(parts.size() == 3);
   CHECK(blocks::uses(d, d.state().blocks[0]->id).size() == 1);
