@@ -67,7 +67,7 @@ the tag or title `build-files`; **Release build** takes it from there. **Actions
 1. Raise the version in `CMakeLists.txt` and `vcpkg.json`; update `CHANGELOG.md`, the zip notes in
    `packaging/windows/zip/` and `docs/release-notes-X.Y.Z.md`.
 2. Push a branch `release/X.Y.Z`: **Release build** makes the two setups (BIM and the Revit reader inside, with a
-   box to leave them out) and tries the box in Wine. Run **Mac app** on the same branch for the disk image.
+   box to leave them out), tries the box in Wine, and tries both setups on real Windows (`try-setup.yml`). Run **Mac app** on the same branch for the disk image.
 3. Put the run numbers in `.github/workflows/release-draft.yml` and push it to `release/draft`. That makes a
    **draft** with everything, which only people with write access see.
 4. Try the draft's setups on real PCs. Note the source commit in `docs/handover/BRANCHES.md`.

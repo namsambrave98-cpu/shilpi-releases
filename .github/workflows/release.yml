@@ -10,8 +10,8 @@ permissions:
   actions: read
 
 env:
-  REF: release/0.6.2            # what is built; the release's tag goes there
-  MAC_RUN: '52265630422'        # Mac app: the disk image (left out if that run made none)
+  REF: release/0.6.3            # what is built; the release's tag goes there
+  MAC_RUN: ''                   # Mac app: the disk image (left out if empty, or if that run made none)
   LIBRARY_RUN: '52250227172'    # BIM library: the zip the Library button fetches
   GH_TOKEN: ${{ github.token }}
 
@@ -19,7 +19,7 @@ jobs:
   build:
     uses: ./.github/workflows/release-build.yml
     with:
-      ref: release/0.6.2        # the same as REF above (env is not seen here)
+      ref: release/0.6.3        # the same as REF above (env is not seen here)
       need_icon: true
 
   draft:
@@ -35,7 +35,8 @@ jobs:
       - name: Gather the other files
         run: |
           get() { gh run download "$1" -R "$GITHUB_REPOSITORY" -n "$2" -D files; }
-          get "$MAC_RUN" Design-Studio-Mac-AppleSilicon || echo "::warning::No Mac disk image in this release."
+          # without a number, gh would take the newest one there is, of any version
+          [ -n "$MAC_RUN" ] && get "$MAC_RUN" Design-Studio-Mac-AppleSilicon || echo "::warning::No Mac disk image in this release."
           get "$LIBRARY_RUN" Design-Studio-BIM-library
           cp cmake/patches/occt_v8_0_0_mingw_arm64.patch files/
           ls -l files

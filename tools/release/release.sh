@@ -46,7 +46,7 @@ url=""; [ -z "$BASE" ] || url=$BASE/latest/download/$list
 opts+=(-DAKRITI_UPDATE_URL="$url")
 
 cmake -S "$SRC" -B "$B" -G Ninja "${opts[@]}"
-ninja -C "$B"
+ninja -C "$B" -k 0   # goes on past a failure, so that one run shows them all
 
 rm -rf "$W"; A="$W/Design Studio"; L=$A/share/design-studio/licenses
 cmake --install "$B" --prefix "$A" >/dev/null

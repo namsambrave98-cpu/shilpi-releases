@@ -25,8 +25,8 @@ env:
   ADDON_RUN: '52663512502'
   # the run whose Revit reader is taken again (empty: compile it)
   RVT_RUN: '52249995532'
-  # what a copy up to 0.5.1 is told, as it cannot fetch a setup this large itself
-  NOTES: Shilpi is now called Design Studio. Your files and settings stay. From 0.5.1 or older, download the setup from github.com/namsambrave98-cpu/shilpi-releases/releases and run it once.
+  # shown with the update; the last sentence is for copies up to 0.5.1, which cannot fetch a setup this large themselves
+  NOTES: Freer sculpting with AI beside you, poly groups that keep clear of each other, better mesh to STEP, scenes and edges in Rendered, and more. From 0.5.1 or older, download the setup from github.com/namsambrave98-cpu/shilpi-releases/releases and run it once.
   OMIT_SIZE: '1'
   GH_TOKEN: ${{ github.token }}
 
@@ -225,3 +225,10 @@ jobs:
             out/Design-Studio-Setup-*.exe
             out/latest-surface.json
           compression-level: 0
+
+  # the finished setups on real Windows
+  try-setup:
+    needs: [intel-amd, surface]
+    uses: ./.github/workflows/try-setup.yml
+    with:
+      ref: ${{ inputs.ref }}

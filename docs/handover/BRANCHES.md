@@ -40,3 +40,6 @@ under `branch-notes/` no longer match; find those commits by their messages.
   `feature/bim-mcp` merged in. Both are in `main` now. The one print list and safe sending are not in it.
 - v0.6.0 (draft, 27 Dec 2026): Windows setups built from commit `7448b2c` and the Mac disk image from `c5e4c98`, both
   on `release/0.6.0`, which is in `main`. Not published when this was written.
+- v0.6.2 (28 Dec 2026): built from commit `7270fc8` on `release/0.6.2`, which is in `main`.
+- v0.6.3 (draft, 30 Dec 2026): Windows setups built from commit `71aadde` on `release/0.6.3`, which is in `main`. No Mac
+  disk image of 0.6.3 is in the draft. Not published when this was written.
