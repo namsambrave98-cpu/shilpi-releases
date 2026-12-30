@@ -272,3 +272,17 @@ TEST_CASE("Length can measure the part of a curve between two points") {
   s.start("Length Part #1 enter 2,0 6,0");
   CHECK(said.find("between the two points: 4 mm") != std::string::npos);
 }
+
+TEST_CASE("Length of a part says no to what is not a curve") {
+  for (const std::string make : {"MeshBox 0,0 30,30 20", "Box 0,0 40,30 20", "Sphere 0,0,0 12", "Text 10,10 hello", "Point 5,5,5", "Plane 0,0 50,40"}) {
+    CAPTURE(make);
+    Document d;
+    run(d, make);
+    d.clearSelection();
+    std::string said;
+    CommandSession s(d, [&](const std::string& m) { said += m; });
+    s.start("Length Part #1 enter 0,0,0 20,10,0");
+    CHECK(said.find("curve") != std::string::npos);
+    CHECK(said.find("between the two points") == std::string::npos);
+  }
+}
