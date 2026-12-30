@@ -6,7 +6,10 @@
 #include <string>
 
 namespace ak::trace {
-void open(const std::filesystem::path& path);  // starts the log afresh, and a thread that reports waits
+// Starts the log afresh, and a thread that reports waits. The log of a run that did not close properly is kept
+// beside it as crash-log-<date>-<time>.txt.
+void open(const std::filesystem::path& path);
+void keepUnfinished(const std::filesystem::path& log);   // the part of `open` that keeps it, for one closed log
 void note(const std::string& what);      // one line with the time
 void beat(const std::string& doing);     // once for every picture: a gap is written down, with what was going on
 // Something that may take long: written when it starts, and how long it took when it ends.

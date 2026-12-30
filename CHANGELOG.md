@@ -560,6 +560,9 @@
 - `OffsetSrf`: sharp corners by default, Round as an option; BothSides, Flip, DeleteInput; polysurfaces
   get even thickness.
 ## Next
+- Fixed: an error on one of the nester's threads, such as too little memory, closed the program. Nesting now stops with
+  a message, and the layouts found so far stay.
+- Added: when the program did not close properly, its log is kept as `crash-log-<date>-<time>.txt` in the settings folder.
 - 2D: text shows its own mixed fonts, heights, colours, stacked fractions and lists, and SHX fonts are read when they are
   beside the drawing or in a drafting program on the computer.
 - DWG: new and edited objects saved the way other programs expect them (start points, dimension settings, views, angles);

@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <new>
 
 namespace ak::app {
 
@@ -183,9 +184,15 @@ void NestingScreen::start() {
           [r](double done) { r->progress = done; });
       std::lock_guard<std::mutex> g(r->lock);
       r->fresh.push_back(std::move(last));
+    } catch (const std::bad_alloc&) {
+      std::lock_guard<std::mutex> g(r->lock);
+      r->failed = "there was not enough memory. The layouts found so far are kept.";
     } catch (const std::exception& e) {
       std::lock_guard<std::mutex> g(r->lock);
       r->failed = e.what();
+    } catch (...) {
+      std::lock_guard<std::mutex> g(r->lock);
+      r->failed = "an error of no known kind.";
     }
     r->done = true;
   });

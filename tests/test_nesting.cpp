@@ -5,10 +5,14 @@
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/nesting.hpp>
 
+#include "../core/src/nest_threads.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <new>
 #include <set>
+#include <stdexcept>
 #include <thread>
 
 using namespace ak;
@@ -373,6 +377,42 @@ TEST_CASE("nesting: ribbons end at once when told to, and with too few sheets us
   CHECK(r.placed() > 10);
   CHECK(r.placed() + r.missing() == 60);
   CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
+}
+
+TEST_CASE("nesting: an error on any thread reaches the caller, and the next nest is as good as ever") {
+  // On a thread of its own such an error would end the program.
+  for (int bad = 0; bad < 5; ++bad) {
+    CAPTURE(bad);
+    std::atomic<int> ended{0};
+    std::atomic<bool> failed{false};
+    CHECK_THROWS_AS(nest::onThreads(5, [&](std::size_t i) {
+      if (static_cast<int>(i) == bad) throw std::bad_alloc();
+      while (!failed) std::this_thread::yield();
+      ++ended;
+    }, &failed), std::bad_alloc);
+    CHECK(ended == 4);
+  }
+  std::vector<nest::Part> parts;
+  for (int i = 0; i < 60; ++i) parts.push_back({lock(420 + 11 * i, 40 + i % 13, 80 - 3 * i), {}, 1});
+  for (const nest::Mode mode : {nest::Mode::General, nest::Mode::Ribbons, nest::Mode::Surfaces}) {
+    CAPTURE(static_cast<int>(mode));
+    nest::Options o = quick(1500, 1000);
+    o.threads = 4;
+    o.mode = mode;
+    o.seconds = 60;                             // it must not go on to the end
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+    o.progress = [&](double) {
+      if (since() > 1) throw std::runtime_error("no more room");
+    };
+    CHECK_THROWS_AS(nest::nest(parts, o), std::runtime_error);
+    CHECK(since() < 5);
+    o.progress = {};
+    o.seconds = 2;
+    const auto r = nest::nest(parts, o);
+    CHECK(r.missing() == 0);
+    CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
+  }
 }
 
 TEST_CASE("draft NEST: holes, marks and names travel with their part") {

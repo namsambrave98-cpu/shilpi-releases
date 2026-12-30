@@ -3,6 +3,7 @@
 // Jeroen Gardeyn, KU Leuven); the collision tests, holes, sheets and threading are our own.
 #include <akriti/nesting.hpp>
 
+#include "nest_threads.hpp"
 #include "nesting_curves.hpp"
 
 #include <algorithm>
@@ -460,7 +461,14 @@ struct Grid {
 class Pool {
  public:
   explicit Pool(int n) {
-    for (int i = 1; i < n; ++i) threads_.emplace_back([this, i] { work(i); });
+    error_.guard([&] {
+      threads_.reserve(static_cast<std::size_t>(n));
+      for (int i = 1; i < n; ++i) threads_.emplace_back([this, i] { work(i); });
+    });
+    try {
+      error_.rethrow();
+    } catch (...) {
+    }                                           // fewer threads will do
   }
   ~Pool() {
     {
@@ -471,6 +479,8 @@ class Pool {
     for (auto& t : threads_) t.join();
   }
   int size() const { return static_cast<int>(threads_.size()) + 1; }
+  bool failed() const { return error_.failed(); }              // an error in the job under way: leave off
+  // An error on any thread comes out here, when all have ended.
   void run(const std::function<void(int)>& job) {
     {
       std::lock_guard<std::mutex> l(m_);
@@ -479,9 +489,12 @@ class Pool {
       ++round_;
     }
     go_.notify_all();
-    job(0);
-    std::unique_lock<std::mutex> l(m_);
-    done_.wait(l, [this] { return left_ == 0; });
+    error_.guard([&] { job(0); });
+    {
+      std::unique_lock<std::mutex> l(m_);
+      done_.wait(l, [this] { return left_ == 0; });
+    }
+    error_.rethrow();
   }
 
  private:
@@ -496,7 +509,7 @@ class Pool {
         seen = round_;
         job = job_;
       }
-      (*job)(i);
+      error_.guard([&] { (*job)(i); });
       std::lock_guard<std::mutex> l(m_);
       if (--left_ == 0) done_.notify_one();
     }
@@ -508,6 +521,7 @@ class Pool {
   std::uint64_t round_ = 0;
   int left_ = 0;
   bool quit_ = false;
+  FirstError error_;
 };
 
 // ---- one sheet being worked on ---------------------------------------------------------------
@@ -1631,7 +1645,7 @@ class Solver {
   Rng rng_;
   std::unique_ptr<Pool> pool_;
 
-  bool stopped() const { return opt_.stop && opt_.stop->load(); }
+  bool stopped() const { return (opt_.stop && opt_.stop->load()) || (pool_ && pool_->failed()); }
   bool over(Clock::time_point t) const { return stopped() || Clock::now() >= t; }
   void tellProgress() const {
     if (!opt_.progress) return;

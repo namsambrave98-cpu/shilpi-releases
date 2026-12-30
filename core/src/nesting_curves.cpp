@@ -8,6 +8,7 @@
 // that takes a few parts off, puts others on, and keeps what fills the sheets better.
 //
 // Built with -fno-math-errno, like nesting.cpp. No library, no processor or system header.
+#include "nest_threads.hpp"
 #include "nesting_curves.hpp"
 
 #include <algorithm>
@@ -993,7 +994,8 @@ struct Shared {
   const std::atomic<bool>* stop = nullptr;
   Clock::time_point begin = Clock::now();
   double now() const { return std::chrono::duration<double>(Clock::now() - begin).count(); }
-  bool over(double until) const { return (stop && stop->load()) || now() >= until; }
+  mutable std::atomic<bool> failed{false};      // an error on one of the threads: the others leave off
+  bool over(double until) const { return failed || (stop && stop->load()) || now() >= until; }
   double score(const std::vector<Sheet>& v) const {
     double least = 1e300, n = 0;
     for (const Sheet& s : v)
@@ -1061,12 +1063,7 @@ class Search {
     s.w = bench_.W;
     add(std::move(s));
   }
-  void together(const std::function<void(std::size_t)>& f) {
-    std::vector<std::thread> t;
-    for (std::size_t i = 1; i < works_.size(); ++i) t.emplace_back(f, i);
-    f(0);
-    for (std::thread& x : t) x.join();
-  }
+  void together(const std::function<void(std::size_t)>& f) { onThreads(works_.size(), f, &all_.failed); }
   int shapeOf(int piece) const { return all_.shapeOf[static_cast<std::size_t>(piece)]; }
   static bool has(const std::vector<int>& v, int x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 
@@ -1553,14 +1550,11 @@ Result nestCurves(const std::vector<Part>& parts, const Options& o, Mode mode, R
     for (int i = 0; i < count[p]; ++i) pieces[p].push_back(static_cast<int>(all.shapeOf.size())), all.shapeOf.push_back(static_cast<int>(p));
   {
     std::atomic<std::size_t> next{0};
-    auto make = [&] {
+    auto make = [&](std::size_t) {
       for (std::size_t i; (i = next++) < parts.size();)
         if (count[i] > 0) bench.shapes[i] = shapeOf(parts[i], scale), bench.fit(bench.shapes[i]);
     };
-    std::vector<std::thread> t;
-    for (int i = 1; i < threads; ++i) t.emplace_back(make);
-    make();
-    for (std::thread& x : t) x.join();
+    onThreads(static_cast<std::size_t>(threads), make);
   }
   for (int p : all.shapeOf) {
     const Shape& s = bench.shapes[static_cast<std::size_t>(p)];
@@ -1638,7 +1632,7 @@ Result nestCurves(const std::vector<Part>& parts, const Options& o, Mode mode, R
   const int searches = alone ? threads : 1;
   const double each = o.seconds * (alone ? 1 : threads) / std::max(1.0, best.score);        // seconds of work for a sheet
   const int rounds = mode == Mode::Ribbons ? std::clamp(static_cast<int>(each / 200), 1, 4) : std::clamp(static_cast<int>(each / (alone ? 15 : 60)), 1, 8);
-  auto work = [&](int who) {
+  auto work = [&](std::size_t who) {
     for (int round = 0; round < rounds && !all.over(o.seconds); ++round) {
       const double from = all.now(), until = from + (o.seconds - from) / (rounds - round);
       Search s(all, alone ? 1 : threads, o.seed * 1000 + static_cast<std::uint64_t>(round) * 64 + static_cast<std::uint64_t>(who), from, until);
@@ -1657,10 +1651,7 @@ Result nestCurves(const std::vector<Part>& parts, const Options& o, Mode mode, R
       if (got.score < best.score - 1e-9) best = std::move(got);
     }
   };
-  std::vector<std::thread> t;
-  for (int i = 1; i < searches; ++i) t.emplace_back(work, i);
-  work(0);
-  for (std::thread& x : t) x.join();
+  onThreads(static_cast<std::size_t>(searches), work, &all.failed);
   tellBetter(best);
   return resultOf(best);
 }
