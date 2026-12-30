@@ -1,0 +1,1012 @@
+diff --git a/engine/src/Host/Lapin.Host/EngineHub.cs b/engine/src/Host/Lapin.Host/EngineHub.cs
+index 4d994884..2e817742 100644
+--- a/engine/src/Host/Lapin.Host/EngineHub.cs
++++ b/engine/src/Host/Lapin.Host/EngineHub.cs
+@@ -672,7 +672,8 @@ public sealed class EngineHub
+                 // Design Studio (the program this add-on is built for) has a BIM library on this computer: see ShilpiLibrary.
+                 case "shilpi.library":
+                     if (caller.Remote) throw new CommandException("Only the host can do that.");
+-                    ShilpiLibrary.Folder = (string?)p["folder"] ?? "";
++                    if (p.ContainsKey("folder")) ShilpiLibrary.Folder = (string?)p["folder"] ?? "";
++                    if (p["revit"] is JsonArray revit) DesignStudio.RevitFolders = [.. revit.Select(x => (string?)x ?? "").Where(x => x.Length > 0)];
+                     await TellLocal("shilpi.library", new JsonObject());
+                     result = new JsonObject { ["told"] = true };
+                     break;
+diff --git a/engine/src/Modules/Exchange/Lapin.RevitFamily/FamilyFile.cs b/engine/src/Modules/Exchange/Lapin.RevitFamily/FamilyFile.cs
+index 3abda16e..50f79965 100644
+--- a/engine/src/Modules/Exchange/Lapin.RevitFamily/FamilyFile.cs
++++ b/engine/src/Modules/Exchange/Lapin.RevitFamily/FamilyFile.cs
+@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
+ using IOScene;
+ using Lapin.Model;
+ using Lapin.Platform;
++using Lapin.Studio;
+ using RvtIO;
+ using RvtIO.Scene;
+ 
+@@ -60,6 +61,7 @@ static partial class FamilyFile
+         var notes = new List<string>();
+         var d = r.Document;
+         var forms = Forms(d);
++        if (Host(forms) is { } host) forms = [.. forms.Where(f => f != host)];
+         if (forms.Count == 0)
+             throw new CommandException(int.TryParse(release, out var y) && y < 2020
+                 ? $"This family was saved by Revit {release}. Families saved by Revit 2020 or later can be read: open it once in a newer Revit and save it."
+@@ -77,6 +79,14 @@ static partial class FamilyFile
+         return new(name, cls, label, release, forms, kinds, types?.SavedIndex ?? -1, notes);
+     }
+ 
++    /// <summary>The types of its type catalogue beside the ones inside it. A family with a catalogue often holds one type only, named otherwise.</summary>
++    public static FamilyRead With(FamilyRead f, IReadOnlyList<FamilyKind> catalogue)
++    {
++        if (catalogue.Count == 0 || f.Saved < 0) return f;
++        var names = f.Kinds.Select(k => k.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
++        return f with { Kinds = [.. f.Kinds, .. catalogue.Where(k => !names.Contains(k.Name))] };
++    }
++
+     static IReadOnlyList<FamilyForm> Forms(SceneDocument d)
+     {
+         var geometries = d.Geometries.ToDictionary(g => g.Id);
+@@ -97,6 +107,23 @@ static partial class FamilyFile
+         return forms;
+     }
+ 
++    /// <summary>
++    /// The block a face-based family is drawn on: Revit's template has it, 2.4 m square with its top at 0, and never shows it once the family
++    /// is placed; nor does the file mark it. A plain box of no material whose top is at 0 and which is under everything else.
++    /// </summary>
++    internal static FamilyForm? Host(IReadOnlyList<FamilyForm> forms)
++    {
++        if (forms.Count < 2) return null;
++        foreach (var f in forms)
++        {
++            if (f.V.Length != 24 || f.Material != null) continue;
++            double x0 = Low(f, 0), x1 = Along(f, 0).Max(), y0 = Low(f, 1), y1 = Along(f, 1).Max(), z0 = Low(f, 2), z1 = Along(f, 2).Max();
++            if (Math.Abs(z1) > 0.002 || z1 - z0 < 0.1 || x1 - x0 < 1 || y1 - y0 < 1) continue;
++            if (forms.All(g => g == f || Low(g, 0) > x0 && Along(g, 0).Max() < x1 && Low(g, 1) > y0 && Along(g, 1).Max() < y1 && Along(g, 2).Max() > -0.001)) return f;
++        }
++        return null;
++    }
++
+     static Vector3d Placed(Vector3d p, Transform3d? at) => at is not { } m ? p : new(
+         m.XAxis.X * p.X + m.YAxis.X * p.Y + m.ZAxis.X * p.Z + m.Translation.X,
+         m.XAxis.Y * p.X + m.YAxis.Y * p.Y + m.ZAxis.Y * p.Z + m.Translation.Y,
+@@ -215,7 +242,10 @@ static partial class FamilyFile
+     public static (JsonObject Def, JsonArray Sizes, List<string> Notes) Part(FamilyRead f)
+     {
+         var notes = new List<string>(f.Notes);
+-        var forms = f.Forms;
++        // A shape whose triangles make no body (a sheet with no thickness, for one) is left out; the rest of the family comes.
++        IReadOnlyList<FamilyForm> forms = [.. f.Forms.Where(MakesBody)];
++        if (forms.Count == 0) throw new CommandException("No solid shape could be read from this family.");
++        if (forms.Count < f.Forms.Count) notes.Add(f.Forms.Count - forms.Count == 1 ? "One of its shapes makes no solid and was left out." : $"{f.Forms.Count - forms.Count} of its shapes make no solid and were left out.");
+         bool opening = f.IfcClass is "IfcDoor" or "IfcWindow";
+         // A window is drawn at its sill's height in its family: here it stands on its own bottom, and its sill is where it is placed.
+         if (f.IfcClass == "IfcWindow" && forms.Min(x => Low(x, 2)) is var sill && Math.Abs(sill) > 0.001) forms = [.. forms.Select(x => x with { V = Moved(x.V, -sill) })];
+@@ -270,11 +300,17 @@ static partial class FamilyFile
+             }
+         var def = new JsonObject { ["ifcClass"] = f.IfcClass, ["description"] = $"From a Revit family ({f.Category.ToLowerInvariant()}{(f.Release.Length > 0 ? ", Revit " + f.Release : "")})", ["params"] = ps, ["bodies"] = bodies };
+         if (sizes.Count > 0) def["sizes"] = sizes;
+-        var other = saved?.Lengths.Keys.Where(k => !sides.Contains(k)).ToList() ?? [];
++        var other = saved?.Lengths.Keys.Where(k => !sides.Contains(k) && !k.EndsWith("_PARAM", StringComparison.Ordinal)).ToList() ?? [];
+         if (other.Count > 0) notes.Add($"Set only by the family itself, not here: {string.Join(", ", other.Take(6))}{(other.Count > 6 ? "…" : "")}.");
+         return (def, (JsonArray)sizes.DeepClone(), notes);
+     }
+ 
++    static bool MakesBody(FamilyForm f)
++    {
++        try { return PartMesh.Build(new JsonObject { [PartMesh.Key] = Mesh(f.Name, f.Color, f.V, f.T) }, f.Name) != null; }
++        catch (CommandException) { return false; }
++    }
++
+     static IEnumerable<double> Along(FamilyForm f, int axis) { for (var i = axis; i < f.V.Length; i += 3) yield return f.V[i]; }
+     static double Low(FamilyForm f, int axis) => Along(f, axis).Min();
+     static double[] Moved(double[] v, double up) { var o = (double[])v.Clone(); for (var i = 2; i < o.Length; i += 3) o[i] += up; return o; }
+diff --git a/engine/src/Modules/Exchange/Lapin.RevitFamily/Lapin.RevitFamily.csproj b/engine/src/Modules/Exchange/Lapin.RevitFamily/Lapin.RevitFamily.csproj
+index 1a7861c6..ea8299bb 100644
+--- a/engine/src/Modules/Exchange/Lapin.RevitFamily/Lapin.RevitFamily.csproj
++++ b/engine/src/Modules/Exchange/Lapin.RevitFamily/Lapin.RevitFamily.csproj
+@@ -11,6 +11,7 @@
+   <ItemGroup>
+     <ProjectReference Include="../../../Model/Lapin.Model/Lapin.Model.csproj" Private="false" />
+     <ProjectReference Include="../../../Platform/Lapin.Platform/Lapin.Platform.csproj" Private="false" />
++    <ProjectReference Include="../../Architecture/Lapin.Architecture/Lapin.Architecture.csproj" Private="false" />
+     <ProjectReference Include="../../Studio/Lapin.Studio/Lapin.Studio.csproj" Private="false" />
+   </ItemGroup>
+   <ItemGroup>
+diff --git a/engine/src/Modules/Exchange/Lapin.RevitFamily/RevitFamilyModule.cs b/engine/src/Modules/Exchange/Lapin.RevitFamily/RevitFamilyModule.cs
+index 18c904e3..442bc8ae 100644
+--- a/engine/src/Modules/Exchange/Lapin.RevitFamily/RevitFamilyModule.cs
++++ b/engine/src/Modules/Exchange/Lapin.RevitFamily/RevitFamilyModule.cs
+@@ -5,7 +5,7 @@ using Lapin.Studio;
+ 
+ namespace Lapin.RevitFamily;
+ 
+-/// <summary>Revit family files (.rfa) as the project's own parts (Design Studio): one command, one undo step (<see cref="FamilyFile"/>).</summary>
++/// <summary>Revit family files (.rfa) as the project's own parts (Design Studio): and whole libraries of them (<see cref="RevitPacks"/>).</summary>
+ public sealed class RevitFamilyModule : ILapinModule
+ {
+     public string Id => "revitfamily";
+@@ -18,8 +18,9 @@ public sealed class RevitFamilyModule : ILapinModule
+         // is changed, the ones placed with it, unless {again: true}.
+         r.Command("import", "Revit family", (ctx, a) =>
+         {
+-            var (bytes, name) = File(a);
++            var (bytes, name, path) = File(a);
+             var read = FamilyFile.Read(bytes, name);
++            if (path != null) read = FamilyFile.With(read, TypeCatalog.Beside(path));
+             var (def, _, notes) = FamilyFile.Part(read);
+             foreach (var f in read.Forms)
+                 if (f.Material is { Length: > 0 } m && Materials.Find(ctx.Model, m) == null)
+@@ -46,23 +47,45 @@ public sealed class RevitFamilyModule : ILapinModule
+             }
+             return o;
+         });
+-        // It reads a file of this computer: no guest of a shared session's to run.
+-        r.HostOnly("import");
++        // {path}: the wall, floor and roof types of a Revit template (.rte) or project (.rvt) that this project has none of by name; {names?}: only these.
++        r.Command("types", "Types of a Revit template", (ctx, a) =>
++        {
++            var path = Existing(a, ".rte", ".rvt");
++            var types = RevitTypes.Read(path);
++            if (types.Count == 0) throw new CommandException("No wall, floor or roof type could be read from this file.");
++            return RevitTypes.Bring(ctx, types, a["names"] is JsonArray n ? n.Select(x => (string)x!).ToHashSet(StringComparer.OrdinalIgnoreCase) : null);
++        });
++        // {path}: what "types" would bring, with the layers.
++        r.Query("typesOf", (_, a) => new JsonArray([.. RevitTypes.Read(Existing(a, ".rte", ".rvt")).Select(t => (JsonNode)new JsonObject
++        {
++            ["kind"] = t.Kind, ["name"] = t.Name,
++            ["layers"] = new JsonArray([.. t.Layers.Select(l => (JsonNode)new JsonObject { ["material"] = l.Material, ["thickness"] = l.Thickness, ["core"] = l.Core })]),
++        })]));
++        // {search?, limit?}: the families and templates in the Revit library folders added in Design Studio's Library window.
++        r.Query("library", (_, a) => RevitPacks.Listed(a));
++        // They read files of this computer: no guest of a shared session's to run.
++        foreach (var name in new[] { "import", "types", "typesOf", "library" }) r.HostOnly(name);
+     }
+ 
+-    static (byte[] Bytes, string Name) File(JsonObject a)
++    static (byte[] Bytes, string Name, string? Path) File(JsonObject a)
+     {
+         var given = ((string?)a["name"])?.Trim();
+         if ((string?)a["data"] is { Length: > 0 } data)
+         {
+-            try { return (Convert.FromBase64String(data), given is { Length: > 0 } ? given : "Revit family"); }
++            try { return (Convert.FromBase64String(data), given is { Length: > 0 } ? given : "Revit family", null); }
+             catch (FormatException) { throw new CommandException("The file did not come through whole."); }
+         }
++        var path = Existing(a, ".rfa");
++        return (System.IO.File.ReadAllBytes(path), given is { Length: > 0 } ? given : Path.GetFileNameWithoutExtension(path), path);
++    }
++
++    static string Existing(JsonObject a, params string[] kinds)
++    {
+         if (((string?)a["path"])?.Trim() is not { Length: > 0 } path) throw new CommandException("Which file (path)?");
+-        if (!path.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase)) throw new CommandException("That is not a Revit family (.rfa).");
++        if (!kinds.Contains(Path.GetExtension(path).ToLowerInvariant())) throw new CommandException(kinds[0] == ".rfa" ? "That is not a Revit family (.rfa)." : "That is not a Revit template or project (.rte, .rvt).");
+         var f = new FileInfo(path);
+         if (!f.Exists) throw new CommandException($"There is no file {path}.");
+-        if (f.Length > MostBytes) throw new CommandException("The file is too large.");
+-        return (System.IO.File.ReadAllBytes(path), given is { Length: > 0 } ? given : Path.GetFileNameWithoutExtension(path));
++        if (f.Length > (kinds[0] == ".rfa" ? MostBytes : MostBytes * 5)) throw new CommandException("The file is too large.");
++        return path;
+     }
+ }
+diff --git a/engine/src/Modules/Exchange/Lapin.RevitFamily/RevitPacks.cs b/engine/src/Modules/Exchange/Lapin.RevitFamily/RevitPacks.cs
+new file mode 100644
+index 00000000..d4a9b953
+--- /dev/null
++++ b/engine/src/Modules/Exchange/Lapin.RevitFamily/RevitPacks.cs
+@@ -0,0 +1,92 @@
++using System.Text.Json.Nodes;
++using System.Text.RegularExpressions;
++using Lapin.Model;
++using Lapin.Platform;
++
++namespace Lapin.RevitFamily;
++
++/// <summary>A file of a Revit library: a family, or a template with types of walls and floors. Its group and what it is under in that group come from its folders.</summary>
++sealed record PackFile(string Name, string Group, string About, string Path);
++
++sealed record RevitPack(string Name, string Folder, IReadOnlyList<PackFile> Families, IReadOnlyList<PackFile> Templates, bool Cut);
++
++/// <summary>
++/// Revit's own libraries (one for each country: India, the United States…) or any folder of families, as they lie on this computer. The
++/// folders are only walked; a family is read when it is picked, so a pack of thousands costs a project nothing.
++/// </summary>
++static partial class RevitPacks
++{
++    const int MostFiles = 30_000;
++
++    /// <summary>Folders whose families are drawn on sheets or used inside other families: nothing to place in a model.</summary>
++    [GeneratedRegex(@"^(annotations?|title ?blocks?|profiles?|detail items?|tags?|family templates|view titles?)$", RegexOptions.IgnoreCase)] private static partial Regex NotPlaced();
++    /// <summary>What Revit's libraries call their kinds of family, in English; another language's folders are taken as they lie.</summary>
++    [GeneratedRegex(@"^(balusters|boundary conditions|cable tray|casework|columns|conduit|curtain (panel|wall).*|data devices|doors|duct|electrical|entourage|fire (alarm|protection)|food service.*|furniture( system)?|generic models?|lighting|mass|mechanical|medical.*|openings|parking|pipe|planting|plumbing|railings?.*|rpc|security|site|specialty equipment|structural.*|sustainable design|telephone|windows)$", RegexOptions.IgnoreCase)] private static partial Regex Kinds();
++    /// <summary>A copy Revit kept of an earlier save: Name.0001.rfa.</summary>
++    [GeneratedRegex(@"\.\d{4}$")] private static partial Regex Backup();
++
++    static (int Said, IReadOnlyList<RevitPack> Packs) read = (-1, []);
++
++    public static IReadOnlyList<RevitPack> All()
++    {
++        var had = read;
++        if (had.Said == DesignStudio.Said) return had.Packs;
++        var said = DesignStudio.Said;
++        var packs = DesignStudio.RevitFolders.Where(Directory.Exists).Select(Of).ToList();
++        read = (said, packs);
++        return packs;
++    }
++
++    public static RevitPack Of(string folder)
++    {
++        folder = Path.GetFullPath(folder);
++        List<PackFile> families = [], templates = [];
++        var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)) is { Length: > 0 } n ? n : folder;
++        var found = 0;
++        var cut = false;
++        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, MaxRecursionDepth = 12 };
++        foreach (var path in Directory.EnumerateFiles(folder, "*.*", options))
++        {
++            var ext = Path.GetExtension(path).ToLowerInvariant();
++            if (ext is not (".rfa" or ".rte")) continue;
++            var title = Path.GetFileNameWithoutExtension(path);
++            if (Backup().IsMatch(title)) continue;
++            if (++found > MostFiles) { cut = true; break; }
++            var under = Path.GetRelativePath(folder, path).Split(Path.DirectorySeparatorChar)[..^1];
++            if (ext == ".rte") { templates.Add(new(title, "", string.Join(" · ", under), path)); continue; }
++            if (under.Any(u => NotPlaced().IsMatch(u.Trim()))) continue;
++            // Revit keeps its libraries as Libraries/India/Plumbing/… or Libraries/English/US/Plumbing/…: the country is said beside the kind.
++            var libraries = under.Length > 0 && under[0].Equals("Libraries", StringComparison.OrdinalIgnoreCase);
++            if (libraries) under = under[1..];
++            var at = Array.FindIndex(under, u => Kinds().IsMatch(u.Trim()));
++            if (at < 0 && libraries && under.Length > 1) at = 1;
++            var country = at > 0 ? string.Join(' ', under[..at]) : "";
++            if (at > 0) under = under[at..];
++            var group = under.Length > 0 ? under[0] : name;
++            families.Add(new(title, country.Length > 0 ? $"{group} ({country})" : group, string.Join(" · ", under.Skip(1)), path));
++        }
++        static int By(PackFile a, PackFile b) => string.Compare(a.Group, b.Group, StringComparison.OrdinalIgnoreCase) is var g and not 0 ? g
++            : string.Compare(a.About, b.About, StringComparison.OrdinalIgnoreCase) is var u and not 0 ? u : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
++        families.Sort(By);
++        templates.Sort(By);
++        return new(name, folder, families, templates, cut);
++    }
++
++    /// <summary>{search?, limit?}: what the folders hold; every word of the search in a family's name, group or folder.</summary>
++    public static JsonObject Listed(JsonObject a)
++    {
++        var words = ((string?)a["search"] ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
++        var limit = Json.Number(a["limit"]) is { } l ? (int)Math.Max(1, l) : int.MaxValue;
++        bool Fits(PackFile f) => words.All(w => $"{f.Name} {f.Group} {f.About}".Contains(w, StringComparison.OrdinalIgnoreCase));
++        JsonNode Row(PackFile f, string pack) => new JsonObject { ["name"] = f.Name, ["group"] = f.Group, ["about"] = f.About, ["path"] = f.Path, ["pack"] = pack };
++        var packs = All();
++        var families = packs.SelectMany(p => p.Families.Where(Fits).Select(f => (f, p.Name))).ToList();
++        return new()
++        {
++            ["packs"] = new JsonArray([.. packs.Select(p => (JsonNode)new JsonObject { ["name"] = p.Name, ["folder"] = p.Folder, ["families"] = p.Families.Count, ["templates"] = p.Templates.Count, ["cut"] = p.Cut })]),
++            ["found"] = families.Count,
++            ["families"] = new JsonArray([.. families.Take(limit).Select(x => Row(x.f, x.Name))]),
++            ["templates"] = new JsonArray([.. packs.SelectMany(p => p.Templates.Where(Fits).Select(t => Row(t, p.Name)))]),
++        };
++    }
++}
+diff --git a/engine/src/Modules/Exchange/Lapin.RevitFamily/RevitTypes.cs b/engine/src/Modules/Exchange/Lapin.RevitFamily/RevitTypes.cs
+new file mode 100644
+index 00000000..1e9cf6a3
+--- /dev/null
++++ b/engine/src/Modules/Exchange/Lapin.RevitFamily/RevitTypes.cs
+@@ -0,0 +1,82 @@
++using System.Text.Json.Nodes;
++using System.Text.RegularExpressions;
++using Lapin.Architecture;
++using Lapin.Model;
++using Lapin.Platform;
++using RvtIO;
++
++namespace Lapin.RevitFamily;
++
++/// <summary>A layered type of a Revit file: what it is of, its name, and its layers from the outside in, metres.</summary>
++sealed record LayeredType(string Kind, string Name, IReadOnlyList<LayerSpec> Layers);
++
++/// <summary>
++/// The wall, floor and roof types of a Revit template (.rte) or project (.rvt), as this project's own. In Revit these are never family
++/// files: a country's walls are in its template.
++/// </summary>
++static partial class RevitTypes
++{
++    [GeneratedRegex(@"\.(jpe?g|png|bmp|tiff?)$", RegexOptions.IgnoreCase)] private static partial Regex Picture();
++
++    public static IReadOnlyList<LayeredType> Read(string path)
++    {
++        RvtDocument d;
++        try { d = RvtDocument.Open(path, new RvtReaderOptions { R22Layout = true }); }
++        catch (Exception e) when (e is not (OutOfMemoryException or CommandException)) { throw new CommandException($"This Revit file could not be read: {e.Message}"); }
++        var names = new Dictionary<int, string>();
++        foreach (var e in d.Elements) if (e.CategoryId == -2000700 && e.Name is { Length: > 0 } n) names.TryAdd(e.Id, n);
++        var o = new List<LayeredType>();
++        var seen = new HashSet<(string, string)>();
++        foreach (var e in d.Elements)
++        {
++            if (e.Layers is not { Count: > 0 } layers || e.Name is not { Length: > 0 } name) continue;
++            var kind = e.CategoryId switch { -2000011 => "wall", -2000032 => "floor", -2000035 => "roof", _ => null };
++            if (kind == null || !seen.Add((kind, name.ToLowerInvariant()))) continue;
++            var specs = layers.OrderBy(l => l.LayerIndex).Where(l => l.ThicknessMm >= 0.5)
++                .Select(l => new LayerSpec(MaterialName(names.GetValueOrDefault(l.MaterialId), l.Function), Math.Round(l.ThicknessMm / 1000, 5), l.Function == "Structure")).ToList();
++            if (specs.Count > 0) o.Add(new(kind, name.Trim(), specs));
++        }
++        return o;
++    }
++
++    /// <summary>
++    /// The reader gives some materials the name of what they look like: a picture's file or a schema. Those are said in plain words, or by
++    /// what the layer does.
++    /// </summary>
++    internal static string MaterialName(string? name, string? does)
++    {
++        var plain = does switch { "Structure" => "Structure", "Insulation" => "Insulation", "Substrate" => "Substrate", "Finish1" or "Finish2" => "Finish", "Membrane" => "Membrane", _ => "Generic" };
++        name = name?.Trim();
++        if (string.IsNullOrEmpty(name) || name.Contains("schema", StringComparison.OrdinalIgnoreCase) || name.Equals("physical material", StringComparison.OrdinalIgnoreCase)) return plain;
++        if (!Picture().IsMatch(name)) return name;
++        var words = Picture().Replace(name, "").Split('.', '_', ' ').Where(w => w.Length > 0 && !w.All(char.IsDigit) && w is not "Finishes").ToList();
++        if (words.Count == 0) return plain;
++        if (words[0].StartsWith("Steelplt", StringComparison.OrdinalIgnoreCase)) return "Steel";
++        return string.Join(' ', words.Select((w, i) => i == 0 ? w : w.ToLowerInvariant()));
++    }
++
++    /// <summary>The types the project does not have by name, made; how many of each kind, and how many it had.</summary>
++    public static JsonObject Bring(IEdit ctx, IReadOnlyList<LayeredType> types, ISet<string>? only)
++    {
++        var have = new HashSet<(string, string)>();
++        foreach (var t in ctx.Model.OfClass(IfcClass.WallType)) have.Add(("wall", (t.Name ?? "").ToLowerInvariant()));
++        foreach (var t in ctx.Model.OfClass(IfcClass.SlabType)) have.Add(("slab", (t.Name ?? "").ToLowerInvariant()));
++        var made = new JsonArray();
++        int walls = 0, floors = 0, roofs = 0, had = 0;
++        foreach (var t in types)
++        {
++            if (only != null && !only.Contains(t.Name)) continue;
++            if (!have.Add((t.Kind == "wall" ? "wall" : "slab", t.Name.ToLowerInvariant()))) { had++; continue; }
++            string id;
++            if (t.Kind == "wall") { id = WallTypes.Create(ctx, t.Name, t.Layers).Id; walls++; }
++            else
++            {
++                var type = Slabs.CreateType(ctx, t.Name, t.Layers);
++                if (t.Kind == "roof") { Slabs.SetTypeKind(ctx, ctx.Model.Get(type.Id)!, "ROOF"); roofs++; } else floors++;
++                id = type.Id;
++            }
++            made.Add((JsonNode)new JsonObject { ["id"] = id, ["kind"] = t.Kind, ["name"] = t.Name });
++        }
++        return new() { ["walls"] = walls, ["floors"] = floors, ["roofs"] = roofs, ["had"] = had, ["types"] = made };
++    }
++}
+diff --git a/engine/src/Modules/Exchange/Lapin.RevitFamily/TypeCatalog.cs b/engine/src/Modules/Exchange/Lapin.RevitFamily/TypeCatalog.cs
+new file mode 100644
+index 00000000..124e5372
+--- /dev/null
++++ b/engine/src/Modules/Exchange/Lapin.RevitFamily/TypeCatalog.cs
+@@ -0,0 +1,81 @@
++using System.Globalization;
++using System.Text;
++
++namespace Lapin.RevitFamily;
++
++/// <summary>
++/// A family's type catalogue: the text file of its name beside it, which Revit asks from when the family is loaded. Its first line names the
++/// parameters as Name##LENGTH##MILLIMETERS; each further line is a type and its values. Only the lengths are taken.
++/// </summary>
++static class TypeCatalog
++{
++    const int MostTypes = 300;
++
++    public static IReadOnlyList<FamilyKind> Beside(string familyPath)
++    {
++        var path = Path.ChangeExtension(familyPath, ".txt");
++        try { return File.Exists(path) && new FileInfo(path).Length < 4 << 20 ? Read(Text(File.ReadAllBytes(path))) : []; }
++        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
++    }
++
++    static string Text(byte[] b)
++    {
++        if (b.Length > 1 && b[0] == 0xff && b[1] == 0xfe) return Encoding.Unicode.GetString(b, 2, b.Length - 2);
++        if (b.Length > 1 && b[0] == 0xfe && b[1] == 0xff) return Encoding.BigEndianUnicode.GetString(b, 2, b.Length - 2);
++        try { return new UTF8Encoding(false, true).GetString(b).TrimStart('\ufeff'); }
++        catch (DecoderFallbackException) { return Encoding.Latin1.GetString(b); }
++    }
++
++    static double? Scale(string unit) => unit.ToUpperInvariant() switch
++    {
++        "MILLIMETERS" => 0.001, "CENTIMETERS" => 0.01, "DECIMETERS" => 0.1, "METERS" => 1,
++        "INCHES" or "FRACTIONAL_INCHES" => 0.0254, "FEET" or "FEET_FRACTIONAL_INCHES" => 0.3048, _ => null,
++    };
++
++    internal static IReadOnlyList<FamilyKind> Read(string text)
++    {
++        var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0).ToList();
++        if (lines.Count < 2) return [];
++        var separator = lines[0].Contains(';') && !lines[0].Contains(',') ? ';' : ',';
++        var columns = Cells(lines[0], separator).Select(h =>
++        {
++            var p = h.Split("##");
++            // Since Revit 2022 a unit may be written as autodesk.unit.unit:millimeters-1.0.1.
++            var unit = p.Length > 2 ? p[2].Trim() : "";
++            if (unit.LastIndexOf(':') is >= 0 and var c) unit = unit[(c + 1)..].Split('-')[0];
++            return (Name: p[0].Trim(), Scale: p.Length > 2 && p[1].Contains("LENGTH", StringComparison.OrdinalIgnoreCase) || p.Length > 2 && p[1].Contains(":length", StringComparison.OrdinalIgnoreCase)
++                || p.Length > 2 && p[1].Contains("PIPE_SIZE", StringComparison.OrdinalIgnoreCase) ? Scale(unit) : null);
++        }).ToList();
++        var o = new List<FamilyKind>();
++        foreach (var line in lines.Skip(1).Take(MostTypes))
++        {
++            var cells = Cells(line, separator);
++            var lengths = new Dictionary<string, double>();
++            for (var i = 1; i < Math.Min(cells.Count, columns.Count); i++)
++                if (columns[i].Scale is { } k && Value(cells[i], k) is { } v and > 0.0005) lengths.TryAdd(columns[i].Name, Math.Round(v, 6));
++            if (cells[0].Trim() is { Length: > 0 } name) o.Add(new(name, lengths, null));
++        }
++        return o;
++    }
++
++    static double? Value(string text, double scale) =>
++        double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v * scale : FamilyFile.LengthOf(text);
++
++    static List<string> Cells(string line, char separator)
++    {
++        var o = new List<string>();
++        var cell = new StringBuilder();
++        var quoted = false;
++        for (var i = 0; i < line.Length; i++)
++        {
++            var c = line[i];
++            if (quoted && c == '"' && i + 1 < line.Length && line[i + 1] == '"') { cell.Append('"'); i++; }
++            // A quote opens a cell only at its start: 1/2" is an inch mark.
++            else if (c == '"' && (quoted || cell.Length == 0)) quoted = !quoted;
++            else if (c == separator && !quoted) { o.Add(cell.ToString()); cell.Clear(); }
++            else cell.Append(c);
++        }
++        o.Add(cell.ToString());
++        return o;
++    }
++}
+diff --git a/engine/src/Modules/Exchange/Lapin.RevitFamily/module.json b/engine/src/Modules/Exchange/Lapin.RevitFamily/module.json
+index b17fa607..6c9173aa 100644
+--- a/engine/src/Modules/Exchange/Lapin.RevitFamily/module.json
++++ b/engine/src/Modules/Exchange/Lapin.RevitFamily/module.json
+@@ -1 +1 @@
+-{ "id": "revitfamily", "name": "Revit families", "assembly": "Lapin.RevitFamily.dll", "requires": ["core", "studio"], "desktopOnly": true, "api": 1 }
++{ "id": "revitfamily", "name": "Revit families", "assembly": "Lapin.RevitFamily.dll", "requires": ["core", "architecture", "studio"], "desktopOnly": true, "api": 1 }
+diff --git a/engine/src/Platform/Lapin.Platform/DesignStudio.cs b/engine/src/Platform/Lapin.Platform/DesignStudio.cs
+new file mode 100644
+index 00000000..a3a38994
+--- /dev/null
++++ b/engine/src/Platform/Lapin.Platform/DesignStudio.cs
+@@ -0,0 +1,12 @@
++namespace Lapin.Platform;
++
++/// <summary>What Design Studio (the program this add-on is built for) says of this computer: set by the host, read by the modules.</summary>
++public static class DesignStudio
++{
++    /// <summary>Folders of Revit families (.rfa) and templates (.rte) the person added in Design Studio's Library window. Never in a project's file.</summary>
++    public static IReadOnlyList<string> RevitFolders { get => revitFolders; set { revitFolders = value; Said++; } }
++    static IReadOnlyList<string> revitFolders = [];
++
++    /// <summary>Goes up each time the folders are said, so that what was read of them is read again.</summary>
++    public static int Said { get; private set; }
++}
+diff --git a/engine/src/Platform/Lapin.Protocol/catalogue.json b/engine/src/Platform/Lapin.Protocol/catalogue.json
+index 8e6b8103..e0765908 100644
+--- a/engine/src/Platform/Lapin.Protocol/catalogue.json
++++ b/engine/src/Platform/Lapin.Protocol/catalogue.json
+@@ -936,6 +936,7 @@
+     {"name":"render.update","module":"core","label":"Change render link","args":[{"name":"name","type":"str"},{"name":"id","type":"str"},{"name":"viewId","type":"str"},{"name":"phase","type":"str"},{"name":"origin","type":"str"},{"name":"plants","type":"str"},{"name":"sunDate","type":"str"},{"name":"sunHour","type":"float"},{"name":"lights","type":"bool"},{"name":"cameras","type":"bool"},{"name":"sun","type":"bool"},{"name":"flat","type":"bool"},{"name":"live","type":"bool"}]},
+     {"name":"render.write","module":"core","label":"Write render file","args":[{"name":"id","type":"str"}]},
+     {"name":"revitfamily.import","module":"revitfamily","label":"Revit family","args":[{"name":"again"},{"name":"at","type":"list"},{"name":"storeyId"},{"name":"z"},{"name":"rotation"},{"name":"name","type":"str"},{"name":"data","type":"str"},{"name":"path","type":"str"}]},
++    {"name":"revitfamily.types","module":"revitfamily","label":"Types of a Revit template","args":[{"name":"names","type":"list"},{"name":"path","type":"str"}]},
+     {"name":"roofpanels.createProfile","module":"roofpanels","label":"New roof panel profile","args":[{"name":"def"}],"description":"A roof panel profile of the project made from its fields (a script's, a file's): {def} → {id, profile}; one undo step."},
+     {"name":"roofpanels.deleteProfile","module":"roofpanels","label":"Delete roof panel profile","args":[{"name":"id","type":"str"}]},
+     {"name":"roofpanels.duplicateProfile","module":"roofpanels","label":"Duplicate roof panel profile","args":[{"name":"from","type":"str"},{"name":"name","type":"str"}]},
+@@ -1716,6 +1717,8 @@
+     {"name":"remarks.list","module":"core","args":[]},
+     {"name":"remarks.snapshot","module":"core","args":[{"name":"id","type":"str"},{"name":"guid","type":"str"}]},
+     {"name":"render.links","module":"core","args":[]},
++    {"name":"revitfamily.library","module":"revitfamily","args":[{"name":"search","type":"str"},{"name":"limit","type":"float"}]},
++    {"name":"revitfamily.typesOf","module":"revitfamily","args":[{"name":"path","type":"str"}]},
+     {"name":"roofpanels.exportProfiles","module":"roofpanels","args":[{"name":"ids","type":"list"}]},
+     {"name":"roofpanels.layout","module":"roofpanels","args":[{"name":"id","type":"str"},{"name":"profile"},{"name":"maxLength","type":"float"},{"name":"support","type":"str"},{"name":"ridge","type":"str"},{"name":"fixing","type":"str"},{"name":"drainage","type":"str"},{"name":"downpipes","type":"float"},{"name":"rain","type":"float"},{"name":"faces"},{"name":"color","type":"str"}]},
+     {"name":"roofpanels.projectProfiles","module":"roofpanels","args":[]},
+diff --git a/engine/tests/Lapin.Engine.Tests/RevitFamilyTests.cs b/engine/tests/Lapin.Engine.Tests/RevitFamilyTests.cs
+index fa7020e9..8a13cc9d 100644
+--- a/engine/tests/Lapin.Engine.Tests/RevitFamilyTests.cs
++++ b/engine/tests/Lapin.Engine.Tests/RevitFamilyTests.cs
+@@ -88,4 +88,90 @@ public sealed class RevitFamilyTests
+         var e = Assert.Throws<CommandException>(() => FamilyFile.Read([1, 2, 3, 4], "x"));
+         Assert.Contains("could not be read", e.Message);
+     }
++
++    [Fact]
++    public void A_library_lists_its_families_by_their_folders_and_reads_none()
++    {
++        var root = Directory.CreateTempSubdirectory("revit-packs-").FullName;
++        try
++        {
++            foreach (var f in new[] { "Libraries/India/Plumbing/MEP/Fixtures/Water Closets/Flush Tank.rfa", "Libraries/India/Doors/Single.rfa", "Libraries/India/Doors/Single.0001.rfa", "Libraries/English/US/Conduit/Elbow.rfa", "Libraries/India/Kerbs/Kerb.rfa",
++                "Libraries/India/Annotations/Door Tag.rfa", "Libraries/India/Profiles/Rail.rfa", "Templates/India/Construction-Default.rte", "Family Templates/Metric Door.rfa", "readme.txt" })
++            {
++                var path = Path.Combine(root, f);
++                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
++                File.WriteAllText(path, "not a Revit file");
++            }
++            DesignStudio.RevitFolders = [root, Path.Combine(root, "gone")];
++            var all = RevitPacks.Listed([]);
++            Assert.Equal(["Elbow|Conduit (English US)|", "Single|Doors (India)|", "Kerb|Kerbs (India)|", "Flush Tank|Plumbing (India)|MEP · Fixtures · Water Closets"], ((JsonArray)all["families"]!).Select(x => $"{x!["name"]}|{x["group"]}|{x["about"]}"));
++            Assert.Equal("Construction-Default", (string?)Assert.Single((JsonArray)all["templates"]!)!["name"]);
++            Assert.Single((JsonArray)all["packs"]!);
++            var found = RevitPacks.Listed(new JsonObject { ["search"] = "water flush" });
++            Assert.Equal(1, (int)found["found"]!);
++            DesignStudio.RevitFolders = [];
++            Assert.Empty((JsonArray)RevitPacks.Listed([])["families"]!);
++        }
++        finally { DesignStudio.RevitFolders = []; Directory.Delete(root, true); }
++    }
++
++    [Fact]
++    public void A_shape_that_makes_no_solid_is_left_out_and_said()
++    {
++        var sheet = new FamilyForm("Sheet", null, "#fff000", 1, [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], [0, 1, 2, 0, 2, 3]);
++        var (def, _, notes) = FamilyFile.Part(new("Sign", "IfcBuildingElementProxy", "Other", "2024", [Form("Post", 0, 0, 0, 0.1, 0.1, 2), sheet], [], -1, []));
++        Assert.Single((JsonArray)def["bodies"]!);
++        Assert.Contains(notes, n => n.StartsWith("One of its shapes"));
++    }
++
++    [Fact]
++    public void The_block_a_face_based_family_is_drawn_on_is_no_part_of_it()
++    {
++        FamilyForm block = Form("Body", -1.2, -1.2, -0.3, 1.2, 1.2, 0) with { Material = null }, bowl = Form("Bowl", -0.2, -0.2, 0, 0.2, 0.2, 0.15);
++        Assert.Same(block, FamilyFile.Host([block, bowl]));
++        Assert.Null(FamilyFile.Host([block]));
++        // A platform with something wider on it, or one of a material, is the family's own.
++        Assert.Null(FamilyFile.Host([block, Form("Top", -1.3, -0.2, 0, 1.3, 0.2, 0.15)]));
++        Assert.Null(FamilyFile.Host([block with { Material = "Concrete" }, bowl]));
++    }
++
++    [Fact]
++    public void A_type_catalogue_gives_its_types_in_metres()
++    {
++        var kinds = TypeCatalog.Read(",Width##LENGTH##MILLIMETERS,Nominal Diameter##PIPE_SIZE##INCHES,Cost##CURRENCY##,Note##OTHER##\r\n\"900 x 2100\",900,0.5,12,\"a, b\"\r\n1/2\" pipe,1200,1,,\r\n");
++        Assert.Equal(["900 x 2100", "1/2\" pipe"], kinds.Select(k => k.Name));
++        Assert.Equal(0.9, kinds[0].Lengths["Width"], 6);
++        Assert.Equal(0.0127, kinds[0].Lengths["Nominal Diameter"], 6);
++        Assert.False(kinds[0].Lengths.ContainsKey("Cost"));
++        var newer = TypeCatalog.Read(",Width##autodesk.spec.aec:length-2.0.0##autodesk.unit.unit:millimeters-1.0.1\nA,750\n");
++        Assert.Equal(0.75, Assert.Single(newer).Lengths["Width"], 6);
++    }
++
++    [Fact]
++    public void A_catalogues_types_are_sizes_of_the_part()
++    {
++        var read = FamilyFile.With(Window(Kind("Standard", null, ("Width", 1.2), ("Height", 1.5))), [Kind("standard", null, ("Width", 9)), Kind("1500 x 1200", null, ("Width", 1.5), ("Height", 1.2))]);
++        var (_, sizes, _) = FamilyFile.Part(read);
++        Assert.Equal(["Standard", "1500 x 1200"], sizes.Select(s => (string)s!["name"]!));
++    }
++
++    [Theory]
++    [InlineData("Common brick", "Finish1", "Common brick")]
++    [InlineData("Steelplt.png", "Structure", "Steel")]
++    [InlineData("Finishes.Gypsum Board.Painted.White.jpg", "Finish2", "Gypsum board painted white")]
++    [InlineData("GenericSchema", "Insulation", "Insulation")]
++    [InlineData(null, "Structure", "Structure")]
++    public void A_layers_material_is_said_in_words(string? name, string does, string expected) => Assert.Equal(expected, RevitTypes.MaterialName(name, does));
++
++    [Fact]
++    public void A_templates_walls_and_floors_come_once()
++    {
++        var p = new Fixture();
++        LayeredType[] types = [new("wall", "Brick 230", [new("Plaster", 0.015), new("Brick", 0.23, true), new("Plaster", 0.012)]), new("floor", "RCC 150", [new("Concrete", 0.15, true)]), new("roof", "Roof 200", [new("Concrete", 0.2, true)])];
++        p.Session.Edit("Types", edit => { RevitTypes.Bring(edit, types, null); });
++        p.Session.Edit("Again", edit => Assert.Equal(3, (int)RevitTypes.Bring(edit, types, null)["had"]!));
++        var wall = Assert.Single(p.Session.Model.OfClass(IfcClass.WallType), t => t.Name == "Brick 230");
++        Assert.Equal([0.015, 0.23, 0.012], LayerSets.LayersOf(p.Session.Model, wall.Id).Select(l => l.Thickness));
++        Assert.Equal("ROOF", Assert.Single(p.Session.Model.OfClass(IfcClass.SlabType), t => t.Name == "Roof 200").PredefinedType);
++    }
+ }
+diff --git a/ui/src/engine/session.ts b/ui/src/engine/session.ts
+index ee7b0706..def0c146 100644
+--- a/ui/src/engine/session.ts
++++ b/ui/src/engine/session.ts
+@@ -318,7 +318,10 @@ export async function connect(): Promise<void> {
+   engine.onEvent('presence', (d) => useShare.setState({ participants: (d as { participants: Participant[] }).participants }));
+   engine.onEvent('share', (d) => useShare.setState({ status: d as ShareStatus }));
+   engine.onEvent('ended', (d) => useShare.setState({ ended: String(d) }));
+-  engine.onEvent('shilpi.library', () => void import('../modules/furniture/shilpiLibrary').then((m) => m.readShilpiModels()));
++  engine.onEvent('shilpi.library', () => {
++    void import('../modules/furniture/shilpiLibrary').then((m) => m.readShilpiModels());
++    void import('../platform/revitLibrary').then((m) => m.readRevitLibrary());
++  });
+   setPresenceSender((p) => engine.notify('presence.update', p as Record<string, unknown>));
+   // An edit is waited for while the engine is connected (it finishes it whatever the window does): past the usual wait, said so.
+   // It names the edit (app report #187). Slow edits can overlap: the newest still running is named, and the notice goes
+diff --git a/ui/src/modules/architecture/NewElement.tsx b/ui/src/modules/architecture/NewElement.tsx
+index dce3a4f3..9b69cb76 100644
+--- a/ui/src/modules/architecture/NewElement.tsx
++++ b/ui/src/modules/architecture/NewElement.tsx
+@@ -14,6 +14,7 @@ import { useSession } from '../../engine/session';
+ import { materialName, mm, ofClass, relatedOf, typeLayers } from '../../engine/model';
+ import { typeKey, useToolDefault } from '../../app/toolDefaults';
+ import { UseForNew } from '../../shell/UseForNew';
++import { RevitOptions, pickedRevit, revitOf, useRevitFiles } from '../../platform/revitLibrary';
+ 
+ export type TypeField = 'wallTypeId' | 'doorTypeId' | 'windowTypeId' | 'slabTypeId' | 'ceilingTypeId' | 'skirtingTypeId' | 'roomFinishTypeId' | 'curtainTypeId' | 'curtainSystemTypeId' | 'stairTypeId' | 'rampTypeId' | 'memberTypeId' | 'joistTypeId';
+ 
+@@ -46,6 +47,8 @@ export function newElement(cls: string, field: TypeField, dialog: string): Compo
+     const relations = useSession((s) => s.relations);
+     const chosen = useUi((s) => s[field] as string | null);
+     const model = { nodes, relations };
++    // A Revit library's doors and windows (Design Studio), after the project's own.
++    const revit = revitOf(useRevitFiles().families, cls).length > 0;
+     const types = ofClass(model, cls);
+     const kept = useToolDefault(typeKey(cls));
+     // None chosen yet: the project's type for new elements (★ Use for new, audit P13), else its first.
+@@ -54,9 +57,11 @@ export function newElement(cls: string, field: TypeField, dialog: string): Compo
+     return (
+       <div className="pad new-element" data-field="new-element">
+         <label className="field-line"><span className="eyebrow">Type</span>
+-          {types.length
+-            ? <select value={current?.id ?? ''} onChange={(e) => useUi.setState({ [field]: e.target.value } as Partial<UiState>)}>
++          {types.length || revit
++            ? <select data-testid="new-element-type" value={current?.id ?? ''} onChange={(e) => pickedRevit(e.target.value) || useUi.setState({ [field]: e.target.value } as Partial<UiState>)}>
+                 {types.map((t) => <option key={t.id} value={t.id} data-no-i18n>{t.name}</option>)}
++                {!types.length && <option value="">(its first type is made)</option>}
++                <RevitOptions kind={cls} />
+               </select>
+             : <span className="muted small">The first one is made as you place it.</span>}
+         </label>
+diff --git a/ui/src/modules/furniture/index.tsx b/ui/src/modules/furniture/index.tsx
+index 3705e46f..6e87b6b5 100644
+--- a/ui/src/modules/furniture/index.tsx
++++ b/ui/src/modules/furniture/index.tsx
+@@ -31,6 +31,7 @@ import { pulldownTool, splitTool } from '../../shell/pulldown';
+ import { toolForKind, usePlaceKind } from './placeKind';
+ // Lapin Extensions: the content packs this module's libraries take (docs/plan-extensions.md).
+ import './extensionKind';
++import { revitOf, useRevitFiles } from '../../platform/revitLibrary';
+ import { TypeSelect, modelsOfKind, takeLibraryModel, useLibraryModels } from './shilpiLibrary';
+ import { createScheduleOf } from '../../shell/fieldSchedule';
+ import { hasModule } from '../../platform/brand';
+@@ -72,7 +73,8 @@ function kindProperties(kind: string) {
+     const prefs = useFurniturePrefs();
+     const types = typesOfKind(nodes, kind);
+     const current = types.find((t) => t.id === prefs.types[kind]) ?? types[0];
+-    const inLibrary = modelsOfKind(useLibraryModels(), kind).length > 0;
++    const revit = revitOf(useRevitFiles().families, kind).length > 0;
++    const inLibrary = modelsOfKind(useLibraryModels(), kind).length > 0 || revit;
+     return (
+       <div className="pad new-element" data-field="new-element">
+         <label className="field-line"><span className="eyebrow">Type</span>
+diff --git a/ui/src/modules/furniture/shilpiLibrary.tsx b/ui/src/modules/furniture/shilpiLibrary.tsx
+index 0c537c8f..be1ef63b 100644
+--- a/ui/src/modules/furniture/shilpiLibrary.tsx
++++ b/ui/src/modules/furniture/shilpiLibrary.tsx
+@@ -9,6 +9,7 @@ import { engine, execute, useSession } from '../../engine/session';
+ import { notify } from '../../app/store';
+ import { TYPE_CLASS, chooseType, specOf, typesOfKind } from './furniture';
+ import { usePlaceKind } from './placeKind';
++import { RevitOptions, pickedRevit } from '../../platform/revitLibrary';
+ 
+ export interface ShilpiModel { name: string; category: string; file: string; size?: number[] }
+ 
+@@ -91,6 +92,7 @@ export function TypeSelect({ kind, value, none, ...rest }: { kind: string; value
+   const library = modelsOfKind(all, kind).filter((m) => kind !== 'model' || !types.some((t) => t.name === m.name));
+   const groups = [...new Set(library.map((m) => m.category))];
+   const pick = (v: string) => {
++    if (pickedRevit(v)) return;
+     if (!v.startsWith(PICK)) return chooseType(kind, v);
+     const m = library.find((x) => PICK + x.file === v);
+     if (m) void takeLibraryModel(m);
+@@ -104,6 +106,7 @@ export function TypeSelect({ kind, value, none, ...rest }: { kind: string; value
+           {library.filter((m) => m.category === g).map((m) => <option key={m.file} value={PICK + m.file} data-no-i18n>{m.name}</option>)}
+         </optgroup>
+       ))}
++      <RevitOptions kind={kind} />
+     </select>
+   );
+ }
+diff --git a/ui/src/modules/revitfamily/index.tsx b/ui/src/modules/revitfamily/index.tsx
+index 0a127c93..ce51d8d2 100644
+--- a/ui/src/modules/revitfamily/index.tsx
++++ b/ui/src/modules/revitfamily/index.tsx
+@@ -1,13 +1,33 @@
+ /**
+  * Revit families (Design Studio): a family file (.rfa) as a part, its shape, materials, width, depth, height and types; then in hand to
+- * place. The reading is the engine's (Lapin.RevitFamily). The button is in Studio's Parts group and Architecture's openings.
++ * place. The reading is the engine's (Lapin.RevitFamily). The button is in Studio's Parts group and Architecture's openings; whole
++ * libraries of them are in the Place catalogue and the type lists (platform/revitLibrary.tsx).
+  */
+-import type { LapinModule } from '../../platform/module';
++import { Blocks, FileBox } from 'lucide-react';
++import type { LapinModule, PlaceEntry } from '../../platform/module';
++import { revitTaker, useRevitFiles, type RevitFile } from '../../platform/revitLibrary';
++
++const TYPES = 'Walls, floors and roofs of a template';
++
++// Loaded when first used: it needs the tools, which are made of the modules.
++const takeFamily = async (f: RevitFile) => (await import('./take')).takeFamily(f);
++const takeTypes = async (f: RevitFile) => (await import('./take')).takeTypes(f);
++
++revitTaker.take = takeFamily;
++
++function useRevitEntries(): PlaceEntry[] {
++  const { families, templates } = useRevitFiles();
++  return [
++    ...templates.map((f): PlaceEntry => ({ key: `revit:${f.path}`, name: f.name, group: TYPES, about: f.about || f.pack, thumb: <Blocks size={26} strokeWidth={1.3} />, place: () => takeTypes(f) })),
++    ...families.map((f): PlaceEntry => ({ key: `revit:${f.path}`, name: f.name, group: f.group, about: f.about || undefined, thumb: <FileBox size={26} strokeWidth={1.3} />, place: () => takeFamily(f) })),
++  ];
++}
+ 
+ const revitfamily: LapinModule = {
+   id: 'revitfamily',
+   name: 'Revit families',
+-  summary: 'Revit family files (.rfa) as parts with their types, materials, width, depth and height.',
++  summary: 'Revit family files (.rfa) as parts with their types, materials, width, depth and height; whole Revit libraries in the Place catalogue.',
++  placeSources: [{ id: 'revit', label: 'Revit library', order: 60, useEntries: useRevitEntries }],
+ };
+ 
+ export default revitfamily;
+diff --git a/ui/src/modules/revitfamily/take.ts b/ui/src/modules/revitfamily/take.ts
+new file mode 100644
+index 00000000..798bccd9
+--- /dev/null
++++ b/ui/src/modules/revitfamily/take.ts
+@@ -0,0 +1,35 @@
++/** What a pick in a Revit library does: a family brought in and put in hand, a template's types brought into the tools' lists. */
++import { notify, useUi } from '../../app/store';
++import { execute, useSession } from '../../engine/session';
++import type { RevitFile } from '../../platform/revitLibrary';
++import { listFamilies } from '../studio/families/familyApi';
++import { startPlacingPart } from '../studio/families/FamilyTools';
++import { saysOf, type Imported } from '../studio/families/revitFamily';
++
++const READING = 'Reading the Revit file…', NOT_READ = 'The Revit file could not be read.';
++
++/** A family of a library in hand: the project's part of it, else brought in now. */
++export async function takeFamily(f: RevitFile): Promise<void> {
++  const there = (await listFamilies()).find((x) => x.name === f.name && String(x.raw?.description ?? '').startsWith('From a Revit family'));
++  if (there) return startPlacingPart(there.id);
++  // The tool it was picked in would put down its own type at a click made while the file is read.
++  useUi.setState({ tool: null });
++  notify(READING);
++  const r = await execute('revitfamily.import', { path: f.path }) as Imported | null;
++  if (!r?.id) return notify(useSession.getState().error ?? NOT_READ);
++  startPlacingPart(r.id);
++  notify(saysOf(r));
++}
++
++/** What is said of a template's types that came in. */
++export function saysOfTypes(r: { walls: number; floors: number; roofs: number; had: number }): string {
++  const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
++  if (!r.walls && !r.floors && !r.roofs) return 'This project has all of its types already.';
++  return `${n(r.walls, 'wall type')}, ${n(r.floors, 'floor type')} and ${n(r.roofs, 'roof slab type')} are in the tools' own lists now.${r.had ? ` ${r.had} were there already.` : ''}`;
++}
++
++export async function takeTypes(f: RevitFile): Promise<void> {
++  notify(READING);
++  const r = await execute('revitfamily.types', { path: f.path }) as Parameters<typeof saysOfTypes>[0] | null;
++  notify(r ? saysOfTypes(r) : useSession.getState().error ?? NOT_READ);
++}
+diff --git a/ui/src/modules/studio/families/revitFamily.ts b/ui/src/modules/studio/families/revitFamily.ts
+index 53b01e48..ba6e6daa 100644
+--- a/ui/src/modules/studio/families/revitFamily.ts
++++ b/ui/src/modules/studio/families/revitFamily.ts
+@@ -4,7 +4,7 @@ import { pickFile, toBase64 } from '../../../engine/files';
+ import { notify } from '../../../app/store';
+ import { startPlacingPart } from './FamilyTools';
+ 
+-interface Imported { id: string; name: string; sizes: string[]; params: string[]; changed: boolean; notes: string[] }
++export interface Imported { id: string; name: string; sizes: string[]; params: string[]; changed: boolean; notes: string[] }
+ 
+ /** What is said of a family that came in. */
+ export function saysOf(r: Imported): string {
+diff --git a/ui/src/modules/studio/index.tsx b/ui/src/modules/studio/index.tsx
+index e6855fe4..5d4d842d 100644
+--- a/ui/src/modules/studio/index.tsx
++++ b/ui/src/modules/studio/index.tsx
+@@ -18,6 +18,7 @@ import {
+   ClipboardList, MousePointer2, MousePointerClick, RefreshCcw, Rotate3d, ScanSearch, RotateCw, Scissors, Slice, SquareMinus, SquarePlus, SquareRoundCorner, SquareSplitHorizontal, SquareSquare, SquareStack, Torus, TriangleRight, Unlink, Waypoints,
+   Lightbulb,
+   FileBox,
++  Library,
+ } from 'lucide-react';
+ import type { Grip, LapinModule, PlaceEntry, RefLine, RibbonGroupDef, ToolDef, ToolInput } from '../../platform/module';
+ import type { NodeDto } from '../../engine/protocol';
+@@ -910,6 +911,8 @@ const partListTool: ToolDef = {
+   run: () => void createScheduleOf('partList').then((r) => { if (r) notify('Part list made: it is in the project browser, under Schedules.'); }),
+ };
+ // Design Studio: a Revit family file made a part, then placed.
++/** The Revit libraries added in Design Studio's Library window, in the Place catalogue. */
++const revitLibraryTool: ToolDef = { id: 'studio.revitLibrary', label: 'Revit library…', icon: Library, run: () => openPlaceCatalog('revit') };
+ const revitFamilyTool: ToolDef = { id: 'studio.revitFamily', label: 'Revit family…', icon: FileBox, run: () => void importRevitFamily() };
+ const partFromSketch: ToolDef = { id: 'studio.partFromSketch', label: 'Part from sketch…', icon: PackagePlus, run: startPartFromSketch };
+ // The old ids stay tools (not on the ribbon) so shortcuts, quick slots and saved interfaces that name them keep working.
+@@ -1025,7 +1028,7 @@ const studio: LapinModule = {
+           // Domes and panelled shells (decision 1138): the configurator, its place tool, and the cells picked on a dome.
+           pulldownTool('studio.more.domes', 'Domes', domeTool.icon, [domeTool, placeDome, pickDomeCells])],
+       },
+-      { label: 'Parts', tools: [placeFamilyTool, ...(hasModule('revitfamily') ? [revitFamilyTool] : []), partsDialogTool, savePartSplit, editPartTool, finishPartTool], small: [explodePartTool, partListTool, rotateGrainTool,
++      { label: 'Parts', tools: [placeFamilyTool, ...(hasModule('revitfamily') ? [revitFamilyTool, revitLibraryTool] : []), partsDialogTool, savePartSplit, editPartTool, finishPartTool], small: [explodePartTool, partListTool, rotateGrainTool,
+         // Panels from the edited part's driving body (decisions 3182, 3183; forum topics 491, 493).
+         pulldownTool('studio.more.panels', 'Panels', panelTools[0].icon, panelTools)] },
+       // Free solids made BIM (decision 1193; in-app idea #232).
+diff --git a/ui/src/platform/revitLibrary.test.ts b/ui/src/platform/revitLibrary.test.ts
+new file mode 100644
+index 00000000..d9723162
+--- /dev/null
++++ b/ui/src/platform/revitLibrary.test.ts
+@@ -0,0 +1,26 @@
++import { describe, expect, it } from 'vitest';
++import { revitOf, type RevitFile } from './revitLibrary';
++import { saysOfTypes } from '../modules/revitfamily/take';
++
++const f = (group: string, about: string, name: string): RevitFile => ({ name, group, about, path: `C:/lib/${group}/${name}.rfa`, pack: 'India' });
++const names = (l: RevitFile[]) => l.map((x) => x.name);
++
++describe('Revit families in the type lists', () => {
++  const all = [
++    f('Doors', '', 'M_Door-Single-Panel'), f('Doors', 'Hardware', 'M_Door-Lever'), f('Plumbing', 'MEP · Fixtures · Water Closets', 'M_Flush Tank'),
++    f('Plumbing', 'MEP · Fixtures · Lavatories', 'M_Oval'), f('Plumbing (India)', 'Architectural', 'M_Sink Kitchen-Double'), f('Specialty Equipment', '', 'M_Toilet Partition'),
++    f('Windows', '', 'M_Window-Casement'), f('Furniture', 'Tables', 'M_Table-Coffee'), f('Pipe', 'Fittings · PVC', 'M_Elbow'),
++  ];
++  it('puts each under its kind, by its folders and name', () => {
++    expect(names(revitOf(all, 'IfcDoorType'))).toEqual(['M_Door-Single-Panel']);
++    expect(names(revitOf(all, 'IfcWindowType'))).toEqual(['M_Window-Casement']);
++    expect(names(revitOf(all, 'toilet'))).toEqual(['M_Flush Tank']);
++    expect(names(revitOf(all, 'washbasin'))).toEqual(['M_Oval']);
++    expect(names(revitOf(all, 'kitchenSink'))).toEqual(['M_Sink Kitchen-Double']);
++    expect(revitOf(all, 'IfcWallType')).toEqual([]);
++  });
++  it('says what a template brought', () => {
++    expect(saysOfTypes({ walls: 21, floors: 1, roofs: 0, had: 2 })).toBe("21 wall types, 1 floor type and 0 roof slab types are in the tools' own lists now. 2 were there already.");
++    expect(saysOfTypes({ walls: 0, floors: 0, roofs: 0, had: 4 })).toContain('already');
++  });
++});
+diff --git a/ui/src/platform/revitLibrary.tsx b/ui/src/platform/revitLibrary.tsx
+new file mode 100644
+index 00000000..4e8ce78c
+--- /dev/null
++++ b/ui/src/platform/revitLibrary.tsx
+@@ -0,0 +1,85 @@
++/**
++ * Revit libraries on this computer (Design Studio): the folders of Revit families (.rfa) and templates (.rte) added in Design Studio's
++ * Library window, as the engine lists them (revitfamily.library). They are listed beside the project's own types, in the type lists
++ * and the Place catalogue; a family is read, and comes into the project, only when it is picked.
++ */
++import { useEffect } from 'react';
++import { create } from 'zustand';
++import { engine } from '../engine/session';
++
++export interface RevitFile { name: string; group: string; about: string; path: string; pack: string }
++export interface RevitPack { name: string; folder: string; families: number; templates: number; cut?: boolean }
++interface State { packs: RevitPack[]; families: RevitFile[]; templates: RevitFile[]; read: boolean }
++
++const NONE = { packs: [], families: [], templates: [] };
++export const useRevitLibrary = create<State>(() => ({ ...NONE, read: false }));
++
++export async function readRevitLibrary(): Promise<void> {
++  useRevitLibrary.setState({ read: true });
++  // Not `query`, which would say that it failed: an engine without the Revit reader has no such question.
++  try { useRevitLibrary.setState({ ...NONE, ...(await engine.call<Partial<State>>('doc.query', { name: 'revitfamily.library', args: {} })) }); }
++  catch { useRevitLibrary.setState(NONE); }
++}
++
++/** The library's families and templates, read when first needed. */
++export function useRevitFiles(): State {
++  const s = useRevitLibrary();
++  useEffect(() => { if (!s.read) void readRevitLibrary(); }, [s.read]);
++  return s;
++}
++
++/** What brings a family in and puts it in hand: the module's that reads them (modules/revitfamily). */
++export const revitTaker: { take: ((f: RevitFile) => Promise<void>) | null } = { take: null };
++
++/** The words for a kind of thing in a family's folders and name; Revit's own libraries say "Water Closets" and "Lavatories". */
++const WORDS: Record<string, { is: RegExp; not?: RegExp; in?: RegExp }> = {
++  IfcDoorType: { is: /./, in: /^doors?\b/i, not: /hardware|\btag/i },
++  IfcWindowType: { is: /./, in: /^windows?\b/i, not: /\btag/i },
++  toilet: { is: /water closet|toilet|\bwc\b|urinal/i, in: /plumb|sanitary|bath/i, not: /partition|stall|paper|seat cover/i },
++  bidet: { is: /bidet/i },
++  washbasin: { is: /lavator|basin|hand ?wash|vessel/i, in: /plumb|sanitary|bath/i },
++  shower: { is: /shower/i, in: /plumb|sanitary|bath/i, not: /curtain|\bhead\b/i },
++  bath: { is: /bath ?tub|\bbath\b|\btub\b/i, in: /plumb|sanitary|bath/i, not: /mat\b/i },
++  kitchenSink: { is: /\bsink/i, in: /plumb|casework|kitchen/i },
++  sofa: { is: /sofa|couch|settee/i }, armchair: { is: /arm ?chair|lounge/i, in: /furniture|seating/i },
++  chair: { is: /chair|stool/i, in: /furniture|seating/i, not: /arm ?chair/i }, bed: { is: /\bbed\b/i, in: /furniture|bed/i, not: /night/i },
++  table: { is: /\btable\b/i, in: /furniture|table/i, not: /coffee|night|side|lamp/i }, coffeeTable: { is: /coffee table/i },
++  desk: { is: /\bdesk\b/i, in: /furniture|desk|storage/i, not: /lamp/i }, bookcase: { is: /shel(f|ves|ving)|book ?case/i, in: /furniture|storage|casework/i },
++  wardrobe: { is: /wardrobe|closet/i, in: /furniture|storage|casework/i, not: /water/i }, bedside: { is: /night ?stand|night table|bedside/i },
++  chest: { is: /dresser|chest|drawers/i, in: /furniture|storage/i }, sideboard: { is: /credenza|sideboard|buffet/i },
++};
++/** A list as long as this is no longer a list to pick from: the Place catalogue has the rest, with its search. */
++const MOST = 250;
++
++export function revitOf(families: RevitFile[], kind: string): RevitFile[] {
++  const w = WORDS[kind];
++  if (!w) return [];
++  return families.filter((f) => {
++    // Revit's metric families are named M_Sink…: the mark is no letter of the word.
++    const where = `${f.group} · ${f.about}`, named = `${f.about} ${f.name}`.replaceAll('_', ' ');
++    return (!w.in || w.in.test(where)) && w.is.test(named) && !w.not?.test(named);
++  }).slice(0, MOST);
++}
++
++const PICK = 'revit:';
++const HEADING = 'Revit';
++
++/** A type list's further options: the Revit families of its kind. */
++export function RevitOptions({ kind }: { kind: string }) {
++  const { families } = useRevitFiles();
++  const list = revitOf(families, kind);
++  const groups = [...new Set(list.map((f) => f.about || f.group))];
++  return <>{groups.map((g) => (
++    <optgroup key={g} label={`${HEADING}: ${g}`}>
++      {list.filter((f) => (f.about || f.group) === g).map((f) => <option key={f.path} value={PICK + f.path} data-no-i18n>{f.name}</option>)}
++    </optgroup>
++  ))}</>;
++}
++
++/** Takes a Revit family picked in a type list; false where the value is one of the list's own. */
++export function pickedRevit(value: string): boolean {
++  if (!value.startsWith(PICK)) return false;
++  const f = useRevitLibrary.getState().families.find((x) => x.path === value.slice(PICK.length));
++  if (f) void revitTaker.take?.(f);
++  return true;
++}
+diff --git a/ui/src/shell/PlaceCatalog.tsx b/ui/src/shell/PlaceCatalog.tsx
+index b46a1d6e..e8f57b8f 100644
+--- a/ui/src/shell/PlaceCatalog.tsx
++++ b/ui/src/shell/PlaceCatalog.tsx
+@@ -36,6 +36,10 @@ export function grouped(entries: PlaceEntry[]): { group: string; entries: PlaceE
+   return out;
+ }
+ 
++/** So many cards at once are slow to draw, and too many to look through (Design Studio: a Revit library has thousands). */
++const MOST = 400;
++const moreOf = (n: number) => `${n} more: type a word above to find them.`;
++
+ function SourceList({ source, query, heading }: { source: PlaceSourceDef; query: string; heading: boolean }) {
+   const all = source.useEntries();
+   const shown = useMemo(() => all.filter((e) => matches(e, query)), [all, query]);
+@@ -45,7 +49,7 @@ function SourceList({ source, query, heading }: { source: PlaceSourceDef; query:
+     <section className="place-source" data-place-source={source.id}>
+       {heading && <h3 className="eyebrow">{source.label}</h3>}
+       {!shown.length && <p className="muted small">{all.length ? t('Nothing here answers the search.') : t('Nothing to place here yet.')}</p>}
+-      {grouped(shown).map((g) => (
++      {grouped(shown.slice(0, MOST)).map((g) => (
+         <div key={g.group}>
+           {g.group && <div className="muted small place-group">{g.group}</div>}
+           <div className="catalog-cards">
+@@ -61,6 +65,7 @@ function SourceList({ source, query, heading }: { source: PlaceSourceDef; query:
+           </div>
+         </div>
+       ))}
++      {shown.length > MOST && <p className="muted small">{moreOf(shown.length - MOST)}</p>}
+     </section>
+   );
+ }
+diff --git a/ui/src/shell/ToolPropertiesPanel.tsx b/ui/src/shell/ToolPropertiesPanel.tsx
+index 129eaa26..5509747c 100644
+--- a/ui/src/shell/ToolPropertiesPanel.tsx
++++ b/ui/src/shell/ToolPropertiesPanel.tsx
+@@ -12,6 +12,7 @@ import { findTool, typesOf } from '../platform/modules';
+ import type { ToolDef } from '../platform/module';
+ import { typeKey, useToolDefault } from '../app/toolDefaults';
+ import { UseForNew } from './UseForNew';
++import { RevitOptions, pickedRevit } from '../platform/revitLibrary';
+ 
+ export function ToolPropertiesPanel() {
+   useSession((s) => s.nodes);
+@@ -63,9 +64,10 @@ export function ToolTypePicker({ tool, testId }: { tool: ToolDef; testId?: strin
+   const currentType = typed.get() ?? pickedForNew(types, kept) ?? types[0]?.id ?? '';
+   return (
+     <div className="row" style={{ gap: 4 }}>
+-      <select className="input small grow" value={currentType} onChange={(e) => typed.set(e.target.value || null)} data-testid={testId}>
++      <select className="input small grow" value={currentType} onChange={(e) => { if (!pickedRevit(e.target.value)) typed.set(e.target.value || null); }} data-testid={testId}>
+         {types.length === 0 && <option value="">Default</option>}
+         {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
++        <RevitOptions kind={typed.cls} />
+       </select>
+       <UseForNew field={typeKey(typed.cls)} value={currentType || null} compact testId={testId ? `${testId}-use-for-new` : undefined} />
+       {typed.dialog && (

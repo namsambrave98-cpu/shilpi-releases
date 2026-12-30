@@ -220,6 +220,21 @@ TEST_CASE("sculpt in the model: levels, mask and groups stay when an AI only mov
   CHECK(b.s().level() == 1);
 }
 
+TEST_CASE("sculpt in the model: an AI's own brush stroke keeps the levels, and is one step among the person's") {
+  Bench b;
+  REQUIRE(b.s().divide());
+  const int levels = b.s().levels();
+  REQUIRE(levels == 2);
+  stroke(b.s());
+  const auto mine = b.s().finest().v;
+  b.run("cad.SculptStroke(object('#" + std::to_string(b.id) + "'), [[600,0,0],[598,20,0]], {Brush:'Clay', Radius:30, Strength:80})");
+  CHECK(b.s().levels() == levels);
+  CHECK(b.apart() < 1e-3f);
+  CHECK_FALSE(same(b.s().finest().v, mine, 0.5f));
+  CHECK(b.h.w->undo(b.h.d));
+  CHECK(same(b.s().finest().v, mine, 1e-3f));
+}
+
 TEST_CASE("sculpt in the model: symmetry goes along when an AI moves, turns or sizes the mesh") {
   Bench b;
   const std::string me = "object('#" + std::to_string(b.id) + "')";

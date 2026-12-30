@@ -655,6 +655,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Scene` |  | All | Save, Update, Restore, Next, Previous, Play, Rename, Delete or List scenes: the camera, hidden objects, layers, clipping planes, display mode and sun under one name |
 | `Scenes` |  | All | Show the Scenes panel |
 | `Schedule` | BOQ | All | Quantity schedule by class, level and material |
+| `SculptStroke` |  | All | One sculpt brush stroke over a mesh, along points on or near it (Clay, Move, Inflate, Smooth and the other brushes) |
 | `Section` | Contour1 | All | Section curves where a vertical plane through a line cuts objects (Several: a line after line); ExtendSection=No stops at the line's ends |
 | `SectionStyleSource` |  | Model | Take objects' section style from their layer or from the clipping plane |
 | `SectionZ` | Level cut | All | Plan cut: section curves at a height above the construction plane |

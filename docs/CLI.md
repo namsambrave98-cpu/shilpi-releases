@@ -28,7 +28,7 @@ design-studio-cli help                                                     # wha
   exit code is then 1 and nothing is written with `-o`.
 - Words after `--` are in the list `args`.
 - `--live` with `script`, `eval`, `model` and `see` works in the Design Studio window that is open instead.
-  Design Studio then asks the person first, as it does for any AI app (docs/AI.md).
+  With full access turned off Design Studio asks the person first, as it does for any AI app (docs/AI.md).
 
 ## BIM
 
@@ -70,7 +70,7 @@ program does not open the file again for every step:
 
 Each answer is a line `{"id":1,"result":{"content":[...],"isError":false}}`. The tools are
 `get_model`, `run_script` and `see_view` (docs/AI.md). It reads and writes files only in the
-folders given with `--files`; `--read-only` lets scripts only look, and `--seconds` is the longest
+folders given with `--files`, or anywhere on the computer with `--all-files`; `--read-only` lets scripts only look, and `--seconds` is the longest
 one script may take (120).
 
 ## Scripts
@@ -101,7 +101,9 @@ objects({layer:'Wood'}).map(o => [o.name, o.volume])               // the last v
 | `selected()`, `select(list)`, `layer(name, {...})`, `draft.layer(name, {...})`, `draft.space(layout)`, `plane('front')` | The selection, layers, the 2D layout and the working plane |
 | `model()`, `graph()`, `graph.edit([...])` | A summary of the file; the node graph |
 | `open(path, {import})`, `save(path)`, `exportTo(path, {objects, from})` | Files |
-| `picture(path, {view, ids, window, style, width, height})`, `readText`, `writeText`, `args` | Only on the command line |
+| `readText(path)`, `writeText(path, text)` | Plain text files. From an AI app: csv, tsv, txt, json, xml, svg and md |
+| `sketch.*`, `screen(name)` | The Sketch screen, and which screen shows. Only in the window (`--live`); `find('sketch')` lists the calls |
+| `picture(path, {view, ids, window, style, width, height})`, `args` | Only on the command line |
 
 Lengths are in mm. A script is one step: when it fails, nothing of it stays. Objects are written `#5`
 in 3D and `d5` in 2D; a line drawn on one side is there on the other.

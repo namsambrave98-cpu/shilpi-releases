@@ -37,6 +37,11 @@ bool Gate::allowed(const Caller& c) const {
   return a ? *a != Access::None : full_;
 }
 
+bool Gate::everyone() const {
+  return full_ && std::none_of(remembered_.begin(), remembered_.end(), [](auto& r) { return r.access == Access::None; }) &&
+         std::none_of(session_.begin(), session_.end(), [](auto& s) { return s.second == Access::None; });
+}
+
 void Gate::setFull(bool on) {
   full_ = on;
   if (!on) return;

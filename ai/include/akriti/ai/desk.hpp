@@ -24,6 +24,7 @@ class Desk {
 
   // Set before start().
   std::function<std::string()> busy;  // what the person is in the middle of; empty = free
+  std::function<std::string()> busyBehind;  // what keeps even another file waiting; not set: the same as busy
   std::function<void()> wake;         // from a background thread: a call has arrived
   double patience = 45;               // seconds an outside app is kept waiting; many give up after 60
 
@@ -74,6 +75,8 @@ class Desk {
   void say(const Call& c, const std::string& what, bool failed, double now);
 
   json filesHere(const Call& c) const;
+  json filesOpen() const;
+  void remember();   // what onLine() may answer while the main thread is at work
   double sinceUsed() const;
 
   Host& host_;
@@ -92,6 +95,9 @@ class Desk {
   std::vector<std::uint64_t> closed_;
   std::string window_;
   double sinceUsed_ = 0;
+  json known_ = json::array();         // the open files, as of the last turn
+  bool everyone_ = false;              // no app has to be allowed, and none was refused
+  std::set<std::uint64_t> welcome_;    // peers that were allowed
 };
 
 }  // namespace ak::ai

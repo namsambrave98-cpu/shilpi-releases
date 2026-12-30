@@ -3,7 +3,7 @@
 // It is what a headless slot runs, and any script or program can drive it too.
 //
 // No person is there to ask, so files are read and written only in the folders named when it
-// was started.
+// was started, or anywhere on this computer with --all-files.
 #pragma once
 
 #include <akriti/ai/headless.hpp>
@@ -16,6 +16,7 @@ namespace ak::ai {
 
 struct ServeOptions {
   std::vector<std::string> folders;   // where files may be read and written; none = nowhere
+  bool everywhere = false;            // any folder of this computer (full access, as in the window)
   bool mayChange = true;              // false: scripts may only look
 };
 

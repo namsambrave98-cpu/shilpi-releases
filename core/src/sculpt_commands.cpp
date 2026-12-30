@@ -22,15 +22,24 @@ Vec3 middle(const std::vector<MeshPtr>& parts) {
 
 void say(CommandContext& c, const sculpt::TriMesh& m) { c.resultMessage = sculpt::report(m).text(); }
 
+// Puts a sculpted mesh back. Where only points moved, it keeps its faces as they were, quads too, so that a
+// sculpt of it that is open keeps its levels.
+void putBack(CommandContext& c, ObjectId id, const Mesh& was, const sculpt::TriMesh& before, const std::vector<int>& pointOf, const sculpt::TriMesh& now, const Vec3& o) {
+  const bool same = now.t == before.t && now.v.size() == before.v.size();
+  replaceMesh(c, id, same ? sculpt::moved(was, before, now.v, pointOf, o) : sculpt::toMesh(now, o));
+}
+
 // Each picked mesh by itself.
 void each(CommandContext& c, const std::function<sculpt::TriMesh(const sculpt::TriMesh&)>& f) {
   std::string note;
   for (auto id : c.a().objects("obj")) {
     const auto m = meshOf(c.doc(), id);
     const Vec3 o = middle({m});
-    const auto out = f(sculpt::fromMesh(*m, o));
+    std::vector<int> pointOf;
+    const auto in = sculpt::fromMesh(*m, o, &pointOf);
+    const auto out = f(in);
     if (out.t.empty()) throw GeometryError("nothing would be left of the mesh");
-    replaceMesh(c, id, sculpt::toMesh(out, o));
+    putBack(c, id, *m, in, pointOf, out, o);
     note = sculpt::report(out).text();
   }
   c.resultMessage = note;
@@ -84,6 +93,73 @@ void registerSculptCommands(CommandRegistry& r) {
                  });
                }},
               {Opt::text("Form", "Smooth"), Opt::number("Amount", "50"), Opt::text("Axis", "Z")}));
+  // What the hand does on the screen, given by places: for scripts and AI.
+  add(r, flow({"SculptStroke", {}, "One sculpt brush stroke over a mesh, along points on or near it (Clay, Move, Inflate, Smooth and the other brushes)", "Mesh", Persona::All,
+               {keyed(obj1("Mesh to sculpt", isMesh), "obj"), keyed(pts("Points the brush goes along", 1), "pts")},
+               [](CommandContext& c) {
+                 sculpt::BrushSettings b;
+                 int n = 0;
+                 std::string all;
+                 const std::string name = c.a().opt("Brush");
+                 for (; n < int(sculpt::Brush::Count) && name != sculpt::brushName(sculpt::Brush(n)); ++n) all += (n ? ", " : "") + std::string(sculpt::brushName(sculpt::Brush(n)));
+                 if (n == int(sculpt::Brush::Count) || sculpt::Brush(n) == sculpt::Brush::Morph) throw GeometryError("Brush is one of " + all);
+                 b.brush = sculpt::Brush(n);
+                 const ObjectId id = c.a().objects("obj").front();
+                 const auto m = meshOf(c.doc(), id);
+                 const Vec3 o = middle({m});
+                 std::vector<int> pointOf;
+                 const auto in = sculpt::fromMesh(*m, o, &pointOf);
+                 sculpt::Session s(in);
+                 const double radius = c.a().num("Radius", 0), strength = c.a().num("Strength", 25), detail = c.a().num("Detail", 0);
+                 if (!(radius >= 0) || !(strength > 0 && strength <= 100) || !(detail >= 0)) throw GeometryError("Radius and Detail are lengths, Strength goes from 1 to 100");
+                 b.radius = radius > 0 ? float(radius) : s.box().diagonal() / 12;
+                 b.intensity = float(strength / 100);
+                 b.subtract = c.a().on("Subtract");
+                 sculpt::Symmetry sym;
+                 for (char a : c.a().opt("Mirror")) (a == 'X' || a == 'x' ? sym.x : a == 'Y' || a == 'y' ? sym.y : sym.z) |= std::string("XYZxyz").find(a) != std::string::npos;
+                 std::vector<sculpt::V3> way;
+                 for (auto& p : c.a().points("pts")) way.push_back({float(p.x - o.x), float(p.y - o.y), float(p.z - o.z)});
+                 float length = 0;
+                 for (std::size_t i = 1; i < way.size(); ++i) length += (way[i] - way[i - 1]).length();
+                 const float gap = std::max(b.radius * 0.15f, length / 2000);
+                 // The nearest place of the surface, and which way is out there.
+                 const std::vector<sculpt::V3> normals = sculpt::vertexNormals(s.mesh());
+                 const std::vector<sculpt::V3> began = s.positions();
+                 const bool pulls = sculpt::grabs(b.brush) || b.brush == sculpt::Brush::SnakeHook || b.brush == sculpt::Brush::Nudge;
+                 auto onSurface = [&](const sculpt::V3& p, sculpt::V3& out) {
+                   std::size_t at = 0;
+                   float best = 1e30f;
+                   for (std::size_t i = 0; i < began.size(); ++i)
+                     if (const float d = (began[i] - p).length2(); d < best) best = d, at = i;
+                   out = at < normals.size() ? normals[at].normalized() : sculpt::V3{0, 0, 1};
+                   sculpt::Hit h;
+                   const float reach = std::sqrt(best) + b.radius;
+                   if (s.raycast(p + out * reach, -out, h) && h.t < 3 * reach) return h.point;
+                   return began[at];
+                 };
+                 s.beginStroke(b, sym, {detail > 0, float(detail)});
+                 sculpt::V3 out, start = onSurface(way.front(), out), last = way.front();
+                 s.dab({start, out, {}, {0, 0, 1}, 0, 1, 1});
+                 for (std::size_t i = 1; i < way.size(); ++i) {
+                   const sculpt::V3 along = way[i] - way[i - 1];
+                   const int steps = std::max(1, int(std::ceil(along.length() / gap)));
+                   for (int k = 1; k <= steps; ++k) {
+                     const sculpt::V3 p = way[i - 1] + along * (float(k) / float(steps));
+                     sculpt::Dab d;
+                     if (sculpt::grabs(b.brush)) d.centre = start, d.view = out, d.drag = p - way.front();
+                     else if (pulls) d.centre = start + (p - way.front()), d.view = out, d.drag = p - last;
+                     else d.centre = onSurface(p, d.view);
+                     s.dab(d);
+                     last = p;
+                   }
+                 }
+                 s.endStroke();
+                 const auto done = s.mesh();
+                 putBack(c, id, *m, in, pointOf, done, o);
+                 say(c, done);
+               }},
+              {Opt::text("Brush", "Clay"), Opt::number("Radius", "0").as("Radius (0: a twelfth of the mesh)"), Opt::number("Strength", "25"), Opt::toggle("Subtract", false),
+               Opt::text("Mirror", ""), Opt::number("Detail", "0").as("Detail: edge length kept under the brush (0: faces stay)")}));
   add(r, flow({"DynaMesh", {}, "Make meshes again as even quads, joining overlapping parts into one (ZBrush DynaMesh)", "Mesh", Persona::All,
                {keyed(meshes("Meshes to DynaMesh into one"), "obj")}, [](CommandContext& c) {
                  const auto ids = c.a().objects("obj");

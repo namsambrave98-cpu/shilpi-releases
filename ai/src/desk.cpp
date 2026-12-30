@@ -4,6 +4,7 @@
 #include <akriti/ai/windows.hpp>
 
 #include <algorithm>
+#include <chrono>
 
 namespace ak::ai {
 
@@ -49,10 +50,15 @@ void Desk::onLine(const pipe::Peer& p, const std::string& line) {
     server_.send(p.id, dump(r));
     return;
   }
+  json said;   // an answer that needs nothing of the main thread
   {
     std::lock_guard g(m_);
     if (type == "cancel") {
       cancelled_.push_back({p.id, m.value("id", json(nullptr))});
+    } else if (type == "call" && text(m, "tool") == kFilesCall && (everyone_ || welcome_.count(p.id))) {
+      // Which files are open can be said at once, also while a long script of another AI session is running.
+      const json at{{"since_used", sinceUsed_}, {"open", known_.size()}, {"files", known_}};
+      said = {{"content", json::array()}, {"isError", false}, {"_meta", {{kAt, at}}}};
     } else if (type == "call") {
       Call c;
       c.peer = p.id;
@@ -69,6 +75,10 @@ void Desk::onLine(const pipe::Peer& p, const std::string& line) {
       c.caller.session = p.id;
       if (incoming_.size() < 256) incoming_.push_back(std::move(c));
     }
+  }
+  if (!said.is_null()) {
+    server_.send(p.id, dump({{"type", "result"}, {"id", m.value("id", json(nullptr))}, {"result", said}}));
+    return;
   }
   if (wake) wake();
 }
@@ -116,19 +126,28 @@ static std::vector<FileUse> together(const std::vector<FileUse>& all) {
 
 // Which files are open here. Their names are for apps the person has allowed.
 json Desk::filesHere(const Call& c) const {
-  json at{{"since_used", sinceUsed()}};
-  const auto all = host_.files();
+  json at{{"since_used", sinceUsed()}}, all = filesOpen();
   at["open"] = all.size();
-  if (c.caller.panel || gate_.allowed(c.caller)) {
-    at["files"] = json::array();
-    for (auto& f : all) {
-      json j{{"key", f.key}, {"name", plainText(f.name, 120)}};
-      if (!f.path.empty()) j["path"] = plainText(f.path, 600);
-      if (f.front) j["front"] = true;
-      at["files"].push_back(j);
-    }
-  }
+  if (c.caller.panel || gate_.allowed(c.caller)) at["files"] = std::move(all);
   return at;
+}
+json Desk::filesOpen() const {
+  json out = json::array();
+  for (auto& f : host_.files()) {
+    json j{{"key", f.key}, {"name", plainText(f.name, 120)}};
+    if (!f.path.empty()) j["path"] = plainText(f.path, 600);
+    if (f.front) j["front"] = true;
+    out.push_back(j);
+  }
+  return out;
+}
+
+void Desk::remember() {
+  json now = filesOpen();
+  const bool all = gate_.everyone();
+  std::lock_guard g(m_);
+  known_ = std::move(now), everyone_ = all;
+  if (!all) std::erase_if(welcome_, [&](auto id) { return !live_.count(id); });
 }
 
 double Desk::sinceUsed() const {
@@ -158,6 +177,7 @@ bool Desk::step(Call& c, double now) {
         if (f.key == key) at["name"] = plainText(f.name, 120);
       live_[c.peer].second = key;
       out["_meta"][kAt] = at;
+      remember();   // what was opened or saved counts from the moment it is said
     }
     finish(c, out);
   };
@@ -166,7 +186,9 @@ bool Desk::step(Call& c, double now) {
     // Being allowed to look is enough to start: a script that only reads is a look too.
     switch (gate_.connect(c.caller, false, now)) {
       case Gate::Answer::Yes: mayChange = t->effect != Effect::Look && gate_.connect(c.caller, true, now) == Gate::Answer::Yes; break;
-      case Gate::Answer::No: throw ToolError("The person has not allowed this app to use " AK_APP_NAME ". They can change that in " AK_APP_NAME "'s AI tab");
+      case Gate::Answer::No:
+        if (std::lock_guard g(m_); true) welcome_.erase(c.peer);
+        throw ToolError("The person has not allowed this app to use " AK_APP_NAME ". They can change that in " AK_APP_NAME "'s AI tab");
       case Gate::Answer::Waiting:
         if (!late) return false;
         throw ToolError(AK_APP_NAME " is asking the person whether this app may connect, and they have not answered yet. Ask them to look at "
@@ -187,7 +209,11 @@ bool Desk::step(Call& c, double now) {
     const auto front = std::find_if(all.begin(), all.end(), [](auto& f) { return f.front; });
     if (!key && front != all.end()) key = front->key;
     const bool behind = front != all.end() && key != front->key;
-    if (c.peer) live_[c.peer] = {Gate::title(c.caller), key};
+    if (c.peer) {
+      live_[c.peer] = {Gate::title(c.caller), key};
+      std::lock_guard g(m_);
+      welcome_.insert(c.peer);
+    }
     std::vector<std::string> approved;
     for (auto& u : c.wants) {
       switch (gate_.file(c.caller, u, now)) {
@@ -206,9 +232,10 @@ bool Desk::step(Call& c, double now) {
       }
     }
     // Looking is always possible; changes wait until the person is not half way through something.
-    // A file behind the one on the screen comes forward for a moment, which would end a command too.
-    if ((t->effect != Effect::Look || behind) && busy) {
-      std::string b = busy();
+    // A file behind the one on the screen is worked on beside a command that is half way.
+    const auto& inTheWay = behind && busyBehind ? busyBehind : busy;
+    if ((t->effect != Effect::Look || behind) && inTheWay) {
+      std::string b = inTheWay();
       if (!b.empty()) {
         if (!late) return false;
         throw ToolError("The person is in the middle of " + plainText(b, 80) + ". Try again when they have finished");
@@ -253,10 +280,14 @@ void Desk::pump(double now) {
     for (auto peer : closed_) {
       std::erase_if(queue_, [&](auto& c) { return c.peer == peer; });
       live_.erase(peer);
+      welcome_.erase(peer);
     }
     closed_.clear();
   }
-  // First come, first served for each app; one that waits for an answer does not hold up another.
+  remember();
+  // First come, first served for each app; one that waits for an answer does not hold up another. Quick calls of
+  // several apps are done in one turn; more than a moment's work a frame would stop the screen.
+  const auto began = std::chrono::steady_clock::now();
   std::set<std::uint64_t> held;
   for (auto it = queue_.begin(); it != queue_.end();) {
     if (held.count(it->peer)) {
@@ -272,7 +303,11 @@ void Desk::pump(double now) {
     }
     // finish() may have queued the next call of the panel: the iterator stays good in a list.
     it = queue_.erase(it);
-    break;  // one finished call a frame keeps the screen alive
+    box_.sync();
+    if (it != queue_.end() && std::chrono::steady_clock::now() - began > std::chrono::milliseconds(12)) {
+      if (wake) wake();   // the rest in the next frame
+      break;
+    }
   }
   if (!queue_.empty() && held.empty() && wake) wake();
   box_.sync();

@@ -4,6 +4,7 @@
 #include "lapin_screen.hpp"
 #include "sculpt_state.hpp"
 #include "settings.hpp"
+#include "sketch_screen.hpp"
 
 #include <akriti/ai/pipe.hpp>
 #include <akriti/ai/secrets.hpp>
@@ -55,6 +56,9 @@ AiScreen::AiScreen(App& app) : app_(app), desk_(*this), chat_(desk_) {
   services_[1] = {ai::Service::Compatible, "http://localhost:11434/v1", "", "", false};
   services_[2] = {ai::Service::Compatible, "https://", "", "", true};
   desk_.busy = [this] { return busy(); };
+  // A file behind the one on the screen changes places with it for the length of a script, between two pictures of the
+  // window: a command that is half way, a brush or a drag of the person's is there again afterwards (App::withProject).
+  desk_.busyBehind = [] { return std::string(); };
   desk_.wake = chat_.wake = [this] {
     if (!closing_) glfwPostEmptyEvent();  // the window library is gone before this screen is
   };
@@ -87,6 +91,7 @@ void AiScreen::loadSettings() {
   settingsAt_ = fs::last_write_time(settingsFile(), ec);
   if (j.contains("on") && j["on"].is_boolean()) on_ = j["on"].get<bool>();
   if (j.contains("offered") && j["offered"].is_boolean()) offered_ = j["offered"].get<bool>();
+  if (j.contains("quiet_offered") && j["quiet_offered"].is_boolean()) quietOffered_ = j["quiet_offered"].get<bool>();
   if (j.contains("apps")) desk_.gate().load(j["apps"].dump());
   if (j.contains("full") && j["full"].is_boolean()) desk_.gate().setFull(j["full"].get<bool>());
   if (j.contains("service") && j["service"].is_number_integer()) which_ = std::clamp(j["service"].get<int>(), 0, 2);
@@ -118,11 +123,12 @@ void AiScreen::shareAnswers() {
   if (j.contains("apps")) desk_.gate().reload(j["apps"].dump());
   if (j.contains("full") && j["full"].is_boolean()) desk_.gate().setFull(j["full"].get<bool>());
   if (j.contains("offered") && j["offered"].is_boolean()) offered_ = j["offered"].get<bool>();
+  if (j.contains("quiet_offered") && j["quiet_offered"].is_boolean()) quietOffered_ = j["quiet_offered"].get<bool>();
 }
 
 void AiScreen::saveSettings() {
   shareAnswers();
-  ai::json j{{"on", on_}, {"offered", offered_}, {"full", desk_.gate().full()}, {"apps", ai::json::parse(desk_.gate().save())}};
+  ai::json j{{"on", on_}, {"offered", offered_}, {"quiet_offered", quietOffered_}, {"full", desk_.gate().full()}, {"apps", ai::json::parse(desk_.gate().save())}};
   j["service"] = which_;
   j["services"] = ai::json::array();  // never the keys: those are in the system's own store
   for (auto& s : services_) j["services"].push_back({{"address", s.address}, {"model", s.model}, {"effort", s.effort}, {"pictures", s.pictures}});
@@ -144,6 +150,11 @@ void AiScreen::pump() {
   chat_.pump();
   desk_.pump(now);
   app_.sculptFollow();
+  if (!screenWanted_.empty() && busy().empty()) {
+    const std::string to = std::exchange(screenWanted_, {});
+    if (to == "sketch") app_.openSketch();
+    else app_.changeScreen(to == "2d" ? Persona::Draft : to == "bim" ? Persona::Bim : Persona::Model);
+  }
   // What AI apps did also shows in the command log, with their name.
   auto& a = desk_.activity();
   std::uint64_t total = desk_.activityCount();
@@ -162,6 +173,15 @@ std::string AiScreen::busy() const {
   if (app_.session_.status() == CommandSession::Status::Collecting && app_.session_.command()) return "the " + app_.session_.command()->name + " command";
   if (app_.gumball_.active >= 0 || app_.gumball_.typedOpen || app_.cpDrag_.active || app_.windowSelecting_) return "dragging something";
   return {};
+}
+
+ai::json AiScreen::sketch(const std::string& op, const ai::json& args) {
+  std::string answer;
+  if (!app_.sketchPage().ask(op, args.dump(-1, ' ', false, ai::json::error_handler_t::replace), answer)) throw ai::ToolError("Sketch: " + answer);
+  auto j = ai::json::parse(answer, nullptr, false);
+  if (!j.is_object() || !j.contains("ok")) throw ai::ToolError("Sketch gave no usable answer");
+  if (j["ok"] != true) throw ai::ToolError("Sketch: " + ai::plainText(j.value("error", "it failed"), 400));
+  return j.contains("result") ? j["result"] : ai::json();
 }
 
 // ---- what the tools act on ----------------------------------------------------------------------
@@ -191,7 +211,9 @@ Plane AiScreen::activePlane() const { return app_.views_[std::size_t(app_.active
 ai::json AiScreen::screen() const {
   ai::json j;
   if (app_.visiting_) return {{"screen", "the person is looking at another file"}};
-  j["screen"] = app_.persona_ == Persona::Draft ? "2D" : personaName(app_.persona_);
+  j["screen"] = app_.sketchOn_ ? "Sketch" : app_.persona_ == Persona::Draft ? "2D" : personaName(app_.persona_);
+  if (app_.persona_ == Persona::Bim && app_.lapin_ && app_.lapin_->installed() && !(app_.lapin_->running() && app_.bim_))
+    j["bim_screen"] = app_.lapin_->trouble().empty() ? "still opening" : ai::plainText(app_.lapin_->trouble(), 200);
   if (app_.persona_ != Persona::Draft) j["active_view"] = app_.views_[std::size_t(app_.activeView_)].title;
   if (auto b = busy(); !b.empty()) j["person_is_in_the_middle_of"] = b;
   if (app_.sculpting()) {
@@ -289,6 +311,7 @@ void AiScreen::zoomTo(const std::vector<ObjectId>& ids) {
 // Opens in a tab of its own, so nothing of the person's is lost.
 void AiScreen::open(const std::string& path) {
   if (app_.leaveProject_) app_.leaveProject_();   // it comes up on the screen, beside the person's own file
+  if (const std::string b = busy(); !b.empty()) throw ai::ToolError("The person is in the middle of " + b + ", and an opened file comes up on the screen. Try again when they have finished, or use open_slot");
   for (auto key : app_.draft_->drawings()) {
     Drawing* k = app_.draft_->find(key);
     if (!k || k->path.empty() || !draft::sameName(k->path, path)) continue;
@@ -351,6 +374,7 @@ void AiScreen::import(const std::string& path) {
 }
 
 void AiScreen::save(const std::string& path) {
+  if (app_.changedOnDisk(path)) throw ai::ToolError(path + " was changed by another program or window since it was opened here, so it was not saved over. Save under another name, or open it again");
   if (!app_.writeProject(path)) throw ai::ToolError(app_.log_.empty() ? "The file could not be saved" : app_.log_.back());
 }
 

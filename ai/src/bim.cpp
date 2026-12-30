@@ -320,6 +320,7 @@ std::vector<std::uint8_t> bimPicture(link::LapinEngine& engine, const std::strin
   draft::MemDb db;
   std::string notes;
   if (!draft::readDrawingFile(str(file), db, notes)) throw ToolError("The BIM view could not be read: " + notes);
+  if (db.order().empty()) throw ToolError("Nothing is on this plan" + (wanted.empty() ? std::string() : " (" + plainText(wanted, 60) + ")") + " yet. bim.objects() tells on which storey things are, and a command's storeyId puts them on another");
   PictureRequest flat = q;
   flat.view = "draft", flat.drawn.clear();
   return drawingPicture(db, flat);

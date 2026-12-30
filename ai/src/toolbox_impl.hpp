@@ -19,6 +19,8 @@ bool flag(const json& a, const char* k, bool def = false);
 double number(const json& a, const char* k, double def, double lo, double hi);
 
 std::string extensionOf(const std::string& path);
+std::string base64Text(const std::vector<std::uint8_t>& bytes);
+std::vector<std::uint8_t> fromBase64(const std::string& text);
 bool has(const std::vector<std::string>& v, const std::string& ext);
 FileUse fileUse(bool write, const std::string& path);
 bool isDrawingFile(const std::string& path);                  // .dwg, .dxf, .akd: opened on the 2D side
