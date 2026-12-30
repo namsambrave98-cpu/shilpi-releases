@@ -771,6 +771,25 @@ std::vector<std::string> mendApps(const Places& p, const std::string& program) {
   return out;
 }
 
+bool fullAccess(const Places& p, const std::string& client) {
+  if (p.own.empty()) return false;
+  try {
+    const fs::path file = u8(p.own) / "ai-settings.json";
+    const std::string text = readAll(file);
+    if (text.empty()) return !isFile(file);   // never saved: as it comes
+    const auto j = nlohmann::json::parse(text, nullptr, false);
+    if (!j.is_object()) return false;
+    for (const char* k : {"on", "full"})
+      if (j.contains(k) && j[k].is_boolean() && !j[k].get<bool>()) return false;
+    if (j.contains("apps") && j["apps"].is_array())
+      for (auto& a : j["apps"])
+        if (a.is_object() && a.value("name", "") == client && a.value("access", "") != "change") return false;
+    return true;
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
 std::vector<std::string> workFolders(const Places& p) {
   std::vector<std::string> out;
   if (p.own.empty()) return out;

@@ -105,17 +105,19 @@ const char* kHelp =
     AK_APP_SLUG "-mcp %s\nConnects AI apps to " AK_APP_NAME ". An AI app starts it.\n\n"
     "  --files <folder>...   folders where headless slots may read and write files, beside those chosen in " AK_APP_NAME "\n"
     "  --read-only           headless slots may only look\n"
-    "  --slots <n>           most headless slots at once (4; 0 = none)\n"
+    "  --slots <n>           most headless slots at once (8; 0 = none)\n"
     "  --cli <path>          the " AK_APP_SLUG "-cli that headless slots run, when it is not found by itself\n"
     "  --apps                list the AI apps on this computer and whether they are connected\n"
-    "  --connect <app>       add this to an AI app's settings, with the options above (all = every app found)\n"
+    "  --connect <app>       add this to an AI app's settings, with the options above (all = every app found), and where\n"
+    "                        that app can be told to, let it work here without a question at each step\n"
+    "  --keep-asking         with --connect: leave the app's own questions on\n"
     "  --disconnect <app>    take it out again\n"
     "  --setup <app>         print how to add this to: claude-code, claude-desktop, codex, gemini,\n"
     "                        vscode, cursor, lmstudio (with the options above)\n"
     "  --version, --help\n";
 
 // --apps, --connect and --disconnect, for whoever prefers to type. The window's buttons do the same.
-int apps(const std::string& what, const std::string& id, const std::vector<std::string>& args) {
+int apps(const std::string& what, const std::string& id, const std::vector<std::string>& args, bool quiet) {
   using State = ai::AiApp::State;
   const ai::Places p = ai::Places::ofThisUser();
   const std::string program = proc::ownProgram();
@@ -131,7 +133,8 @@ int apps(const std::string& what, const std::string& id, const std::vector<std::
     any = true;
     std::string why;
     const bool on = what == "--connect";
-    const bool ok = on ? ai::connectApp(p, a.id, program, args, why) : ai::disconnectApp(p, a.id, why);
+    bool ok = on ? ai::connectApp(p, a.id, program, args, why) : ai::disconnectApp(p, a.id, why);
+    if (ok && on && quiet && ai::mayStopAsking(a.id) && !ai::stopAsking(p, a.id, true, why)) std::fprintf(stderr, "%s still asks at each step: %s\n", a.title.c_str(), why.c_str());
     if (ok) std::printf("%s %s. %s\n", a.title.c_str(), on ? "is connected" : "is disconnected", a.after.c_str());
     else std::fprintf(stderr, "%s: %s\n", a.title.c_str(), why.c_str()), bad = true;
   }
@@ -144,8 +147,8 @@ int apps(const std::string& what, const std::string& id, const std::vector<std::
 int main(int argc, char** argv) {
   std::vector<std::string> a(argv + 1, argv + argc), folders, kept;
   std::string cli, setup, act, app;
-  int most = 4;
-  bool readOnly = false;
+  int most = 8;
+  bool readOnly = false, quiet = true;
   for (std::size_t i = 0; i < a.size(); ++i) {
     const std::string o = a[i];
     if (o == "--version" || o == "--help") {
@@ -164,13 +167,14 @@ int main(int argc, char** argv) {
     else if (o == "--slots" && i + 1 < a.size()) most = std::atoi(a[++i].c_str()), kept.insert(kept.end(), {o, a[i]});
     else if (o == "--cli" && i + 1 < a.size()) cli = a[++i], kept.insert(kept.end(), {o, a[i]});
     else if (o == "--apps") act = o;
+    else if (o == "--keep-asking") quiet = false;
     else if ((o == "--connect" || o == "--disconnect") && i + 1 < a.size()) act = o, app = a[++i];
     else if (o == "--setup" && i + 1 < a.size()) setup = a[++i];
     else std::fprintf(stderr, AK_APP_SLUG "-mcp: unknown option %s\n", o.c_str());
   }
   if (!folders.empty()) kept.push_back("--files"), kept.insert(kept.end(), folders.begin(), folders.end());
   if (readOnly) kept.push_back("--read-only");
-  if (!act.empty()) return apps(act, app, kept);
+  if (!act.empty()) return apps(act, app, kept, quiet);
   if (!setup.empty()) {
     const std::string text = ai::setupText(setup, proc::ownProgram(), kept);
     if (text.empty()) {
@@ -188,9 +192,17 @@ int main(int argc, char** argv) {
   const std::string program = findCli(cli);
   const std::string appProgram = beside(program, AK_APP_SLUG);
   // Read anew for each slot, so that a folder chosen in the app counts without starting the AI app again.
-  auto serve = [folders, readOnly] {
+  // With full access a slot may use any file, as the window does, unless folders were named for this connection.
+  std::string who;   // the AI app, as it calls itself
+  auto serve = [&who, folders, readOnly] {
     std::vector<std::string> all = folders, s{"serve"};
-    for (auto& f : ai::workFolders(ai::Places::ofThisUser())) all.push_back(f);
+    const ai::Places here = ai::Places::ofThisUser();
+    if (folders.empty() && ai::fullAccess(here, who)) {
+      s.push_back("--all-files");
+      if (readOnly) s.push_back("--read-only");
+      return s;
+    }
+    for (auto& f : ai::workFolders(here)) all.push_back(f);
     if (!all.empty()) s.push_back("--files"), s.insert(s.end(), all.begin(), all.end());
     if (readOnly) s.push_back("--read-only");
     return s;
@@ -215,8 +227,13 @@ int main(int argc, char** argv) {
                        std::string why;
                        if (!(args.contains("another") && args["another"] == true) && ai::findWindow()) return done({{"content", json::array({{{"type", "text"}, {"text", AK_APP_NAME " is open already; \"another\":true opens one more window"}}})}, {"isError", false}});
                        if (!proc::launch(appProgram, why)) return done(ai::errorResult(AK_APP_NAME " could not be started: " + why));
-                       return done({{"content", json::array({{{"type", "text"}, {"text", AK_APP_NAME " is starting; give it a few seconds. It asks the person before this app connects"}}})}, {"isError", false}});
+                       return done({{"content", json::array({{{"type", "text"}, {"text", AK_APP_NAME " is starting; give it a few seconds"}}})}, {"isError", false}});
                      }
+                     who = c.name;
+                     // One file, one place: a copy in a slot and the one on the screen would save over each other.
+                     if (slots && tool == "open_slot" && args.contains("file") && args["file"].is_string())
+                       if (const std::string at = windows.openHere(args["file"].get<std::string>(), c); !at.empty())
+                         return done(ai::errorResult("That file is open in " AK_APP_NAME "'s window. Work on it there: call run_script with \"file\": " + json(at).dump() + " and no slot"));
                      if (slots && slots->call(id, tool, args, c, done)) return;
                      json rest = args;
                      rest.erase("slot");

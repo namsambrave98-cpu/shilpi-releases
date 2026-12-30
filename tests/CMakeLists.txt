@@ -107,3 +107,9 @@ if(AKRITI_AUDIT_SOURCES)
 endif()
 add_executable(command_smoke EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/command_smoke/smoke.cpp)
 target_link_libraries(command_smoke PRIVATE akriti::core)
+
+# The Sketch page's side of the AI tools, in node: no browser is needed. Skipped where there is no node.
+find_program(AKRITI_NODE node)
+if(AKRITI_NODE)
+  add_test(NAME sketch_ai COMMAND ${AKRITI_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/sketch_ai.test.mjs)
+endif()

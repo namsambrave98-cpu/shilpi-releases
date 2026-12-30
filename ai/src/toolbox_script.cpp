@@ -76,6 +76,47 @@ const result = r => {
 };
 const family = (f, own) => new Proxy(own, {get: (t, k) => k in t || typeof k !== 'string' ? t[k] : (...a) => result(call(f, k, a))});
 const pick = (f, q) => typeof q === 'function' ? call(f, {}).map(wrap).filter(q) : call(f, q || {}).map(wrap);
+const drawn = s => call('sketch', 'add', {list: [].concat(s)});
+const shape = (type, o, more) => drawn({...more, type, ...o})[0];
+const ids = l => [].concat(l).map(x => x && x.id || x);
+const sketch = {
+  info: () => call('sketch', 'info', {}),
+  objects: q => typeof q === 'function' ? call('sketch', 'objects', {}).filter(q) : call('sketch', 'objects', q || {}),
+  add: l => drawn(l),
+  line: (a, b, o) => shape('line', {from: a, to: b}, o),
+  rect: (at, w, h, o) => shape('rect', {at, w, h}, o),
+  polyline: (points, o) => shape('polyline', {points}, o),
+  freehand: (points, o) => shape('freehand', {points}, o),
+  circle: (center, radius, o) => shape('circle', {center, radius}, o),
+  ellipse: (center, rx, ry, o) => shape('ellipse', {center, rx, ry}, o),
+  arc: (center, radius, start, end, o) => shape('arc', {center, radius, start, end}, o),
+  text: (at, text, o) => shape('text', {at, text}, o),
+  dimension: (a, b, o) => shape('dimension', {from: a, to: b}, o),
+  fill: (points, o) => shape('fill', {points}, o),
+  change: (l, what) => call('sketch', 'change', {ids: ids(l), what}),
+  erase: l => call('sketch', 'erase', {ids: ids(l)}),
+  layer: (name, what) => call('sketch', 'layer', {name, what: what || {}}),
+  setup: o => call('sketch', 'setup', o || {}),
+  new: name => call('sketch', 'new', {name}),
+  open: name => call('sketch', 'open', {name}),
+  over: (view, o) => call('sketchover', view || 'active', o || {}),
+  toDraft: (q, o) => {
+    const {layer = 'Sketch', tidy = true} = o || {}, made = [];
+    draft.layer(layer, {});
+    const put = r => { for (const x of [].concat(r)) if (x instanceof Drawn) x.layer = layer, made.push(x) };
+    for (const s of call('sketch', 'objects', {...(q || {}), tidy})) {
+      const p = s.points;
+      if (s.type === 'line') put(draft.LINE(p[0], p[1]));
+      else if (s.type === 'circle') put(draft.CIRCLE(s.center, s.radius));
+      else if (s.type === 'ellipse') put(draft.ELLIPSE('C', s.center, [s.center[0] + s.rx, s.center[1]], s.ry));
+      else if (s.type === 'arc') put(draft.ARC(p[0], p[1], p[2]));
+      else if (s.type === 'text') put(draft.TEXT(s.at, s.height, s.angle, s.text));
+      else if (s.type === 'dimension') put(draft.DIMALIGNED(p[0], p[1], p[0]));
+      else if (p && p.length > 1) put(s.closed || s.type === 'fill' ? draft.PLINE(...p, 'C') : draft.PLINE(...p));
+    }
+    return made;
+  },
+};
 const bimModule = m => new Proxy({}, {get: (_, n) => typeof n !== 'string' ? undefined : a => call('bimrun', m + '.' + n, a || {})});
 Object.assign(globalThis, {
   bim: new Proxy({
@@ -95,6 +136,8 @@ Object.assign(globalThis, {
     loops: (q, o) => call('dloops', Array.isArray(q) ? q : pick('dobjects', q), o || {}),
     unused: () => call('dunused'),
   }),
+  sketch,
+  screen: n => call('screen', String(n)),
   objects: q => pick('objects', q),
   selected: () => call('selected').map(wrap),
   select: (l, zoom) => call('select', [].concat(l || []), !!zoom),
@@ -117,6 +160,21 @@ Object.assign(globalThis, {
 Object.defineProperty(globalThis, 'args', {get: () => call('args'), configurable: true, set(v) { Object.defineProperty(globalThis, 'args', {value: v, writable: true}) }});
 globalThis.console = {log: print, warn: print, error: print, info: print};
 })())JS";
+
+// Lengths and places as in the 2D drawing, so that a sketch and what is drawn from it lie on each other.
+constexpr const char* kSketchHelp =
+    "The Sketch screen: a page of its own beside the open files. Lengths in mm of the sketch's scale, y up. Objects are {id,type,layer,...} with points, center, radius, text.\n"
+    "sketch.info()  // name, scale, layers, box, the other sketches\n"
+    "sketch.objects({layer,type,in:[[x,y],[x,y]],selected,tidy})  // types line, polyline, freehand, circle, ellipse, arc, fill, text, dimension, picture; tidy:true makes exact shapes of hand-drawn ones\n"
+    "sketch.line(a,b,o) sketch.rect(corner,w,h,o) sketch.circle(center,r,o) sketch.ellipse(center,rx,ry,o) sketch.arc(center,r,startDeg,endDeg,o) sketch.polyline(points,{closed}) "
+    "sketch.freehand(points,o) sketch.text(at,'words',{height,angle}) sketch.dimension(a,b) sketch.fill(points,{color,opacity})  // each gives the new id; o: {layer,color:'#rrggbb',width (of the pen, 2.5),brush,opacity}\n"
+    "sketch.add([{type:'line',from,to},{type:'rect',at,w,h},...])  // many at once\n"
+    "sketch.change(ids,{color,width,opacity,text,layer,move:[dx,dy],turn:deg,scale,about}) sketch.erase(ids)\n"
+    "sketch.layer(name,{on,locked,opacity,current,name,remove}) sketch.setup({name,scale:'1 ft'|'6 in'|'2 ft'|'100 mm'|'500 mm'|'1 m' for one square,paper})\n"
+    "sketch.new(name) sketch.open(name)  // before any other change\n"
+    "sketch.toDraft({layer,type,in},{layer:'Sketch',tidy:true})  // draws it as exact lines, arcs and circles in the open file, 2D and 3D\n"
+    "sketch.over('top',{name})  // a picture of a view of the open file, locked under the sketch, to draw on; sketch.over('draft',{window:[[x,y],[x,y]]}) puts that part of the drawing in its own place\n"
+    "see_view with view 'sketch' shows it; exportTo('sketch.png',{view:'sketch'}) saves the picture";
 
 std::string num(double v) {
   char b[40];
@@ -160,6 +218,7 @@ class Script {
     bimBefore_ = d.bimModel();
     bimTouched_ = bimDirty_ = false;
     bimSteps_ = -1;
+    sketched_ = false;
     d.begin(label_);
     d.clearSelection();
     model_ = true;
@@ -181,7 +240,7 @@ class Script {
     bool any = false;
     h_.doc().state().objects.differences(before_, [&](ObjectId, const ObjectPtr*, const ObjectPtr*) { any = true; });
     auto* m = h_.drawing();
-    return any || touched_ || bimTouched_ || (m && m->change() != draftChange_) || note() != noteBefore_;
+    return any || touched_ || bimTouched_ || sketched_ || (m && m->change() != draftChange_) || note() != noteBefore_;
   }
 
   void drop() {
@@ -189,6 +248,7 @@ class Script {
     open_ = false;
     Document& d = h_.doc();
     dropBim();
+    dropSketch();
     d.rollback();
     if (d.bimModel() != bimBefore_) d.setBimModel(bimBefore_ ? *bimBefore_ : std::string());
     d.setView(viewBefore_);
@@ -219,7 +279,12 @@ class Script {
     ToolBox::Step step{label_, d.contentCounter() != content_, h_.drawing() && h_.drawing()->change() != draftChange_, links_,
                        h_.fileKey(), caller_.session};
     if (d.bimModel() != bimBefore_) step.bim = true, step.bimBefore = bimBefore_, step.bimAfter = d.bimModel();
-    if (step.three || step.two) {
+    if (sketched_) {
+      const std::string key = "ai" + std::to_string(++box_.sketchSteps_) + "-" + std::to_string(caller_.session);
+      sketched_ = false;
+      if (h_.sketch("commit", {{"key", key}}).value("changed", false)) step.sketch = key, out["sketch"] = "changed";
+    }
+    if (step.three || step.two || !step.sketch.empty()) {
       box_.steps_.push_back(step);
       if (box_.steps_.size() > 50) box_.steps_.erase(box_.steps_.begin());
     }
@@ -367,6 +432,29 @@ class Script {
     if (printedSize_ > 20000) return;
     printedSize_ += s.size();
     printed.push_back(s.size() > 6000 ? s.substr(0, 6000) + "..." : s);
+  }
+
+  // ---- the Sketch page
+  json sketch(const std::string& op, const json& args) {
+    static const std::set<std::string> looks{"info", "objects", "picture"};
+    static const std::set<std::string> changes{"add", "change", "erase", "layer", "setup", "new", "open", "under"};
+    const bool change = changes.count(op) > 0;
+    if (!change && !looks.count(op)) throw ToolError("There is no sketch." + plainText(op, 30) + "()");
+    if (change && !mayChange) throw ToolError("The person allowed this app only to look. They can allow more in " AK_APP_NAME "'s AI tab");
+    const auto from = std::chrono::steady_clock::now();
+    sketched_ |= change;   // before the call: one that fails half way is taken back too
+    json r = h_.sketch(op, args);
+    // The page has to start the first time, which is not the script's own time.
+    if (!std::exchange(sketchUp_, true)) box_.waited_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+    return r;
+  }
+  void dropSketch() {
+    if (!std::exchange(sketched_, false)) return;
+    try {
+      h_.sketch("rollback", json::object());
+    } catch (const std::exception& e) {
+      if (sketchUp_) say(std::string("Sketch: could not take the change back there: ") + e.what());   // else it was never reached
+    }
   }
 
   // ---- the BIM model (Lapin). Lengths are its own: metres.
@@ -797,6 +885,7 @@ class Script {
         return "graph.edit([ops]) changes the node graph and computes it. Ops: {op:'add',type:'Box',ref:'b',inputs:{'x size':600},show:true} "
                "{op:'connect',from:'w',output:'value',to:'b',input:'x size'} {op:'set',node:'b',inputs:{..},show:false,label:'..'} "
                "{op:'disconnect',node:'b',input:'x size'} {op:'remove',node:'b'}. Values: number, text, [x,y,z], {list:[..]}. nodes('words') gives types and ports";
+      if (q == "sketch" || q.rfind("sketch ", 0) == 0) return kSketchHelp;
       std::string found = findCommands(q, d);
       // Lapin's own commands too, when the file has a BIM model or the words ask for them.
       if (d.bimModel() || q.find("bim") != std::string::npos) {
@@ -870,10 +959,49 @@ class Script {
       json q = a[1];
       return run("export", json::array({a[0], q}));
     }
+    if (f == "sketch") return sketch(textOf(a, 0, "a sketch call"), a.size() > 1 && a[1].is_object() ? a[1] : json::object());
+    if (f == "sketchover") {   // a view of the open file, locked under the sketch, to draw over
+      json q = a[1];
+      const std::string view = textOf(a, 0, "a view");
+      const std::string name = plainText(str(q, "name", view + " view"), 60);
+      json box = q.contains("box") ? q["box"] : json();
+      q.erase("name"), q.erase("box");
+      q["view"] = view;
+      if (!q.contains("width")) q["width"] = 1600, q["height"] = 1100;
+      if (view == "draft" && box.is_null() && q.contains("window") && q["window"].is_array() && q["window"].size() == 2) {   // a part of the drawing comes in its own place, at its own size
+        const auto at = [&](int i, int k) { return q["window"][std::size_t(i)].is_array() && q["window"][std::size_t(i)].size() == 2 && q["window"][std::size_t(i)][std::size_t(k)].is_number() ? q["window"][std::size_t(i)][std::size_t(k)].get<double>() : 0; };
+        const double w = std::abs(at(1, 0) - at(0, 0)), h = std::abs(at(1, 1) - at(0, 1));
+        const double cx = (at(0, 0) + at(1, 0)) / 2, cy = (at(0, 1) + at(1, 1)) / 2, unit = h_.drawing() ? onefile::mmPerUnit(*h_.drawing()) : 1;
+        const double rim = unit / 0.94;   // a picture of the drawing leaves this much round what was asked for
+        if (w > 0 && h > 0)
+          box = json::array({{cx * unit - w / 2 * rim, cy * unit - h / 2 * rim}, {cx * unit + w / 2 * rim, cy * unit + h / 2 * rim}}), q["width"] = w >= h ? 1600 : int(1600 * w / h), q["height"] = w >= h ? int(1600 * h / w) : 1600;
+      }
+      join();
+      json args{{"name", name}, {"png", "data:image/png;base64," + base64Text(box_.picture(q))}};
+      if (!box.is_null()) args["box"] = box;
+      return sketch("under", args);
+    }
+    if (f == "screen") {
+      static const std::map<std::string, std::string> all{{"2d", "2d"}, {"draft", "2d"}, {"draft 2d", "2d"}, {"3d", "3d"}, {"model", "3d"}, {"model 3d", "3d"}, {"bim", "bim"}, {"sketch", "sketch"}};
+      const auto at = all.find(lower(textOf(a, 0, "a screen")));
+      if (at == all.end()) throw ToolError("screen() takes 2d, 3d, bim or sketch");
+      return h_.showScreen(at->second), nothing;
+    }
     if (f == "args") return h_.words();
     if (f == "readtext" || f == "writetext") {
-      if (!h_.trusted()) throw ToolError("Text files can only be read and written from the command line");
-      const std::string p = textOf(a, 0, "a path");
+      std::string p = textOf(a, 0, "a path");
+      if (!h_.trusted()) {
+        // Tables and notes, not programs: what is written here must never be something the computer runs.
+        static const std::set<std::string> plain{"csv", "tsv", "txt", "json", "xml", "svg", "md"};
+        if (!plain.count(extensionOf(p))) throw ToolError("readText() and writeText() work with csv, tsv, txt, json, xml, svg and md files");
+        const FileUse u = fileUse(f == "writetext", p);
+        p = u.path;
+        if (!mayUse(u)) return nothing;
+        if (f == "readtext") {
+          std::error_code ec;
+          if (fs::file_size(fs::path(std::u8string(p.begin(), p.end())), ec) > 16u * 1024 * 1024) throw ToolError("That file is over 16 MB");
+        }
+      }
       const fs::path q(std::u8string(p.begin(), p.end()));
       if (f == "writetext") {
         std::ofstream o(q, std::ios::binary);
@@ -951,6 +1079,7 @@ class Script {
   std::string graphBefore_, noteBefore_, spaceBefore_;
   std::shared_ptr<const std::string> bimBefore_;
   bool bimTouched_ = false, bimDirty_ = false;
+  bool sketched_ = false, sketchUp_ = false;   // the Sketch page holds changes of this script; it has answered once
   int bimSteps_ = -1;             // of the BIM screen's history, before the script
   std::uint64_t draftChange_ = 0, content_ = 0;
   std::pair<std::uint64_t, std::uint64_t> seen_;
@@ -991,6 +1120,10 @@ json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::s
   } catch (...) {
     s.drop();
     throw;
+  }
+  if (!r.ok && !s.wanted.empty()) {   // it may have failed for want of a file it was not given yet: once it is, it runs again
+    s.drop();
+    throw NeedFiles{s.wanted};
   }
   if (!r.ok) {
     s.drop();
@@ -1036,6 +1169,12 @@ json ToolBox::undoChange(const Caller& c) {
   Step s;
   const auto at = std::find_if(steps_.rbegin(), steps_.rend(), [&](auto& x) { return x.file == host_.fileKey(); });
   if (at != steps_.rend()) s = *at;
+  if (!s.sketch.empty() && s.session != c.session) throw ToolError("The last change here was made by another AI session, so it is not yours to undo");
+  if (!s.sketch.empty() && !s.three && !s.two) {   // only the sketch changed
+    host_.sketch("undo", {{"key", s.sketch}});
+    steps_.erase(std::next(at).base());
+    return {{"undone", plainText(s.label.substr(4)) + " (sketch)"}};
+  }
   bool three = s.three && d.undoLabel() == s.label, two = s.two && m && m->undoLabel() == s.label;
   if ((three || two) && s.session != c.session) throw ToolError("The last change here was made by another AI session, so it is not yours to undo");
   // The person may have undone or drawn since; then only what still lies on top can go.
@@ -1043,6 +1182,7 @@ json ToolBox::undoChange(const Caller& c) {
   if (!three && !two) throw ToolError("The last change was not made by an AI, so it is the person's to undo");
   const bool building = three && s.three && s.bim && d.undoLabel() == s.label;
   if (building && d.bimModel() != s.bimAfter) throw ToolError("The BIM model was changed since, so take that back on the BIM screen");
+  if (!s.sketch.empty() && three == s.three && two == s.two) host_.sketch("undo", {{"key", s.sketch}});
   const std::string label = three ? d.undoLabel() : m->undoLabel();
   if (three) d.undo(), graphUndo_[host_.fileKey()].sync(d, host_.graph());
   if (building) d.setBimModel(s.bimBefore ? *s.bimBefore : std::string());

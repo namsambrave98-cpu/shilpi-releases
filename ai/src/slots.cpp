@@ -100,8 +100,7 @@ const std::vector<ToolInfo>& slotTools() {
 
 const char* const kSlotInstructions =
     "\nFor files that are not on the screen, use open_slot: each slot works on its own, without a window, so several can be "
-    "open at once. Try one file first before doing many, and close every slot you opened. A slot can only read and write "
-    "files in the folders the person named when setting this connection up.";
+    "open at once. Try one file first before doing many, and close every slot you opened. A file that is open in a window is worked on there, with \"file\".";
 
 std::string saveScript(const std::string& path) {
   const auto dot = path.find_last_of('.');

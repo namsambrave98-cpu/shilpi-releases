@@ -76,7 +76,7 @@ class Host {
   // The model is another one now (open_model replaced it).
   virtual void open(const std::string& path);    // .akr: replaces the model
   // Files with this ending are whole files here, opened by themselves; others are added to the model.
-  virtual bool ownsModel(const std::string& ending) const { return ending == "akr"; }
+  virtual bool ownsModel(const std::string& ending) const { return ending == "ish" || ending == "akr"; }
   virtual void import(const std::string& path);  // anything else: adds to it
   virtual void save(const std::string& path);
   virtual void exportTo(const std::string& path, bool selectedOnly);
@@ -92,6 +92,15 @@ class Host {
   // A copy of the drawing as .dwg, .dxf, .akd or .pdf; the open file stays the one it is.
   virtual void exportDrawing(const std::string&) { throw ToolError("2D drawings need the drafting side"); }
   virtual void drawingChanged() {}   // a script changed the drawing or the model
+
+  // ---- the Sketch screen: a page of its own beside the open files (app/sketch/js/ai.js has the calls).
+  // Everything from its first change on is kept with "commit" or taken back with "rollback".
+  virtual json sketch(const std::string& op, const json& args) {
+    (void)op, (void)args;
+    throw ToolError("Sketches are drawn in the " AK_APP_NAME " window; this work has none");
+  }
+  // Brings one of the screens up when the script has ended: 2d, 3d, bim or sketch.
+  virtual void showScreen(const std::string& name) { throw ToolError("The " + name + " screen needs the app's window"); }
 
   // A script was taken back, so everything is as it was; the counters that tell of changes are not.
   virtual void takenBack(bool wasUnsaved) { (void)wasUnsaved; }
@@ -181,11 +190,13 @@ class ToolBox {
   std::shared_ptr<const std::string> engineHas_;      // the model it holds
   std::uint64_t engineFile_ = 0;
   bool engineLoaded_ = false;
+  std::uint64_t sketchSteps_ = 0;
   double waited_ = 0;                                 // seconds the engine took to start, which no script is charged for
   std::map<std::uint64_t, GraphUndo> graphUndo_;   // of each open file
   // What each script changed, so that taking it back undoes both sides or only the one.
   struct Step { std::string label; bool three = false, two = false; onefile::Links links; std::uint64_t file = 0, session = 0;
-                bool bim = false; std::shared_ptr<const std::string> bimBefore{}, bimAfter{}; };
+                bool bim = false; std::shared_ptr<const std::string> bimBefore{}, bimAfter{};
+                std::string sketch{}; };   // what the Sketch page calls this step; empty: nothing changed there
   std::vector<Step> steps_;
 };
 

@@ -43,6 +43,8 @@ class Gate {
   Answer file(const Caller& c, const FileUse& u, double now);
   // Allowed already, to look at least. Never asks.
   bool allowed(const Caller& c) const;
+  // Full access, and no app was ever told no.
+  bool everyone() const;
   // Uses up the yes for a file, so the next time asks again.
   void used(const Caller& c, const FileUse& u);
 

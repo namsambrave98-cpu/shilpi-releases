@@ -59,6 +59,8 @@ class Headless : public Host {
   draft::MemDb db_;
   std::unique_ptr<draft::Session> session_;
   onefile::Links links_;
+  static std::string onDisk(const std::string& path);   // its size and time; empty when it is not there
+  std::string disk_;                               // that of the open file, when it was read or saved here
   std::string path_, original_;                    // the DWG or DXF it came from, as a private copy
   std::map<std::string, std::string> extras_;      // other things kept in the .akr, passed on as they are
   std::pair<std::uint64_t, std::uint64_t> seen_{0, 0}, saved_{0, 0};

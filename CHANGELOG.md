@@ -1,6 +1,14 @@
 # Changes
 
 ## Next
+- AI apps work in every mode through the one connection: also on the Sketch screen (draw, read, take a picture, turn a sketch into
+  an exact 2D drawing, draw over a view) and with the sculpt brushes (SculptStroke).
+- Full access for AI apps from the start also covers work without a window and plain text files (csv, txt and the like), and Connect
+  turns off the AI app's own question at each step where the app has a setting for it.
+- Several AI chats and files at once: a command you are half way through no longer holds up a chat in another file, the list of
+  open files answers during a long script, eight files can be open without a window (was four), and a file that was changed
+  meanwhile is not saved over.
+- Fixed: an .ish file opened by an AI took the place of the model on the screen instead of getting a tab of its own.
 - Parabola3Pt has PickOrder; Convert to lines has MinLength.
 - Pipe can take sizes part way along the rail (Radii=0.5:3).
 - Offset can take only a piece of a curve (SubCrv); SoftEditSrf can be held to the normal or the vertical (Direction).

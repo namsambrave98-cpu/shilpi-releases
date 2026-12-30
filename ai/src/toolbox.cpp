@@ -9,6 +9,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <set>
 #include <sstream>
@@ -88,6 +89,32 @@ std::string extensionOf(const std::string& path) {
   auto e = toPath(path).extension().u8string();
   std::string s = lower(std::string(e.begin(), e.end()));
   return s.empty() ? s : s.substr(1);
+}
+
+static const char* const kBase64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+std::string base64Text(const std::vector<std::uint8_t>& in) {
+  std::string b;
+  b.reserve(in.size() * 4 / 3 + 4);
+  for (std::size_t i = 0; i < in.size(); i += 3) {
+    const std::uint32_t v = std::uint32_t(in[i]) << 16 | (i + 1 < in.size() ? in[i + 1] << 8 : 0) | (i + 2 < in.size() ? in[i + 2] : 0);
+    b += kBase64[v >> 18];
+    b += kBase64[(v >> 12) & 63];
+    b += i + 1 < in.size() ? kBase64[(v >> 6) & 63] : '=';
+    b += i + 2 < in.size() ? kBase64[v & 63] : '=';
+  }
+  return b;
+}
+std::vector<std::uint8_t> fromBase64(const std::string& text) {
+  std::vector<std::uint8_t> out;
+  std::uint32_t v = 0;
+  int bits = 0;
+  for (char c : text) {
+    const char* at = c ? std::strchr(kBase64, c) : nullptr;
+    if (!at) continue;
+    v = v << 6 | std::uint32_t(at - kBase64);
+    if ((bits += 6) >= 8) bits -= 8, out.push_back(std::uint8_t(v >> bits & 255));
+  }
+  return out;
 }
 
 bool has(const std::vector<std::string>& v, const std::string& ext) {
@@ -377,19 +404,7 @@ std::string FileUse::key() const {
 
 json ToolResult::toMcp() const {
   json content = json::array();
-  if (!png.empty()) {
-    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string b;
-    b.reserve(png.size() * 4 / 3 + 4);
-    for (std::size_t i = 0; i < png.size(); i += 3) {
-      std::uint32_t v = std::uint32_t(png[i]) << 16 | (i + 1 < png.size() ? png[i + 1] << 8 : 0) | (i + 2 < png.size() ? png[i + 2] : 0);
-      b += k[v >> 18];
-      b += k[(v >> 12) & 63];
-      b += i + 1 < png.size() ? k[(v >> 6) & 63] : '=';
-      b += i + 2 < png.size() ? k[v & 63] : '=';
-    }
-    content.push_back({{"type", "image"}, {"data", std::move(b)}, {"mimeType", "image/png"}});
-  }
+  if (!png.empty()) content.push_back({{"type", "image"}, {"data", base64Text(png)}, {"mimeType", "image/png"}});
   if (!data.empty())
     content.push_back({{"type", "text"}, {"text", data.dump(-1, ' ', false, json::error_handler_t::replace)}});
   return {{"content", content}, {"isError", false}};
@@ -450,10 +465,10 @@ std::vector<std::uint8_t> ToolBox::picture(const json& a) {
   PictureRequest q;
   q.view = str(a, "view", q.view);
   q.style = lower(str(a, "style", q.style));
-  static const std::vector<std::string> views{"active", "perspective", "top", "bottom", "front", "back", "left", "right", "draft"};
+  static const std::vector<std::string> views{"active", "perspective", "top", "bottom", "front", "back", "left", "right", "draft", "sketch"};
   const bool ofBim = lower(q.view) == "bim" || lower(q.view).rfind("bim:", 0) == 0;
   if (std::find(views.begin(), views.end(), lower(q.view)) != views.end()) q.view = lower(q.view);
-  else if (!ofBim && lower(q.view).rfind("page:", 0) != 0) throw ToolError("\"view\" must be active, perspective, top, bottom, front, back, left, right, draft, page:NAME or bim:NAME, a floor or a view of the BIM model");
+  else if (!ofBim && lower(q.view).rfind("page:", 0) != 0) throw ToolError("\"view\" must be active, perspective, top, bottom, front, back, left, right, draft, sketch, page:NAME or bim:NAME, a floor or a view of the BIM model");
   if (q.style != "shaded" && q.style != "rendered" && q.style != "wireframe" && q.style != "xray") throw ToolError("\"style\" must be shaded, rendered, wireframe or xray");
   if (a.contains("ids")) {
     if (!a["ids"].is_array() || a["ids"].size() > 500) throw ToolError("\"ids\" must be a list of at most 500 objects");
@@ -472,7 +487,15 @@ std::vector<std::uint8_t> ToolBox::picture(const json& a) {
     if (!w.is_array() || w.size() != 2 || !corner(w[0]) || !corner(w[1])) throw ToolError("\"window\" is two corners of the 2D drawing, [[x,y],[x,y]]");
     q.window = {w[0][0].get<double>(), w[0][1].get<double>(), w[1][0].get<double>(), w[1][1].get<double>()};
     if (!a.contains("view")) q.view = "draft";
-    if (q.view != "draft" && !ofBim) throw ToolError("\"window\" goes with the view \"draft\" or \"bim:NAME\"");
+    if (q.view != "draft" && q.view != "sketch" && !ofBim) throw ToolError("\"window\" goes with the view \"draft\", \"sketch\" or \"bim:NAME\"");
+  }
+  if (q.view == "sketch") {
+    json args{{"width", q.width}, {"height", q.height}};
+    if (a.contains("window")) args["window"] = a["window"];
+    const std::string url = host_.sketch("picture", args).value("png", "");
+    auto png = fromBase64(url.substr(url.find(',') == std::string::npos ? 0 : url.find(',') + 1));
+    if (png.empty()) throw ToolError("The picture of the sketch could not be made");
+    return png;
   }
   if (ofBim) return bimPicture(bim().sync->engine(), q.view.size() > 4 ? q.view.substr(4) : std::string(), q);
   if (!q.drawn.empty() && !a.contains("view")) q.view = "draft";
@@ -581,6 +604,13 @@ json ToolBox::getModel() const {
   if (d.undoLabel().rfind(kUndoMark, 0) == 0) j["last_ai_change"] = plainText(d.undoLabel().substr(4));
   const json screen = host_.screen();
   for (auto& [k, v] : screen.items()) j[k] = v;
+  if (screen.value("screen", "") == "Sketch") {
+    try {
+      j["sketch"] = host_.sketch("info", json::object());
+    } catch (const std::exception& e) {
+      j["sketch"] = std::string("not read: ") + e.what();
+    }
+  }
   return j;
 }
 

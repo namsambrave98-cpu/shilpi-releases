@@ -1,7 +1,7 @@
 # Design Studio and AI
 
 There are two ways to work with an AI in Design Studio. Both use the same tools and the same
-rules, and both work in the drawing and model that are open on the screen. For work without a window see [CLI.md](CLI.md).
+rules, and both work in every mode: sketching, 2D, 3D (solids, surfaces, SubD, meshes, sculpting, Push Pull, nodes) and BIM. For work without a window see [CLI.md](CLI.md).
 
 - **From Claude Desktop, Claude Code or another AI app**, through `design-studio-mcp`, a small
   program beside Design Studio. It speaks MCP, the common way AI apps use other programs.
@@ -15,7 +15,8 @@ rules, and both work in the drawing and model that are open on the screen. For w
    or the command `ConnectAI` (Rhino's name `MCPConnect` works too).
 2. Close that app and open it again, once. For Claude on Windows, quit it from its icon beside the clock.
 3. Ask it something like "what is in my Design Studio model?". An AI app has full access from the start: it can look, change,
-   and open, save over and export files without asking. To be asked instead, turn off *AI tab > Other apps > Full access without
+   and open, save over and export files without asking, and **Connect** also turns off the AI app's own question at each step
+   where that app has a setting for it (see below). To be asked instead, turn off *AI tab > Other apps > Full access without
    asking*; then Design Studio asks whether the app may (**Look and change** or **Only look**).
 
 From then on it connects by itself, whichever of the two is opened first. There is no port to choose.
@@ -44,6 +45,11 @@ window*, or open a second file from the folder). Up to eight windows can be reac
 - A chat begins in the window you used last. Name another file ("in Kitchen.3dm, ...") and it goes there.
 - *AI tab > Other apps* shows which chat works in which file, and the *Window* menu lists the files that are open.
 - One answer to "may it connect?" counts in every window.
+- Two chats in the same file take turns, script by script; each script is one step. Files in one window also take turns, so a long
+  script in one makes the next wait; files in windows of their own, and headless slots, really run side by side.
+- A command you are half way through does not stop a chat in another file. A chat in the file you are drawing in waits until
+  the command is done.
+- A file that another program or chat changed on the disk is not saved over by a chat that opened it before.
 - When a chat's file is closed, it is told so; it does not go on in another file by itself.
 - Each chat can take back only its own changes.
 - Claude's own app runs one connection for all its chats. When those work in different files, each
@@ -63,10 +69,22 @@ Design Studio gives an AI three tools, so that they take little of what it can k
 |---|---|
 | `get_model` | What is open: objects, layers, selection, levels, pages, the 2D drawing |
 | `run_script` | Runs a short script: any 3D, 2D, BIM, layout, material or node-graph work, many steps in one go |
-| `see_view` | A picture of any 3D view, of a page, of the 2D drawing or a part of it, or of a BIM plan (`bim:` and the floor's or view's name) |
+| `see_view` | A picture of any 3D view, of a page, of the 2D drawing or a part of it, of the sketch, or of a BIM plan (`bim:` and the floor's or view's name) |
 
 It looks commands up from inside a script with `find('words')` when it needs them. docs/CLI.md
 describes the scripts; the same ones run without a window with `design-studio-cli`.
+
+## The Sketch screen
+
+`sketch.*` in a script draws on the Sketch screen and reads what is drawn there: lines, rectangles, circles, arcs, freehand,
+text, dimensions, fills, layers, the scale and the paper. Lengths are in mm at the sketch's scale, y up.
+
+- `sketch.toDraft()` draws the sketch, or a part of it, as exact 2D objects in the open file; hand-drawn shapes are made tidy.
+- `sketch.over('top')` or `sketch.over('draft', {window})` puts a picture of the model or drawing under the sketch, to draw on.
+- `screen('2d' | '3d' | 'bim' | 'sketch')` brings a screen up; nothing else changes what you look at.
+- A script is one step there too: one Undo takes it back, and one that fails leaves the sketch as it was.
+- The sketch belongs to the window, not to a file, so chats in several files of one window share it.
+- It needs the window, and the Sketch screen inside it, which is on Windows only for now.
 
 ## The BIM model
 
@@ -91,19 +109,20 @@ connect. It needs the BIM add-on installed.
 
 An AI app can also work on files that are not on the screen. `open_slot` opens a file, or an empty
 model, in a slot with no window; `get_model`, `run_script` and `see_view` take the slot's number;
-`close_slot` closes it, saving first when asked. Up to four slots work at once, each in a program
+`close_slot` closes it, saving first when asked. Up to eight slots work at once, each in a program
 of its own, so a batch or a set of variations does not disturb what you are doing, and a crash in
 one leaves the rest. `start_window` opens Design Studio when it is not open.
 
-A slot has no person to ask, so it reads and writes files **only in the folders you choose**: *Tools > Connect AI apps... >
-Choose a folder*. That counts for every connected app from the next slot on, with nothing to restart. By typing it is:
+While full access is on, a slot may use any file on this computer, as the window lets the AI app do. With full access off, or for
+an app you once answered **Only look** or **Don't allow**, it reads and writes files only in the folders you choose:
+*Tools > Connect AI apps... > Choose a folder*. That counts from the next slot on, with nothing to restart. To hold an app
+to certain folders in any case, name them:
 
 ```sh
 claude mcp add --scope user design-studio -- "C:\path\to\Design Studio\bin\design-studio-mcp.exe" --files "D:\Jobs"
 ```
 
-The Claude extension has a setting for them too. Without a folder a slot can model and
-look, but cannot touch any file. `--read-only` lets slots only look, `--slots 0` turns them off.
+The Claude extension has a setting for them too. A file that is open in a window is worked on there, not in a slot. `--read-only` lets slots only look, `--slots 0` turns them off.
 
 ## What keeps it safe
 
@@ -112,15 +131,19 @@ look, but cannot touch any file. `--read-only` lets slots only look, `--slots 0`
 - **Full access without asking** (*AI tab > Other apps*) is on by default, for other AI apps and the AI panel. An app you
   once answered **Only look** or **Don't allow** keeps that answer. With it off, each program asks once before it connects;
   the same tab lists the ones you allowed and takes a permission back.
-- **Work in Design Studio without asking me at each step** (*Tools > Connect AI apps...*, not ticked) writes the AI app's own setting that lets it use
+- **What full access means**: any AI app you connect on this computer can open, change, save over and export your files without a
+  question first. It cannot delete files. Turn it off, or answer **Only look**, for an app you do not trust that far.
+- **Work in Design Studio without asking me at each step** (*Tools > Connect AI apps...*, ticked by **Connect** while full access is on) writes the AI app's own setting that lets it use
   Design Studio's tools without its question at each call: Claude Code, Codex and Gemini. It covers these tools only, and goes when
-  you untick it or disconnect. The Claude app keeps its own question, where you can choose Always allow.
+  you untick it or disconnect. Apps connected before are offered it once, in the corner. The Claude app keeps its own question,
+  where you can choose Always allow; Cursor, VS Code and LM Studio keep theirs, in their own settings.
 - A script can do only what Design Studio's commands do. It cannot reach the network, other programs or your
   files, and it is stopped after 20 seconds (the time BIM takes to start is not counted).
 - **Only look** means that: a script that would change something is taken back and refused.
 - Every script is one **Undo**. If one line fails, the whole script is dropped. A script that worked on
   both sides is one Undo on the 3D screen and one on the 2D screen; the AI's own undo takes back both.
-- With full access off, opening, saving, exporting and saving over a file asks in Design Studio every time; the new files of one
+- Scripts can also read and write plain text files (`readText`, `writeText`: csv, tsv, txt, json, xml, svg, md), never programs
+  or scripts. With full access off, opening, saving, exporting and saving over a file asks in Design Studio every time; the new files of one
   script are one question. Nothing deletes a file, and network folders are refused. A file an AI opens
   gets a tab of its own.
 - LISP, Python scripts and Python nodes cannot be run or changed from here.
@@ -158,7 +181,9 @@ design-studio-cli ----------------------------------------------------> ToolBox 
 - `connect` finds the AI apps and edits their settings. `windows` runs in `design-studio-mcp`: it finds the open windows, keeps
   each connection to its file and routes a call that names one. A window works in a file behind the one on the screen with
   `App::withProject`, which puts the person's file back before the next picture is drawn.
-- `tools/try_mcp.py` drives `design-studio-mcp` as an AI app would, with no AI service.
+- `tools/try_mcp.py` drives `design-studio-mcp` as an AI app would, with no AI service. `tools/check_ai.py <bin>` starts the app and
+  works in every mode and in several files with three AI apps at once; `ai-check.yml` runs it on Windows for `feature/ai-*` branches.
 - `design-studio-mcp` answers both the 2026-07-28 protocol and the older ones that start with `initialize`.
 - Windows builds make `Design Studio for Claude.mcpb` beside the program (`mcp/CMakeLists.txt`).
-- Tests: `tests/test_ai_connect.cpp`.
+- The Sketch page's side is `app/sketch/js/ai.js`, reached through `SketchScreen::ask` (WebView2 on Windows).
+- Tests: `tests/test_ai*.cpp`, and `tests/sketch_ai.test.mjs` for the Sketch page (node, no browser).

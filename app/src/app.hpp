@@ -1160,6 +1160,7 @@ class App {
   bool modelChanged(std::uint64_t drawing) const;
   bool projectDirty(std::uint64_t drawing) const;
   std::string akrText(Document& doc);         // a model with its drawing, as kept in a .akr
+  bool changedOnDisk(const std::string& path) const;   // the open file, saved by somebody else since
   bool writeProject(const std::string& path);   // save under this name, and bring the other file along
   bool writeDrawingFile(const std::string& path);
   bool writeModelFile(const std::string& path);

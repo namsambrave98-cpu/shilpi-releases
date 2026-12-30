@@ -245,7 +245,7 @@ void App::joinSides(Side from) {
     draft_->settle();
     switchProject(draft_->current().key);
   } else {
-    if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+    if (!visiting_ && session_.status() == CommandSession::Status::Collecting) session_.cancel();
     if (draft_->find(project_)) draft_->select(project_);
     else switchProject(draft_->current().key);
   }
@@ -401,6 +401,14 @@ bool App::writeModelFile(const std::string& path) {
     print(std::string("Save failed: ") + e.what());
     return false;
   }
+}
+
+bool App::changedOnDisk(const std::string& path) const {
+  const std::string& mine = files_.model;
+  const auto had = draft::sameName(mine, path) ? files_.modelHash : draft::sameName(files_.drawing, path) ? files_.drawingHash : 0;
+  if (!had) return false;
+  const auto now = hashOf(path);
+  return now && now != had;
 }
 
 bool App::writeProject(const std::string& path) {
