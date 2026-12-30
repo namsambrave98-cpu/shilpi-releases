@@ -3046,6 +3046,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
               if (part) {
                 if (ids.size() != 1) throw GeometryError("Part measures one curve at a time");
                 const TopoDS_Shape curve = shapeOfRef(c.doc(), ids[0]);
+                // Also a mesh and a sphere have edges, some of them without a length to go along.
+                if (curve.IsNull() || TopExp_Explorer(curve, TopAbs_FACE).More() || !TopExp_Explorer(curve, TopAbs_EDGE).More())
+                  throw GeometryError("Part measures along a curve or an edge: pick one of those");
                 const Vec3 p = geom::closestPoint(curve, c.a().point("p1")), q = geom::closestPoint(curve, c.a().point("p2"));
                 if ((p - q).length() < 1e-9) throw GeometryError("pick two different places on the curve");
                 double best = 1e300, length = 0;

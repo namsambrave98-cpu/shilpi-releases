@@ -16,6 +16,8 @@ TEST_CASE("Every prompt, option and preview holds up to random answers") {
   using St = CommandSession::Status;
   const char* only = std::getenv("AKRITI_FLOW");  // one command, to look into a failure
   const bool traced = std::getenv("AKRITI_FLOW_TRACE") != nullptr;  // each answer as it is given, to find a crash
+  // Other answers than usual: std::hash, and so the walk, is different on a Mac.
+  const unsigned other = std::getenv("AKRITI_FLOW_SEED") ? unsigned(std::atoi(std::getenv("AKRITI_FLOW_SEED"))) : 0;
   int commands = 0, finished = 0;
   for (auto* def : CommandRegistry::instance().all()) {
     if (!def->next || (only && def->name != only)) continue;
@@ -23,7 +25,7 @@ TEST_CASE("Every prompt, option and preview holds up to random answers") {
     std::cerr << "[walk] " << def->name << std::endl;  // so that a crash says which command it was
     int done = 0;
     for (unsigned seed = 0; seed < 14; ++seed) {
-      std::mt19937 rng(seed * 7919 + unsigned(std::hash<std::string>{}(def->name) % 1000));
+      std::mt19937 rng(seed * 7919 + unsigned(std::hash<std::string>{}(def->name) % 1000) + other * 104729);
       auto pick = [&](std::size_t n) { return std::size_t(rng() % n); };
       Document d;
       for (const char* l : {"Box 0,0 40,30 20", "Curve 0,50 40,80 90,50 120,60 enter", "Circle 60,0 15", "Line 0,-20 80,-35",
