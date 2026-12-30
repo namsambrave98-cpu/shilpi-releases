@@ -226,62 +226,9 @@ jobs:
             out/latest-surface.json
           compression-level: 0
 
-  # The finished setups on real Windows: over the last release, then the installed program is used by three stand-in
-  # AI apps in every mode. The graphics are Windows' own software ones.
+  # the finished setups on real Windows
   try-setup:
     needs: [intel-amd, surface]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { kind: Intel-AMD, on: windows-2022, need: 'sketch,sketchscreen,bim,bimscreen,dwg' }
-          - { kind: Surface, on: windows-11-arm, need: 'dwg' }
-    runs-on: ${{ matrix.on }}
-    timeout-minutes: 60
-    continue-on-error: ${{ matrix.kind == 'Surface' }}
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: "${{ inputs.ref }}" }
-      - uses: actions/download-artifact@v4
-        with: { name: "Design-Studio-setup-${{ matrix.kind }}", path: new }
-      - name: Install over 0.6.2
-        shell: pwsh
-        run: |
-          gh release download v0.6.2 -R $env:GITHUB_REPOSITORY -D old -p "Design-Studio-Setup-0.6.2-${{ matrix.kind }}.exe"
-          if ($LASTEXITCODE) { exit 1 }
-          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Design Studio'
-          $there = "$env:LOCALAPPDATA\Programs\Design Studio"
-          foreach ($setup in (Get-Item old\*.exe), (Get-Item new\*.exe)) {
-            $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
-            "$($setup.Name) ended with $($p.ExitCode); installed: $((Get-ItemProperty $key).DisplayVersion)"
-            if ($p.ExitCode) { exit 1 }
-          }
-          $want = (Get-Content new\latest*.json -Raw | ConvertFrom-Json).version
-          if ((Get-ItemProperty $key).DisplayVersion -ne $want) { throw "not $want" }
-          foreach ($f in 'bin\design-studio.exe', 'bin\design-studio-rvt.exe', 'bim\Lapin\Lapin.exe') {
-            if (-not (Test-Path "$there\$f")) { throw "$f is not there" }
-          }
-          "built from $(Get-Content "$there\share\design-studio\commit.txt")"
-          "THERE=$there" | Out-File -Append $env:GITHUB_ENV
-      - name: The command line builds the example cabinet
-        shell: pwsh
-        run: |
-          & "$env:THERE\bin\design-studio-cli.exe" run "$env:THERE\share\design-studio\examples\cabinet.txt" -o cabinet.3dm
-          if ($LASTEXITCODE -or -not (Test-Path cabinet.3dm)) { exit 1 }
-      - name: The installed program, worked in every mode
-        shell: pwsh
-        run: |
-          python tools/check_ai.py "$env:THERE\bin" --out pictures --need ${{ matrix.need }}
-          exit $LASTEXITCODE
-      - name: Uninstall
-        shell: pwsh
-        run: |
-          Start-Process "$env:THERE\Uninstall.exe" -ArgumentList '/S' -Wait
-          for ($i = 0; $i -lt 60 -and (Test-Path "$env:THERE\bin"); $i++) { Start-Sleep 1 }
-          if (Test-Path "$env:THERE\bin") { throw 'the program is still there' }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Tried-on-Windows-${{ matrix.kind }}
-          path: pictures
-          if-no-files-found: ignore
+    uses: ./.github/workflows/try-setup.yml
+    with:
+      ref: ${{ inputs.ref }}

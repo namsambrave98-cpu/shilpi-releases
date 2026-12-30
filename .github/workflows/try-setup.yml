@@ -1,0 +1,96 @@
+# The finished setups of a Release build on real Windows: over the last release, then the installed program is used by
+# three stand-in AI apps in every mode, closed and taken out. The graphics are Windows' own software ones.
+# Release build ends with it. On its own: put the run to try in RUN below and push to try/setup.
+name: Try the setups
+
+on:
+  workflow_call:
+    inputs:
+      ref: { type: string, required: false, default: '' }
+  push:
+    branches: [try/setup]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN: ${{ github.ref == 'refs/heads/try/setup' && '52693077983' || '' }}   # empty: the setups of this same run
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: Intel-AMD, on: windows-2022, need: 'sketch,sketchscreen,bim,bimscreen,dwg' }
+          - { kind: Surface, on: windows-11-arm, need: 'dwg' }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    continue-on-error: ${{ matrix.kind == 'Surface' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.ref }}" }
+      - name: Get the setup
+        shell: bash
+        run: gh run download "${RUN:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" -n "Design-Studio-setup-${{ matrix.kind }}" -D new
+      - name: Install over 0.6.2
+        shell: pwsh
+        run: |
+          gh release download v0.6.2 -R $env:GITHUB_REPOSITORY -D old -p "Design-Studio-Setup-0.6.2-${{ matrix.kind }}.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Design Studio'
+          $there = "$env:LOCALAPPDATA\Programs\Design Studio"
+          foreach ($setup in (Get-Item old\*.exe), (Get-Item new\*.exe)) {
+            $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+            "$($setup.Name) ended with $($p.ExitCode); installed: $((Get-ItemProperty $key).DisplayVersion)"
+            if ($p.ExitCode) { exit 1 }
+          }
+          $want = (Get-Content new\latest*.json -Raw | ConvertFrom-Json).version
+          if ((Get-ItemProperty $key).DisplayVersion -ne $want) { throw "not $want" }
+          foreach ($f in 'bin\design-studio.exe', 'bin\design-studio-rvt.exe', 'bim\Lapin\Lapin.exe') {
+            if (-not (Test-Path "$there\$f")) { throw "$f is not there" }
+          }
+          "built from $(Get-Content "$there\share\design-studio\commit.txt")"
+          "THERE=$there" | Out-File -Append $env:GITHUB_ENV
+      - name: The command line builds the example cabinet
+        shell: pwsh
+        run: |
+          & "$env:THERE\bin\design-studio-cli.exe" run "$env:THERE\share\design-studio\examples\cabinet.txt" -o cabinet.3dm
+          if ($LASTEXITCODE -or -not (Test-Path cabinet.3dm)) { exit 1 }
+      - name: The installed program, worked in every mode
+        shell: pwsh
+        run: |
+          python tools/check_ai.py "$env:THERE\bin" --out pictures --need ${{ matrix.need }}
+          exit $LASTEXITCODE
+      - name: Closed the usual way, nothing of it stays running
+        shell: pwsh
+        run: |
+          function Left { Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$env:THERE\*" } }
+          # the check above ends the program by force, which can leave parts of it running
+          Left | ForEach-Object { "left by the check: $($_.ExecutablePath)"; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          $p = Start-Process "$env:THERE\bin\design-studio.exe" -PassThru
+          Start-Sleep 20
+          $p.Refresh(); "window: '$($p.MainWindowTitle)'"
+          [void]$p.CloseMainWindow()
+          if (-not $p.WaitForExit(30000)) { throw 'it did not close' }
+          Start-Sleep 5
+          $still = @(Left); $still | ForEach-Object { "still running: $($_.ExecutablePath)" }
+          if ($still) { throw 'something stayed running' }
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          Start-Process "$env:THERE\Uninstall.exe" -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 90 -and (Test-Path "$env:THERE\bin"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$env:THERE\bin") {
+            Get-ChildItem "$env:THERE" -Recurse -File | Select-Object -First 40 FullName | Format-Table -HideTableHeaders
+            Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$env:THERE\*" } | ForEach-Object { "running: $($_.ExecutablePath)" }
+            throw 'the program is still there'
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Tried-on-Windows-${{ matrix.kind }}
+          path: pictures
+          if-no-files-found: ignore
