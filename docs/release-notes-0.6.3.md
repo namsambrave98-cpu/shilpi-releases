@@ -1,5 +1,5 @@
 - **Sculpt, in and out freely:** Esc, Leave or any other tool leaves the sculpt with your work kept; a brush or the Sculpt tab goes back in. AI apps keep working while you sculpt, and can use the brushes too.
-- **Sculpt, poly groups that keep clear of each other:** with *Wrap* on (under Groups), a sculpted piece closes around its neighbours instead of passing through. A list lets you add, name, paint, hide and merge groups.
+- **Sculpt, poly groups that keep clear of each other:** with *Wrap* on (under Groups), a sculpted piece closes around its neighbours instead of passing through. A list lets you add, name, paint, hide and merge groups. Strokes that an AI app makes can still pass through other groups.
 - **Sculpt, tools:** a new ZRemesher with four-sided faces that follow the form, pen pressure on every tablet, and one alpha for all brushes.
 - **Mesh to STEP (the Wrap tab):** eyes, eyelids and other small shapes come out much better, and the solids can be split, trimmed and edited.
 - **Rendered view:** edges in black or any colour, naked edges, and smooth round forms.
