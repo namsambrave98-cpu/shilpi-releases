@@ -559,7 +559,7 @@
 - `Twist` and `Bend`: the angle can be shown with clicks; Infinite, Symmetric, LimitToSpine, Rigid.
 - `OffsetSrf`: sharp corners by default, Round as an option; BothSides, Flip, DeleteInput; polysurfaces
   get even thickness.
-## 0.6.3 (30 Dec 2026)
+## Next
 - 2D: text shows its own mixed fonts, heights, colours, stacked fractions and lists, and SHX fonts are read when they are
   beside the drawing or in a drafting program on the computer.
 - DWG: new and edited objects saved the way other programs expect them (start points, dimension settings, views, angles);
