@@ -12,9 +12,9 @@ permissions:
 
 env:
   TAG: v0.6.3
-  TARGET: 71aadde0a96381846ae3c7cdbdb6689df17e62fb    # what the setups were built from: the tag goes here
-  BUILD_RUN: '52693077983'    # Release build: both setups and their update lists
-  MAC_RUN: ''                 # Mac app: the disk image (left out if that run made none)
+  TARGET: 36811109d54ed59c81db630ef7282ff8cf6cb147    # what the setups were built from: the tag goes here
+  BUILD_RUN: '52705639685'    # Release build: both setups and their update lists
+  MAC_RUN: '52705638016'      # Mac app: the disk image (left out if empty, or if that run made none)
   LIBRARY_RUN: '52250227172'  # BIM library: the zip the Library button fetches
   GH_TOKEN: ${{ github.token }}
 
@@ -28,7 +28,8 @@ jobs:
           get() { gh run download "$1" -R "$GITHUB_REPOSITORY" -n "$2" -D "$3"; }
           get "$BUILD_RUN" Design-Studio-setup-Intel-AMD files
           get "$BUILD_RUN" Design-Studio-setup-Surface files
-          get "$MAC_RUN" Design-Studio-Mac-AppleSilicon files || echo "::warning::No Mac disk image in this release."
+          # without a number, gh would take the newest one there is, of any version
+          [ -n "$MAC_RUN" ] && get "$MAC_RUN" Design-Studio-Mac-AppleSilicon files || echo "::warning::No Mac disk image in this release."
           get "$LIBRARY_RUN" Design-Studio-BIM-library files
           cp cmake/patches/occt_v8_0_0_mingw_arm64.patch files/
           ls -l files

@@ -10,6 +10,6 @@
 - **Nesting:** when a job runs out of memory, a message says so and Design Studio stays open.
 - **3D commands:** many more of Rhino's options, results shown before you accept them, soft SubD creases, and Match for lofts and sweeps. The full list is in CHANGELOG.md.
 
-**Which file:** `Intel-AMD` is for most Windows PCs, `Surface` for PCs with an ARM processor such as the Surface Pro 11. Keep the BIM box ticked if you use BIM.
+**Which file:** `Intel-AMD` is for most Windows PCs, `Surface` for PCs with an ARM processor such as the Surface Pro 11. Keep the BIM box ticked if you use BIM. `Mac-AppleSilicon` is for Macs with an M1 or newer; it has no BIM, and the first start needs **Open Anyway** under System Settings > Privacy & Security.
 
 **Updating from 0.5.1 or older:** the update button cannot fetch a file this large. Download the setup below for your PC and run it once.
