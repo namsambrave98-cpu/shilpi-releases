@@ -682,6 +682,7 @@ void App::handleKeys() {
   const bool otherBox = io.WantTextInput && !cmdActive_;
   const bool cmdFree = !otherBox && input_.empty();
 
+  sculptEsc_ = sculpting() && sculptHolds();   // Esc lets go of what is under way before it leaves the sculpt
   sculptKeys(cmdFree);  // before the command line's box sees the letters
   ppKeys(cmdFree);
 
@@ -768,6 +769,7 @@ void App::handleKeys() {
       else if (!pointsOn_.empty()) pointsCommand("PointsOff");
       subSel_.clear();
       doc_.clearSelection();
+      if (sculpting() && input_.empty() && !sculptEsc_) sculptLeave(true);
     }
     input_.clear();
   }

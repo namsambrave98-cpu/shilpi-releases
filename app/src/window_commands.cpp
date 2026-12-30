@@ -354,6 +354,7 @@ fs::path App::autosavePath(const std::string& mark) const {
 }
 // Every frame: keep a copy while there is unsaved work, and take it away once it is saved.
 void App::autosave() {
+  sculptRest();
   const double now = ImGui::GetTime();
   if (!unsaved()) {
     if (autosaved_) {

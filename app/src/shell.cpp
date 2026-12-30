@@ -689,9 +689,11 @@ void App::panelBody(const std::string& n) {
 // Two panels one above the other, each with its tabs as icons down the right edge.
 void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
   const float u = uiPx();
+  std::string sideAsked;
   if (showSideTab_ >= 0) {
     static const char* byNumber[] = {"Properties", "Layers", "Display", "Scenes", "Sheets", "Python", "AI", "Schedule"};
-    showPanel(showSideTab_ == kMaterialsTab ? "Materials" : byNumber[std::clamp(showSideTab_, 0, 7)]);
+    sideAsked = showSideTab_ == kMaterialsTab ? "Materials" : byNumber[std::clamp(showSideTab_, 0, 7)];
+    showPanel(sideAsked);
     showSideTab_ = -1;
   }
   if (persona_ == Persona::Bim && std::none_of(stacks_.begin(), stacks_.end(), [](auto& s) { return std::count(s.panels.begin(), s.panels.end(), "Schedule"); })) stacks_[0].panels.push_back("Schedule");
@@ -711,14 +713,27 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
 
   // Sculpting on the new screen, the sculpt tools have the whole side; the panels come back afterwards.
   if (sculptColumnWidth() > 0) {
+    if (sideAsked == "AI") sculptSideAi_ = true;
     const float head = ImGui::GetFrameHeight() + 2 * u;
     dl->AddRectFilled({pos.x + 5 * u, pos.y}, {pos.x + size.x, pos.y + head}, themed(ImGuiCol_TitleBg));
-    dl->AddText({pos.x + 12 * u, pos.y + (head - ImGui::GetFontSize()) / 2}, themed(ImGuiCol_Text), "Sculpt");
+    // Two tabs: the sculpt tools, and the AI, which can be asked while the sculpt goes on.
+    float tx = pos.x + 8 * u;
+    for (const bool ai : {false, true}) {
+      const char* name = ai ? "AI" : "Sculpt";
+      const ImVec2 ts = ImGui::CalcTextSize(name), p{tx, pos.y + u}, box{ts.x + 18 * u, head - u};
+      ImGui::SetCursorScreenPos(p);
+      if (ImGui::InvisibleButton(ai ? "##sculpt ai" : "##sculpt tools", box)) sculptSideAi_ = ai;
+      const bool on = sculptSideAi_ == ai, hot = ImGui::IsItemHovered();
+      if (on || hot) dl->AddRectFilled(p, {p.x + box.x, p.y + box.y}, themed(on ? ImGuiCol_TabSelected : ImGuiCol_TabHovered), 4 * u, ImDrawFlags_RoundCornersTop);
+      if (on) dl->AddLine({p.x, p.y + box.y - u}, {p.x + box.x, p.y + box.y - u}, IM_COL32(217, 115, 26, 255), 2 * u);
+      dl->AddText({p.x + 9 * u, p.y + (box.y - ts.y) / 2}, themed(on ? ImGuiCol_Text : ImGuiCol_TextDisabled), name);
+      tx += box.x + 2 * u;
+    }
     ImGui::SetCursorScreenPos({pos.x + 8 * u, pos.y + head + 4 * u});
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
     ImGui::BeginChild("sculpt side", {size.x - 12 * u, size.y - head - 8 * u});
     ImGui::PopStyleColor();
-    panelBody("Sculpt");
+    panelBody(sculptSideAi_ ? "AI" : "Sculpt");
     ImGui::EndChild();
     ImGui::End();
     return;

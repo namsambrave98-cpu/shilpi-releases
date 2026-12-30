@@ -236,6 +236,23 @@ bool Session::deform(const FormChange& c) {
   return d.undo.size() != before || d.edits != edits;
 }
 
+bool Session::movePoints(const std::vector<V3>& finest) {
+  endStroke();
+  Impl& d = *d_;
+  const int was = level();
+  if (d.gaps()) return false;
+  if (was < levels()) goTo(levels());
+  if (finest.size() != d.tp.v.size()) {
+    if (was < level()) undo(), d.redo.clear();
+    return false;
+  }
+  d.reshape(nullptr, [&] {
+    for (std::size_t p = 0; p < finest.size(); ++p) d.shift(int(p), finest[p]);
+  });
+  if (was < levels()) goTo(was);
+  return true;
+}
+
 // ---- the gizmo ----------------------------------------------------------------------------------------
 
 bool Session::beginTransform() {

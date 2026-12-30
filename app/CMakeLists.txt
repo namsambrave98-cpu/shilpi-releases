@@ -44,6 +44,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/toolbars_ui.cpp
   src/pen_touch.cpp
   src/sculpt_app.cpp
+  src/sculpt_visit.cpp
   src/pushpull_ui.cpp
   src/sculpt_ui.cpp
   src/shell.cpp

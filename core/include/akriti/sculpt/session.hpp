@@ -173,6 +173,13 @@ class Session {
   bool redo();
   std::size_t undoDepth() const;
   std::size_t redoDepth() const;
+  std::size_t steps() const;                   // that lie behind, with those undo has let go for want of memory
+  std::uint64_t edits() const;                 // goes up with every step, undo and redo
+  std::uint64_t made() const;                  // only with new steps
+  // The points of the finest mesh placed anew, by somebody else: the mask holds nothing back, and levels,
+  // groups and layers stay. One undo step, or three when a coarser level is being worked on. False: not as
+  // many points as there are (then replace() has to do).
+  bool movePoints(const std::vector<V3>& finest);
 
   TriMesh mesh() const;                        // without gaps
   void replace(const TriMesh& m);              // a whole-mesh tool's result, as one undo step
