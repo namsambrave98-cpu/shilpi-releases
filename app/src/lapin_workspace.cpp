@@ -111,6 +111,12 @@ void App::loadBimLibrary() {
   } catch (const std::exception& e) {
     print(std::string("BIM library: ") + e.what());
   }
+  try {
+    const bool any = !ai::revitLibraries().empty();
+    const std::string has = ai::tellRevitLibraries(bim_->engine());
+    if (any && has != revitTold_) print("Revit library: " + (revitTold_ = has));
+  } catch (const std::exception&) {  // an add-on without the Revit libraries
+  }
 }
 
 void App::openRevit(const std::string& path) {
@@ -184,6 +190,7 @@ void App::lapinFrame() {
   if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) return page.hide();
   if (library_ && library_->shown()) {  // its window too: Lapin's own would cover it
     library_->draw();
+    if (library_->revitChanged() && bim_) loadBimLibrary();
     if (library_->shown()) return page.hide();
     if (bim_) loadBimLibrary();  // perhaps updated
   }
