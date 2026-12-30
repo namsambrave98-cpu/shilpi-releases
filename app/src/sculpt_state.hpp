@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -59,6 +60,10 @@ struct SculptSettings {
   float dynaAngle = 30;              // what counts as sharp, degrees
   bool dynaCloseHoles = false;       // open parts stay open
   int dynaExtra = 0;                 // 0..100: faces added where detail would be lost
+  bool dynaApart = false;            // pieces of different polygroups are not fused
+  bool wrap = false;                 // strokes stay on the polygroup they began on and cannot pass through others
+  float wrapGap = 0;                 // model units; 0: a fifth of a face
+  bool groupColours = false;         // shown without PolyFrame too
   bool keepLevels = false;           // a remeshed form is divided again and takes the old detail
   int remeshFaces = 10000;
   bool remeshQuads = true;
@@ -119,6 +124,16 @@ struct SculptState {
   std::vector<sculpt::BrushPreset> presets;  // brushes saved under a name
   bool presetsRead = false;
   char presetName[48] = "";
+  // the list of polygroups, as it was at groupsOf
+  std::vector<sculpt::GroupInfo> groups;
+  std::uint64_t groupsOf = 0;
+  std::set<int> ticked;
+  int paintGroup = 0;                // what PaintGroup paints; 0: a new one with each stroke
+  bool pickGroups = false;           // clicks in the view tick the group under them
+  int renaming = -1;
+  bool renameStarts = false;
+  char groupName[48] = "", newGroupName[48] = "";
+  std::vector<int> faceOf;           // the face of `original` each triangle is of
   // the Deformation sliders, the layer being named, and the move gizmo
   float form[int(sculpt::Form::Count)] = {};
   int formAxis = 2;

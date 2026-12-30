@@ -9,6 +9,7 @@
 #include "prop_rows.hpp"
 #include "render_tools.hpp"
 
+#include <akriti/sculpt/bridge.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/bim_view.hpp>
 #include <akriti/blocks.hpp>
@@ -913,7 +914,8 @@ void PropertiesUi::blockPage(const Picked& p) {
 void PropertiesUi::userTextPage(const Picked& p) {
   std::set<std::string> keys;
   for (auto& o : p.objs)
-    for (auto& [k, v] : o->userText) keys.insert(k);
+    for (auto& [k, v] : o->userText)
+      if (k != sculpt::kGroupsKey) keys.insert(k);
   if (!props::section("User text")) return;
   if (!keys.empty() && ImGui::BeginTable("text", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
     ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 0.4f);
@@ -1162,7 +1164,8 @@ void PropertiesUi::detailsWindow() {
       s += "\n";
     }
     if (o->history) s += "Made by " + o->history->command + " with history\n";
-    for (auto& [k, v] : o->userText) s += k + " = " + v + "\n";
+    for (auto& [k, v] : o->userText)
+      if (k != sculpt::kGroupsKey) s += k + " = " + v + "\n";
     if (!o->names.faces.empty()) {
       s += "Face names:\n";
       for (std::size_t i = 0; i < o->names.faces.size() && i < 500; ++i) s += "  F" + std::to_string(i + 1) + "  " + o->names.faces[i] + "\n";

@@ -339,7 +339,12 @@ int Session::Impl::groupAreas(F&& joined) {
     ++parts;
   }
   for (std::size_t i = 0; i < faces.size(); ++i) to[i] = std::uint16_t(std::min(65535, base + 1 + part[std::size_t(faces[i])]));
+  // The numbers above `base` mean other faces from now on, so the names they had go.
+  auto names = groupNames;
+  const std::size_t was_ = edits;
+  groupNames.erase(groupNames.upper_bound(int(base)), groupNames.end());
   regroup(faces, to);
+  renamed(std::move(names), was_);
   return parts;
 }
 
@@ -359,6 +364,69 @@ int Session::groupsByCreases() {
   endStroke();
   Impl& d = *d_;
   return d.groupAreas([&](int f, int k, int) { return !d.tp.creased(f, k); });
+}
+
+// Undo of the step just made brings back the names there were.
+void Session::Impl::renamed(std::map<int, std::string> before, std::size_t editsBefore) {
+  if (before != groupNames && edits != editsBefore && !undo.empty()) undo.back().names = std::make_shared<std::map<int, std::string>>(std::move(before));
+}
+
+std::array<float, 3> groupColour(int group) {
+  std::array<float, 3> c{0.75f, 0.75f, 0.75f};
+  if (group <= 0) return c;
+  auto part = [](float x) { return x - std::floor(x); };
+  const float hue = part(float(group) * 0.618034f), turn[3] = {0, 0.333f, 0.667f};
+  for (int k = 0; k < 3; ++k) c[std::size_t(k)] = 0.75f + (std::clamp(std::abs(part(hue + turn[k]) * 6 - 3) - 1, 0.0f, 1.0f) - 0.75f) * 0.65f;
+  return c;
+}
+
+std::vector<GroupInfo> Session::groups() const {
+  const Impl& d = *d_;
+  std::vector<std::size_t> all(65536, 0), shown(65536, 0);
+  for (std::size_t f = 0; f < d.tp.t.size(); ++f)
+    if (d.tp.alive(int(f))) ++all[d.tp.group[f]], shown[d.tp.group[f]] += !d.hidden[f];
+  std::vector<GroupInfo> out;
+  for (int g = 0; g < 65536; ++g) {
+    const auto name = d.groupNames.find(g);
+    if (all[std::size_t(g)] || name != d.groupNames.end())
+      out.push_back({g, name != d.groupNames.end() ? name->second : std::string(), all[std::size_t(g)], shown[std::size_t(g)]});
+  }
+  return out;
+}
+
+int Session::newGroup(const std::string& name) {
+  const int g = d_->nextGroup();
+  d_->groupNames[g] = name;
+  return g;
+}
+
+void Session::nameGroup(int group, const std::string& name) {
+  if (group > 0 && group < 65536) d_->groupNames[group] = name;
+}
+
+std::size_t Session::mergeGroups(const std::vector<int>& from, int into) {
+  endStroke();
+  if (into <= 0 || into > 65535) return 0;
+  Impl& d = *d_;
+  std::vector<char> goes(65536, 0);
+  for (int g : from)
+    if (g >= 0 && g < 65536 && g != into) goes[std::size_t(g)] = 1;
+  std::vector<int> faces;
+  for (std::size_t f = 0; f < d.tp.t.size(); ++f)
+    if (d.tp.alive(int(f)) && goes[d.tp.group[f]]) faces.push_back(int(f));
+  auto names = d.groupNames;
+  const std::size_t was_ = d.edits;
+  for (int g : from)
+    if (g != into) d.groupNames.erase(g);
+  d.regroup(faces, std::vector<std::uint16_t>(faces.size(), std::uint16_t(into)));
+  d.renamed(std::move(names), was_);
+  return faces.size();
+}
+
+bool Session::showGroup(int group, bool on) {
+  endStroke();
+  Impl& d = *d_;
+  return d.hideWhere([&](int f) { return int(d.tp.group[std::size_t(f)]) == group ? !on : bool(d.hidden[std::size_t(f)]); });
 }
 
 // ---- creases -------------------------------------------------------------------------------------

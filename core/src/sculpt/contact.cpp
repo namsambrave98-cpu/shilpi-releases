@@ -592,6 +592,124 @@ V3 Session::Impl::apart(const V3& from, V3 to) const {
   return to;
 }
 
+int Session::looseParts() const {
+  d_->findPieces();
+  std::vector<char> used(std::size_t(d_->pieceCount), 0);
+  for (const Tri& t : d_->tp.t)
+    if (t[0] >= 0) used[std::size_t(d_->pieceOf[std::size_t(t[0])])] = 1;
+  return int(std::count(used.begin(), used.end(), 1));
+}
+
+std::size_t Session::liftClear(int group, float gap, std::size_t* left) {
+  endStroke();
+  Impl& d = *d_;
+  if (left) *left = 0;
+  d.barriers.clear();
+  d.brush.gap = gap, d.brush.radius = d.brush.radius > 0 ? d.brush.radius : 1;
+  d.groupsTaken = {std::uint16_t(std::clamp(group, 0, 65535))};
+  std::vector<int> own;
+  Box3 box;
+  for (std::size_t p = 0; p < d.tp.v.size(); ++p) {
+    bool mine = d.tp.fan(int(p)).size() > 0;
+    for (int f : d.tp.fan(int(p))) mine = mine && !d.hidden[std::size_t(f)] && d.tp.group[std::size_t(f)] == d.groupsTaken[0];
+    if (mine) own.push_back(int(p)), box.add(d.tp.v[p]);
+  }
+  if (own.empty()) return 0;
+  d.startContact();
+  if (!d.contact.any) return 0;
+  const float room = d.contact.gap;
+  Box3 ahead = box;
+  for (int k : d.contact.closedOnes)
+    if (StillTree::meet(d.contact.inBox[std::size_t(k)], box)) ahead.add(d.contact.inBox[std::size_t(k)].hi);
+  d.readyStill(ahead, false);
+  ahead = box;
+  ahead.lo -= V3{room, room, room} * 4, ahead.hi += V3{room, room, room} * 4;
+  if (!d.readyStill(ahead)) return 0;
+
+  // The nearest still place, and which way is out of it there.
+  auto outside = [&](const V3& p, V3& at, V3& out) {
+    float d2 = 1e30f;
+    int face = -1;
+    const StillTree* in = nullptr;
+    for (const StillTree* s : d.contact.near)
+      if (s->box().distance2(p) < d2 && s->nearest(p, d2, at, face)) in = s;
+    if (!in) return false;
+    const StillFace& f = in->faces[std::size_t(face)];
+    out = (f.b - f.a).cross(f.c - f.a).normalized();
+    // Over a corner or a side the way from the surface to the point says it better than one face does.
+    const V3 way = at - p;
+    if (way.length() > room * 0.1f && std::abs(way.normalized().dot(out)) > 0.2f) out = way.normalized() * (way.dot(out) < 0 ? -1.0f : 1.0f);
+    return true;
+  };
+  std::vector<V3> to(own.size());
+  std::vector<std::uint8_t> go(own.size(), 0);
+  std::vector<int> place(d.tp.v.size(), -1);
+  for (std::size_t i = 0; i < own.size(); ++i) place[std::size_t(own[i])] = int(i), to[i] = d.tp.v[std::size_t(own[i])];
+  parallelFor(own.size(), 256, [&](std::size_t a, std::size_t b) {
+    for (std::size_t i = a; i < b; ++i) {
+      V3 at, out;
+      if (d.tp.mask[std::size_t(own[i])] > 0.5f || !d.insideStill(own[i], to[i]) || !outside(to[i], at, out)) continue;
+      to[i] = at + out * room, go[i] = 1;
+    }
+  });
+  // Faces that still cut through have their corners raised a little more, a few times over.
+  std::vector<int> faces;
+  for (std::size_t f = 0; f < d.tp.t.size(); ++f)
+    if (d.tp.alive(int(f)) && !d.hidden[f] && d.tp.group[f] == d.groupsTaken[0]) faces.push_back(int(f));
+  std::vector<std::uint8_t> bad(faces.size());
+  auto corner = [&](int p) { return place[std::size_t(p)] >= 0 ? to[std::size_t(place[std::size_t(p)])] : d.tp.v[std::size_t(p)]; };
+  std::size_t still_ = 0;
+  for (int round = 0;; ++round) {
+    parallelFor(faces.size(), 256, [&](std::size_t a, std::size_t b) {
+      for (std::size_t k = a; k < b; ++k) {
+        const Tri& t = d.tp.t[std::size_t(faces[k])];
+        const V3 now[3] = {corner(t[0]), corner(t[1]), corner(t[2])};
+        Box3 fb;
+        for (const V3& p : now) fb.add(p);
+        bool hit = false;
+        for (const StillTree* s : d.contact.near)
+          if (!hit && StillTree::meet(s->box(), fb))
+            s->touching(fb, [&](const StillFace& o) {
+              if (hit || holds(t, o.t[0]) || holds(t, o.t[1]) || holds(t, o.t[2])) return;
+              const V3 other[3] = {o.a, o.b, o.c};
+              hit = cutsThrough(now, other);
+            });
+        bad[k] = hit;
+      }
+    });
+    still_ = std::size_t(std::count(bad.begin(), bad.end(), 1));
+    if (!still_ || round == 24) break;
+    std::vector<int> raise;
+    for (std::size_t k = 0; k < faces.size(); ++k)
+      if (bad[k])
+        for (int p : d.tp.t[std::size_t(faces[k])])
+          if (place[std::size_t(p)] >= 0 && d.tp.mask[std::size_t(p)] <= 0.5f) raise.push_back(place[std::size_t(p)]);
+    std::sort(raise.begin(), raise.end());
+    raise.erase(std::unique(raise.begin(), raise.end()), raise.end());
+    parallelFor(raise.size(), 64, [&](std::size_t a, std::size_t b) {
+      for (std::size_t k = a; k < b; ++k) {
+        const std::size_t i = std::size_t(raise[k]);
+        V3 at, out;
+        if (outside(to[i], at, out)) to[i] = at + out * std::max(room * (1 + 0.5f * float(round + 1)), (to[i] - at).dot(out) + room * 0.5f), go[i] = 1;
+      }
+    });
+  }
+  if (still_) {  // it goes too deep, or right through: better as it was than half raised
+    if (left) *left = still_;
+    return 0;
+  }
+  std::size_t count = 0;
+  d.edit([&] {
+    d.moved.clear();
+    for (std::size_t i = 0; i < own.size(); ++i)
+      if (go[i]) d.saveVert(own[i]), d.tp.v[std::size_t(own[i])] = to[i], d.moved.push_back(own[i]), ++count;
+    d.renormal(d.moved);
+    d.moved.clear();
+    d.refit();
+  });
+  return count;
+}
+
 // Did the triangle pass over w on its way from `old` to `now`? Each corner is taken to go straight.
 bool Session::Impl::passed(const V3 old[3], const V3 now[3], const V3& w) {
   auto off = [&](const V3 t[3]) { return (t[1] - t[0]).cross(t[2] - t[0]).normalized().dot(w - t[0]); };

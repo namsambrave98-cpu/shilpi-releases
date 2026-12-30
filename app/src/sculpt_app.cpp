@@ -132,17 +132,53 @@ bool App::sculptStart() {
     s.origin = box.center();
     s.ids = ids;
     s.original = meshes.front();
+    // The polygroups each was kept with; several meshes are told apart by at least one of their own each.
+    std::map<int, std::string> names;
+    int top = 0;
+    auto grouped = [&](std::size_t i, sculpt::TriMesh& t, const std::vector<int>& faceOf) {
+      const auto o = doc_.get(ids[i]);
+      const auto kept = o->userText.find(sculpt::kGroupsKey);
+      std::vector<std::uint16_t> ofFace;
+      std::map<int, std::string> own;
+      const bool read = kept != o->userText.end() && sculpt::readGroups(kept->second, *meshes[i], ofFace, own);
+      if (!read && ids.size() == 1) return;
+      t.group.assign(t.t.size(), 0);
+      if (!read) {
+        t.group.assign(t.t.size(), std::uint16_t(std::min(++top, 65535)));
+        names[top] = o->name;
+        return;
+      }
+      std::map<int, int> as;                     // numbers of one mesh do not run into another's
+      for (std::size_t f = 0; f < t.t.size(); ++f) {
+        const int g = ofFace[std::size_t(faceOf[f])];
+        if (ids.size() == 1) {
+          t.group[f] = std::uint16_t(g);
+          continue;
+        }
+        auto [at, fresh] = as.try_emplace(g, 0);
+        if (fresh) at->second = std::min(++top, 65535), names[top] = own.count(g) ? own[g] : g ? std::string() : o->name;
+        t.group[f] = std::uint16_t(at->second);
+      }
+      if (ids.size() == 1) names = own;
+    };
     if (meshes.size() == 1) {
-      s.before = sculpt::fromMesh(*meshes.front(), s.origin, &s.pointOf);
+      s.before = sculpt::fromMesh(*meshes.front(), s.origin, &s.pointOf, &s.faceOf);
+      grouped(0, s.before, s.faceOf);
     } else {
       std::vector<sculpt::TriMesh> parts;
-      for (auto& m : meshes) parts.push_back(sculpt::fromMesh(*m, s.origin));
+      for (auto& m : meshes) {
+        std::vector<int> faceOf;
+        parts.push_back(sculpt::fromMesh(*m, s.origin, nullptr, &faceOf));
+        grouped(parts.size() - 1, parts.back(), faceOf);
+      }
       std::vector<const sculpt::TriMesh*> ptr;
       for (auto& p : parts) ptr.push_back(&p);
       s.before = sculpt::join(ptr);
       s.pointOf.clear();
     }
     s.session = std::make_unique<sculpt::Session>(s.before);
+    for (auto& [g, name] : names)
+      if (!name.empty()) s.session->nameGroup(g, name);
   } catch (const std::exception& e) {
     s.session.reset();
     print(std::string("The mesh could not be opened for sculpting: ") + e.what());
@@ -153,7 +189,8 @@ bool App::sculptStart() {
   s.layer = std::make_unique<render::SculptLayer>(*s.session, s.origin, s.ids);
   penDriver(s.set.penDriver), penListen(true);
   s.stroke = {};
-  s.note = ids.size() > 1 ? std::to_string(ids.size()) + " meshes are sculpted as one. DynaMesh fuses them." : "";
+  s.groups.clear(), s.groupsOf = 0, s.ticked.clear(), s.paintGroup = 0, s.pickGroups = false, s.renaming = -1;
+  s.note = ids.size() > 1 ? std::to_string(ids.size()) + " meshes are sculpted together, a polygroup each. DynaMesh fuses them, unless polygroups are kept apart." : "";
   doc_.clearSelection();
   subSel_.clear();
   pointsOn_.clear();
@@ -190,19 +227,48 @@ void App::sculptFinish(bool keep) {
     try {
       std::vector<sculpt::TriMesh> parts;
       if (s.splitOnDone) parts = sculpt::splitParts(s.session->finest());
-      Mesh out = parts.size() > 1 ? sculpt::toMesh(parts.front(), s.origin)
-                 : s.session->sameTopology() && s.ids.size() == 1
-                     ? sculpt::moved(*s.original, s.before, s.session->positions(), s.pointOf, s.origin)
-                     : sculpt::toMesh(s.session->finest(), s.origin);
+      std::map<int, std::string> names;
+      for (auto& g : s.session->groups()) names[g.group] = g.name;
+      // The polygroups go with the object, for the next time it is sculpted.
+      auto kept = [&](const Mesh& m, const std::vector<std::uint16_t>& ofFace) {
+        std::string text = sculpt::writeGroups(m, ofFace, names);
+        if (text.size() > 8u << 20) text.clear(), print("The polygroups are too finely mixed to be kept with the mesh");
+        return text;
+      };
+      auto made_ = [&](const sculpt::TriMesh& t, std::string& text) {
+        std::vector<int> triOf;
+        Mesh m = sculpt::toMesh(t, s.origin, &triOf);
+        std::vector<std::uint16_t> ofFace;
+        for (int f : triOf) ofFace.push_back(std::uint16_t(t.groupAt(std::size_t(f))));
+        text = kept(m, ofFace);
+        return m;
+      };
+      std::string text;
+      Mesh out;
+      if (parts.size() > 1) out = made_(parts.front(), text);
+      else if (s.session->sameTopology() && s.ids.size() == 1) {
+        out = sculpt::moved(*s.original, s.before, s.session->positions(), s.pointOf, s.origin);
+        std::vector<std::uint16_t> ofFace(out.f.size(), 0);
+        for (std::size_t f = 0; f < s.faceOf.size(); ++f) ofFace[std::size_t(s.faceOf[f])] = std::uint16_t(s.session->groupOf(int(f)));
+        text = kept(out, ofFace);
+      } else out = made_(s.session->finest(), text);
+      auto keep_ = [](Object& o, const std::string& t) {
+        if (t.empty()) o.userText.erase(sculpt::kGroupsKey);
+        else o.userText[sculpt::kGroupsKey] = t;
+      };
       TopoDS_Shape shape = mesh::toShape(std::move(out));
       Transaction t(doc_, "Sculpt");
       if (auto o = doc_.get(s.ids.front()); o && o->revision == s.revisions.front()) {
         doc_.replaceShape(s.ids.front(), shape, o->names);
+        Object with = *doc_.get(s.ids.front());
+        keep_(with, text);
+        if (with.userText != o->userText) doc_.replace(s.ids.front(), std::move(with));
         for (std::size_t i = 1; i < s.ids.size(); ++i) doc_.remove(s.ids[i]);
       } else {
         // The object was changed or deleted meanwhile: the sculpted mesh is kept beside it.
         Object made;
         made.shape = shape;
+        keep_(made, text);
         doc_.add(std::move(made));
         print("The mesh had changed while you sculpted, so the sculpted one was added as a new object");
       }
@@ -210,7 +276,9 @@ void App::sculptFinish(bool keep) {
       for (std::size_t i = 1; i < parts.size(); ++i) {
         Object made;
         if (auto o = doc_.get(s.ids.front())) made.layer = o->layer, made.color = o->color, made.material = o->material;
-        made.shape = mesh::toShape(sculpt::toMesh(parts[i], s.origin));
+        std::string own;
+        made.shape = mesh::toShape(made_(parts[i], own));
+        keep_(made, own);
         doc_.add(std::move(made));
       }
       if (parts.size() > 1) print(std::to_string(parts.size()) + " parts, each an object of its own");
@@ -229,7 +297,8 @@ void App::sculptFinish(bool keep) {
   s.holes.clear(), s.holesOf = 0, s.holePicked = -1, s.pickHole = s.splitOnDone = false, s.weldOf = 0, s.weldAsked = -1;
   s.layer.reset();
   s.session.reset();
-  s.before = {}, s.pointOf = {}, s.original.reset();
+  s.before = {}, s.pointOf = {}, s.faceOf = {}, s.original.reset();
+  s.groups.clear(), s.groupsOf = 0, s.ticked.clear(), s.pickGroups = false;
   for (auto& v : views_) v.opt.live = nullptr, v.opt.liveVersion = 0;
 }
 
@@ -418,6 +487,7 @@ bool App::sculptIntercept(const std::string& line) {
       o.project = s.set.dynaProject;
       o.keep.sharp = s.set.dynaSharp, o.keep.angle = s.set.dynaAngle;
       o.closeHoles = s.set.dynaCloseHoles;
+      o.apart = s.set.dynaApart;
       o.detail = sculpt::extraDetail(float(s.set.dynaExtra));
       return sculpt::dynamesh(m, o);
     }, true);
@@ -469,6 +539,50 @@ bool App::sculptIntercept(const std::string& line) {
   if (same(head, "AutoGroups")) return groups(ss.autoGroups());
   if (same(head, "GroupsByNormals")) return groups(ss.groupsByNormals(number(s.set.groupAngle)));
   if (same(head, "GroupsByCreases")) return groups(ss.groupsByCreases());
+  // One polygroup at a time, by its number in the list.
+  if (same(head, "WrapGroups")) {
+    if (!rest.empty()) s.set.wrap = true, s.set.wrapGap = std::max(0.0f, number(0));
+    else s.set.wrap = !s.set.wrap;
+    if (!s.set.wrap) return say("Strokes pass through the other polygroups again");
+    s.set.dynaApart = s.set.groupColours = true;
+    std::string made;
+    if (ss.groups().size() < 2) {
+      if (ss.looseParts() < 2) return say("On, but there is only one piece and one polygroup so far. Add another for strokes to keep clear of.");
+      made = " Each loose part is a polygroup now.";
+      ss.autoGroups();
+    }
+    return say("Strokes stay on the polygroup they begin on and wrap round the others." + made);
+  }
+  if (same(head, "GroupNew")) {
+    s.paintGroup = ss.newGroup(rest), s.set.brush = Brush::PaintGroup, s.set.groupColours = true, s.groupsOf = 0;
+    return say("Paint the new polygroup with the brush");
+  }
+  if (same(head, "GroupMerge") || same(head, "GroupName") || same(head, "GroupPaint") || same(head, "GroupHide") || same(head, "GroupShow") || same(head, "GroupLift")) {
+    std::istringstream in(rest);
+    std::vector<int> list;
+    int g = -1;
+    if (in >> g) list.push_back(g);
+    if (g < 0) return say(head + " needs the number of a polygroup");
+    if (same(head, "GroupName")) {
+      std::string name;
+      std::getline(in >> std::ws, name);
+      ss.nameGroup(g, name), s.groupsOf = 0;
+      return true;
+    }
+    if (same(head, "GroupPaint")) return s.paintGroup = g, s.set.brush = Brush::PaintGroup, true;
+    if (same(head, "GroupHide") || same(head, "GroupShow")) return hid(ss.showGroup(g, same(head, "GroupShow")));
+    if (same(head, "GroupLift")) {
+      std::size_t left = 0;
+      const std::size_t n = ss.liftClear(g, s.set.wrapGap, &left);
+      return say(n ? "It rests on the others now" : left ? "It goes too deep into another to be lifted off. Move it out a little first." : "It is clear of the others already");
+    }
+    for (int more = 0; in >> more;) list.push_back(more);
+    if (list.size() < 2) return say("GroupMerge needs two numbers or more: the others go into the first");
+    if (!ss.mergeGroups(list, g)) return say("Nothing to merge");
+    if (std::count(list.begin(), list.end(), s.paintGroup)) s.paintGroup = g;
+    s.ticked.clear(), s.groupsOf = 0;
+    return say("Merged into one polygroup. DynaMesh fuses its pieces where they touch.");
+  }
   auto creases = [&](std::size_t n) { return say(n ? "Creases changed on " + thousands(n) + " sides of faces" : "No creases to change"); };
   if (same(head, "CreaseByAngle")) return creases(ss.creaseByAngle(number(s.set.creaseAngle)));
   if (same(head, "CreasePG")) return creases(ss.creaseGroupBorders());
@@ -940,6 +1054,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
       bs.intensity = std::min(1.0f, s.set.intensity[b] * 3), bs.focalShift = s.set.focal[b];
       bs.subtract = s.set.subtract != io.KeyAlt, bs.frontOnly = s.set.frontOnly, bs.alpha = s.alphaAt(s.set.alpha[b]);
       bs.feel = s.set.feel[b];
+      bs.wrap = s.set.wrap, bs.gap = s.set.wrapGap;
       sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, {}};
       if (s.set.worldCentre) sym.centre = asV3(Vec3{} - s.origin);
       const std::size_t depth = s.session->undoDepth();
@@ -975,6 +1090,14 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
 
   if (!hovered || k.on || !ImGui::IsMouseClicked(ImGuiMouseButton_Left) || zoomWindow_) return false;
   activeView_ = index;
+  if (s.pickGroups) {
+    const Ray3 ray = rayAt(v, s.origin, m, pw, ph);
+    if (sculpt::Hit h; s.session->raycast(ray.o, ray.d, h)) {
+      const int g = s.session->groupOf(h.face);
+      if (!s.ticked.erase(g)) s.ticked.insert(g);
+      return true;
+    }
+  }
   if (s.pickHole) {  // the hole whose rim is nearest the click
     float best = 40 * uiPx() * scale;
     s.holePicked = -1;
@@ -1040,6 +1163,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   bs.frontOnly = s.set.frontOnly;
   bs.alpha = b == Brush::Smooth ? nullptr : s.alphaAt(s.set.alpha[i]);
   bs.feel = s.set.feel[i];
+  bs.wrap = s.set.wrap, bs.gap = s.set.wrapGap, bs.group = s.paintGroup;
   sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, {}};
   if (s.set.worldCentre) sym.centre = asV3(Vec3{} - s.origin);
   sculpt::Detail det;
@@ -1065,6 +1189,7 @@ void App::sculptShow(ViewPanel& v, int index) {
   s.layer->clay = s.set.clay;
   s.layer->wire = s.set.polyframe;
   s.layer->flat = s.set.faceted;
+  s.layer->groups = s.set.groupColours;
   v.opt.live = s.layer.get();
   v.opt.liveVersion = s.layer->version();
 }
@@ -1210,6 +1335,111 @@ struct FaintGrab {
 };
 }  // namespace
 
+// The polygroups: what strokes do about them, and each with its colour, name and size.
+void App::sculptGroupList(float width) {
+  SculptState& s = *sculpt_;
+  SculptSettings& set = s.set;
+  const float u = uiPx(), half = (width - ImGui::GetStyle().ItemSpacing.x) / 2;
+  auto run = [&](const std::string& line) { sculptIntercept(line); };
+  auto tip = [](const char* text) {
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", text);
+  };
+  if (const std::uint64_t version = s.layer->version(); s.groupsOf != version && !s.stroke.on) {
+    s.groupsOf = version, s.groups = s.session->groups();
+    std::erase_if(s.ticked, [&](int g) { return std::none_of(s.groups.begin(), s.groups.end(), [&](auto& i) { return i.group == g; }); });
+  }
+  bool wrap = set.wrap;
+  if (ImGui::Checkbox("Wrap round the other groups", &wrap)) run("WrapGroups");
+  tip("A stroke works on the polygroup it begins on. It cannot pass through the others: it closes round them.");
+  if (set.wrap) {
+    const float most = std::max(s.session->box().diagonal(), 1e-6f) * 0.05f;
+    ImGui::SetNextItemWidth(width);
+    ImGui::DragFloat("##gap", &set.wrapGap, most * 0.002f, 0, most, set.wrapGap > 0 ? "Gap %.3f" : "Gap: as small as the faces allow", ImGuiSliderFlags_AlwaysClamp);
+    tip("How much room is left between the pieces");
+  }
+  ImGui::Checkbox("Show their colours", &set.groupColours);
+
+  const float line = ImGui::GetFrameHeightWithSpacing();
+  const float high = line * float(std::clamp<std::size_t>(s.groups.size(), 1, 8)) + 4 * u;
+  if (ImGui::BeginChild("groups", {width, high}, ImGuiChildFlags_Borders)) {
+    ImGuiListClipper clip;
+    clip.Begin(int(s.groups.size()), line);
+    int hide = -1, show = -1;
+    while (clip.Step())
+      for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
+        const sculpt::GroupInfo& g = s.groups[std::size_t(i)];
+        ImGui::PushID(g.group);
+        bool on = s.ticked.count(g.group) > 0;
+        if (ImGui::Checkbox("##tick", &on)) on ? void(s.ticked.insert(g.group)) : void(s.ticked.erase(g.group));
+        tip("Tick two or more to merge them");
+        ImGui::SameLine();
+        const auto c = sculpt::groupColour(g.group);
+        const float side = ImGui::GetFrameHeight();
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("##paint", {side, side}) && g.group) run("GroupPaint " + std::to_string(g.group));
+        tip(g.group ? "Paint more faces into this group" : "Faces in no group");
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled({at.x + 3 * u, at.y + 3 * u}, {at.x + side - 3 * u, at.y + side - 3 * u}, ImGui::GetColorU32(ImVec4(c[0], c[1], c[2], 1)), 3 * u);
+        if (g.group && s.paintGroup == g.group && set.brush == Brush::PaintGroup) dl->AddRect({at.x + u, at.y + u}, {at.x + side - u, at.y + side - u}, IM_COL32(217, 115, 26, 255), 4 * u, 0, 2 * u);
+        ImGui::SameLine();
+        const float eye = ImGui::CalcTextSize("Show").x + ImGui::GetStyle().FramePadding.x * 2, right = ImGui::GetContentRegionMax().x - eye;
+        const std::string name = !g.name.empty() ? g.name : g.group ? "Group " + std::to_string(g.group) : "No group";
+        if (s.renaming == g.group) {
+          ImGui::SetNextItemWidth(right - ImGui::GetCursorPosX() - 4 * u);
+          if (s.renameStarts) ImGui::SetKeyboardFocusHere(), s.renameStarts = false;
+          const bool done = ImGui::InputText("##name", s.groupName, sizeof s.groupName, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+          if (done || ImGui::IsItemDeactivated()) {
+            if (done || ImGui::IsItemDeactivatedAfterEdit()) s.session->nameGroup(g.group, s.groupName), s.groupsOf = 0;
+            s.renaming = -1;
+          }
+        } else {
+          const std::string text = name + "  " + (g.faces ? thousands(g.faces) : "empty");
+          ImGui::AlignTextToFramePadding();
+          if (ImGui::Selectable((text + "##row").c_str(), false, ImGuiSelectableFlags_AllowDoubleClick, {right - ImGui::GetCursorPosX() - 4 * u, 0}) && g.group &&
+              ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            s.renaming = g.group, s.renameStarts = true;
+            std::snprintf(s.groupName, sizeof s.groupName, "%s", g.name.c_str());
+          }
+          tip(g.group ? "Double click to name it. The number is how many triangles it has." : "Triangles in no polygroup");
+        }
+        ImGui::SameLine(right);
+        if (g.faces && ImGui::Button(g.shown ? "Hide" : "Show", {eye, 0})) (g.shown ? hide : show) = g.group;
+        ImGui::PopID();
+      }
+    if (hide >= 0) run("GroupHide " + std::to_string(hide));
+    if (show >= 0) run("GroupShow " + std::to_string(show));
+  }
+  ImGui::EndChild();
+
+  ImGui::SetNextItemWidth(half);
+  const bool enter = ImGui::InputTextWithHint("##newgroup", "Name of a new one", s.newGroupName, sizeof s.newGroupName, ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::SameLine();
+  if (ImGui::Button("Add and paint", {half, 0}) || enter) run(std::string("GroupNew ") + s.newGroupName), s.newGroupName[0] = 0;
+  tip("Makes a polygroup and paints it with the PaintGroup brush");
+  if (s.paintGroup && set.brush == Brush::PaintGroup) {
+    if (ImGui::Button("Stop painting this group", {width, 0})) s.paintGroup = 0, set.brush = Brush::Standard;
+  }
+  // The largest of the ticked ones keeps its colour and name.
+  std::string merge = "GroupMerge", others;
+  std::size_t most = 0;
+  int into = 0;
+  for (auto& g : s.groups)
+    if (g.group && s.ticked.count(g.group) && (!into || g.faces > most)) into = g.group, most = g.faces;
+  for (int g : s.ticked)
+    if (g != into) others += " " + std::to_string(g);
+  ImGui::BeginDisabled(!into || others.empty());
+  if (ImGui::Button("Merge ticked", {half, 0})) run(merge + " " + std::to_string(into) + others);
+  ImGui::EndDisabled();
+  tip("Makes one polygroup of them. The largest keeps its name and colour.");
+  ImGui::SameLine();
+  if (ImGui::Button(s.pickGroups ? "Stop picking" : "Tick in the view", {half, 0})) s.pickGroups = !s.pickGroups, set.groupColours = set.groupColours || s.pickGroups;
+  tip("Click pieces in the view to tick their groups");
+  ImGui::BeginDisabled(s.ticked.size() != 1 || !into);
+  if (ImGui::Button("Lift the ticked one clear", {width, 0})) run("GroupLift " + std::to_string(into));
+  ImGui::EndDisabled();
+  tip("Where it already sinks into other pieces, it is raised to rest on them");
+}
+
 void App::sculptPanel() {
   SculptState& s = sculptState();
   SculptSettings& set = s.set;
@@ -1299,6 +1529,8 @@ void App::sculptPanel() {
     ImGui::SetNextItemWidth(width);
     ImGui::SliderInt("##extra", &set.dynaExtra, 0, 100, set.dynaExtra ? "Extra detail %d" : "Extra detail off");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Adds smaller faces only where the new surface would leave the old one");
+    ImGui::Checkbox("Keep polygroups apart", &set.dynaApart);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Pieces of different polygroups stay separate. Off: pieces that touch are fused into one.");
     ImGui::Checkbox("Keep the detail as levels", &set.keepLevels);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("DynaMesh, ZRemesher and Decimate make the coarse level; finer ones over it take the detail there was");
     if (ImGui::Button("DynaMesh", {width, 0})) run("DynaMesh");
@@ -1683,12 +1915,13 @@ void App::sculptPanel() {
   };
   auto secPolygroups = [&] {
   if (ImGui::CollapsingHeader("Polygroups##section")) {
+    sculptGroupList(width);
+    ImGui::Separator();
     pair("Group visible", "GroupVisible", "All that is shown becomes one polygroup", "Group masked", "GroupMasked", "The masked faces become a polygroup");
     pair("Auto groups", "AutoGroups", "One polygroup for each loose part", "By creases", "GroupsByCreases", "The areas that creases bound");
     ImGui::SetNextItemWidth(width);
     ImGui::SliderFloat("##groupangle", &set.groupAngle, 1, 90, "Within %.0f degrees");
     if (ImGui::Button("Group by normals", {width, 0})) run("GroupsByNormals");
-    ImGui::TextDisabled("The PaintGroup brush paints them.\nPolyFrame (Shift+F) shows them.");
   }
   };
   auto secCreases = [&] {

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -1571,4 +1572,301 @@ TEST_CASE("sculpt: changing another layer while one records stays with that othe
   REQUIRE(s.setLayerStrength(0, 1));
   REQUIRE(s.deleteLayer(0));
   CHECK(furthest(s.mesh(), m) < 1e-3f);
+}
+
+// ---- polygroups that keep clear of each other ------------------------------------------------------
+
+namespace {
+sc::TriMesh ballAt(int levels, float R, const sc::V3& c, int group) {
+  sc::TriMesh m = ball(levels, R);
+  for (auto& p : m.v) p += c;
+  m.group.assign(m.t.size(), std::uint16_t(group));
+  return m;
+}
+// Sides of faces of one group that go through a face of another; faces that share a point are left out.
+std::size_t crossings(const sc::TriMesh& m) {
+  std::vector<sc::Box3> box(m.t.size());
+  std::vector<int> order(m.t.size());
+  for (std::size_t f = 0; f < m.t.size(); ++f) {
+    order[f] = int(f);
+    for (int p : m.t[f]) box[f].add(m.v[std::size_t(p)]);
+  }
+  std::sort(order.begin(), order.end(), [&](int a, int b) { return box[std::size_t(a)].lo.x < box[std::size_t(b)].lo.x; });
+  float wide = 0;
+  for (auto& b : box) wide = std::max(wide, b.hi.x - b.lo.x);
+  auto pierces = [&](int f, int g) {
+    const sc::Tri &a = m.t[std::size_t(f)], &b = m.t[std::size_t(g)];
+    const sc::V3 q[3] = {m.v[std::size_t(b[0])], m.v[std::size_t(b[1])], m.v[std::size_t(b[2])]}, n = (q[1] - q[0]).cross(q[2] - q[0]);
+    for (int k = 0; k < 3; ++k) {
+      const sc::V3 p0 = m.v[std::size_t(a[k])], p1 = m.v[std::size_t(a[(k + 1) % 3])];
+      const float d0 = n.dot(p0 - q[0]), d1 = n.dot(p1 - q[0]);
+      if (d0 * d1 >= 0) continue;
+      const sc::V3 at = p0 + (p1 - p0) * (d0 / (d0 - d1));
+      bool in = true;
+      for (int j = 0; j < 3; ++j) in = in && n.dot((q[(j + 1) % 3] - q[j]).cross(at - q[j])) > 0;
+      if (in) return true;
+    }
+    return false;
+  };
+  std::size_t count = 0;
+  for (std::size_t i = 0; i < order.size(); ++i)
+    for (std::size_t j = i + 1; j < order.size(); ++j) {
+      const int f = order[i], g = order[j];
+      const sc::Box3 &a = box[std::size_t(f)], &b = box[std::size_t(g)];
+      if (b.lo.x > a.hi.x) break;
+      if (m.groupAt(std::size_t(f)) == m.groupAt(std::size_t(g)) || a.lo.y > b.hi.y || b.lo.y > a.hi.y || a.lo.z > b.hi.z || b.lo.z > a.hi.z) continue;
+      bool joined = false;
+      for (int p : m.t[std::size_t(f)])
+        for (int q : m.t[std::size_t(g)]) joined = joined || p == q;
+      if (!joined && (pierces(f, g) || pierces(g, f))) ++count;
+    }
+  return count;
+}
+// The top of the large ball (group 1) worked up into the small one above it.
+sc::TriMesh worked(sc::Brush brush, bool wrap, const sc::Detail& detail = {}) {
+  const sc::TriMesh a = ballAt(5, 100, {0, 0, 0}, 1), b = ballAt(4, 40, {0, 0, 146}, 2);
+  sc::Session s(sc::join({&a, &b}));
+  sc::BrushSettings set;
+  set.brush = brush, set.radius = 60, set.intensity = 0.7f, set.wrap = wrap;
+  s.beginStroke(set, {}, detail);
+  for (int i = 0; i < 40; ++i) {
+    const sc::V3 out = sc::V3{20, float(i % 20) - 10, 97}.normalized();
+    sc::Hit h;
+    sc::Dab d;
+    d.centre = sc::grabs(brush) ? sc::V3{0, 0, 100} : s.raycast(out * 105.5f, -out, h) ? h.point : out * 100;
+    if (brush == sc::Brush::SnakeHook) d.centre = {0, 0, 100 + float(i) * 1.5f};
+    d.view = sc::grabs(brush) ? sc::V3{0, -1, 0.3f} : out, d.up = {0, 1, 0};
+    d.drag = brush == sc::Brush::Twist ? sc::V3{float(i) * 3, 0, 0} : sc::grabs(brush) ? sc::V3{0, 0, float(i) * 2} : sc::V3{0, 0.5f, 1.5f};
+    s.dab(d);
+  }
+  s.endStroke();
+  return s.mesh();
+}
+}  // namespace
+
+TEST_CASE("sculpt: wrapped strokes never pass through another polygroup") {
+  CHECK(crossings(worked(sc::Brush::Move, false)) > 100);        // what it is about
+  CHECK(crossings(worked(sc::Brush::ClayBuildup, false)) > 20);
+  const sc::TriMesh still = ballAt(4, 40, {0, 0, 146}, 2);
+  for (int k = 0; k < int(sc::Brush::Count); ++k) {
+    const sc::Brush b = sc::Brush(k);
+    if (b == sc::Brush::Mask || b == sc::Brush::PaintGroup || b == sc::Brush::Morph) continue;
+    CAPTURE(sc::brushName(b));
+    const sc::TriMesh out = worked(b, true);
+    CHECK(crossings(out) == 0);
+    CHECK(sc::report(out).closed());
+    float moved = 0, other = 0;                  // the other piece has not moved, the worked one has
+    const std::size_t own = out.v.size() - still.v.size();
+    for (std::size_t p = 0; p < still.v.size(); ++p) other = std::max(other, (out.v[own + p] - still.v[p]).length());
+    for (std::size_t p = 0; p < own; ++p) moved = std::max(moved, std::abs(out.v[p].length() - 100));
+    CHECK(other == 0);
+    if (b != sc::Brush::Relax && b != sc::Brush::Twist) CHECK(moved > 0.3f);
+  }
+  CHECK(crossings(worked(sc::Brush::ClayBuildup, true, {true, 6})) == 0);  // also while triangles are added
+  CHECK(crossings(worked(sc::Brush::SnakeHook, true, {true, 6})) == 0);
+}
+
+TEST_CASE("sculpt: a pulled piece closes round the one in its way, and undo is exact") {
+  const sc::TriMesh a = ballAt(5, 100, {0, 0, 0}, 1), b = ballAt(4, 40, {0, 0, 150}, 2);
+  const sc::TriMesh m = sc::join({&a, &b});
+  sc::Session s(m);
+  sc::BrushSettings set;
+  set.brush = sc::Brush::Move, set.radius = 90, set.intensity = 1, set.wrap = true;
+  s.beginStroke(set, {}, {});
+  for (int i = 0; i < 50; ++i) {
+    sc::Dab d;
+    d.centre = {0, 0, 100}, d.view = {0, -1, 0.3f}, d.drag = {0, 0, float(i) * 1.8f};
+    s.dab(d);
+  }
+  s.endStroke();
+  const sc::TriMesh out = s.mesh();
+  CHECK(crossings(out) == 0);
+  // Beside the small ball the clay has come up past its lowest point (110); right under it, it has not.
+  float beside = 0, under = 0;
+  for (std::size_t p = 0; p < a.v.size(); ++p) {
+    const float r = std::hypot(out.v[p].x, out.v[p].y);
+    if (r > 36) beside = std::max(beside, out.v[p].z);
+    if (r < 5 && out.v[p].z > 0) under = std::max(under, out.v[p].z);
+  }
+  CHECK(beside > 135);
+  CHECK(under > 108.5f);
+  CHECK(under < 110.5f);
+  CHECK(s.undo());
+  CHECK(furthest(s.mesh(), m) == 0);
+  CHECK(s.redo());
+  CHECK(furthest(s.mesh(), out) == 0);
+}
+
+TEST_CASE("sculpt: wrapping between groups of one surface, across a mirror and round an open sheet") {
+  {  // two balls, one each side of the mirror, pulled together
+    const sc::TriMesh a = ballAt(4, 35, {-45, 0, 0}, 1), b = ballAt(4, 35, {45, 0, 0}, 2);
+    for (const bool wrap : {false, true}) {
+      sc::Session s(sc::join({&a, &b}));
+      sc::BrushSettings set;
+      set.brush = sc::Brush::Move, set.radius = 45, set.intensity = 1, set.wrap = wrap, set.frontOnly = false;
+      sc::Symmetry sym;
+      sym.x = true;
+      s.beginStroke(set, sym, {});
+      for (int i = 0; i < 40; ++i) {
+        sc::Dab d;
+        d.centre = {-10, 0, 0}, d.view = {0, -1, 0}, d.drag = {float(i), 0, 0};
+        s.dab(d);
+      }
+      s.endStroke();
+      CHECK((crossings(s.mesh()) == 0) == wrap);
+    }
+  }
+  {  // a sheet pulled down over a ball
+    sc::TriMesh a = shapes::sheet({-90, -90, 50}, {180, 0, 0}, {0, 180, 0}, 60);
+    a.group.assign(a.t.size(), 1);
+    const sc::TriMesh b = ballAt(4, 45, {0, 0, 0}, 2);
+    sc::Session s(sc::join({&a, &b}));
+    sc::BrushSettings set;
+    set.brush = sc::Brush::Move, set.radius = 95, set.intensity = 1, set.wrap = true;
+    s.beginStroke(set, {}, {});
+    for (int i = 0; i < 50; ++i) {
+      sc::Dab d;
+      d.centre = {0, 0, 50}, d.view = {0, 0, 1}, d.drag = {0, 0, -1.4f * float(i)};
+      s.dab(d);
+    }
+    s.endStroke();
+    const sc::TriMesh out = s.mesh();
+    CHECK(crossings(out) == 0);
+    float low = 1e9f, top = -1e9f;
+    for (std::size_t p = 0; p < a.v.size(); ++p) {
+      low = std::min(low, out.v[p].z);
+      if (std::hypot(out.v[p].x, out.v[p].y) < 5) top = std::max(top, out.v[p].z);
+    }
+    CHECK(low < 15);                             // beside the ball, whose top is at 45
+    CHECK(top > 45);
+    CHECK(top < 46);
+  }
+  {  // a plate's two halves are groups of one surface: one is worked, their border and the other stay
+    sc::TriMesh m = shapes::sheet({-50, -50, 0}, {100, 0, 0}, {0, 100, 0}, 40);
+    m.group.resize(m.t.size());
+    for (std::size_t f = 0; f < m.t.size(); ++f) m.group[f] = m.v[std::size_t(m.t[f][0])].x + m.v[std::size_t(m.t[f][1])].x + m.v[std::size_t(m.t[f][2])].x < 0 ? 1 : 2;
+    sc::Session s(m);
+    sc::BrushSettings set;
+    set.brush = sc::Brush::Move, set.radius = 45, set.intensity = 1, set.wrap = true;
+    s.beginStroke(set, {}, {});
+    for (int i = 0; i < 40; ++i) {
+      sc::Dab d;
+      d.centre = {-20, 0, 0}, d.view = {0, 0, 1}, d.drag = {float(i) * 1.5f, 0, std::sin(float(i) / 39 * 3.14159f) * 25 - float(i) * 0.2f};
+      s.dab(d);
+    }
+    s.endStroke();
+    const sc::TriMesh out = s.mesh();
+    CHECK(crossings(out) == 0);
+    CHECK(furthest(out, m) > 10);
+    for (std::size_t p = 0; p < m.v.size(); ++p)
+      if (m.v[p].x > -0.1f) CHECK((out.v[p] - m.v[p]).length() == 0);
+  }
+}
+
+TEST_CASE("sculpt: what overlapped already can still be worked, and be lifted clear") {
+  const sc::TriMesh a = ballAt(4, 40, {0, 0, 120}, 1), b = ballAt(5, 100, {0, 0, 0}, 2);
+  const sc::TriMesh m = sc::join({&a, &b});
+  CHECK(crossings(m) > 50);
+  sc::Session s(m);
+  sc::BrushSettings set;
+  set.brush = sc::Brush::Move, set.radius = 120, set.intensity = 1, set.wrap = true, set.frontOnly = false;
+  s.beginStroke(set, {}, {});
+  sc::Dab d;
+  d.centre = {0, 0, 160}, d.view = {0, 0, 1}, d.drag = {0, 0, 5};
+  s.dab(d);
+  s.endStroke();
+  CHECK(furthest(s.mesh(), m) > 4);
+  s.undo();
+  std::size_t left = 0;
+  CHECK(s.liftClear(1, 0.5f, &left) > 50);
+  CHECK(left == 0);
+  const sc::TriMesh out = s.mesh();
+  CHECK(crossings(out) == 0);
+  float low = 1e9f;
+  for (std::size_t p = 0; p < a.v.size(); ++p) low = std::min(low, out.v[p].length());
+  CHECK(low > 100);
+  CHECK(low < 102);
+  CHECK(s.liftClear(1) == 0);                    // nothing more to do
+  CHECK(s.undo());
+  CHECK(furthest(s.mesh(), m) == 0);
+}
+
+TEST_CASE("sculpt: polygroups are listed, named, merged and shown one by one") {
+  const sc::TriMesh a = ballAt(2, 10, {0, 0, 0}, 1), b = ballAt(2, 10, {30, 0, 0}, 2), c = ballAt(1, 10, {60, 0, 0}, 3);
+  sc::Session s(sc::join({&a, &b, &c}));
+  CHECK(s.looseParts() == 3);
+  s.nameGroup(2, "Snake"), s.nameGroup(3, "Moon");
+  auto list = s.groups();
+  REQUIRE(list.size() == 3);
+  CHECK(list[1].name == "Snake");
+  CHECK(list[1].faces == b.t.size());
+  CHECK(s.showGroup(2, false));
+  CHECK(s.groups()[1].shown == 0);
+  CHECK(s.groups()[0].shown == a.t.size());
+  CHECK(s.showGroup(2, true));
+  CHECK(s.hiddenTriangles() == 0);
+  const int made = s.newGroup("Eye");
+  CHECK(made == 4);
+  CHECK(s.groups().back().faces == 0);
+  CHECK(s.mergeGroups({2, 3}, 2) == c.t.size());
+  list = s.groups();
+  REQUIRE(list.size() == 3);
+  CHECK(list[1].name == "Snake");
+  CHECK(list[1].faces == b.t.size() + c.t.size());
+  CHECK(s.undo());
+  CHECK(s.groups()[2].name == "Moon");
+  CHECK(s.groups()[2].faces == c.t.size());
+  CHECK(s.redo());
+  CHECK(s.groups().size() == 3);
+  // Groups made anew take the numbers over, so the names go, and undo brings them back.
+  CHECK(s.autoGroups() == 3);
+  for (auto& g : s.groups()) CHECK(g.name.empty());
+  s.undo();
+  CHECK(s.groups()[1].name == "Snake");
+}
+
+TEST_CASE("sculpt: DynaMesh keeps polygroups apart when asked") {
+  const sc::TriMesh a = ballAt(4, 40, {0, 0, 0}, 1), b = ballAt(4, 40, {0, 0, 79}, 2), c = ballAt(3, 10, {90, 0, 0}, 2);
+  const sc::TriMesh m = sc::join({&a, &b, &c});
+  sc::DynaMeshOptions o;
+  o.resolution = 96;
+  const sc::TriMesh fused = sc::dynamesh(m, o);
+  o.apart = true;
+  const sc::TriMesh apart = sc::dynamesh(m, o);
+  CHECK(sc::report(fused).parts == 2);
+  const auto r = sc::report(apart);
+  CHECK(r.parts == 3);
+  CHECK(r.closed());
+  CHECK(std::set<std::uint16_t>(apart.group.begin(), apart.group.end()) == std::set<std::uint16_t>{1, 2});
+  // One size of face for all: the pieces are not each cut into 96.
+  CHECK(double(apart.t.size()) / double(fused.t.size()) > 0.8);
+  CHECK(double(apart.t.size()) / double(fused.t.size()) < 1.3);
+}
+
+TEST_CASE("sculpt: polygroups are kept with a mesh as text") {
+  ak::Mesh m;
+  for (int i = 0; i < 12; ++i) m.v.push_back({double(i % 4), double(i / 4), 0});
+  for (int j = 0; j < 2; ++j)
+    for (int i = 0; i < 3; ++i) m.f.push_back(i ? ak::Mesh::Face{j * 4 + i, j * 4 + i + 1, j * 4 + i + 5, j * 4 + i + 4} : ak::Mesh::Face{j * 4, j * 4 + 1, j * 4 + 4});
+  const std::vector<std::uint16_t> of{1, 1, 40000, 0, 2, 2};
+  const std::map<int, std::string> names{{1, "Left arm 100%"}, {2, "\xe0\xa4\xa8\xe0\xa4\xbe\xe0\xa4\x97"}};
+  const std::string text = sc::writeGroups(m, of, names);
+  std::vector<std::uint16_t> back;
+  std::map<int, std::string> called;
+  REQUIRE(sc::readGroups(text, m, back, called));
+  CHECK(back == of);
+  CHECK(called == names);
+  ak::Mesh other = m;
+  std::swap(other.f[0], other.f[3]);
+  CHECK(!sc::readGroups(text, other, back, called));
+  CHECK(!sc::readGroups("1 6 zz 1.zzzz", m, back, called));
+  CHECK(!sc::readGroups("nonsense", m, back, called));
+  CHECK(sc::writeGroups(m, std::vector<std::uint16_t>(6, 0), {}).empty());
+  // The way there and back through a sculpt: each face finds its triangle again.
+  std::vector<int> faceOf, triOf;
+  const sc::TriMesh t = sc::fromMesh(m, {}, nullptr, &faceOf);
+  REQUIRE(faceOf.size() == t.t.size());
+  const ak::Mesh out = sc::toMesh(t, {}, &triOf);
+  REQUIRE(triOf.size() == out.f.size());
+  for (std::size_t f = 0; f < triOf.size(); ++f) CHECK(faceOf[std::size_t(triOf[f])] == int(f));
 }

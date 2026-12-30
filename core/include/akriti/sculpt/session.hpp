@@ -152,6 +152,14 @@ struct FormChange {
 
 const char* formName(Form f);
 
+struct GroupInfo {
+  int group = 0;               // 0: the faces in no polygroup
+  std::string name;            // as given; empty: none
+  std::size_t faces = 0, shown = 0;
+};
+// The soft colour a polygroup has in the view, 0..1 each.
+std::array<float, 3> groupColour(int group);
+
 struct LayerInfo {
   std::string name;
   float strength = 1;
@@ -235,6 +243,16 @@ class Session {
   int autoGroups();                                      // one for each loose part; how many
   int groupsByNormals(float angle);                      // faces that run on within `angle` degrees
   int groupsByCreases();                                 // the areas that creases and open edges bound
+  std::vector<GroupInfo> groups() const;                 // in order, those made but still without faces too
+  int newGroup(const std::string& name = {});            // one without faces yet, to be painted
+  void nameGroup(int group, const std::string& name);    // no undo step by itself
+  std::size_t mergeGroups(const std::vector<int>& from, int into);  // hidden faces too; how many changed
+  bool showGroup(int group, bool on);
+  int looseParts() const;
+  // A group's points that lie inside the closed parts of others come out to `gap` above them, so that it
+  // rests on them. How many points moved. Where that does not get it clear nothing is changed, and `left`
+  // says how many faces would still cut through something.
+  std::size_t liftClear(int group, float gap = 0, std::size_t* left = nullptr);
 
   // ---- creases, on the visible faces; how many sides of faces changed
   std::size_t creaseByAngle(float angle);

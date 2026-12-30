@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <map>
 #include <numeric>
 #include <queue>
 #include <numeric>
@@ -62,6 +63,7 @@ struct Step {
   std::vector<VertSave> verts;
   std::vector<FaceSave> faces;
   std::unique_ptr<Raw> whole;
+  std::shared_ptr<std::map<int, std::string>> names;  // of the polygroups as they were, if this changed them
   std::shared_ptr<Kept> kept;                    // layers and morph target as they were, if this changed them
   bool topology = false;
   Levels levels;                                 // Whole and Cut: those to put back
@@ -156,6 +158,8 @@ struct Session::Impl : Topo::Hooks {
   void addOffsets(const Layer& l, float times);
   bool dropLayer(Session& s, int i, bool keepShape);
   std::size_t edits = 0;
+  std::map<int, std::string> groupNames;         // also groups made without faces yet
+  void renamed(std::map<int, std::string> before, std::size_t editsBefore);
 
   // ---- contact.cpp: strokes that keep clear of the other polygroups
   std::uint64_t joins = 1, piecesAt = 0;         // joins: goes up when faces are made, taken away or replaced
@@ -861,6 +865,7 @@ struct Session::Impl : Topo::Hooks {
     std::uint16_t top = 0;
     for (std::size_t f = 0; f < tp.t.size(); ++f)
       if (tp.alive(int(f))) top = std::max(top, tp.group[f]);
+    if (!groupNames.empty()) top = std::max(top, std::uint16_t(std::clamp(groupNames.rbegin()->first, 0, 65535)));
     return std::min(int(top) + 1, 65535);
   }
 
@@ -1208,6 +1213,7 @@ struct Session::Impl : Topo::Hooks {
   }
   void swapWith(Step& s) {
     if (s.kept) std::swap(*s.kept, kept);
+    if (s.names) std::swap(*s.names, groupNames);
     if (s.kind == Step::Whole || s.kind == Step::Go || s.kind == Step::Divide) {
       std::vector<std::uint8_t> now = hiddenNow();
       if (s.kind == Step::Whole) {
