@@ -265,7 +265,8 @@ on large smooth forms.
 - Where a pull closes round something the lip is as thin as the faces allow, so on a coarse mesh it looks ragged.
 
 Not done, or different:
-- The gizmo, the Deformation sliders, layers, morph target and going up or down levels do not look out for other groups.
+- The gizmo, the Deformation sliders, layers, morph target, going up or down levels and an AI's `SculptStroke` do not
+  look out for other groups.
 - With radial symmetry, copies in different groups are not kept apart from each other.
 - The other groups never give way; only what is worked closes round them.
 - Windows and a pen not tried.
