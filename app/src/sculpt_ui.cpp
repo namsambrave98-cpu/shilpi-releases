@@ -381,7 +381,7 @@ void App::sculptTray(ViewPanel& v, ImVec2 p0, ImVec2 size) {
   const bool done = toggle("Done", false, "Keep the sculpted mesh");
   ImGui::PopStyleVar();
   ImGui::PopID();
-  if (done) sculptFinish(true);
+  if (done) sculptLeave(true);
 }
 
 // ---- the new screen's tool column: one button for each family of brushes -----------------------------
@@ -514,20 +514,23 @@ void App::sculptRibbon(ImVec2 pos, ImVec2 size) {
   const int b = int(set.brush);
   auto run = [&](const char* line) { sculptIntercept(line); };
 
-  if (tile("Done", "Check", nullptr, "Keep the work and leave sculpting", 52 * u)) return sculptFinish(true);
-  if (tile("Discard", "Cancel", nullptr, "Throw this sculpting away", 58 * u)) ImGui::OpenPopup("discard");
+  // Nothing has to be accepted: leaving keeps the work, and coming back finds the sculpt as it was.
+  if (tile("Leave", "Sculpt", nullptr, "Leave sculpting. The work stays, and you can come back to it as you left it.\nEsc does the same, and so does picking any other tool.", 54 * u))
+    return void(sculptLeave(true));
+  if (small("Undo", 0, 66 * u, "Ctrl+Z")) sculptUndo(false);
+  if (small("Redo", 1, 66 * u, "Ctrl+Y")) sculptUndo(true);
+  if (small("Discard", 2, 66 * u, "Put the mesh back as it was when you came in")) ImGui::OpenPopup("discard");
   if (ImGui::BeginPopup("discard")) {
-    ImGui::TextUnformatted("Throw away this sculpting?");
-    if (ImGui::Button("Discard it")) {
+    ImGui::TextUnformatted("Put the mesh back as it was when you came in?");
+    if (ImGui::Button("Put it back")) {
       ImGui::CloseCurrentPopup();
       ImGui::EndPopup();
-      return sculptFinish(false);
+      return sculptDiscard();
     }
     ImGui::EndPopup();
   }
-  if (small("Undo", 0, 52 * u, "Ctrl+Z")) s.session->undo();
-  if (small("Redo", 1, 52 * u, "Ctrl+Y")) s.session->redo();
-  x += 52 * u;
+  if (!sculpting()) return;
+  x += 66 * u;
   group("Sculpt");
 
   // ---- the brush's numbers: drag along one, double click to type

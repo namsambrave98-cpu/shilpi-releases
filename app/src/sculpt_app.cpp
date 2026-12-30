@@ -104,211 +104,13 @@ SculptState& App::sculptState() {
 
 bool App::sculpting() const { return sculpt_ && sculpt_->active(); }
 
-bool App::sculptStart() {
-  SculptState& s = sculptState();
-  if (s.active()) return true;
-  if (persona_ != Persona::Model) {
-    print("Sculpting is on the Model 3D screen");
-    return false;
-  }
-  std::vector<ObjectId> ids;
-  for (auto id : doc_.selection())
-    if (auto o = doc_.get(id); o && o->kind() == GeomKind::Mesh) ids.push_back(id);
-  if (ids.empty()) {  // the only mesh there is
-    for (auto id : doc_.objectIds())
-      if (auto o = doc_.get(id); o && o->kind() == GeomKind::Mesh && !o->hidden && !o->locked) ids.push_back(id);
-    if (ids.size() != 1) {
-      print(ids.empty() ? "Sculpt works on a mesh. Make one with Mesh, or import an OBJ, STL or PLY." : "Select the mesh to sculpt first");
-      return false;
-    }
-  }
-  try {
-    std::vector<MeshPtr> meshes;
-    BBox box;
-    for (auto id : ids) {
-      meshes.push_back(mesh::of(doc_.get(id)->shape));
-      for (auto& p : meshes.back()->v) box.add(p);
-    }
-    s.origin = box.center();
-    s.ids = ids;
-    s.original = meshes.front();
-    // The polygroups each was kept with; several meshes are told apart by at least one of their own each.
-    std::map<int, std::string> names;
-    int top = 0;
-    auto grouped = [&](std::size_t i, sculpt::TriMesh& t, const std::vector<int>& faceOf) {
-      const auto o = doc_.get(ids[i]);
-      const auto kept = o->userText.find(sculpt::kGroupsKey);
-      std::vector<std::uint16_t> ofFace;
-      std::map<int, std::string> own;
-      const bool read = kept != o->userText.end() && sculpt::readGroups(kept->second, *meshes[i], ofFace, own);
-      if (!read && ids.size() == 1) return;
-      t.group.assign(t.t.size(), 0);
-      if (!read) {
-        t.group.assign(t.t.size(), std::uint16_t(std::min(++top, 65535)));
-        names[top] = o->name;
-        return;
-      }
-      std::map<int, int> as;                     // numbers of one mesh do not run into another's
-      for (std::size_t f = 0; f < t.t.size(); ++f) {
-        const int g = ofFace[std::size_t(faceOf[f])];
-        if (ids.size() == 1) {
-          t.group[f] = std::uint16_t(g);
-          continue;
-        }
-        auto [at, fresh] = as.try_emplace(g, 0);
-        if (fresh) at->second = std::min(++top, 65535), names[top] = own.count(g) ? own[g] : g ? std::string() : o->name;
-        t.group[f] = std::uint16_t(at->second);
-      }
-      if (ids.size() == 1) names = own;
-    };
-    if (meshes.size() == 1) {
-      s.before = sculpt::fromMesh(*meshes.front(), s.origin, &s.pointOf, &s.faceOf);
-      grouped(0, s.before, s.faceOf);
-    } else {
-      std::vector<sculpt::TriMesh> parts;
-      for (auto& m : meshes) {
-        std::vector<int> faceOf;
-        parts.push_back(sculpt::fromMesh(*m, s.origin, nullptr, &faceOf));
-        grouped(parts.size() - 1, parts.back(), faceOf);
-      }
-      std::vector<const sculpt::TriMesh*> ptr;
-      for (auto& p : parts) ptr.push_back(&p);
-      s.before = sculpt::join(ptr);
-      s.pointOf.clear();
-    }
-    s.session = std::make_unique<sculpt::Session>(s.before);
-    for (auto& [g, name] : names)
-      if (!name.empty()) s.session->nameGroup(g, name);
-  } catch (const std::exception& e) {
-    s.session.reset();
-    print(std::string("The mesh could not be opened for sculpting: ") + e.what());
-    return false;
-  }
-  s.revisions.clear();
-  for (auto id : ids) s.revisions.push_back(doc_.get(id)->revision);
-  s.layer = std::make_unique<render::SculptLayer>(*s.session, s.origin, s.ids);
-  penDriver(s.set.penDriver), penListen(true);
-  s.stroke = {};
-  s.groups.clear(), s.groupsOf = 0, s.ticked.clear(), s.paintGroup = 0, s.pickGroups = false, s.renaming = -1;
-  s.note = ids.size() > 1 ? std::to_string(ids.size()) + " meshes are sculpted together, a polygroup each. DynaMesh fuses them, unless polygroups are kept apart." : "";
-  doc_.clearSelection();
-  subSel_.clear();
-  pointsOn_.clear();
-  if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
-  showPanel("Sculpt");
-  // The brush wall goes in the other side panel, and that one shows it while sculpting.
-  s.wallStack = -1;
-  if (s.set.newScreen) sculptTab_ = true;
-  s.adjust = 0;  // nothing of the last sculpt's gizmo or F drag carries over
-  s.gizmo = false, s.gizmoHandle = -1, s.gizmoSeen = std::size_t(-1);
-  if (stacks_.size() > 1 && !s.set.newScreen) {
-    const auto has = [&](std::size_t k, const char* n) { return std::count(stacks_[k].panels.begin(), stacks_[k].panels.end(), n) > 0; };
-    const std::size_t settings = has(0, "Sculpt") ? 0 : 1;
-    std::size_t wall = 1 - settings;
-    if (has(settings, "Brushes")) wall = settings;
-    else if (!has(wall, "Brushes")) stacks_[wall].panels.push_back("Brushes");
-    if (wall != settings) {
-      auto& list = stacks_[wall].panels;
-      s.wallStack = int(wall), s.wallWas = stacks_[wall].open;
-      stacks_[wall].open = int(std::find(list.begin(), list.end(), "Brushes") - list.begin());
-    }
-  }
-  print("Sculpting " + thousands(s.session->triangles()) + " triangles. Drag on the mesh to sculpt, off it to turn the view. Done keeps the work.");
-  return true;
-}
-
-void App::sculptFinish(bool keep) {
-  if (!sculpting()) return;
-  sculptTab_ = false;
-  SculptState& s = *sculpt_;
-  s.session->endStroke();
-  s.stroke = {};
-  if (keep && (s.session->changed() || s.splitOnDone)) {
-    try {
-      std::vector<sculpt::TriMesh> parts;
-      if (s.splitOnDone) parts = sculpt::splitParts(s.session->finest());
-      std::map<int, std::string> names;
-      for (auto& g : s.session->groups()) names[g.group] = g.name;
-      // The polygroups go with the object, for the next time it is sculpted.
-      auto kept = [&](const Mesh& m, const std::vector<std::uint16_t>& ofFace) {
-        std::string text = sculpt::writeGroups(m, ofFace, names);
-        if (text.size() > 8u << 20) text.clear(), print("The polygroups are too finely mixed to be kept with the mesh");
-        return text;
-      };
-      auto made_ = [&](const sculpt::TriMesh& t, std::string& text) {
-        std::vector<int> triOf;
-        Mesh m = sculpt::toMesh(t, s.origin, &triOf);
-        std::vector<std::uint16_t> ofFace;
-        for (int f : triOf) ofFace.push_back(std::uint16_t(t.groupAt(std::size_t(f))));
-        text = kept(m, ofFace);
-        return m;
-      };
-      std::string text;
-      Mesh out;
-      if (parts.size() > 1) out = made_(parts.front(), text);
-      else if (s.session->sameTopology() && s.ids.size() == 1) {
-        out = sculpt::moved(*s.original, s.before, s.session->positions(), s.pointOf, s.origin);
-        std::vector<std::uint16_t> ofFace(out.f.size(), 0);
-        for (std::size_t f = 0; f < s.faceOf.size(); ++f) ofFace[std::size_t(s.faceOf[f])] = std::uint16_t(s.session->groupOf(int(f)));
-        text = kept(out, ofFace);
-      } else out = made_(s.session->finest(), text);
-      auto keep_ = [](Object& o, const std::string& t) {
-        if (t.empty()) o.userText.erase(sculpt::kGroupsKey);
-        else o.userText[sculpt::kGroupsKey] = t;
-      };
-      TopoDS_Shape shape = mesh::toShape(std::move(out));
-      Transaction t(doc_, "Sculpt");
-      if (auto o = doc_.get(s.ids.front()); o && o->revision == s.revisions.front()) {
-        doc_.replaceShape(s.ids.front(), shape, o->names);
-        Object with = *doc_.get(s.ids.front());
-        keep_(with, text);
-        if (with.userText != o->userText) doc_.replace(s.ids.front(), std::move(with));
-        for (std::size_t i = 1; i < s.ids.size(); ++i) doc_.remove(s.ids[i]);
-      } else {
-        // The object was changed or deleted meanwhile: the sculpted mesh is kept beside it.
-        Object made;
-        made.shape = shape;
-        keep_(made, text);
-        doc_.add(std::move(made));
-        print("The mesh had changed while you sculpted, so the sculpted one was added as a new object");
-      }
-      // The other parts, each an object of its own on the same layer.
-      for (std::size_t i = 1; i < parts.size(); ++i) {
-        Object made;
-        if (auto o = doc_.get(s.ids.front())) made.layer = o->layer, made.color = o->color, made.material = o->material;
-        std::string own;
-        made.shape = mesh::toShape(made_(parts[i], own));
-        keep_(made, own);
-        doc_.add(std::move(made));
-      }
-      if (parts.size() > 1) print(std::to_string(parts.size()) + " parts, each an object of its own");
-    } catch (const std::exception& e) {
-      print(std::string("The sculpted mesh could not be written back: ") + e.what());
-      return;  // stay in the tool, so that nothing is lost
-    }
-    print("Sculpt kept. Undo takes it back.");
-  }
-  if (s.wallStack >= 0 && s.wallStack < int(stacks_.size())) stacks_[std::size_t(s.wallStack)].open = s.wallWas;
-  s.wallStack = -1;
-  s.quick = 0, s.palette = false, s.showHoles = false, s.planeShown = 0;
-  s.rims.clear(), s.rimsOf = 0, s.offset = s.wall = s.extract = 0, s.polycount = 0;
-  penListen(false);
-  s.guides.clear(), s.drawGuides = false;
-  s.holes.clear(), s.holesOf = 0, s.holePicked = -1, s.pickHole = s.splitOnDone = false, s.weldOf = 0, s.weldAsked = -1;
-  s.layer.reset();
-  s.session.reset();
-  s.before = {}, s.pointOf = {}, s.faceOf = {}, s.original.reset();
-  s.groups.clear(), s.groupsOf = 0, s.ticked.clear(), s.pickGroups = false;
-  for (auto& v : views_) v.opt.live = nullptr, v.opt.liveVersion = 0;
-}
-
 // The shape of the other meshes that are shown is taken over where they lie near.
 void App::sculptProject(float distance) {
   SculptState& s = *sculpt_;
   std::vector<sculpt::TriMesh> parts;
   for (auto id : doc_.objectIds()) {
     auto o = doc_.get(id);
-    if (!o || o->kind() != GeomKind::Mesh || o->hidden || std::count(s.ids.begin(), s.ids.end(), id)) continue;
+    if (!o || o->kind() != GeomKind::Mesh || o->hidden || std::count(s.work->ids().begin(), s.work->ids().end(), id)) continue;
     parts.push_back(sculpt::fromMesh(*mesh::of(o->shape), s.origin));
   }
   if (parts.empty()) return print("ProjectFrom takes the shape of other meshes that are shown; there is none");
@@ -322,15 +124,12 @@ void App::sculptProject(float distance) {
 void App::sculptFrame() {
   if (!sculpting()) return;
   SculptState& s = *sculpt_;
-  // The object went away (a new file, an import over it): there is nothing to sculpt any more.
-  if (!doc_.get(s.ids.front())) {
-    print("The sculpted mesh is gone from the model, so sculpting ended");
-    sculptFinish(false);
-    return;
-  }
+  if (s.trying) s.trying = false, sculptLeave(false);   // the command opened a window of its own
+  else sculptFollow();
+  if (!sculpting()) return;
   if (s.planeShown > 0) --s.planeShown;
   if (const std::string note = s.session->takeNote(); !note.empty()) print(note);
-  if (persona_ != Persona::Model) sculptFinish(true);
+  if (persona_ != Persona::Model) sculptLeave(false);
 }
 
 // ---- commands ------------------------------------------------------------------------------------
@@ -342,12 +141,12 @@ bool App::sculptIntercept(const std::string& line) {
   while (!rest.empty() && rest.back() == ' ') rest.pop_back();
   auto number = [&](float def) { return rest.empty() ? def : float(std::atof(rest.c_str())); };
   if (same(head, "Sculpt")) {
-    if (sculpting()) sculptFinish(true);
+    if (sculpting()) sculptLeave(true);
     else sculptStart();
     return true;
   }
-  if (same(head, "SculptDone")) return sculptFinish(true), true;
-  if (same(head, "SculptCancel")) return sculptFinish(false), true;
+  if (same(head, "SculptDone")) return sculptLeave(true), true;
+  if (same(head, "SculptCancel")) return sculptDiscard(), true;
   if (same(head, "SculptBrush")) {
     for (int b = 0; b < SculptSettings::kBrushes; ++b)
       if (same(rest, sculpt::brushName(Brush(b)))) {
@@ -408,10 +207,7 @@ bool App::sculptIntercept(const std::string& line) {
   if (same(head, "Sculptris")) return sculptState().set.dyntopo = !sculptState().set.dyntopo, print(sculptState().set.dyntopo ? "Sculptris Pro on" : "Sculptris Pro off"), true;
   if (!sculpting()) return false;
   SculptState& s = *sculpt_;
-  if (same(head, "Undo") || same(head, "U")) {
-    if (!s.session->undo()) print("Nothing to undo in this sculpt");
-    return true;
-  }
+  if (same(head, "Undo") || same(head, "U")) return sculptUndo(false), true;
   if (same(head, "SculptGizmo")) return s.gizmo = !s.gizmo, s.gizmoSeen = std::size_t(-1), true;
   if (same(head, "Deform") || same(head, "SurfaceNoise")) {
     std::istringstream in(rest);
@@ -456,10 +252,7 @@ bool App::sculptIntercept(const std::string& line) {
     else s.session->setLayerStrength(i, percent / 100);
     return true;
   }
-  if (same(head, "Redo")) {
-    if (!s.session->redo()) print("Nothing to redo in this sculpt");
-    return true;
-  }
+  if (same(head, "Redo")) return sculptUndo(true), true;
   // The whole-mesh tools work on what is being sculpted.
   // `coarse`: the result can be the coarse level under levels that take the old detail.
   auto tool = [&](const char* what, const std::function<sculpt::TriMesh(const sculpt::TriMesh&)>& f, bool coarse = false) {
@@ -500,6 +293,7 @@ bool App::sculptIntercept(const std::string& line) {
       if (!o.quads) return sculpt::remesh(m, o);
       o.adapt = float(s.set.remeshAdapt) / 100, o.maskDensity = s.set.remeshDense, o.keepGroups = s.set.remeshGroups;
       if (s.set.remeshMirror) o.mirror = int(s.set.symX) | int(s.set.symY) << 1 | int(s.set.symZ) << 2;
+      o.mirrorAt = s.work->middle();
       if (s.set.worldCentre) o.mirrorAt = {float(-s.origin.x), float(-s.origin.y), float(-s.origin.z)};
       for (auto& line : s.guides) {
         o.guides.emplace_back();
@@ -627,7 +421,7 @@ bool App::sculptIntercept(const std::string& line) {
   // The words after the command: an axis (X, Y, Z) where one is asked for.
   auto axis = [&] { return rest.empty() ? s.mirrorAxis : same(rest, "Y") ? 1 : same(rest, "Z") ? 2 : 0; };
   // Where the plane stands: the middle of the mesh as it was opened, or the world origin.
-  auto plane = [&](int a) { return s.set.worldCentre ? float(-(a == 0 ? s.origin.x : a == 1 ? s.origin.y : s.origin.z)) : 0.0f; };
+  auto plane = [&](int a) { return s.set.worldCentre ? float(-(a == 0 ? s.origin.x : a == 1 ? s.origin.y : s.origin.z)) : s.work->middle()[a]; };
   if (same(head, "SculptThickness"))
     return tool("Thickness", [&](const sculpt::TriMesh& m) {
       sculpt::ThickenOptions o;
@@ -696,11 +490,7 @@ bool App::sculptIntercept(const std::string& line) {
       return out;
     });
   }
-  if (same(head, "SplitToParts")) {
-    s.splitOnDone = true;
-    sculptFinish(true);
-    return true;
-  }
+  if (same(head, "SplitToParts")) return sculptSplit(), true;
   if (same(head, "SculptCapFlat"))
     return tool("Flat caps", [](const sculpt::TriMesh& m) {
       sculpt::TriMesh out = m;
@@ -738,14 +528,23 @@ bool App::sculptIntercept(const std::string& line) {
     print(s.note);
     return true;
   }
-  // Looking around keeps the sculpt open; anything that works on the model ends it first.
-  static const char* views[] = {"Zoom", "Pan", "RotateView", "SetView", "SetDisplayMode", "4View", "3View", "MaxViewport", "NamedView",
-                                "Grid", "UndoView", "RedoView", "Isometric", "Plan", "Parallel", "Perspective", "ZoomLens", "Camera",
-                                "Help", "CommandHistory", "Crosshair", "NextViewport", "PrevViewport", "Options", "Display", "Fullscreen",
-                                "ViewCaptureToFile", "ClippingPlane", "EnableClippingPlane", "DisableClippingPlane", "PolygonCount"};
-  for (const char* v : views)
+  // Looking around, saving and setting things up go on beside the sculpt.
+  static const char* beside[] = {"Zoom", "Pan", "RotateView", "SetView", "SetDisplayMode", "4View", "3View", "MaxViewport", "NamedView",
+                                 "Grid", "UndoView", "RedoView", "Isometric", "Plan", "Parallel", "Perspective", "ZoomLens", "Camera",
+                                 "Help", "CommandHistory", "Crosshair", "NextViewport", "PrevViewport", "Options", "Display", "Fullscreen",
+                                 "ViewCaptureToFile", "ClippingPlane", "EnableClippingPlane", "DisableClippingPlane", "PolygonCount",
+                                 "ConnectAI", "MCPConnect", "ToggleRightSidebar", "ToggleLeftSidebar", "Menus", "Repeat"};
+  for (const char* v : beside)
     if (same(head, v)) return false;
-  sculptFinish(true);
+  static const char* filing[] = {"Save", "SaveAs", "SaveCopy", "SaveSmall", "IncrementalSave", "SaveAsTemplate", "Export", "ExportAll", "Autosave", "Scene", "Scenes"};
+  for (const char* v : filing)
+    if (same(head, v)) return sculptKeep(true), false;
+  // A tool that needs the mouse takes over from the brush; the sculpt waits as it is. A command that is done
+  // at once, without asking for anything, changes nothing about where the person is.
+  const bool selects = head.size() > 3 && same(head.substr(0, 3), "Sel");
+  if (selects || findAppCommand(head) || !CommandRegistry::instance().find(head)) return sculptLeave(false), false;
+  s.trying = sculptKeep(true);
+  if (!s.trying) sculptLeave(false);
   return false;
 }
 
@@ -1011,11 +810,15 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
       if (!k.orbit) {
         if (s.set.stroke == StrokeKind::DragRect && !sculpt::grabs(k.brush) && k.brush != Brush::SnakeHook && !k.applied) sculptStamp(v, k.start, pw, ph);
         s.session->endStroke();
+      } else if (!k.turned && !v.locked) {  // a click beside it: on another mesh, that one is sculpted
+        sculptOther(v, m, pw, ph);
+        return true;
       }
       k = {};
       return true;
     }
     if (k.orbit) {
+      k.turned = k.turned || std::hypot(m.x - k.start.x, m.y - k.start.y) > 4 * uiPx() * scale;
       const ImVec2 d = io.MouseDelta;
       if (!v.locked && (d.x != 0 || d.y != 0)) {
         if (v.cam.kind == render::ViewKind::Perspective) v.cam.orbit(d.x, d.y);
@@ -1055,7 +858,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
       bs.subtract = s.set.subtract != io.KeyAlt, bs.frontOnly = s.set.frontOnly, bs.alpha = s.alphaAt(s.set.alpha[b]);
       bs.feel = s.set.feel[b];
       bs.wrap = s.set.wrap, bs.gap = s.set.wrapGap;
-      sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, {}};
+      sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, s.work->middle()};
       if (s.set.worldCentre) sym.centre = asV3(Vec3{} - s.origin);
       const std::size_t depth = s.session->undoDepth();
       s.session->beginStroke(bs, sym, {});
@@ -1164,7 +967,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   bs.alpha = b == Brush::Smooth ? nullptr : s.alphaAt(s.set.alpha[i]);
   bs.feel = s.set.feel[i];
   bs.wrap = s.set.wrap, bs.gap = s.set.wrapGap, bs.group = s.paintGroup;
-  sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, {}};
+  sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, s.work->middle()};
   if (s.set.worldCentre) sym.centre = asV3(Vec3{} - s.origin);
   sculpt::Detail det;
   det.on = s.set.dyntopo;
@@ -1453,21 +1256,22 @@ void App::sculptPanel() {
   FaintGrab faint;
   ImGui::Text("%s triangles, %s points", thousands(s.session->triangles()).c_str(), thousands(s.session->points()).c_str());
   if (!(set.newScreen && named_ && sculptTab_)) {  // else they are in the ribbon
-    if (ImGui::Button("Done, keep it", {half, 0})) return sculptFinish(true);
+    if (ImGui::Button("Leave", {half, 0})) return void(sculptLeave(true));
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("The work stays. Esc does the same, and so does picking any other tool.");
     ImGui::SameLine();
     if (ImGui::Button("Discard", {half, 0})) ImGui::OpenPopup("discard");
     if (ImGui::BeginPopup("discard")) {
-      ImGui::TextUnformatted("Throw away this sculpting?");
-      if (ImGui::Button("Discard it")) {
+      ImGui::TextUnformatted("Put the mesh back as it was when you came in?");
+      if (ImGui::Button("Put it back")) {
         ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
-        return sculptFinish(false);
+        return sculptDiscard();
       }
       ImGui::EndPopup();
     }
-    if (ImGui::Button("Undo", {half, 0})) s.session->undo();
+    if (ImGui::Button("Undo", {half, 0})) sculptUndo(false);
     ImGui::SameLine();
-    if (ImGui::Button("Redo", {half, 0})) s.session->redo();
+    if (ImGui::Button("Redo", {half, 0})) sculptUndo(true);
   }
   if (!s.note.empty()) ImGui::TextWrapped("%s", s.note.c_str());
 

@@ -464,6 +464,10 @@ CageEdit bends objects by a few points round them. Pick the objects, then a box,
   mends what it can. Colours given to vertices or faces are kept in files but not drawn yet.
 
 ShrinkWrap makes one closed mesh round anything, open or overlapping, for printing. ThicknessAnalysis colours where solids and closed meshes are thin; ThicknessAnalysisOff ends it.
+- Going in and out of sculpting: pick a brush, or press the *Sculpt* tab, and you are in; Esc, *Leave* or any other tool
+  and you are out. There is nothing to accept, the work is in the model. Going back in, the sculpt is as you left it: undo
+  steps, levels, mask, polygroups, layers. They last until the file is closed; the file itself keeps the shape. A click on
+  another mesh goes on with that one. *Discard* puts the mesh back as it was when you came in. AI apps can work meanwhile.
 - Sculpting (`Sculpt`): *DynaMesh* makes the mesh again as even faces. *Keep sharp edges* leaves edges where they are,
   *Close holes* off leaves an open surface open, *Extra detail* adds smaller faces where fine detail needs them.
 - Sculpting on levels: *Divide* (Ctrl+D) adds a finer level. Shift+D goes down to shape the large forms, D up again to

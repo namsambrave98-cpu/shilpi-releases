@@ -121,7 +121,18 @@ std::string writeGroups(const Mesh& m, const std::vector<std::uint16_t>& ofFace,
       else s += char(c);
     }
   }
+  if (s.size() > kMostGroupsText) s.clear();
   return s;
+}
+
+Mesh toMesh(const TriMesh& s, const Vec3& origin, const std::map<int, std::string>& names, std::string& groups) {
+  std::vector<int> triOf;
+  Mesh m = toMesh(s, origin, &triOf);
+  std::vector<std::uint16_t> ofFace;
+  ofFace.reserve(triOf.size());
+  for (int f : triOf) ofFace.push_back(std::uint16_t(s.groupAt(std::size_t(f))));
+  groups = writeGroups(m, ofFace, names);
+  return m;
 }
 
 bool readGroups(const std::string& text, const Mesh& m, std::vector<std::uint16_t>& ofFace, std::map<int, std::string>& names) {

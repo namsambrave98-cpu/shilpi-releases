@@ -8,6 +8,7 @@
 
 #include <functional>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -185,6 +186,13 @@ class Session {
   bool redo();
   std::size_t undoDepth() const;
   std::size_t redoDepth() const;
+  std::size_t steps() const;                   // that lie behind, with those undo has let go for want of memory
+  std::uint64_t edits() const;                 // goes up with every step, undo and redo
+  std::uint64_t made() const;                  // only with new steps
+  // The points of the finest mesh placed anew, by somebody else: the mask holds nothing back, and levels,
+  // groups and layers stay. One undo step, or three when a coarser level is being worked on. False: not as
+  // many points as there are (then replace() has to do).
+  bool movePoints(const std::vector<V3>& finest);
 
   TriMesh mesh() const;                        // without gaps
   void replace(const TriMesh& m);              // a whole-mesh tool's result, as one undo step
@@ -246,6 +254,9 @@ class Session {
   std::vector<GroupInfo> groups() const;                 // in order, those made but still without faces too
   int newGroup(const std::string& name = {});            // one without faces yet, to be painted
   void nameGroup(int group, const std::string& name);    // no undo step by itself
+  // Every polygroup anew, by somebody else: one for each triangle of finest(), and the names. One undo step,
+  // or three when a coarser level is being worked on. False: not as many triangles as there are.
+  bool setGroups(const std::vector<std::uint16_t>& ofFinest, const std::map<int, std::string>& names);
   std::size_t mergeGroups(const std::vector<int>& from, int into);  // hidden faces too; how many changed
   bool showGroup(int group, bool on);
   int looseParts() const;

@@ -479,6 +479,10 @@ class Document {
   bool canRedo() const { return !redo_.empty(); }
   std::string undoLabel() const { return undo_.empty() ? "" : undo_.back().label; }
   std::string redoLabel() const { return redo_.empty() ? "" : redo_.back().label; }
+  // Tells the undo step that lies on top from every other one; 0 when there is none. Later steps have
+  // higher numbers, and a step keeps its number through undo and redo.
+  std::uint64_t undoStamp() const { return undo_.empty() ? 0 : undo_.back().stamp; }
+  std::uint64_t redoStamp() const { return redo_.empty() ? 0 : redo_.back().stamp; }
   bool undo();
   // Put these objects back as they were before their own last change. Returns how many changed.
   std::size_t undoObjects(const std::set<ObjectId>& ids);
@@ -547,6 +551,7 @@ class Document {
     std::string label;
     State before;
     std::optional<BimSwap> bim{};
+    std::uint64_t stamp = 0;
   };
   void swapBim(Step& taken, Step& other);
   struct AutoTx;
@@ -568,6 +573,7 @@ class Document {
   std::vector<Step> undo_;
   std::vector<Step> redo_;
   std::size_t undoLimit_ = 500;
+  std::uint64_t stamps_ = 0;
   std::set<ObjectId> selection_;
   std::map<ObjectId, std::uint64_t> pickedWhen_;  // for each selected object; ids no longer selected may linger
   std::uint64_t pickStamp_ = 0;

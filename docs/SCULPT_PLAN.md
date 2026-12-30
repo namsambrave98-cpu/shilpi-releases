@@ -256,8 +256,9 @@ on large smooth forms.
 - The list of polygroups on the panel: names, colours, sizes, hide, add and paint, merge the ticked ones, tick in the
   view. Several meshes opened together are a group each, under their objects' names.
 - `DynaMeshOptions::apart` (*Keep polygroups apart*): pieces of different groups are not fused.
-- Polygroups and their names are kept with the object (user text `SculptGroups`) and in `.3dm` files. Whatever changes
-  the mesh's faces outside sculpting makes them invalid, and they are then left out.
+- Polygroups and their names are kept with the object (user text `SculptGroups`) and in `.3dm` files. The file has one
+  for each face, so a quad whose halves are in two groups comes back in one. Whatever changes the mesh's faces while
+  nothing is being sculpted makes them invalid, and they are then left out.
 - Measured on four cores, two balls touching (without wrapping in brackets): 1.4 M triangles, ClayBuildup 22 ms a dab,
   56 at most (2 and 4), Move 16 ms, 67 at most (5 and 5); 5.3 M: 37 and 35 ms, 129 at most. The worst found: ClayBuildup at 80 % with a brush nearly as
   large as the form, at 0.4 M: 140 ms, 500 at most.
@@ -268,6 +269,27 @@ Not done, or different:
 - With radial symmetry, copies in different groups are not kept apart from each other.
 - The other groups never give way; only what is worked closes round them.
 - Windows and a pen not tried.
+
+## Beside the model  (done)
+
+`sculpt::InModel` (`core/src/sculpt/in_model.cpp`) holds the session together with the object it belongs to:
+- `keep` writes the work so far into the document without ending anything. All sculpting between two changes by others is
+  one undo step, "Sculpt" (`commitQuiet`). A changed mask or level alone writes nothing; changed polygroups go into
+  the object's user text, without an undo step of their own when nothing else changed.
+- `follow` takes over what others did to the object: `Session::movePoints` where the faces are the same, `replace` where
+  not (mask and groups from the nearest place of the old mesh, unless the object came with groups for its new faces). It notes the document's step among the strokes, by
+  `Document::undoStamp`, so that `undo` and `redo` go through both in their order.
+- `enter` and `discard` are coming in and throwing away. A sculpt that was left rests in `SculptState::resting`.
+
+The app's side is `app/src/sculpt_visit.cpp`. The AI waits only while a stroke or a gizmo drag is under way
+(`AiScreen::busy`); `AiScreen::prepare` keeps before a tool looks, `pump` follows after it. A command typed or pressed
+while sculpting runs beside the sculpt; when it turns out to need the mouse, the sculpt is left (`sculptTried`).
+
+Not done, or different:
+- Creases, levels and layers are not written into the file; they last until it is closed. Resting sculpts
+  beside the last one are let go past 1 GB, oldest first, with a word about it.
+- Scripts have no brush strokes, and cannot reach levels, mask or polygroups.
+- Creases are not carried over to new faces from outside. Windows not tried.
 
 ## Later
 

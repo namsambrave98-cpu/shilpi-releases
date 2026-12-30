@@ -250,7 +250,7 @@ bool App::rescue(const std::string& mark, bool* model) {
   bool kept = false;
   if (model) *model = false;
   try {
-    if (!doc_.inTransaction()) sculptFinish(true);
+    if (!doc_.inTransaction()) sculptKeep(true);
     bool all = true;
     for (auto& [key, p] : shelved_) {
       if (!modelChanged(key)) continue;
@@ -353,7 +353,7 @@ void App::print(const std::string& line) {
 void App::setPersona(Persona p) {
   leaveSketch();
   if (persona_ == Persona::Bim && p != Persona::Bim) leaveLapin();
-  if (p != Persona::Model) sculptFinish(true);
+  if (p != Persona::Model) sculptLeave(false);
   const bool to2d = p == Persona::Draft, from2d = persona_ == Persona::Draft;
   // Both screens are looks at one file: what changed on the one being left goes to the other.
   if (to2d && !from2d && project_) joinSides(onefile::Side::Model), showFromAbove();
@@ -493,6 +493,7 @@ void App::startCommand(const std::string& given) {
   session_.start(name);
   filterSelAll();
   feedSubObjects();
+  sculptTried();
   focusInput_ = true;
 }
 
@@ -556,6 +557,7 @@ void App::runCommandLine(const std::string& typed) {
     session_.start(line);
     filterSelAll();
     feedSubObjects();
+    sculptTried();
   }
 }
 
@@ -616,6 +618,7 @@ void App::submitInput() {
 // ---- files ----------------------------------------------------------------------------------
 
 bool App::unsaved() const {
+  if (sculpting() && sculpt_->project == project_ && sculpt_->work->behind()) return true;
   if (doc_.contentCounter() != savedChange_) return true;
   if (graph_.nodes().empty() && savedGraph_.empty()) return false;
   return (graph_.nodes().empty() ? "" : graph_.toJson()) != savedGraph_;
@@ -740,7 +743,7 @@ void App::openDialog(bool importing) {
 }
 
 void App::exportDialog(bool selectedOnly) {
-  sculptFinish(true);
+  sculptKeep(true);
   std::vector<FileFilter> f{{"STEP", {"step"}}, {"IGES", {"igs"}}, {"STL", {"stl"}}, {"DXF (2D, for cutting)", {"dxf"}},
                             {"SVG (2D)", {"svg"}}};
   if (io::has3dmSupport()) f.insert(f.begin(), {"Rhino 3D", {"3dm"}});

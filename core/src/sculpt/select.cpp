@@ -397,11 +397,34 @@ std::vector<GroupInfo> Session::groups() const {
 int Session::newGroup(const std::string& name) {
   const int g = d_->nextGroup();
   d_->groupNames[g] = name;
+  if (!name.empty()) ++d_->edits;
   return g;
 }
 
 void Session::nameGroup(int group, const std::string& name) {
-  if (group > 0 && group < 65536) d_->groupNames[group] = name;
+  if (group > 0 && group < 65536) d_->groupNames[group] = name, ++d_->edits;
+}
+
+bool Session::setGroups(const std::vector<std::uint16_t>& ofFinest, const std::map<int, std::string>& names) {
+  endStroke();
+  Impl& d = *d_;
+  const int was = level();
+  if (was < levels()) goTo(levels());
+  std::vector<int> faces;
+  faces.reserve(d.tp.faces());
+  for (std::size_t f = 0; f < d.tp.t.size(); ++f)
+    if (d.tp.alive(int(f))) faces.push_back(int(f));
+  if (faces.size() != ofFinest.size()) {
+    if (was < level()) undo(), d.redo.clear();
+    return false;
+  }
+  auto before = d.groupNames;
+  const std::size_t was_ = d.edits;
+  d.groupNames = names;
+  d.regroup(faces, ofFinest);
+  d.renamed(std::move(before), was_);
+  if (was < levels()) goTo(was);
+  return true;
 }
 
 std::size_t Session::mergeGroups(const std::vector<int>& from, int into) {

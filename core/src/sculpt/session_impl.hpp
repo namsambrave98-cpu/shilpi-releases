@@ -157,7 +157,7 @@ struct Session::Impl : Topo::Hooks {
   void fold();
   void addOffsets(const Layer& l, float times);
   bool dropLayer(Session& s, int i, bool keepShape);
-  std::size_t edits = 0;
+  std::size_t edits = 0, made = 0, letGo = 0;    // steps made, undone and redone; only those made; those trim() dropped
   std::map<int, std::string> groupNames;         // also groups made without faces yet
   void renamed(std::map<int, std::string> before, std::size_t editsBefore);
 
@@ -1125,7 +1125,7 @@ struct Session::Impl : Topo::Hooks {
     while (undo.size() > 1 && total > kUndoBytes) {
       total -= undo.front().bytes();
       if (undo.front().topology) ++lostTopology;
-      undo.pop_front();
+      undo.pop_front(), ++letGo;
     }
   }
   int lostTopology = 0;
@@ -1206,7 +1206,7 @@ struct Session::Impl : Topo::Hooks {
   void done(Step&& s) {
     s.topology = true;
     tie(s);
-    ++topologySteps, ++edits;
+    ++topologySteps, ++edits, ++made;
     undo.push_back(std::move(s));
     redo.clear();
     trim();
@@ -1315,7 +1315,7 @@ struct Session::Impl : Topo::Hooks {
     tie(s);
     undo.push_back(std::move(s));
     redo.clear();
-    ++edits;
+    ++edits, ++made;
     trim();
   }
 

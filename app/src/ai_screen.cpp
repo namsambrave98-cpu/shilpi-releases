@@ -2,6 +2,7 @@
 
 #include "app.hpp"
 #include "lapin_screen.hpp"
+#include "sculpt_state.hpp"
 #include "settings.hpp"
 
 #include <akriti/ai/pipe.hpp>
@@ -142,6 +143,7 @@ void AiScreen::pump() {
   if (now - sharedAt_ > 1) sharedAt_ = now, shareAnswers();
   chat_.pump();
   desk_.pump(now);
+  app_.sculptFollow();
   // What AI apps did also shows in the command log, with their name.
   auto& a = desk_.activity();
   std::uint64_t total = desk_.activityCount();
@@ -152,7 +154,7 @@ void AiScreen::pump() {
 
 std::string AiScreen::busy() const {
   if (app_.visiting_) return {};   // the person's own file was free, or this would not have begun
-  if (app_.sculpting()) return "sculpting";
+  if (app_.sculpting() && (app_.sculpt_->stroke.on || app_.sculpt_->gizmoHandle >= 0)) return "a brush stroke";   // over in a moment
   if (app_.persona_ == Persona::Draft) {
     const auto& k = app_.draft_->current();
     return k.session.busy() && k.session.command() ? "the " + k.session.command()->name + " command" : std::string();
@@ -192,6 +194,12 @@ ai::json AiScreen::screen() const {
   j["screen"] = app_.persona_ == Persona::Draft ? "2D" : personaName(app_.persona_);
   if (app_.persona_ != Persona::Draft) j["active_view"] = app_.views_[std::size_t(app_.activeView_)].title;
   if (auto b = busy(); !b.empty()) j["person_is_in_the_middle_of"] = b;
+  if (app_.sculpting()) {
+    const auto& s = *app_.sculpt_;
+    j["sculpting"] = {{"object", "#" + std::to_string(s.work->id())}, {"triangles", s.session->triangles()},
+                      {"note", "the person has brushes on this mesh. Scripts may change it, or anything else, meanwhile"}};
+    if (s.session->levels() > 1) j["sculpting"]["level"] = std::to_string(s.session->level()) + " of " + std::to_string(s.session->levels());
+  }
   return j;
 }
 
@@ -303,6 +311,7 @@ draft::Session* AiScreen::drafting() {
 }
 void AiScreen::prepare() {
   empty_ = app_.doc_.objectCount() == 0;
+  if (!app_.visiting_) app_.sculptKeep();   // a mesh being sculpted is seen, and changed, as it is now
   if (!busy().empty()) return;   // matching the two sides would end what the person is doing
   const bool two = app_.persona_ == Persona::Draft;
   auto now = [&] {

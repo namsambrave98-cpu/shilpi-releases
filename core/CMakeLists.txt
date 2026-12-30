@@ -193,6 +193,7 @@ add_library(akriti_core
   src/sculpt/contact.cpp
   src/sculpt/select.cpp
   src/sculpt/deform.cpp
+  src/sculpt/in_model.cpp
   src/sculpt/bridge.cpp
 )
 add_library(akriti::core ALIAS akriti_core)
