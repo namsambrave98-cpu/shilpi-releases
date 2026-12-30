@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # the "BIM add-on" run whose Lapin goes with this source
-  ADDON_RUN: '52556398522'
+  ADDON_RUN: '52663512502'
   GH_TOKEN: ${{ github.token }}
 
 jobs:

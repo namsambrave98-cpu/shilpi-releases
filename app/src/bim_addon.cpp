@@ -3,7 +3,13 @@
 #include "file_dialog.hpp"
 #include "settings.hpp"
 
+#include <akriti/ai/revit.hpp>
+
 #include <imgui.h>
+
+#include <algorithm>
+#include <string>
+#include <vector>
 
 #if defined(_WIN32)
 #include <akriti/ai/update.hpp>
@@ -19,6 +25,42 @@
 #endif
 
 namespace ak::app {
+
+namespace {
+// Revit's own libraries, or any folder of families: added, found on this PC, and taken off. True when the list changed.
+bool revitLibraries() {
+  static std::string wrong;
+  static std::vector<std::string> added, found;
+  static double read = -10;
+  if (ImGui::GetTime() - read > 2) added = ai::revitLibraries(), found = ai::foundRevitLibraries(), read = ImGui::GetTime();
+  bool changed = false;
+  const auto done = [&](std::string why) { wrong = std::move(why), changed = wrong.empty(), read = -10; };
+  ImGui::SeparatorText("Revit libraries");
+  ImGui::TextUnformatted("Folders of Revit families (.rfa) and templates (.rte), such as Revit's library for India or the US.");
+  ImGui::TextUnformatted("In BIM they are in the type lists and under Studio > Revit library. A family is read when you pick it.");
+  for (std::size_t i = 0; i < added.size(); ++i) {
+    ImGui::PushID(int(i));
+    if (ImGui::SmallButton("Remove")) done(ai::removeRevitLibrary(added[i]));
+    ImGui::SameLine();
+    ImGui::TextUnformatted(added[i].c_str());
+    ImGui::PopID();
+  }
+  for (std::size_t i = 0; i < found.size(); ++i) {
+    ImGui::PushID(int(1000 + i));
+    if (ImGui::SmallButton("Add")) done(ai::addRevitLibrary(found[i]));
+    ImGui::SameLine();
+    ImGui::Text("Found on this PC: %s", found[i].c_str());
+    ImGui::PopID();
+  }
+  if (ImGui::Button("Add a folder...")) {
+    const std::string picked = folderDialog("A folder of Revit families");
+    if (!picked.empty()) done(ai::addRevitLibrary(picked));
+  }
+  ImGui::TextDisabled("Families saved by Revit 2020 or later. The files stay where they are.");
+  if (!wrong.empty()) ImGui::TextWrapped("Could not change it: %s.", wrong.c_str());
+  return changed;
+}
+}  // namespace
 
 #if defined(_WIN32)
 
@@ -202,6 +244,7 @@ void BimLibrary::draw() {
       ImGui::TextUnformatted("Get it again, for a newer one:");
     }
     offerPackage(*job_, kLibrary, "The BIM library");
+    if (revitLibraries()) revitChanged_ = true;
   }
   ImGui::End();
 }
@@ -212,7 +255,11 @@ struct PackageJob {};
 void BimAddon::draw() {}
 BimLibrary::BimLibrary() = default;
 BimLibrary::~BimLibrary() = default;
-void BimLibrary::draw() {}
+void BimLibrary::draw() {
+  if (!shown_) return;
+  if (ImGui::Begin("BIM library", &shown_, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings) && revitLibraries()) revitChanged_ = true;
+  ImGui::End();
+}
 std::string BimLibrary::folder() const { return {}; }
 
 #endif

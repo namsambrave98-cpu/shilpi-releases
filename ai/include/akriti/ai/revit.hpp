@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace ak::link {
 class LapinEngine;
@@ -21,7 +22,20 @@ bool isRevitFamily(const std::string& file);
 // replace the model's empty ones. A Revit family (.rfa) becomes a part of the model, not placed yet. Returns what to tell the person; throws std::runtime_error.
 std::string importRevit(link::LapinEngine& lapin, const std::string& file);
 
-// Adds the ImportRVT command (once).
+// Revit libraries on this computer: folders of families (.rfa) and templates (.rte) that BIM lists in its
+// own type lists and Place catalogue. Kept in the app's own settings folder, one folder a line, for every
+// project; the files stay where they are, and one is read only when it is picked.
+std::vector<std::string> revitLibraries();
+// Adds or takes off a folder; returns what is wrong, empty when it went.
+std::string addRevitLibrary(const std::string& folder);
+std::string removeRevitLibrary(const std::string& folder);
+// The libraries that Revit's own content setups put on this computer (Windows), not added yet. `root` is
+// their parent, for a test; empty: where Autodesk puts them.
+std::vector<std::string> foundRevitLibraries(const std::string& root = {});
+// Tells the engine, and through it the BIM screen, which folders there are; what they hold, in a line each.
+std::string tellRevitLibraries(link::LapinEngine& lapin);
+
+// Adds the ImportRVT and RevitLibrary commands (once).
 void registerRevitCommands();
 
 }  // namespace ak::ai

@@ -10,6 +10,8 @@
   meanwhile is not saved over.
 - Fixed: a change made by an AI while the BIM screen was up loaded the whole model there again, and the AI's undo did not reach it.
 - Fixed: an .ish file opened by an AI took the place of the model on the screen instead of getting a tab of its own.
+- BIM, Revit libraries: a folder of Revit families, such as Revit's own library for India or the US, is added once in Library… and is then in
+  BIM's type lists and under Studio > Revit library…. Templates give their wall types. Command `RevitLibrary`.
 - Parabola3Pt has PickOrder; Convert to lines has MinLength.
 - Pipe can take sizes part way along the rail (Radii=0.5:3).
 - Offset can take only a piece of a curve (SubCrv); SoftEditSrf can be held to the normal or the vertical (Direction).

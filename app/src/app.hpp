@@ -714,6 +714,7 @@ class App {
   std::unique_ptr<link::BimSync> bim_;
   std::unique_ptr<BimAddon> addon_;
   std::unique_ptr<BimLibrary> library_;
+  std::string revitTold_;                 // what was last said of the Revit libraries
   std::string libraryLoaded_;             // the folder whose items Lapin was last given
   std::uint64_t bimProject_ = 0;          // the drawing whose model Lapin holds
   std::shared_ptr<const std::string> bimLoaded_;
