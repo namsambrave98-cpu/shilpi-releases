@@ -190,6 +190,7 @@ add_library(akriti_core
   src/sculpt/decimate.cpp
   src/sculpt/alpha.cpp
   src/sculpt/session.cpp
+  src/sculpt/contact.cpp
   src/sculpt/select.cpp
   src/sculpt/deform.cpp
   src/sculpt/bridge.cpp

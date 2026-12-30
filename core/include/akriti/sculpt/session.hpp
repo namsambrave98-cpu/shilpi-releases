@@ -92,6 +92,10 @@ struct BrushSettings {
   const Alpha* alpha = nullptr;
   int group = 0;               // PaintGroup: the group to paint; 0: a new one for each stroke
   BrushFeel feel;
+  // The stroke works on the polygroup it began on, and what it moves cannot pass through the others: it
+  // stops a little before them (`gap`, model units; 0: a fifth of a face) and goes on along them.
+  bool wrap = false;
+  float gap = 0;
 };
 
 // What a box or a lasso drawn on the screen takes. `project` gives a point's place on the screen in the
