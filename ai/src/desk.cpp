@@ -4,6 +4,7 @@
 #include <akriti/ai/windows.hpp>
 
 #include <algorithm>
+#include <chrono>
 
 namespace ak::ai {
 
@@ -284,7 +285,9 @@ void Desk::pump(double now) {
     closed_.clear();
   }
   remember();
-  // First come, first served for each app; one that waits for an answer does not hold up another.
+  // First come, first served for each app; one that waits for an answer does not hold up another. Quick calls of
+  // several apps are done in one turn; more than a moment's work a frame would stop the screen.
+  const auto began = std::chrono::steady_clock::now();
   std::set<std::uint64_t> held;
   for (auto it = queue_.begin(); it != queue_.end();) {
     if (held.count(it->peer)) {
@@ -300,7 +303,11 @@ void Desk::pump(double now) {
     }
     // finish() may have queued the next call of the panel: the iterator stays good in a list.
     it = queue_.erase(it);
-    break;  // one finished call a frame keeps the screen alive
+    box_.sync();
+    if (it != queue_.end() && std::chrono::steady_clock::now() - began > std::chrono::milliseconds(12)) {
+      if (wake) wake();   // the rest in the next frame
+      break;
+    }
   }
   if (!queue_.empty() && held.empty() && wake) wake();
   box_.sync();

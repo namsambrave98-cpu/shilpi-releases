@@ -127,7 +127,8 @@ const aiOps={
   async open(a){const all=await aiDocs(),n=String(a.name||'').toLowerCase(),hit=all.filter(d=>d.name.toLowerCase()===n);if(!hit.length)aiFail('There is no sketch called "'+a.name+'". There are: '+all.map(d=>d.name).join(', '));
     const d=hit.sort((x,y)=>(y.when||0)-(x.when||0))[0];if(d.id!==doc.id)await aiTurnTo(d,false);return d.name},
   /* a picture locked underneath, to draw over */
-  async under(a){const img=new Image();img.src=a.png;await img.decode();const c=mk(img.naturalWidth,img.naturalHeight);c.getContext('2d').drawImage(img,0,0);
+  async under(a){const img=new Image();await new Promise((res,rej)=>{img.onload=res;img.onerror=()=>rej(new Error('The picture could not be read'));img.src=a.png}); /* not decode(): that waits for the page to be on the screen */
+    const c=mk(img.naturalWidth,img.naturalHeight);c.getContext('2d').drawImage(img,0,0);
     const src=placeImage(c,null,'image'),k=aiMm();let w=c.width,h=c.height,x=-w/2,y=-h/2;
     if(a.box){const p=aiIn(a.box[0]),q=aiIn(a.box[1]);x=Math.min(p.x,q.x);y=Math.min(p.y,q.y);w=Math.abs(q.x-p.x);h=Math.abs(q.y-p.y)}
     const l={id:nid(),name:String(a.name||'View').slice(0,60),on:true,lock:true,op:1,blend:'source-over',items:[{id:nid(),t:'img',src,w:c.width,h:c.height,m:[w/c.width,0,0,h/c.height,x,y],op:1}]};
@@ -144,5 +145,6 @@ async function aiCall(op,args){if(!doc)aiFail('The sketch is not ready yet');con
   if(!aiLooks.has(op))await aiBegin();return await f(args||{})}
 /* calls are answered one after the other, in the order they came */
 let aiQueue=Promise.resolve();
-function aiAsked(m,reply){aiQueue=aiQueue.then(async()=>{let r;try{r={ok:true,result:await aiCall(m.op,m.args)}}catch(e){r={ok:false,error:String(e&&e.message||e)}}
+const aiSoon=p=>{let t;return Promise.race([p,new Promise((_,rej)=>{t=setTimeout(()=>rej(new Error('The page took too long')),20000)})]).finally(()=>clearTimeout(t))}; /* one that hangs must not hold up the rest */
+function aiAsked(m,reply){aiQueue=aiQueue.then(async()=>{let r;try{r={ok:true,result:await aiSoon(aiCall(m.op,m.args))}}catch(e){r={ok:false,error:String(e&&e.message||e)}}
   if(r.result===undefined)r.result=null;reply(JSON.stringify(Object.assign({type:'ai',id:m.id},r)))})}

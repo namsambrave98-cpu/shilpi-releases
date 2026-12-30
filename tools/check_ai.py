@@ -189,7 +189,7 @@ if check("the window is reached, and nobody was asked", reached):
         check("Sketch: over a view of the model", lambda: b.run("sketch.over('top'); sketch.objects({type:'picture'}).length>=1", file="B.ish"))
         check("Sketch: undo", lambda: bool(b.run("undo()", file="B.ish") or True) and b.run("sketch.objects({type:'picture'}).length", file="B.ish") == 0)
 
-    wall = "bim.architecture.addWall({x1:0,y1:%d,x2:%d,y2:%d}); bim.objects({class:'IfcWall'}).length"
+    wall = "bim.architecture.addWall({storeyId:bim.model().storeys.find(s=>s.name=='Ground floor').id,x1:0,y1:%d,x2:%d,y2:%d}); bim.objects({class:'IfcWall'}).length"
     walls = check("BIM: a wall", lambda: a.run(wall % (0, 5, 0), file="A.ish") == 1, "bim")
     if walls:
         check("BIM: two files, two AI apps at once", lambda: together(lambda: [a.run(wall % (i, 5, i), file="A.ish") for i in (1, 2)], lambda: [b.run(wall % (i, 3, i), file="B.ish") for i in range(4)])
@@ -221,10 +221,11 @@ if check("the window is reached, and nobody was asked", reached):
     def comes_up(name, shown):
         a.run(f"screen('{name}'); 1", file="A.ish")
         said = ""
-        for _ in range(40):
+        for _ in range(60):
             time.sleep(1.5)
-            said = json.loads(a.call("get_model", file="A.ish")[1].split("\n")[0]).get("screen")
-            if said == shown:
+            now = json.loads(a.call("get_model", file="A.ish")[1].split("\n")[0])
+            said = now.get("screen"), now.get("bim_screen", "")
+            if said == (shown, ""):
                 return True
         return said
     check("the 2D screen comes up", lambda: comes_up("2d", "2D"))
@@ -234,10 +235,15 @@ if check("the window is reached, and nobody was asked", reached):
         check("Sketch: picture while it is on the screen", lambda: b.picture("sketch-on-screen", view="sketch", file="B.ish"))
         time.sleep(4)
     if walls and check("the BIM screen comes up", lambda: comes_up("bim", "BIM"), "bimscreen"):
+        if os.name == "nt":
+            check("BIM: the add-on's own program is what shows it", lambda: "Lapin" in subprocess.run(["tasklist"], capture_output=True, text=True).stdout)
         n = a.run("bim.objects({class:'IfcWall'}).length", file="A.ish")
         check("BIM: a wall while it is on the screen", lambda: a.run(wall % (9, 5, 9), file="A.ish") == n + 1)
         check("BIM: another file at the same time", lambda: b.run(wall % (9, 5, 9), file="B.ish") == 5)
-        time.sleep(8)
+        check("BIM: both at once with it on the screen", lambda: together(lambda: [a.run(wall % (i, 4, i), file="A.ish") for i in (11, 12, 13)], lambda: [b.run(wall % (i, 4, i), file="B.ish") for i in (11, 12, 13)])
+              or (a.run("bim.objects({class:'IfcWall'}).length", file="A.ish"), b.run("bim.objects({class:'IfcWall'}).length", file="B.ish")) == (n + 4, 8))
+        check("BIM: undo there", lambda: a.run("undo()", file="A.ish") is None and a.run("bim.objects({class:'IfcWall'}).length", file="A.ish") == n + 3)
+        time.sleep(5)
     check("the 3D screen comes up", lambda: comes_up("3d", "Model"))
 
     def slots():

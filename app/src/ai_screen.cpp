@@ -210,6 +210,8 @@ ai::json AiScreen::screen() const {
   ai::json j;
   if (app_.visiting_) return {{"screen", "the person is looking at another file"}};
   j["screen"] = app_.sketchOn_ ? "Sketch" : app_.persona_ == Persona::Draft ? "2D" : personaName(app_.persona_);
+  if (app_.persona_ == Persona::Bim && app_.lapin_ && app_.lapin_->installed() && !(app_.lapin_->running() && app_.bim_))
+    j["bim_screen"] = app_.lapin_->trouble().empty() ? "still opening" : ai::plainText(app_.lapin_->trouble(), 200);
   if (app_.persona_ != Persona::Draft) j["active_view"] = app_.views_[std::size_t(app_.activeView_)].title;
   if (auto b = busy(); !b.empty()) j["person_is_in_the_middle_of"] = b;
   return j;

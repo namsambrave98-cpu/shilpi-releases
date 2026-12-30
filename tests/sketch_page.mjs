@@ -76,8 +76,9 @@ const indexedDB = { open: () => { const r = { result: { transaction: n => { cons
 const page = { document: documentStandIn, indexedDB, console, setTimeout, clearTimeout, setInterval, clearInterval, structuredClone, performance, URL, Blob, TextEncoder, TextDecoder, Path2D: canvas?.Path2D ?? class { moveTo() {} lineTo() {} quadraticCurveTo() {} closePath() {} arc() {} rect() {} ellipse() {} addPath() {} },
   innerWidth: 1600, innerHeight: 1000, devicePixelRatio: 1, screen: { width: 1600, height: 1000 }, navigator: {}, localStorage: { getItem: () => null, setItem: noop }, requestAnimationFrame: f => setTimeout(() => f(performance.now()), 0), cancelAnimationFrame: clearTimeout,
   matchMedia: () => ({ matches: false, addEventListener: noop }), addEventListener: noop, removeEventListener: noop, getComputedStyle: () => ({ getPropertyValue: () => '' }),
-  Image: canvas ? class extends canvas.Image { async decode() { for (let i = 0; i < 200 && !this.width; ++i) await new Promise(r => setTimeout(r, 5)) } get naturalWidth() { return this.width } get naturalHeight() { return this.height } }
-    : class { naturalWidth = 100; naturalHeight = 80; async decode() {} set src(v) { later(() => this.onload?.()) } } };
+  // decode() never ends, as in a real page that is not on the screen
+  Image: canvas ? class extends canvas.Image { decode() { return new Promise(() => {}) } get naturalWidth() { return this.width } get naturalHeight() { return this.height } }
+    : class { naturalWidth = 100; naturalHeight = 80; decode() { return new Promise(() => {}) } set src(v) { later(() => this.onload?.()) } } };
 page.window = page.self = page.globalThis = page;
 vm.createContext(page);
 for (const [, name] of readFileSync(join(folder, 'index.html'), 'utf8').matchAll(/<script src="([^"]+)"/g))

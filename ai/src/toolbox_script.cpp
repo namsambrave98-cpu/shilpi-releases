@@ -891,7 +891,7 @@ class Script {
       if (d.bimModel() || q.find("bim") != std::string::npos) {
         try {
           if (const std::string lines = bimFind(box_.bim().sync->engine(), q, h_.trusted()); !lines.empty())
-            found += "\nBIM model (metres):\n" + lines.substr(0, lines.size() - 1);
+            found += "\nBIM model (metres; give storeyId, from bim.model().storeys: without it a new model puts things on its lowest floor):\n" + lines.substr(0, lines.size() - 1);
         } catch (const std::exception& e) {
           found += "\n" + std::string(e.what());
         }
