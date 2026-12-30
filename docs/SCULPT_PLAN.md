@@ -259,7 +259,7 @@ on large smooth forms.
 - Polygroups and their names are kept with the object (user text `SculptGroups`) and in `.3dm` files. Whatever changes
   the mesh's faces outside sculpting makes them invalid, and they are then left out.
 - Measured on four cores, two balls touching (without wrapping in brackets): 1.4 M triangles, ClayBuildup 22 ms a dab,
-  56 at most (2 and 4), Move 16 ms, 67 at most (5 and 5). The worst found: ClayBuildup at 80 % with a brush nearly as
+  56 at most (2 and 4), Move 16 ms, 67 at most (5 and 5); 5.3 M: 37 and 35 ms, 129 at most. The worst found: ClayBuildup at 80 % with a brush nearly as
   large as the form, at 0.4 M: 140 ms, 500 at most.
 - Where a pull closes round something the lip is as thin as the faces allow, so on a coarse mesh it looks ragged.
 
