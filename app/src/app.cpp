@@ -332,7 +332,16 @@ void App::warmUp() {
 
 bool App::warming() const { return views_[0].vr && views_[0].vr->warming(); }
 
-void App::pumpAi() { ai_->pump(); }
+void App::pumpAi() {
+  {
+    struct During {
+      bool& on;
+      ~During() { on = false; }
+    } during{inAi_ = true};
+    ai_->pump();
+  }
+  if (std::exchange(quitLater_, false)) requestQuit();
+}
 
 void App::print(const std::string& line) {
   if (noEcho_ && scripted_) return;

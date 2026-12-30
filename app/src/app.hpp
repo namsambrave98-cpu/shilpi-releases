@@ -1117,6 +1117,7 @@ class App {
   std::function<void()> asked_;  // waits for the answer to "Save changes?"
   std::deque<std::uint64_t> unsavedAsk_;  // the drawings still to be asked about
   bool quit_ = false;
+  bool inAi_ = false, quitLater_ = false;
   Updates updates_;
 
   // ---- one file (onefile_app.cpp): each drawing tab has its model, and they are one file
