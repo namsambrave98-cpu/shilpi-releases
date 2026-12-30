@@ -241,6 +241,26 @@ Not done, or different:
 Left: keeping the points of a border exactly as they were (Freeze borders); fewer odd points still, as ZBrush's own has
 on large smooth forms.
 
+## Beside the model  (done)
+
+`sculpt::InModel` (`core/src/sculpt/in_model.cpp`) holds the session together with the object it belongs to:
+- `keep` writes the work so far into the document without ending anything. All sculpting between two changes by others is
+  one undo step, "Sculpt" (`commitQuiet`). A changed mask, group or level alone writes nothing.
+- `follow` takes over what others did to the object: `Session::movePoints` where the faces are the same, `replace` where
+  not (mask and groups from the nearest place of the old mesh). It notes the document's step among the strokes, by
+  `Document::undoStamp`, so that `undo` and `redo` go through both in their order.
+- `enter` and `discard` are coming in and throwing away. A sculpt that was left rests in `SculptState::resting`.
+
+The app's side is `app/src/sculpt_visit.cpp`. The AI waits only while a stroke or a gizmo drag is under way
+(`AiScreen::busy`); `AiScreen::prepare` keeps before a tool looks, `pump` follows after it. A command typed or pressed
+while sculpting runs beside the sculpt; when it turns out to need the mouse, the sculpt is left (`sculptTried`).
+
+Not done, or different:
+- Polygroups, creases, levels and layers are not written into the file; they last until it is closed. Resting sculpts
+  beside the last one are let go past 1 GB, oldest first, with a word about it.
+- Scripts have no brush strokes, and cannot reach levels, mask or polygroups.
+- Creases are not carried over to new faces from outside. Windows not tried.
+
 ## Later
 
 Booleans and knife inside sculpt mode, insert meshes, curve tubes, several parts at once, cloth, painting, retopo brush.

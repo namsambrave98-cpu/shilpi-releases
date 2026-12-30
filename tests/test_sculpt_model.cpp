@@ -217,6 +217,30 @@ TEST_CASE("sculpt in the model: levels, mask and groups stay when an AI only mov
   CHECK(b.s().level() == 1);
 }
 
+TEST_CASE("sculpt in the model: symmetry goes along when an AI moves, turns or sizes the mesh") {
+  Bench b;
+  const std::string me = "object('#" + std::to_string(b.id) + "')";
+  b.run("cad.Move(" + me + ",[0,0,0],[200,0,0])");
+  CHECK((b.h.w->middle() - sc::V3{200, 0, 0}).length() < 1e-2f);
+  b.run("cad.Scale(" + me + ",[500,0,0],2)");
+  CHECK((b.h.w->middle() - sc::V3{400, 0, 0}).length() < 1e-2f);
+  REQUIRE(b.h.w->undo(b.h.d));
+  CHECK((b.h.w->middle() - sc::V3{200, 0, 0}).length() < 1e-2f);
+  stroke(b.s());
+  CHECK((b.h.w->middle() - sc::V3{200, 0, 0}).length() < 1e-2f);
+}
+
+TEST_CASE("sculpt in the model: a move by an AI is no part of the layer being recorded") {
+  Bench b;
+  b.s().addLayer("A");
+  b.run("cad.Move(object('#" + std::to_string(b.id) + "'),[0,0,0],[0,0,50])");
+  const auto moved = b.s().positions();
+  stroke(b.s());
+  b.s().stopRecording();
+  REQUIRE(b.s().setLayerStrength(0, 0));
+  CHECK(same(b.s().positions(), moved, 1e-3f));
+}
+
 TEST_CASE("sculpt in the model: new faces from an AI are one step to take back") {
   Bench b;
   REQUIRE(b.s().divide());

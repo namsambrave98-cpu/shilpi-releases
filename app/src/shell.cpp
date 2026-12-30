@@ -195,8 +195,9 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Edit")) {
-    menuCommand(("Undo " + doc_.undoLabel() + "##u").c_str(), "Undo", false, doc_.canUndo());
-    menuCommand(("Redo " + doc_.redoLabel() + "##r").c_str(), "Redo", false, doc_.canRedo());
+    const bool brush = sculpting();   // the sculpt has steps of its own
+    menuCommand(("Undo " + (brush ? "" : doc_.undoLabel()) + "##u").c_str(), "Undo", false, brush || doc_.canUndo());
+    menuCommand(("Redo " + (brush ? "" : doc_.redoLabel()) + "##r").c_str(), "Redo", false, brush || doc_.canRedo());
     ImGui::Separator();
     const bool sel = !doc_.selection().empty();
     menuCommand("Cut", "Cut", false, sel);

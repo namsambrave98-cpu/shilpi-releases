@@ -206,12 +206,13 @@ void App::sculptUndo(bool redo) {
   std::string what;
   const bool done = redo ? s.work->redo(doc_, &what) : s.work->undo(doc_, &what);
   s.gizmoSeen = std::size_t(-1);
+  s.note.clear();
   if (!done) print(redo ? "Nothing to redo in this sculpt" : "Nothing more to undo in this sculpt. Leave it, and Undo goes on with the model.");
   else if (!what.empty()) print((redo ? "Done again: " : "Taken back: ") + what);
 }
 
 void App::sculptDiscard() {
-  if (!sculpting()) return;
+  if (!sculpting()) return print("Nothing is being sculpted. Undo takes back a sculpt that was left.");
   SculptState& s = *sculpt_;
   if (s.gizmoHandle >= 0) s.session->endTransform(), s.gizmoHandle = -1;
   s.stroke = {};

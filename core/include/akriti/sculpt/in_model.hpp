@@ -28,6 +28,10 @@ class InModel {
   ObjectId id() const { return ids_.front(); }
   const std::vector<ObjectId>& ids() const { return ids_; }      // the objects it stands for now
 
+  // Where symmetry mirrors, beside `origin`: the middle of the mesh as it was begun. It goes along when others
+  // move, turn or size the mesh. Ask as a stroke begins: what was undone before it is forgotten then.
+  V3 middle();
+
   // Is there sculpting that the document does not hold yet?
   bool behind() const { return session_->edits() != keptEdits_; }
   // Writes it. True when the document holds all of it; false while a stroke or a transaction is under way.
@@ -65,6 +69,7 @@ class InModel {
   void rebase(const MeshPtr& now);    // their mesh is the one points are moved on from now on
   void agree(const Document& doc, bool alike = true);  // this is how the document has it now
   void take(const MeshPtr& now);
+  void shift(const std::vector<V3>& to);
 
   std::unique_ptr<Session> session_;
   Vec3 origin_;
@@ -81,6 +86,7 @@ class InModel {
   std::uint64_t visit_ = 0;           // the last undo step when this visit began
   std::set<std::uint64_t> own_;       // the undo steps that hold nothing but sculpting
   std::vector<Mark> marks_, undone_;
+  std::vector<std::pair<std::size_t, V3>> middles_;   // from this step of the sculpt on, the middle is here
 
   std::vector<ObjectPtr> entry_;      // the objects as they were at `enter`
   bool discarded_ = false;

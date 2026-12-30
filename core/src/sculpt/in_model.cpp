@@ -41,6 +41,37 @@ void carryOver(TriMesh& to, const TriMesh& from) {
     });
   }
 }
+// Where `at` goes when the points went from `a` to `b` by a move, turn, stretch or shear; false: by no such thing.
+bool goesAlong(const std::vector<V3>& a, const std::vector<V3>& b, V3& at) {
+  if (a.size() < 4) return false;
+  auto furthest = [&](auto&& how) {
+    std::size_t best = 0;
+    float most = -1;
+    for (std::size_t i = 0; i < a.size(); ++i)
+      if (const float d = how(a[i] - a[0]); d > most) most = d, best = i;
+    return best;
+  };
+  const std::size_t i = furthest([](const V3& d) { return d.length2(); });
+  const V3 x = a[i] - a[0];
+  const std::size_t j = furthest([&](const V3& d) { return x.cross(d).length2(); });
+  const V3 y = a[j] - a[0], n = x.cross(y);
+  const std::size_t k = furthest([&](const V3& d) { return std::abs(n.dot(d)); });
+  const V3 z = a[k] - a[0];
+  const float size = x.length(), whole = n.dot(z);
+  const bool flat = std::abs(whole) < 1e-6f * size * size * size;
+  const V3 u = b[i] - b[0], v = b[j] - b[0], w = b[k] - b[0];
+  auto map = [&](const V3& p) {
+    const V3 d = p - a[0];
+    if (flat) return b[0] + d;  // a flat sheet: only moves are told
+    return b[0] + u * (y.cross(z).dot(d) / whole) + v * (z.cross(x).dot(d) / whole) + w * (n.dot(d) / whole);
+  };
+  const float near = size * 1e-3f;
+  for (std::size_t p = 0; p < a.size(); ++p)
+    if (!((map(a[p]) - b[p]).length2() < near * near)) return false;
+  at = map(at);
+  return true;
+}
+
 }  // namespace
 
 InModel::InModel(const Document& doc, std::vector<ObjectId> ids) : ids_(std::move(ids)) {
@@ -144,9 +175,21 @@ void InModel::rebase(const MeshPtr& now) {
   original_ = now, before_ = std::move(m);
 }
 
+void InModel::shift(const std::vector<V3>& to) {
+  V3 at = middle();
+  const bool along = goesAlong(session_->finest().v, to, at);
+  session_->movePoints(to);
+  if (along) middles_.emplace_back(session_->steps(), at);
+}
+
+V3 InModel::middle() {
+  while (!middles_.empty() && middles_.back().first > session_->steps()) middles_.pop_back();
+  return middles_.empty() ? V3{} : middles_.back().second;
+}
+
 void InModel::take(const MeshPtr& now) {
   std::vector<V3> to;
-  if (onlyMoved(now, &to) && session_->movePoints(to)) return rebase(now);
+  if (onlyMoved(now, &to)) return shift(to), rebase(now);
   TriMesh m = fromMesh(*now, origin_);
   carryOver(m, session_->mesh());
   session_->replace(m);
@@ -231,7 +274,7 @@ bool InModel::enter(const Document& doc) {
     const MeshPtr now = mesh::of(here.front()->shape);
     std::vector<V3> to;
     if (!onlyMoved(now, &to)) return false;
-    if (!sameForm(*now, *keptMesh_)) session_->movePoints(to);
+    if (!sameForm(*now, *keptMesh_)) shift(to);
     rebase(now);
   }
   const bool alike = !behind() || !same;

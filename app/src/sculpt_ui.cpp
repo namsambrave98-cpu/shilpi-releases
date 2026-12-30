@@ -514,14 +514,12 @@ void App::sculptRibbon(ImVec2 pos, ImVec2 size) {
   const int b = int(set.brush);
   auto run = [&](const char* line) { sculptIntercept(line); };
 
-  // Lit while sculpting; there is nothing to accept, so the same button simply leaves.
-  dl->AddRectFilled({x, top}, {x + 58 * u, top + high}, ImGui::GetColorU32(ImGuiCol_TabSelected), 4 * u);
-  if (tile("Sculpt", "Sculpt", nullptr, "Leave sculpting. The work stays, and you can come back to it as you left it.\nEsc does the same, and so does picking any other tool.", 58 * u))
+  // Nothing has to be accepted: leaving keeps the work, and coming back finds the sculpt as it was.
+  if (tile("Leave", "Sculpt", nullptr, "Leave sculpting. The work stays, and you can come back to it as you left it.\nEsc does the same, and so does picking any other tool.", 54 * u))
     return void(sculptLeave(true));
-  x += 3 * u;
-  if (small("Undo", 0, 58 * u, "Ctrl+Z")) sculptUndo(false);
-  if (small("Redo", 1, 58 * u, "Ctrl+Y")) sculptUndo(true);
-  if (small("Discard", 2, 58 * u, "Put the mesh back as it was when you came in")) ImGui::OpenPopup("discard");
+  if (small("Undo", 0, 66 * u, "Ctrl+Z")) sculptUndo(false);
+  if (small("Redo", 1, 66 * u, "Ctrl+Y")) sculptUndo(true);
+  if (small("Discard", 2, 66 * u, "Put the mesh back as it was when you came in")) ImGui::OpenPopup("discard");
   if (ImGui::BeginPopup("discard")) {
     ImGui::TextUnformatted("Put the mesh back as it was when you came in?");
     if (ImGui::Button("Put it back")) {
@@ -532,7 +530,7 @@ void App::sculptRibbon(ImVec2 pos, ImVec2 size) {
     ImGui::EndPopup();
   }
   if (!sculpting()) return;
-  x += 58 * u;
+  x += 66 * u;
   group("Sculpt");
 
   // ---- the brush's numbers: drag along one, double click to type

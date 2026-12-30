@@ -292,6 +292,7 @@ bool App::sculptIntercept(const std::string& line) {
       if (!o.quads) return sculpt::remesh(m, o);
       o.adapt = float(s.set.remeshAdapt) / 100, o.maskDensity = s.set.remeshDense, o.keepGroups = s.set.remeshGroups;
       if (s.set.remeshMirror) o.mirror = int(s.set.symX) | int(s.set.symY) << 1 | int(s.set.symZ) << 2;
+      o.mirrorAt = s.work->middle();
       if (s.set.worldCentre) o.mirrorAt = {float(-s.origin.x), float(-s.origin.y), float(-s.origin.z)};
       for (auto& line : s.guides) {
         o.guides.emplace_back();
@@ -375,7 +376,7 @@ bool App::sculptIntercept(const std::string& line) {
   // The words after the command: an axis (X, Y, Z) where one is asked for.
   auto axis = [&] { return rest.empty() ? s.mirrorAxis : same(rest, "Y") ? 1 : same(rest, "Z") ? 2 : 0; };
   // Where the plane stands: the middle of the mesh as it was opened, or the world origin.
-  auto plane = [&](int a) { return s.set.worldCentre ? float(-(a == 0 ? s.origin.x : a == 1 ? s.origin.y : s.origin.z)) : 0.0f; };
+  auto plane = [&](int a) { return s.set.worldCentre ? float(-(a == 0 ? s.origin.x : a == 1 ? s.origin.y : s.origin.z)) : s.work->middle()[a]; };
   if (same(head, "SculptThickness"))
     return tool("Thickness", [&](const sculpt::TriMesh& m) {
       sculpt::ThickenOptions o;
@@ -811,7 +812,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
       bs.intensity = std::min(1.0f, s.set.intensity[b] * 3), bs.focalShift = s.set.focal[b];
       bs.subtract = s.set.subtract != io.KeyAlt, bs.frontOnly = s.set.frontOnly, bs.alpha = s.alphaAt(s.set.alpha[b]);
       bs.feel = s.set.feel[b];
-      sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, {}};
+      sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, s.work->middle()};
       if (s.set.worldCentre) sym.centre = asV3(Vec3{} - s.origin);
       const std::size_t depth = s.session->undoDepth();
       s.session->beginStroke(bs, sym, {});
@@ -911,7 +912,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   bs.frontOnly = s.set.frontOnly;
   bs.alpha = b == Brush::Smooth ? nullptr : s.alphaAt(s.set.alpha[i]);
   bs.feel = s.set.feel[i];
-  sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, {}};
+  sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, s.work->middle()};
   if (s.set.worldCentre) sym.centre = asV3(Vec3{} - s.origin);
   sculpt::Detail det;
   det.on = s.set.dyntopo;

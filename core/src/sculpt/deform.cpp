@@ -246,7 +246,14 @@ bool Session::movePoints(const std::vector<V3>& finest) {
     if (was < level()) undo(), d.redo.clear();
     return false;
   }
-  d.reshape(nullptr, [&] {
+  std::shared_ptr<Kept> before;
+  if (d.kept.recording >= 0 && d.kept.base && d.kept.base->size() == finest.size()) {  // no part of what is being recorded
+    before = std::make_shared<Kept>(d.kept);
+    std::vector<V3> base(*d.kept.base);
+    for (std::size_t p = 0; p < base.size(); ++p) base[p] += finest[p] - d.tp.v[p];
+    d.kept.base = std::make_shared<const std::vector<V3>>(std::move(base));
+  }
+  d.reshape(std::move(before), [&] {
     for (std::size_t p = 0; p < finest.size(); ++p) d.shift(int(p), finest[p]);
   });
   if (was < levels()) goTo(was);

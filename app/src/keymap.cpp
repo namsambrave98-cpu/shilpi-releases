@@ -182,10 +182,10 @@ const std::vector<AppCommand>& App::appCommands() {
   static const std::vector<AppCommand> list = {
       {"PushPullMode", "SketchUp-style drawing and push/pull on the 3D screen, on or off", "", {}, ""},
       {"PushPullTool", "Start a tool of the Push Pull mode: Line, Rectangle, PushPull, Move and the rest", "", {}, ""},
-      {"Sculpt", "Sculpt the selected mesh with brushes, or finish sculpting (ZBrush-style)", "", {}, ""},
+      {"Sculpt", "Sculpt the selected mesh with brushes (ZBrush-style), or leave it; the work stays either way", "", {}, ""},
       {"SculptBrush", "Sculpt with a brush: Standard, Clay, Move, DamStandard and the rest", "", {}, ""},
-      {"SculptDone", "Keep the sculpted mesh", "", {}, ""},
-      {"SculptCancel", "Throw the sculpting away", "", {}, ""},
+      {"SculptDone", "Leave sculpting; the work stays", "", {}, ""},
+      {"SculptCancel", "Put the mesh back as it was when sculpting was entered; Undo brings the work back", "", {}, ""},
       {"SculptSize", "Draw Size of the sculpt brush, in pixels", "", {}, ""},
       {"Sculptris", "Sculptris Pro: add and remove triangles under the brush", "", {}, ""},
       {"PolyFrame", "Show the faces of the sculpted mesh (Shift+F)", "", {}, ""},

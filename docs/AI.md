@@ -68,6 +68,15 @@ Design Studio gives an AI three tools, so that they take little of what it can k
 It looks commands up from inside a script with `find('words')` when it needs them. docs/CLI.md
 describes the scripts; the same ones run without a window with `design-studio-cli`.
 
+## While you sculpt
+
+Nothing has to be left for an AI to work. A call waits for the stroke under way, no longer. What you have sculpted so far
+is put into the model first, so the AI sees, measures and changes the mesh as it is; `get_model` tells it which mesh has
+the brushes. What it does to that mesh is there under the brush at once: where it only moves points (move, scale, bend),
+levels, mask, polygroups and layers stay; where it makes new faces, the levels become one mesh, and mask and polygroups
+are taken over from the old one. Undo in the sculpt goes back through your strokes and its steps in turn. Scripts have the
+whole-mesh tools (`cad.DynaMesh`, `cad.ZRemesher`, `cad.DecimationMaster`, `cad.DeformMesh` and so on), not the brushes.
+
 ## The BIM model
 
 The same three tools cover the BIM screen's model (Lapin, docs/LAPIN.md); there is no second server to
