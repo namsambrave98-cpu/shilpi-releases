@@ -11,11 +11,11 @@ permissions:
   actions: read
 
 env:
-  TAG: v0.6.1
-  TARGET: c231b273aa373d727fe378b5b01233a1382f8939    # what the setups were built from: the tag goes here
-  BUILD_RUN: '52082004003'    # Release build: both setups and their update lists
-  MAC_RUN: '52066930438'      # Mac app: the disk image
-  LIBRARY_RUN: '52046605980'  # BIM library: the zip the Library button fetches
+  TAG: v0.6.3
+  TARGET: 71aadde0a96381846ae3c7cdbdb6689df17e62fb    # what the setups were built from: the tag goes here
+  BUILD_RUN: '52693077983'    # Release build: both setups and their update lists
+  MAC_RUN: ''                 # Mac app: the disk image (left out if that run made none)
+  LIBRARY_RUN: '52250227172'  # BIM library: the zip the Library button fetches
   GH_TOKEN: ${{ github.token }}
 
 jobs:
@@ -28,7 +28,7 @@ jobs:
           get() { gh run download "$1" -R "$GITHUB_REPOSITORY" -n "$2" -D "$3"; }
           get "$BUILD_RUN" Design-Studio-setup-Intel-AMD files
           get "$BUILD_RUN" Design-Studio-setup-Surface files
-          get "$MAC_RUN" Design-Studio-Mac-AppleSilicon files
+          get "$MAC_RUN" Design-Studio-Mac-AppleSilicon files || echo "::warning::No Mac disk image in this release."
           get "$LIBRARY_RUN" Design-Studio-BIM-library files
           cp cmake/patches/occt_v8_0_0_mingw_arm64.patch files/
           ls -l files
@@ -40,7 +40,7 @@ jobs:
             echo "$(jq -r .sha256 $list)  $exe" | sha256sum -c -
           done
           sha256sum -c Design-Studio-BIM-library.zip.sha256
-          sha256sum -c ./*.dmg.sha256
+          if ls ./*.dmg >/dev/null 2>&1; then sha256sum -c ./*.dmg.sha256; fi
       - name: Make the draft
         run: |
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "there is already a release $TAG"; exit 1; fi
