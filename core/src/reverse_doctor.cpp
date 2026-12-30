@@ -597,21 +597,26 @@ Mesh repair(const Mesh& m, const Repairs& how, std::string* report) {
   work::check();
   if (how.pinched) say(cutPinches(s, how.largestHole, how.holes), "pinched edges and points cleared");
   work::check();
-  if (how.smallShells) {
+  // Loose pieces with next to no area. Cutting out crossing faces can leave crumbs of its own, so this runs again
+  // at the end: a surface laid over a crumb of a few millimetres has nothing to hold it and can fly far off.
+  auto dropCrumbs = [&](const char* what, int fewer) {  // `fewer`: only pieces of fewer triangles than this; 0 = any
     const Edges e(s);
     int count = 0;
     const auto piece = pieceOfFace(s, e, count);
     std::vector<double> area(size_t(std::max(count, 1)), 0);
     double total = 0;
-    for (int f = 0; f < int(s.t.size()); ++f) area[size_t(piece[size_t(f)])] += triArea(s, f), total += triArea(s, f);
+    std::vector<int> size(area.size(), 0);
+    for (int f = 0; f < int(s.t.size()); ++f) area[size_t(piece[size_t(f)])] += triArea(s, f), total += triArea(s, f), ++size[size_t(piece[size_t(f)])];
+    auto loose = [&](size_t p) { return count > 1 && area[p] < 0.01 * total && (!fewer || size[p] < fewer); };
     std::vector<char> drop(s.t.size(), 0);
     int gone = 0;
-    for (double a : area) gone += count > 1 && a < 0.01 * total;
+    for (size_t p = 0; p < area.size(); ++p) gone += loose(p);
     if (gone)
-      for (int f = 0; f < int(s.t.size()); ++f) drop[size_t(f)] = area[size_t(piece[size_t(f)])] < 0.01 * total;
+      for (int f = 0; f < int(s.t.size()); ++f) drop[size_t(f)] = loose(size_t(piece[size_t(f)]));
     keepFaces(s, drop);
-    say(gone, "small loose pieces removed");
-  }
+    say(gone, what);
+  };
+  if (how.smallShells) dropCrumbs("small loose pieces removed", 0);
   work::check();
   if (how.orientation) say(orient(s), "faces turned");
   work::check();
@@ -667,6 +672,8 @@ Mesh repair(const Mesh& m, const Repairs& how, std::string* report) {
   // filling can itself leave a pinch
   work::check();
   if (how.pinched) say(cutPinches(s, how.largestHole, how.holes), "more pinches cleared");
+  work::check();
+  if (how.smallShells) dropCrumbs("crumbs left by the mending removed", 100);
   work::check();
   if (how.orientation) orient(s);
   if (report) *report = done.str().empty() ? "nothing needed mending" : done.str();

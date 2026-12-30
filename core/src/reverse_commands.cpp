@@ -199,7 +199,7 @@ void registerReverseCommands(CommandRegistry& r) {
                  o.tangent = a.opt("Continuity") != "Position";
                  o.join = a.on("Join") ? 2.5 : 0;
                  o.memory = a.num("Memory", 0) * 1e9;
-                 o.fairness = a.num("Smoothness", 1);
+                 o.fairness = a.num("Smoothness", 0.3);
                  o.foldAngle = a.num("FoldAngle", 35);
                  const auto res = reverse::fit(sound(c, *meshOf(c.doc(), mesh)), *meshOf(c.doc(), net), o, say(c));
                  const double tol = o.tolerance > 0 ? o.tolerance : reverse::estimate(*meshOf(c.doc(), mesh)).tolerance;
@@ -209,7 +209,7 @@ void registerReverseCommands(CommandRegistry& r) {
               {Opt::number("Tolerance", "0").as("Stay within (mm, 0 = by size)"), Opt::list("Method", {"Adaptive", "Constant"}, "Adaptive").as("Fitting"),
                Opt::number("Detail", "0").as("Control points per patch side (0 = auto)"), Opt::number("MaxDetail", "0").as("Most control points per side (0 = no limit)"),
                Opt::number("Outliers", "0.5").as("Stray points to ignore (% of points)"),
-               Opt::toggle("Join", true).as("Join patches into as few surfaces as possible"), Opt::number("Memory", "0").as("Most memory (GB, 0 = 4)"), Opt::number("Smoothness", "1").as("Surface tension"),
+               Opt::toggle("Join", true).as("Join patches into as few surfaces as possible"), Opt::number("Memory", "0").as("Most memory (GB, 0 = 4)"), Opt::number("Smoothness", "0.3").as("Surface tension"),
                Opt::list("Continuity", {"Tangent", "Position"}, "Tangent").as("Between patches"),
                Opt::number("FoldAngle", "35").as("Sharp borders over folds of (degrees)"), Opt::toggle("HideMesh", true).as("Hide the mesh")}));
 
@@ -228,7 +228,7 @@ void registerReverseCommands(CommandRegistry& r) {
                  o.fit.adaptive = a.opt("Method") != "Constant";
                  o.fit.tangent = a.opt("Continuity") != "Position";
                  o.fit.foldAngle = o.layout.foldAngle = a.num("FoldAngle", 35);
-                 o.fit.fairness = a.num("Smoothness", 1);
+                 o.fit.fairness = a.num("Smoothness", 0.3);
                  o.fit.outliers = a.num("Outliers", 0.5);
                  for (auto ref : a.objects("a0")) {
                    const ObjectId id = refObject(ref);
@@ -248,7 +248,7 @@ void registerReverseCommands(CommandRegistry& r) {
                Opt::number("Outliers", "0.5").as("Stray points to ignore (% of points)"),
                Opt::number("Detail", "0").as("Control points per patch side (0 = auto)"), Opt::toggle("Join", true).as("Join patches into as few surfaces as possible"),
                Opt::number("FollowForm", "0.4").as("Smaller patches where it bends (0 = all alike, 1 = most)"), Opt::number("Memory", "0").as("Most memory (GB, 0 = 4)"),
-               Opt::list("Continuity", {"Tangent", "Position"}, "Tangent").as("Between patches"), Opt::number("Smoothness", "1").as("Surface tension"),
+               Opt::list("Continuity", {"Tangent", "Position"}, "Tangent").as("Between patches"), Opt::number("Smoothness", "0.3").as("Surface tension"),
                Opt::number("FoldAngle", "35").as("Keep edges sharper than (degrees)"), Opt::toggle("RepairFirst", true).as("Mend the mesh first"),
                Opt::toggle("HideMesh", true).as("Hide the mesh")}));
 

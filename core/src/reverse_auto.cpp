@@ -132,10 +132,31 @@ struct Made {
   bool full = false;       // the memory it may use was the end of it, or the mesh itself
 };
 
+// No control point may stand far off the mesh. A surface that follows the mesh has its control points close to it,
+// by no more than the bend over one cell; one that has swung away has not. It is brought back to the nearest place,
+// which for a point shared by two patches is the same from both, so their borders stay together.
+void rein(const Skin& on, SplineSkin& skin, double tolerance) {
+  inParallel(skin.f.size(), [&](size_t from, size_t to) {
+    for (size_t p = from; p < to; ++p) {
+      auto& face = skin.f[p];
+      const int n = face.k + 3;
+      // how long one cell of this patch is, from the corners of the patch
+      double side = 0;
+      for (int k = 0; k < 4; ++k) side += (skin.v[size_t(face.corner[size_t(k)])] - skin.v[size_t(face.corner[size_t((k + 1) % 4)])]).length() / 4;
+      const double most = std::max(10 * tolerance, std::min(0.5 * side / std::max(face.k, 1), 20 * tolerance));
+      for (int i = 0; i < n * n; ++i) {
+        Vec3 q;
+        if (on.tree->nearest(face.c[size_t(i)], 1e300, q) > most) face.c[size_t(i)] = q;
+      }
+    }
+  });
+}
+
 Made finished(const Skin& on, Try& t, const FitOptions& how, const Progress& progress) {
   SplineSkin& skin = *t.skin;
   const SkinOptions& o = t.o;
   const auto rep = skin.finer(on, o, progress);
+  rein(on, skin, o.asked > 0 ? o.asked : o.tolerance);
   Made out;
   Result& r = out.r;
   r.patches = int(skin.f.size());
@@ -278,15 +299,30 @@ Repairs beforeSurfaces(const Mesh& m) {
 
 namespace {
 
+// The tolerance when none is given: by the size, but a dense scan is followed closer, down to about a
+// twentieth of the usual length of its triangles' sides and never below a tenth of what the size alone says.
+double autoTolerance(const Soup& s, double size) {
+  const double bySize = niceTolerance(size);
+  std::vector<double> sides;
+  const size_t step = std::max<size_t>(1, s.t.size() / 20000);
+  for (size_t t = 0; t < s.t.size(); t += step)
+    for (int k = 0; k < 3; ++k) sides.push_back((s.v[size_t(s.t[t][size_t(k)])] - s.v[size_t(s.t[t][size_t((k + 1) % 3)])]).length());
+  if (sides.empty()) return bySize;
+  std::nth_element(sides.begin(), sides.begin() + std::ptrdiff_t(sides.size() / 2), sides.end());
+  const double bySides = niceTolerance(sides[sides.size() / 2] * 150);  // a round figure near a twentieth of a side
+  return std::clamp(bySides, bySize / 10, bySize);
+}
+
 Estimate estimateOn(const Skin& on, double tolerance, double foldAngle) {
   Estimate out;
   BBox box;
   for (auto& p : on.s.v) box.add(p);
   out.size = box.diagonal();
   out.triangles = on.s.t.size();
-  out.tolerance = tolerance > 0 ? tolerance : niceTolerance(out.size);
+  const double usual = autoTolerance(on.s, out.size);
+  out.tolerance = tolerance > 0 ? tolerance : usual;
   // a coarser tolerance asks for less detail, not for patches too large to lie well on the form
-  out.patches = patchesFor(on, findFolds(on.s, foldAngle, shortestFold(on.s, 400)), std::min(out.tolerance, niceTolerance(out.size)));
+  out.patches = patchesFor(on, findFolds(on.s, foldAngle, shortestFold(on.s, 400)), std::min(out.tolerance, usual));
   out.control = 7;
   out.resolution = std::clamp(int(std::lround(std::sqrt(1.5 * double(on.s.t.size()) / out.patches))), 8, 32);
   return out;
@@ -316,7 +352,7 @@ Mesh layout(const Mesh& m, const LayoutOptions& how, const Progress& progress) {
     patches = e.patches, tolerance = e.tolerance;
   }
   FitOptions fit;
-  fit.tolerance = tolerance > 0 ? tolerance : niceTolerance(on.size);
+  fit.tolerance = tolerance > 0 ? tolerance : autoTolerance(on.s, on.size);
   std::shared_ptr<void> ready;
   const Quads q = bestLayout(on, findFolds(s, how.foldAngle, shortestFold(s, patches)), patches, how.follow, {}, how.patches <= 0, ready, options(fit, fit.tolerance, std::sqrt(on.area / patches)), progress).q;
   remember(q);
@@ -525,7 +561,7 @@ Result fit(const Mesh& m, const Mesh& network, const FitOptions& how, const Prog
   } else {
     q = quadsFrom(on, folds, network, progress);
   }
-  const SkinOptions o = options(how, how.tolerance > 0 ? how.tolerance : niceTolerance(on.size), std::sqrt(on.area / double(std::max<size_t>(q.f.size(), 1))));
+  const SkinOptions o = options(how, how.tolerance > 0 ? how.tolerance : autoTolerance(on.s, on.size), std::sqrt(on.area / double(std::max<size_t>(q.f.size(), 1))));
   Try t = rough(on, folds, std::move(q), o, progress);
   Made r = finished(on, t, how, progress);
   if (progress) progress("checking the result");
@@ -609,6 +645,17 @@ Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progre
       if (now.score + 0.02 < best.score) idle = 0, best = std::move(now), pick = std::move(next);
     }
   } catch (const Settled&) {
+  }
+  // Following closely can leave a patch or two running through itself where the form is tight. On a mesh small
+  // enough for it to be quick, the same layout is fitted once more, calmer, and kept if nothing of the sort is left.
+  if (fo.fairness < 1 && (best.r.folded || best.r.crossing) && s.t.size() < 100000 && !(how.enough && how.enough())) {
+    FitOptions calm = fo;
+    calm.fairness = 1;
+    const SkinOptions co = options(calm, e.tolerance, std::sqrt(on.area / std::max(asked, 1.0)));
+    Try again = rough(on, folds, pick.q, co, progress);
+    again.poor = pick.poor;
+    Made now = finished(on, again, calm, progress);
+    if (now.r.folded + now.r.crossing < best.r.folded + best.r.crossing && now.r.deviation.within >= std::min(best.r.deviation.within, 0.98)) best = std::move(now);
   }
   if (how.maxPatches > 0 && patches >= how.maxPatches && best.score > 2) best.r.notes.push_back("stopped at the most patches allowed; raise it (0 = no limit) to go closer");
   if (progress) progress("checking the result");

@@ -447,6 +447,7 @@ void SplineSkin::walk(Sample& q, bool cross) const {
 // further on; no way leads over a fold. Two patches can meet along more than one side: it is said the way
 // that brings it nearest to `to`.
 bool SplineSkin::seenFrom(int face, int other, double& u, double& w, const UV& to) const {
+  if (face < 0 || other < 0) return false;  // a point that has no place on any patch is seen from none
   if (face == other) return true;
   auto over = [&](int to, int k, double& a, double& b) {  // from the patch across side k of `to` into `to`
     const int x = f[size_t(to)].edge[size_t(k)];
@@ -585,6 +586,7 @@ SplineSkin::Places SplineSkin::relax(const Quads& q, const Places& onFold) {
     for (auto& t : q.even) {
       if (q.line[size_t(t[0])] >= 0 || q.line[size_t(t[1])] >= 0 || q.line[size_t(t[2])] >= 0) continue;
       const Quads::Spot &a = spots[size_t(t[0])][0], &b = spots[size_t(t[1])][0], &c = spots[size_t(t[2])][0];
+      if (a.face < 0) continue;
       double bu = b.u, bv = b.v, cu = c.u, cv = c.v;
       if (!seenFrom(a.face, b.face, bu, bv, {a.u, a.v}) || !seenFrom(a.face, c.face, cu, cv, {a.u, a.v}) || (bu - a.u) * (cv - a.v) - (bv - a.v) * (cu - a.u) <= 0) ++count[size_t(a.face)];
     }
@@ -769,6 +771,7 @@ void SplineSkin::level(int most, const Places& home, const std::vector<float>& t
     Way w;
     const UV from{me.u, me.v};
     UV p{other.u, other.v};
+    if (me.face < 0 || other.face < 0) return w;
     if (!seenFrom(me.face, other.face, p.u, p.v, from)) {
       // far round an odd corner from each other: both are drawn to that
       const auto &c = f[size_t(me.face)].corner, &d = f[size_t(other.face)].corner;
@@ -789,7 +792,7 @@ void SplineSkin::level(int most, const Places& home, const std::vector<float>& t
   std::vector<UV> x(n, UV{0, 0}), r(n, UV{0, 0}), back(n, UV{0, 0}), z(n), p(n), q(n);
   inParallel(n, [&](size_t from, size_t to) {
     for (size_t i = from; i < to; ++i) {
-      if (still_[i]) continue;
+      if (still_[i] || at_[i][0].face < 0) continue;
       const Quads::Spot& me = at_[i][0];
       x[i] = {me.u, me.v};
       for (int k = nearFrom_[i]; k < nearFrom_[i + 1]; ++k) {
@@ -1817,6 +1820,19 @@ void SplineSkin::fill(const Skin& on) {
         }
     }
   }
+  // A patch that none of the mesh's points or triangles fell on has nothing to hold it, and its control points
+  // can swing far off. It is held flat between its corners.
+  for (size_t p = 0; p < f.size(); ++p) {
+    if (from_[p + 1] > from_[p] || !more[p].empty()) continue;
+    const auto& c = f[p].corner;
+    const Vec3 a = v[size_t(c[0])], b = v[size_t(c[1])], d = v[size_t(c[2])], e_ = v[size_t(c[3])];
+    const int k = f[p].k;
+    for (int j = 0; j < k; ++j)
+      for (int i = 0; i < k; ++i) {
+        const double u = (i + 0.5) / k, w = (j + 0.5) / k;
+        more[p].push_back({int(p), float(u), float(w), 0.5f, kFilled, -1, 1, (a * (1 - u) + b * u) * (1 - w) + (e_ * (1 - u) + d * u) * w, {0, 0, 0}});
+      }
+  }
   // the nearest place on the mesh does as well when it is close to that, and leaves the lines on the skin as they are
   inParallel(f.size(), [&](size_t from, size_t to) {
     for (size_t p = from; p < to; ++p)
@@ -2034,10 +2050,10 @@ bool SplineSkin::heal(const Skin& on, const SkinOptions& how, const Progress& pr
       for (size_t p = from; p < std::min(to, f.size()); ++p)
         for (int i = from_[p]; i < from_[p + 1] && !lost[p]; ++i) {
           const Sample& q = s_[size_t(i)];
-          lost[p] = q.w > 0 && q.rim != kFilled && (eval(q.face, q.u, q.v) - q.to).length() > 8 * how.tolerance;
+          lost[p] = q.w > 0 && q.rim != kFilled && (eval(q.face, q.u, q.v) - q.to).length() > 3 * how.tolerance;
         }
     });
-    return double(std::count(bad.begin(), bad.end(), 1)) + 0.5 * double(std::count(lost.begin(), lost.end(), 1));
+    return double(std::count(bad.begin(), bad.end(), 1)) + 2 * double(std::count(lost.begin(), lost.end(), 1));
   };
   std::vector<char> bad = wrong();
   int many = int(std::count(bad.begin(), bad.end(), 1));
@@ -2046,6 +2062,7 @@ bool SplineSkin::heal(const Skin& on, const SkinOptions& how, const Progress& pr
   for (int go = 0, idle = 0; many && go < 8 && idle < 3; ++go) {
     if (progress) progress("smoothing " + std::to_string(many) + " patches that fold or cross");
     std::vector<char> in = bad;
+    const std::vector<float> stiffWas = stiff_;  // a repair that is not taken must leave no stiffness behind
     for (size_t p = 0; p < f.size(); ++p) stiff_[p] = std::min(stiff_[p], 1e5f);
     for (size_t p = 0; p < f.size(); ++p)
       if (bad[p]) {
@@ -2085,6 +2102,7 @@ bool SplineSkin::heal(const Skin& on, const SkinOptions& how, const Progress& pr
       for (size_t p = 0; p < f.size(); ++p)
         if (!was[p].empty()) f[p].c = std::move(was[p]);
       s_ = placed, from_ = placedFrom, at_ = before;
+      stiff_ = stiffWas;
       ++idle;
     }
   }
