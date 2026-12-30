@@ -1,6 +1,7 @@
 // Everyday commands: measuring (AreaCentroid, VolumeMoments, Radius, Curvature,
 // ClosestPt, CrvDeviation, EvaluatePt ...), more solids (TruncatedCone, Tube,
 // Paraboloid ...), curves through points, curve pieces and Shear.
+#include <GeomAdaptor_Curve.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/modelling.hpp>
 #include <akriti/surfaces.hpp>
@@ -145,6 +146,15 @@ void fitPoints(const std::vector<Vec3>& pts, Vec3& centre, Vec3 axes[3]) {
   for (int k = 0; k < 3; ++k) axes[k] = Vec3{V[0][idx[k]], V[1][idx[k]], V[2][idx[k]]}.normalized();
 }
 
+// Points on top of the one before are passed over: a curve cannot go through the same place twice running.
+std::vector<Vec3> noRepeats(const std::vector<Vec3>& points, double tolerance) {
+  std::vector<Vec3> out;
+  for (const Vec3& p : points)
+    if (out.empty() || (p - out.back()).length() > tolerance) out.push_back(p);
+  if (out.size() > 2 && (out.front() - out.back()).length() <= tolerance) out.pop_back();
+  return out;
+}
+
 std::vector<Vec3> pointObjects(CommandContext& c, std::size_t input) {
   std::vector<Vec3> pts;
   for (auto id : c.objects(input)) {
@@ -178,11 +188,15 @@ bool nearestOnEdges(const TopoDS_Shape& s, const Vec3& p, TopoDS_Edge& edge, dou
 
 }  // namespace
 
+TopoDS_Shape curvePiece(const TopoDS_Shape& curve, const Vec3& from, const Vec3& to) { return between(curve, from, to); }
+
 void registerEverydayCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- measuring
   add(r, {"AreaCentroid", {}, "Mark the area centroid of surfaces or closed flat curves with a point", "Analyze",
           Persona::All, {objs("Surfaces, polysurfaces or closed flat curves")},
           [](CommandContext& c) {
+            Vec3 sum;
+            double whole = 0;
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
               TopoDS_Shape s = o->shape;
@@ -192,19 +206,27 @@ void registerEverydayCommands(CommandRegistry& r) {
               Vec3 p = occ::toVec(g.CentreOfMass());
               c.addResult(geom::point(p));
               c.print("Area centroid = " + ptStr(p) + "  (area " + fmt(g.Mass(), 4) + ")");
+              sum = sum + p * g.Mass(), whole += g.Mass();
             }
+            if (c.objects(0).size() > 1) c.print("All together: centroid = " + ptStr(sum / whole) + "  (area " + fmt(whole, 4) + ")");
           }});
   add(r, {"VolumeCentroid", {}, "Mark the volume centroid of closed solids with a point", "Analyze", Persona::All,
           {objs("Closed solids or meshes", [](const Object& o) { return isSolid(o) || o.kind() == GeomKind::Mesh; })},
           [](CommandContext& c) {
+            Vec3 sum;
+            double whole = 0;
             for (auto id : c.objects(0)) {
               GProp_GProps g = geom::massProperties(c.doc().get(id)->shape, true);
               Vec3 p = occ::toVec(g.CentreOfMass());
               c.addResult(geom::point(p));
               c.print("Volume centroid = " + ptStr(p) + "  (volume " + fmt(g.Mass(), 4) + ")");
+              sum = sum + p * g.Mass(), whole += g.Mass();
             }
+            if (c.objects(0).size() > 1 && whole > 0) c.print("All together: centroid = " + ptStr(sum / whole) + "  (volume " + fmt(whole, 4) + ")");
           }});
   auto moments = [](CommandContext& c, bool volume) {
+    GProp_GProps all(gp_Pnt(0, 0, 0));   // every object together
+    int counted = 0;
     for (auto id : c.objects(0)) {
       auto o = c.doc().get(id);
       TopoDS_Shape sh = o->shape;
@@ -219,10 +241,20 @@ void registerEverydayCommands(CommandRegistry& r) {
       c.print("  inertia about the centroid: Ixx " + fmt(in(1, 1), 4) + ", Iyy " + fmt(in(2, 2), 4) + ", Izz " +
               fmt(in(3, 3), 4) + ", Ixy " + fmt(in(1, 2), 4) + ", Ixz " + fmt(in(1, 3), 4) + ", Iyz " + fmt(in(2, 3), 4));
       c.print("  principal moments: " + fmt(i1, 4) + ", " + fmt(i2, 4) + ", " + fmt(i3, 4));
-      double m = g.Mass();
+      const double m = g.Mass();
+      const gp_Pnt at = g.CentreOfMass();
+      c.print("  about the world axes: Ixx " + fmt(in(1, 1) + m * (at.Y() * at.Y() + at.Z() * at.Z()), 4) + ", Iyy " +
+              fmt(in(2, 2) + m * (at.X() * at.X() + at.Z() * at.Z()), 4) + ", Izz " + fmt(in(3, 3) + m * (at.X() * at.X() + at.Y() * at.Y()), 4));
+      all.Add(g), ++counted;
       if (m > 0)
         c.print("  radii of gyration: " + fmt(std::sqrt(i1 / m), 4) + ", " + fmt(std::sqrt(i2 / m), 4) + ", " +
                 fmt(std::sqrt(i3 / m), 4));
+    }
+    if (counted > 1) {
+      const gp_Mat in = all.MatrixOfInertia();
+      c.print("All " + std::to_string(counted) + " together: " + (volume ? "volume " : "area ") + fmt(all.Mass(), 4) + ", centroid " +
+              ptStr(occ::toVec(all.CentreOfMass())));
+      c.print("  inertia about the centroid: Ixx " + fmt(in(1, 1), 4) + ", Iyy " + fmt(in(2, 2), 4) + ", Izz " + fmt(in(3, 3), 4));
     }
   };
   add(r, {"AreaMoments", {}, "Report area, centroid, moments of inertia and radii of gyration", "Analyze",
@@ -257,8 +289,10 @@ void registerEverydayCommands(CommandRegistry& r) {
     add(r, {"Diameter", {}, "Report the diameter of a circle or arc", "Analyze", Persona::All,
             {crvE, onPicked(pt("Point on the curve"))}, [radius](CommandContext& c) { radius(c, true); }, false});
   }
-  add(r, {"Curvature", {}, "Report the curvature of a curve or surface at a point", "Analyze", Persona::All,
-          {obj1("Curve or surface", notMesh), onPicked(pt("Point on it"))},
+  InputSpec bent = onPicked(pt("Point on it"));
+  bent.options = {OptionSpec::toggle("MarkCurvature", false, false)};
+  add(r, {"Curvature", {}, "Report the curvature of a curve or surface at a point; MarkCurvature=Yes draws the circle of a curve's bend", "Analyze", Persona::All,
+          {obj1("Curve or surface", notMesh), bent},
           [](CommandContext& c) {
             auto o = c.doc().get(c.object(0));
             Vec3 p = c.point(1);
@@ -278,6 +312,12 @@ void registerEverydayCommands(CommandRegistry& r) {
                 Vec3 tt = v1.normalized();
                 Vec3 nrm = (v2 - tt * v2.dot(tt)).normalized();
                 c.print("Radius of curvature " + fmt(1 / k, 4) + ", centre " + ptStr(occ::toVec(q) + nrm * (1 / k)));
+                if (c.a().on("MarkCurvature")) {
+                  Plane at;
+                  at.origin = occ::toVec(q) + nrm * (1 / k), at.xAxis = nrm * -1.0, at.yAxis = tt;
+                  c.addResult(geom::circle(at, 1 / k));
+                  c.addResult(geom::point(at.origin));
+                }
               }
             } else {
               double best = 1e300;
@@ -362,8 +402,10 @@ void registerEverydayCommands(CommandRegistry& r) {
             auto t = geom::polygon(top, c.number(2), c.integer(3));
             c.addResult(geom::loft({b, t}, true, true));
           }});
-  add(r, {"Paraboloid", {}, "Paraboloid dish by vertex, focus distance and depth", "Solids", Persona::Model,
-          {pt("Vertex"), num("Focal length", "10"), num("Depth", "20"), choice("Solid", {"Yes", "No"}, "Yes")},
+  InputSpec dishVertex = pt("Vertex");
+  dishVertex.options = {OptionSpec::toggle("MarkFocus", false, false)};
+  add(r, {"Paraboloid", {}, "Paraboloid dish by vertex, focus distance and depth (MarkFocus)", "Solids", Persona::Model,
+          {dishVertex, num("Focal length", "10"), num("Depth", "20"), choice("Solid", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {
             double f = c.number(1), h = c.number(2);
             if (f <= 0 || h <= 0) throw GeometryError("the focal length and depth must be more than zero");
@@ -380,14 +422,30 @@ void registerEverydayCommands(CommandRegistry& r) {
             } else {
               c.addResult(dish);
             }
+            if (c.a().on("MarkFocus")) c.addResult(geom::point(v + n * f));
           }});
 
   // ---------------------------------------------------------------- curves
-  add(r, {"CurveThroughPt", {}, "Smooth curve through point objects, in the order picked", "Curves", Persona::All,
-          {objs("Point objects, in order", isPointObject, 2), choice("Closed", {"No", "Yes"}, "No")},
-          [](CommandContext& c) { c.addResult(geom::interpCurve(pointObjects(c, 0), c.text(1) == "Yes")); }});
-  add(r, {"CurveThroughPolyline", {}, "Smooth curve through the corners of polylines", "Curves", Persona::All,
-          {objs("Polylines", isCurve)},
+  {
+    InputSpec through = objs("Point objects, in order", isPointObject, 2);
+    through.options = {OptionSpec::list("CurveType", {"Interpolated", "ControlPoint"}, "Interpolated"),
+                       OptionSpec::number("Degree", "3", false).as("Degree of a ControlPoint curve")};
+    add(r, {"CurveThroughPt", {}, "Smooth curve through point objects, in the order picked; CurveType=ControlPoint takes them as control points (Degree)",
+            "Curves", Persona::All, {through, choice("Closed", {"No", "Yes"}, "No")},
+            [](CommandContext& c) {
+              const auto pts = noRepeats(pointObjects(c, 0), c.doc().state().absoluteTolerance);
+              const bool closed = c.text(1) == "Yes";
+              if (c.a().opt("CurveType") == "ControlPoint")
+                c.addResult(geom::controlPointCurve(pts, std::clamp(int(c.a().num("Degree", 3)), 1, 11), closed));
+              else
+                c.addResult(geom::interpCurve(pts, closed));
+            }});
+  }
+  InputSpec polylines = objs("Polylines", isCurve);
+  polylines.options = {OptionSpec::list("CurveType", {"Interpolated", "ControlPoint"}, "Interpolated"),
+                       OptionSpec::number("Degree", "3", false).as("Degree of a ControlPoint curve")};
+  add(r, {"CurveThroughPolyline", {}, "Smooth curve through the corners of polylines; CurveType=ControlPoint takes them as control points (Degree)",
+          "Curves", Persona::All, {polylines},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
@@ -400,7 +458,11 @@ void registerEverydayCommands(CommandRegistry& r) {
               mdl::curveEnds(w, s, e, ts, te);
               bool closed = (s - e).length() < 1e-9;
               if (!closed) pts.push_back(e);
-              c.addResult(geom::interpCurve(pts, closed));
+              pts = noRepeats(pts, c.doc().state().absoluteTolerance);
+              if (c.a().opt("CurveType") == "ControlPoint")
+                c.addResult(geom::controlPointCurve(pts, std::clamp(int(c.a().num("Degree", 3)), 1, 11), closed));
+              else
+                c.addResult(geom::interpCurve(pts, closed));
             }
           }});
   add(r, {"LineThroughPt", {}, "Best-fit line through point objects", "Curves", Persona::All,
@@ -439,17 +501,79 @@ void registerEverydayCommands(CommandRegistry& r) {
           }});
   {
     InputSpec cv = objs("Curve", isCurve, 1, false);
-    add(r, {"SubCrv", {}, "Shorten a curve to the piece between two points on it", "Curves", Persona::All,
-            {cv, pt("Start of piece to keep"), pt("End of piece to keep")},
-            [](CommandContext& c) {
-              c.doc().replaceShape(c.object(0), between(c.doc().get(c.object(0))->shape, c.point(1), c.point(2)), {});
-              c.created.push_back(c.object(0));
-            }});
-    add(r, {"ExtractSubCrv", {}, "Copy the piece of a curve between two points as a new curve", "Curves",
-            Persona::All, {cv, pt("Start of piece"), pt("End of piece")},
-            [](CommandContext& c) {
-              c.addResult(freshNS(between(c.doc().get(c.object(0))->shape, c.point(1), c.point(2)), "subcrv"));
-            }});
+    cv.options = {OptionSpec::toggle("FromMidpoint", false, false), OptionSpec::toggle("MarkEnds", false, false)};
+    InputSpec shorten = cv;
+    shorten.options.push_back(OptionSpec::toggle("Copy", false, false));
+    // The end of the piece may be typed as a length from its start (negative: towards the curve's start).
+    InputSpec finish = pt("End of piece (or its length)");
+    finish.orNumber = true;
+    auto asked = [](InputSpec first, InputSpec last) {
+      std::vector<InputSpec> in{std::move(first), pt("Start of piece"), std::move(last)};
+      const char* keys[] = {"curve", "from", "to"};
+      for (std::size_t i = 0; i < 3; ++i) in[i].key = keys[i];
+      return in;
+    };
+    auto taken = [](CommandContext& c) {
+      const Answers a = c.a();
+      const TopoDS_Shape curve = c.doc().get(refObject(a.object("curve")))->shape;
+      if (a.on("FromMidpoint")) {
+        // "from" is the middle; the end, or a typed length, is how far the piece reaches each way along the curve.
+        const auto b = asOneCurve(curve);
+        const double mid = paramAt(b, a.point("from"));
+        GeomAdaptor_Curve along(b);
+        const double reach = a.isNumber("to") ? std::abs(a.number("to"))
+                                              : std::abs(GCPnts_AbscissaPoint::Length(along, mid, paramAt(b, a.point("to"))));
+        if (reach < 1e-9) throw GeometryError("the piece needs a length");
+        const GCPnts_AbscissaPoint down(1e-7, along, -reach, mid), up(1e-7, along, reach, mid);
+        const double slack = 1e-6 * (b->LastParameter() - b->FirstParameter());
+        if (!down.IsDone() || !up.IsDone() || down.Parameter() < b->FirstParameter() - slack || up.Parameter() > b->LastParameter() + slack)
+          throw GeometryError("the curve ends before the piece reaches that far from the middle");
+        return piece(b, std::max(down.Parameter(), b->FirstParameter()), std::min(up.Parameter(), b->LastParameter()));
+      }
+      if (!a.isNumber("to")) return between(curve, a.point("from"), a.point("to"));
+      const double length = a.number("to");
+      if (std::abs(length) < 1e-9) throw GeometryError("the piece needs a length");
+      const auto b = asOneCurve(curve);
+      const double a0 = paramAt(b, a.point("from"));
+      GeomAdaptor_Curve along(b);
+      const GCPnts_AbscissaPoint at(1e-7, along, length, a0);
+      double a1 = at.IsDone() ? at.Parameter() : (length > 0 ? b->LastParameter() : b->FirstParameter());
+      a1 = std::clamp(a1, b->FirstParameter(), b->LastParameter());
+      if (std::abs(a1 - a0) < 1e-9) throw GeometryError("there is no curve that way from that point");
+      return piece(b, std::min(a0, a1), std::max(a0, a1));
+    };
+    auto markEnds = [](CommandContext& c, const TopoDS_Shape& part) {
+      Vec3 s, e, ts, te;
+      mdl::curveEnds(part, s, e, ts, te);
+      c.addResult(geom::point(s));
+      c.addResult(geom::point(e));
+    };
+    auto stepped = [](CommandDef d) {
+      d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+        for (auto& s : in)
+          if (!a.has(s.key)) return s;
+        return std::nullopt;
+      };
+      return d;
+    };
+    add(r, stepped({"SubCrv", {}, "Shorten a curve to the piece between two points on it, or a start and a length (Copy keeps the whole one too)",
+                    "Curves", Persona::All, asked(shorten, finish), [taken, markEnds](CommandContext& c) {
+              const TopoDS_Shape part = taken(c);
+              const ObjectId id = refObject(c.a().object("curve"));
+              if (c.a().on("Copy"))
+                c.addResult(freshNS(part, "subcrv"));
+              else {
+                c.doc().replaceShape(id, part, {});
+                c.created.push_back(id);
+              }
+              if (c.a().on("MarkEnds")) markEnds(c, part);
+            }}));
+    add(r, stepped({"ExtractSubCrv", {}, "Copy the piece of a curve between two points, or from a point for a length, as a new curve", "Curves",
+                    Persona::All, asked(cv, finish), [taken, markEnds](CommandContext& c) {
+              const TopoDS_Shape part = taken(c);
+              c.addResult(freshNS(part, "subcrv"));
+              if (c.a().on("MarkEnds")) markEnds(c, part);
+            }}));
     add(r, {"DeleteSubCrv", {}, "Remove the piece of a curve between two points, leaving the rest", "Curves",
             Persona::All, {cv, pt("Start of piece to remove"), pt("End of piece to remove")},
             [](CommandContext& c) {

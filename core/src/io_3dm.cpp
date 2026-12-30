@@ -60,6 +60,16 @@ namespace {
 
 constexpr int kRhino7 = 70;  // the version written: Rhino 7 and everything newer opens it
 
+// Soft creases are new in Rhino 8's files and an older one drops them, so a model that has any is written as that.
+int fileVersion(const Document& doc) {
+  auto soft = [](const ObjectPtr& o) { return o->subd && std::any_of(o->subd->cage.crease.begin(), o->subd->cage.crease.end(), [](auto& c) { return c.second < kSharp; }); };
+  for (auto& [id, o] : doc.state().objects)
+    if (soft(o)) return 80;
+  for (auto& b : doc.state().blocks)
+    if (std::any_of(b->objects.begin(), b->objects.end(), soft)) return 80;
+  return kRhino7;
+}
+
 std::string utf8(const ON_wString& w) {
   ON_String s(w);
   return s.Array() ? std::string(s.Array()) : std::string();
@@ -220,6 +230,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
       a->GetUserStrings(us);
       for (int i = 0; i < us.Count(); ++i)
         if (utf8(us[i].m_key) == "AkritiIsocurves") o.isocurves = std::clamp(std::atoi(utf8(us[i].m_string_value).c_str()), 0, 50);
+        else if (utf8(us[i].m_key) == "AkritiDisplayQuality") o.displayQuality = utf8(us[i].m_string_value);
         else if (utf8(us[i].m_key) != "Akriti" && utf8(us[i].m_key) != "AkritiByLayer") o.userText[utf8(us[i].m_key)] = utf8(us[i].m_string_value);
       o.castsShadows = a->m_rendering_attributes.m_bCastsShadows;
       o.receivesShadows = a->m_rendering_attributes.m_bReceivesShadows;
@@ -320,7 +331,7 @@ void export3dm(const Document& doc, const std::string& path, const ExportOptions
   fillModel(model, doc, opt);
   ON_wString errs;
   ON_TextLog log(errs);
-  if (!model.Write(path.c_str(), kRhino7, &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
+  if (!model.Write(path.c_str(), fileVersion(doc), &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
 }
 
 namespace {
@@ -405,7 +416,7 @@ void save3dm(const Document& doc, const std::string& path, const std::map<std::s
   auto write = [&] {
     ON_wString errs;
     ON_TextLog log(errs);
-    if (!model.Write(path.c_str(), kRhino7, &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
+    if (!model.Write(path.c_str(), fileVersion(doc), &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
   };
   write();
   ONX_Model back;
@@ -558,6 +569,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
       attr->m_wire_density = o->isocurves;
       attr->SetUserString(L"AkritiIsocurves", wide(std::to_string(o->isocurves)).Array());
     }
+    if (!o->displayQuality.empty()) attr->SetUserString(L"AkritiDisplayQuality", wide(o->displayQuality).Array());
     looks.object(*o, *attr, geom);
     for (auto* g : more) {
       auto* part = new ON_3dmObjectAttributes(*attr);

@@ -12,6 +12,8 @@ namespace {
 struct Run {
   const JsNative* native = nullptr;
   std::chrono::steady_clock::time_point until{};
+  std::function<double()> waited;
+  double before = 0;
   bool limited = false, late = false, stopped = false;
   std::exception_ptr stop;
 };
@@ -19,7 +21,15 @@ struct Run {
 int interrupted(JSContext*, void* p) {
   auto* r = static_cast<Run*>(p);
   if (r->stopped) return 1;
-  if (r->limited && std::chrono::steady_clock::now() > r->until) return r->late = true, 1;
+  if (r->limited && std::chrono::steady_clock::now() > r->until) {
+    if (r->waited)
+      if (const double more = r->waited() - r->before; more > 0) {
+        r->before += more;
+        r->until += std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(more));
+        if (std::chrono::steady_clock::now() <= r->until) return 0;
+      }
+    return r->late = true, 1;
+  }
   return 0;
 }
 
@@ -80,6 +90,8 @@ JsResult runJs(const std::string& code, const std::string& prelude, const JsNati
   Run r;
   r.native = &native;
   r.limited = limits.seconds > 0;
+  r.waited = limits.waited;
+  if (r.waited) r.before = r.waited();
   if (r.limited)
     r.until = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(limits.seconds));
   JsResult out;

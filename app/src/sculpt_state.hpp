@@ -2,6 +2,8 @@
 // mesh is being sculpted, the work itself. The App methods are in sculpt_app.cpp.
 #pragma once
 
+#include "pen_pressure.hpp"
+#include "pen_touch.hpp"
 #include "render_tools.hpp"  // ScreenPicture
 
 #include <akriti/mesh.hpp>
@@ -10,6 +12,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <memory>
@@ -28,10 +31,17 @@ struct SculptSettings {
   float intensity[kBrushes];         // Z intensity, per brush
   float focal[kBrushes];             // focal shift, per brush
   int alpha[kBrushes];               // -1 none
+  bool oneAlpha = true;              // picking an alpha picks it for every brush
+  void pickAlpha(int i) {
+    if (oneAlpha) std::fill(alpha, alpha + kBrushes, i);
+    else alpha[int(brush)] = i;
+  }
   sculpt::BrushFeel feel[kBrushes];  // falloff, accumulate, what strokes are kept to
   bool subtract = false;             // ZSub
   bool frontOnly = true;
   bool pressureSize = false, pressureIntensity = true;
+  float penSoftness = 50;            // 0 a hard press is needed .. 100 a light touch does
+  PenDriver penDriver = PenDriver::Automatic;
   StrokeKind stroke = StrokeKind::Dots;
   float spacing = 0.15f;             // of the radius
   bool lazy = false;
@@ -52,6 +62,10 @@ struct SculptSettings {
   bool keepLevels = false;           // a remeshed form is divided again and takes the old detail
   int remeshFaces = 10000;
   bool remeshQuads = true;
+  int remeshAdapt = 0;               // 0..100: smaller faces where the form bends
+  float remeshDense = 1;             // masked places get this many times the faces
+  bool remeshGroups = true;          // borders of polygroups stay lines
+  bool remeshMirror = true;          // both sides alike, about the axes symmetry is on for
   float decimatePercent = 25;
   float weldDistance = 0.01f;
   render::Clay clay = render::Clay::RedWax;
@@ -73,8 +87,10 @@ struct SculptStroke {
   float screenRadius = 30;           // pixels
   ImVec2 start{0, 0}, last{0, 0}, lazy{0, 0};
   sculpt::V3 anchor, previous, planeNormal;
+  PenStroke pen;                     // the pressure along it
   bool applied = false;              // DragRect: a stamp is in place to be taken back
   int dabs = 0;
+  bool guide = false;                // a guide line for ZRemesher is being drawn
   int area = 0;                      // a box or lasso being drawn: 1 for the mask, 2 for what is shown
   std::vector<ImVec2> path;          // its corners as drawn, in the view's pixels
 };
@@ -124,6 +140,9 @@ struct SculptState {
   int wallStack = -1, wallWas = 0;   // the side panel the brush wall was put into, and what it showed
   // little pictures for the palettes, made when first looked at
   std::map<int, std::unique_ptr<ScreenPicture>> brushPictures, alphaPictures, materialPictures;
+  // lines drawn on the form that ZRemesher's faces run along: points, and which way the surface faces there
+  std::vector<std::vector<std::pair<sculpt::V3, sculpt::V3>>> guides;
+  bool drawGuides = false;
   // offset, thickness and cuts
   float offset = 0, wall = 0;        // model units; 0: not set yet, a size is offered
   int solidResolution = 192;

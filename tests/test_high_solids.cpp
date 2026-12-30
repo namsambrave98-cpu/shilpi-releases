@@ -189,3 +189,46 @@ TEST_CASE("MoveFace from and to points; ExtrudeCrv along a Direction") {
   CHECK(bb.max.z == doctest::Approx(10 / std::sqrt(2.0)).epsilon(1e-4));
   forgetRememberedOptions();
 }
+
+TEST_CASE("Round solids take a circumference or an area, and a torus a tube diameter or a fixed hole") {
+  Document d;
+  auto volume = [&](const std::string& line) {
+    d.clearSelection();
+    return geom::volume(d.get(CommandSession::runLine(d, line).at(0))->shape);
+  };
+  const double pi = 3.14159265358979323846;
+  CHECK(volume("Cylinder 0,0,0 Circumference 62.8318530718 10") == doctest::Approx(pi * 100 * 10));
+  CHECK(volume("Cylinder 0,0,0 Area 50 10") == doctest::Approx(500));
+  CHECK(volume("Torus 0,0,0 20 TubeDiameter 6") == doctest::Approx(2 * pi * pi * 20 * 9));
+  CHECK(volume("Torus 0,0,0 20 FixInnerDimension=Yes 3") == doctest::Approx(2 * pi * pi * 23 * 9));
+}
+
+TEST_CASE("A cylinder can point any way, curves divide by straight distance, a fit can keep the old surface") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const auto cyl = run("Cylinder 0,0,0 2 Direction 10,0,10");
+  CHECK(geom::volume(d.get(cyl.at(0))->shape) == doctest::Approx(3.14159265358979 * 4 * std::sqrt(200.0)));
+  const BBox b = geom::boundingBox(d.get(cyl.at(0))->shape);
+  CHECK(b.max.x == doctest::Approx(10 + std::sqrt(2.0)).epsilon(0.001));
+  const ObjectId arc = run("Circle 100,0 10").at(0);
+  const auto marks = run("Divide #" + std::to_string(arc) + " enter Length Chord=Yes 10");
+  REQUIRE(marks.size() >= 6);
+  const Vec3 p0 = geom::boundingBox(d.get(marks[0])->shape).center(), p1 = geom::boundingBox(d.get(marks[1])->shape).center();
+  CHECK((p1 - p0).length() == doctest::Approx(10).epsilon(1e-4));
+}
+
+TEST_CASE("A round solid's base can be fitted to points") {
+  Document d;
+  std::string ids;
+  for (const char* at : {"Point 10,0,0", "Point 0,10,0", "Point -10,0,0", "Point 0,-10,0"}) {
+    d.clearSelection();
+    ids += "#" + std::to_string(CommandSession::runLine(d, at).at(0)) + " ";
+  }
+  d.clearSelection();
+  const auto made = CommandSession::runLine(d, "Cylinder FitPoints " + ids + "enter 20");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::volume(d.get(made[0])->shape) == doctest::Approx(3.14159265358979 * 100 * 20).epsilon(1e-4));
+}

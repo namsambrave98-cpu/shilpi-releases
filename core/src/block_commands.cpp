@@ -7,6 +7,7 @@
 #include <akriti/io.hpp>
 #include <akriti/layers.hpp>
 #include <akriti/materials.hpp>
+#include <akriti/units.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -183,7 +184,7 @@ void registerBlockCommands(CommandRegistry& r) {
     d.next = [](const Answers& a) -> std::optional<InputSpec> {
       if (!a.has("name")) {
         InputSpec s = a.doc.state().blocks.empty() ? keyed(text("File to insert"), "name") : blockChoice(a.doc, "Block to insert, or a file", "name", true);
-        s.options = {Opt::toggle("LinkFile", false), Opt::list("IfNameTaken", {"Rename", "Replace", "Keep"}, "Rename")};
+        s.options = {Opt::toggle("LinkFile", false), Opt::list("LayerStyle", {"Active", "Reference"}, "Active"), Opt::list("IfNameTaken", {"Rename", "Replace", "Keep"}, "Rename")};
         s.options.back().remember = false;   // replacing is asked for each time
         return s;
       }
@@ -222,7 +223,8 @@ void registerBlockCommands(CommandRegistry& r) {
         auto same = blocks::find(c.doc(), stem);
         const std::string taken = a.opt("IfNameTaken");
         if (same && (taken == "Keep" || (same->file == name && taken != "Replace"))) id = same->id;   // the block there is
-        else id = blocks::fromFile(c.doc(), name, taken == "Replace" ? stem : blocks::freeName(c.doc(), stem), a.on("LinkFile"));
+        else id = blocks::fromFile(c.doc(), name, taken == "Replace" ? stem : blocks::freeName(c.doc(), stem), a.on("LinkFile"),
+                                  a.opt("LayerStyle") == "Reference");
       } else throw GeometryError("there is no block called " + name);
       auto def = blocks::find(c.doc(), id);
       lastInserted = def->name;
@@ -264,6 +266,19 @@ void registerBlockCommands(CommandRegistry& r) {
     blocks::beginEdit(c.doc(), c.object(0));
     c.resultMessage = "Editing " + name + ". What you draw now joins it. BlockEditEnd Save keeps the changes, BlockEditEnd Cancel drops them.";
   });
+  put(r, "RemoveFromBlock", {}, "While editing a block in place, take objects out of it; they stay in the model", {objs("Objects to take out of the block")}, [](CommandContext& c) {
+    const auto edit = c.doc().state().blockEdit;
+    if (!edit) throw GeometryError("edit the block first (BlockEdit)");
+    BlockEditing e = *edit;
+    int n = 0;
+    for (auto id : c.objects(0)) {
+      const bool part = std::find(e.members.begin(), e.members.end(), refObject(id)) != e.members.end() || refObject(id) >= e.first;
+      if (part && std::find(e.left.begin(), e.left.end(), refObject(id)) == e.left.end()) e.left.push_back(refObject(id)), ++n;
+    }
+    if (!n) throw GeometryError("those objects are not part of the block being edited");
+    c.doc().editState("Remove from block", [&](Document::State& s) { s.blockEdit = e; });
+    c.resultMessage = many(std::size_t(n), "object") + " taken out of the block";
+  });
   put(r, "BlockEditEnd", {"Refclose"}, "Finish editing a block in place", {choice("Keep the changes", {"Save", "Cancel"}, "Save")}, [](CommandContext& c) {
     const bool keep = c.text(0) != "Cancel";
     const auto e = c.doc().state().blockEdit;
@@ -288,6 +303,34 @@ void registerBlockCommands(CommandRegistry& r) {
     };
     add(r, d);
   }
+  put(r, "BlockBasePoint", {}, "Set a block's base point where you click on one of its uses; every use stays where it is", {obj1("Block", isBlock), pt("New base point")},
+      [](CommandContext& c) {
+        const ObjectId id = c.object(0);
+        const auto use = c.doc().get(id);
+        const int def = use->block->block;
+        const Vec3 q = blocks::apply(blocks::inverse(use->block->at), c.point(1));   // the point inside the block
+        if (q.length() < 1e-9) return;
+        const blocks::Matrix back{1, 0, 0, -q.x, 0, 1, 0, -q.y, 0, 0, 1, -q.z}, on{1, 0, 0, q.x, 0, 1, 0, q.y, 0, 0, 1, q.z};
+        Transaction tx(c.doc(), "Block base point");
+        blocks::edit(c.doc(), def, [&](BlockDef& d) {
+          for (auto& m : d.objects) m = std::make_shared<const Object>(blocks::placed(c.doc(), *m, back));
+        });
+        // Where the block sits inside other blocks, and in the model, it moves the other way to stay put.
+        const blocks::Matrix same{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+        for (const auto& b : std::vector<BlockPtr>(c.doc().state().blocks)) {
+          if (b->id == def || std::none_of(b->objects.begin(), b->objects.end(), [&](const ObjectPtr& m) { return m->block && m->block->block == def; })) continue;
+          blocks::edit(c.doc(), b->id, [&](BlockDef& d) {
+            for (auto& m : d.objects)
+              if (m->block && m->block->block == def) {
+                Object moved = *m;
+                moved.block->at = blocks::then(on, moved.block->at);
+                m = std::make_shared<const Object>(blocks::placed(c.doc(), moved, same));
+              }
+          });
+        }
+        for (const ObjectId u : blocks::uses(c.doc(), def)) setUse(c.doc(), u, def, blocks::then(on, c.doc().get(u)->block->at));
+        c.created.push_back(id);
+      });
   put(r, "BlockResetScale", {"ResetBlock"}, "Give blocks back the size they were made with", {objs("Blocks to reset", isBlock)}, [](CommandContext& c) {
     for (auto id : c.objects(0)) {
       auto at = c.doc().get(id)->block->at;
@@ -365,6 +408,58 @@ void registerBlockCommands(CommandRegistry& r) {
       const std::string to = c.a().text("to");
       blocks::edit(c.doc(), b->id, [&](BlockDef& x) { x.name = to; });
       c.resultMessage = b->name + " is now " + to;
+    };
+    add(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "DuplicateBlock", d.group = "Blocks", d.help = "Make a second block with the same contents under a new name";
+    d.inputs = {text("Block to copy"), text("Name of the copy")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      needBlocks(a.doc);
+      if (!a.has("name")) return blockChoice(a.doc, "Block to copy", "name");
+      if (!a.has("to")) return keyed(text("Name of the copy", blocks::freeName(a.doc, a.text("name") + " 01")), "to");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto b = blockNamed(c.doc(), c.a().text("name"));
+      const std::string to = c.a().text("to");
+      if (blocks::find(c.doc(), to)) throw GeometryError("there is a block called " + to + " already");
+      std::vector<Object> parts;
+      for (auto& m : b->objects) parts.push_back(*m);
+      blocks::define(c.doc(), to, parts, Plane::worldXY(), b->description, b->url);
+      c.resultMessage = to + " is a copy of " + b->name;
+    };
+    add(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "ExportBlock", d.group = "Blocks", d.help = "Write what a block holds to a file of its own";
+    d.inputs = {text("Block to export"), text("File to write")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      needBlocks(a.doc);
+      if (!a.has("name")) return blockChoice(a.doc, "Block to export", "name");
+      if (!a.has("file")) return keyed(text("File to write (.3dm, .step ...)"), "file");
+      return std::nullopt;
+    };
+    d.modifiesDocument = false;
+    d.run = [](CommandContext& c) {
+      auto b = blockNamed(c.doc(), c.a().text("name"));
+      const std::string file = c.a().text("file");
+      // A model of its own with the block's parts in it, their layers, materials and inner blocks too.
+      Document other;
+      units::change(other, c.doc().state().units, false);
+      std::map<int, int> done;
+      const int brought = blocks::bring(other, c.doc().state(), b->id, done);
+      const auto parts = blocks::find(other, brought)->objects;
+      blocks::remove(other, brought);
+      for (auto& part : parts) {
+        Object o = *part;
+        o.id = kNoObject;
+        other.add(o);
+      }
+      io::exportFile(other, file);
+      c.resultMessage = "Wrote " + b->name + " to " + file;
     };
     add(r, d);
   }

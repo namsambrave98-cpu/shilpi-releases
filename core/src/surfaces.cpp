@@ -529,8 +529,9 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves, std::string* no
 }
 
 TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim, std::string* note,
-                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo) {
+                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo, const TopoDS_Shape& start, int samples) {
   require(!input.empty(), "pick curves or points to fit");
+  samples = std::clamp(samples, 3, 200);
   for (std::size_t i = 0; i < input.size(); ++i)
     if (mesh::isMesh(input[i])) {   // a mesh is fitted through its points, a few hundred of them at most
       std::vector<TopoDS_Shape> with(input.begin(), input.end());
@@ -541,7 +542,7 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim,
       const std::size_t step = std::max<std::size_t>(1, m->v.size() / 300);
       for (std::size_t k = 0; k < m->v.size(); k += step) b.Add(points, BRepBuilderAPI_MakeVertex(P(m->v[k])).Vertex());
       with[i] = points;
-      return patch(with, spans, trim, note, tangentTo);
+      return patch(with, spans, trim, note, tangentTo, start, samples);
     }
   // Trim=Yes with one closed boundary: fill inside it, so the patch ends at it. The boundary may
   // be one closed curve or several that meet end to end (four lines round a square).
@@ -559,12 +560,13 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim,
           std::vector<TopoDS_Shape> one{wires->Value(1)};
           for (auto& s : input)
             if (isPoint(s)) one.push_back(s);
-          return patch(one, spans, trim, note, tangentTo);
+          return patch(one, spans, trim, note, tangentTo, start, samples);
         }
       }
     }
     if (closedCount == 1) {
-      BRepOffsetAPI_MakeFilling fill(3, 15, 2, Standard_False, 1e-5, 1e-4, 0.01, 0.1, 8, std::clamp(spans, 1, 30));
+      BRepOffsetAPI_MakeFilling fill(3, std::max(samples, 3), 2, Standard_False, 1e-5, 1e-4, 0.01, 0.1, 8, std::clamp(spans, 1, 30));
+      if (!start.IsNull()) fill.LoadInitSurface(firstFace(start));
       for (TopExp_Explorer e(input[closedIndex], TopAbs_EDGE); e.More(); e.Next()) {
         const TopoDS_Edge edge = TopoDS::Edge(e.Current());
         const TopoDS_Shape* face = nullptr;
@@ -590,7 +592,8 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim,
     }
     if (closedCount > 1 && note) *note = "Only one closed boundary can trim a patch: this one is not trimmed";
   }
-  GeomPlate_BuildPlateSurface plate(3, 15, 2);
+  GeomPlate_BuildPlateSurface plate(3, std::max(samples + 3, 6), 2);
+  if (!start.IsNull()) plate.LoadInitSurface(BRep_Tool::Surface(firstFace(start)));
   int constraints = 0;
   bool closedCurve = false;
   for (auto& s : input) {
@@ -603,7 +606,7 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim,
     }
     for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
       Handle(BRepAdaptor_Curve) ad = new BRepAdaptor_Curve(TopoDS::Edge(e.Current()));
-      plate.Add(new GeomPlate_CurveConstraint(ad, 0, 12, 1e-4));
+      plate.Add(new GeomPlate_CurveConstraint(ad, 0, samples, 1e-4));
       ++constraints;
     }
     if (BRep_Tool::IsClosed(toWire(s))) closedCurve = true;
@@ -1382,9 +1385,16 @@ std::vector<TopoDS_Shape> contour(const TopoDS_Shape& s, const Vec3& base, const
       }
       continue;
     }
+    if (!TopExp_Explorer(s, TopAbs_FACE).More()) {   // curves are only crossed at points
+      BRepAlgoAPI_Section cut(s, BRepBuilderAPI_MakeFace(gp_Pln(occ::P(pl.origin), gp_Dir(d.x, d.y, d.z))).Face(), true);
+      if (cut.IsDone())
+        for (TopExp_Explorer v(cut.Shape(), TopAbs_VERTEX); v.More(); v.Next()) out.push_back(v.Current());
+      continue;
+    }
     try {
       auto sec = geom::section(s, pl);
       if (TopExp_Explorer(sec.shape, TopAbs_EDGE).More()) out.push_back(sec.shape);
+
     } catch (const GeometryError&) {
     }
   }
@@ -1592,7 +1602,7 @@ TopoDS_Shape extrudeAlongCurve(const TopoDS_Shape& profile, const TopoDS_Shape& 
   return out;
 }
 
-static void sectionInto(const TopoDS_Shape& a, const TopoDS_Shape& b, std::vector<TopoDS_Shape>& out) {
+static void sectionInto(const TopoDS_Shape& a, const TopoDS_Shape& b, std::vector<TopoDS_Shape>& out, double tolerance = 1e-6) {
   BRepAlgoAPI_Section sec(a, b, Standard_False);
   sec.ComputePCurveOn1(Standard_False);
   sec.Approximation(Standard_True);
@@ -1604,7 +1614,7 @@ static void sectionInto(const TopoDS_Shape& a, const TopoDS_Shape& b, std::vecto
   for (TopExp_Explorer e(r, TopAbs_EDGE); e.More(); e.Next()) edges->Append(e.Current());
   if (edges->Length() > 0) {
     Handle(TopTools_HSequenceOfShape) wires;
-    ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-6, Standard_False, wires);
+    ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, std::max(tolerance, 1e-7), Standard_False, wires);
     for (int i = 1; i <= wires->Length(); ++i) out.push_back(wires->Value(i));
   }
   TopTools_IndexedMapOfShape used;
@@ -1613,19 +1623,19 @@ static void sectionInto(const TopoDS_Shape& a, const TopoDS_Shape& b, std::vecto
     if (!used.Contains(v.Current())) out.push_back(v.Current());
 }
 
-std::vector<TopoDS_Shape> intersect(const std::vector<TopoDS_Shape>& shapes) {
+std::vector<TopoDS_Shape> intersect(const std::vector<TopoDS_Shape>& shapes, double tolerance) {
   require(shapes.size() >= 2, "pick two or more objects to intersect");
   std::vector<TopoDS_Shape> out;
   for (std::size_t i = 0; i < shapes.size(); ++i)
-    for (std::size_t j = i + 1; j < shapes.size(); ++j) sectionInto(shapes[i], shapes[j], out);
+    for (std::size_t j = i + 1; j < shapes.size(); ++j) sectionInto(shapes[i], shapes[j], out, tolerance);
   require(!out.empty(), "these objects do not meet");
   return out;
 }
 
-std::vector<TopoDS_Shape> intersectTwoSets(const std::vector<TopoDS_Shape>& a, const std::vector<TopoDS_Shape>& b) {
+std::vector<TopoDS_Shape> intersectTwoSets(const std::vector<TopoDS_Shape>& a, const std::vector<TopoDS_Shape>& b, double tolerance) {
   std::vector<TopoDS_Shape> out;
   for (auto& x : a)
-    for (auto& y : b) sectionInto(x, y, out);
+    for (auto& y : b) sectionInto(x, y, out, tolerance);
   require(!out.empty(), "the two sets do not meet");
   return out;
 }
@@ -2129,7 +2139,7 @@ TopoDS_Shape unrollSrf(const TopoDS_Shape& surface) {
   return fix.Face();
 }
 
-std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped, std::vector<UnrollLabel>* labels) {
+std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped, std::vector<UnrollLabel>* labels, std::vector<UnrollCarry>* carry) {
   struct Flat {
     TopoDS_Face face, laid;      // on the model, and flat (seen from the face's outer side)
     std::function<gp_Pnt(double, double)> map;
@@ -2253,6 +2263,66 @@ std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped, 
     out.push_back(sew.SewedShape());
   }
   require(!out.empty(), "nothing here unrolls exactly (only flat, cylindrical and conical faces do)");
+  if (carry) {
+    const double near = 1e-6 * std::max(1.0, geom::boundingBox(shape).diagonal()) + 1e-4;
+    for (auto& k : *carry) {
+      k.flat.clear();
+      std::size_t last = all.size();   // the face the point before lay on
+      gp_Pnt2d before;                 // and where on it: round a full turn the seam is taken the near way
+      for (const Vec3& p : k.along) {
+        // The face it lies on; the one before first, so that a point on a shared edge stays with it.
+        std::size_t on = all.size();
+        gp_Pnt2d uv;
+        auto lies = [&](std::size_t i) {
+          if (!all[i].map) return false;
+          TopLoc_Location loc;
+          Handle(Geom_Surface) g = BRep_Tool::Surface(all[i].face, loc);
+          const gp_Pnt q = P(p).Transformed(loc.Transformation().Inverted());
+          GeomAPI_ProjectPointOnSurf proj(q, g);
+          for (int s = 1; s <= proj.NbPoints(); ++s) {
+            if (proj.Distance(s) > near) continue;
+            double u, v;
+            proj.Parameters(s, u, v);
+            double u0, u1, v0, v1;
+            BRepTools::UVBounds(all[i].face, u0, u1, v0, v1);
+            if (g->IsUPeriodic()) {
+              const double turn = g->UPeriod();
+              while (u < u0 - 1e-6) u += turn;
+              while (u > u1 + 1e-6) u -= turn;
+              if (i == last)   // a point on the seam belongs to the side the curve is on
+                for (double other : {u - turn, u + turn})
+                  if (other > u0 - 1e-6 && other < u1 + 1e-6 && std::abs(other - before.X()) < std::abs(u - before.X())) u = other;
+            }
+            BRepClass_FaceClassifier in(all[i].face, gp_Pnt2d(u, v), 1e-6);
+            if (in.State() != TopAbs_IN && in.State() != TopAbs_ON) continue;
+            uv = gp_Pnt2d(u, v);
+            return true;
+          }
+          return false;
+        };
+        if (last < all.size() && lies(last)) on = last;
+        for (std::size_t i = 0; on == all.size() && i < all.size(); ++i)
+          if (lies(i)) on = i;
+        if (on == all.size()) {
+          last = all.size();
+          continue;
+        }
+        const auto& f = all[on];
+        gp_Pnt flat = f.map(uv.X(), uv.Y());
+        if (f.mirrored) flat.SetX(-flat.X());
+        flat.Transform(f.place);
+        // A new run where the pieces part, or a faces' hinge is not between them.
+        bool fresh = k.flat.empty() || last == all.size() || k.flat.back().first != f.piece;
+        if (!fresh && k.flat.back().second.size() > 1) {
+          const auto& run = k.flat.back().second;
+          fresh = (toVec(flat) - run.back()).length() > 4 * (run.back() - run[run.size() - 2]).length() + near;
+        }
+        if (fresh) k.flat.push_back({f.piece, {}});
+        k.flat.back().second.push_back(toVec(flat));
+        last = on, before = uv;
+      }
+    }
+  }
   if (labels)
     for (auto& f : all) {
       if (!f.map) continue;
@@ -2306,7 +2376,12 @@ TopoDS_Shape untrimAll(const TopoDS_Shape& s) {
   int n = 0;
   for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next(), ++n) b.Add(c, untrim(f.Current()));
   require(n > 0, "pick surfaces or polysurfaces");
-  return n == 1 ? untrim(TopExp_Explorer(s, TopAbs_FACE).Current()) : TopoDS_Shape(c);
+  if (n == 1) return untrim(TopExp_Explorer(s, TopAbs_FACE).Current());
+  // Faces that still meet are joined again.
+  BRepBuilderAPI_Sewing sew(1e-6);
+  for (TopExp_Explorer f(c, TopAbs_FACE); f.More(); f.Next()) sew.Add(f.Current());
+  sew.Perform();
+  return sew.SewedShape().IsNull() ? TopoDS_Shape(c) : sew.SewedShape();
 }
 
 TopoDS_Shape rebuildUV(const TopoDS_Shape& s, int uCount, int vCount, int degree) {
@@ -3013,7 +3088,10 @@ std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int
 
 
 // ---------------------------------------------------------------- sixth set
-std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& viewDirection) {
+namespace {
+// Where the faces' normals make `level` with the way to the viewer; `edges`: with the creased and open
+// edges that close the outline.
+std::vector<TopoDS_Shape> turning(const TopoDS_Shape& shape, const Vec3& viewDirection, double level, bool edges) {
   Vec3 d = viewDirection.normalized();
   require(d.length() > 0.5, "the view direction is missing");
   gp_Vec dv(d.x, d.y, d.z);
@@ -3027,7 +3105,7 @@ std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& view
     if (n.Magnitude() < 1e-14) return 0.0;
     n.Normalize();
     if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
-    return -n.Dot(dv);  // > 0 where the face looks back at the viewer
+    return -n.Dot(dv) - level;  // > 0 where the face looks back at the viewer by more than the level
   };
   // 1. Smooth outlines inside faces: where the normal turns side-on (marching squares on n . d = 0).
   const int M = 96;
@@ -3124,6 +3202,7 @@ std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& view
       if (poly.IsDone()) out.push_back(poly.Wire());
     }
   }
+  if (!edges) return out;
   // 2. Creased outlines: edges between a face turned towards the viewer and one that isn't, and open edges.
   TopTools_IndexedDataMapOfShapeListOfShape map;
   TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, map);
@@ -3146,6 +3225,62 @@ std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& view
     }
   }
   return out;
+}
+
+}  // namespace
+
+std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& viewDirection) {
+  return turning(shape, viewDirection, 0, true);
+}
+
+std::vector<TopoDS_Shape> draftCurves(const TopoDS_Shape& shape, const Vec3& pull, double degrees) {
+  require(std::abs(degrees) < 89.9, "a draft angle is between -89 and 89 degrees");
+  auto out = turning(shape, pull * -1.0, std::sin(degrees * 3.14159265358979323846 / 180), false);
+  require(!out.empty(), "no face turns through that draft angle");
+  return out;
+}
+
+TopoDS_Shape extrudeToBoundary(const TopoDS_Shape& profile, const Vec3& direction, const TopoDS_Shape& boundary, bool cap) {
+  Vec3 way = direction.normalized();
+  require(way.length() > 0.5, "the direction is missing");
+  const BBox from = geom::boundingBox(profile), to = geom::boundingBox(boundary);
+  if ((to.center() - from.center()).dot(way) < 0) way = way * -1.0;
+  BBox both = from;
+  both.add(to.min), both.add(to.max);
+  const double far = 2 * both.diagonal() + 1;
+  const bool surface = TopExp_Explorer(profile, TopAbs_FACE).More();
+  const TopoDS_Shape whole = surface ? extrudeSrf(profile, way * far) : geom::extrude({profile, {}}, way * far, cap).shape;
+  BRepAlgoAPI_Splitter split;
+  TopTools_ListOfShape arguments, tools;
+  arguments.Append(whole), tools.Append(boundary);
+  split.SetArguments(arguments), split.SetTools(tools);
+  split.Build();
+  require(split.IsDone(), "the extrusion could not be cut by that surface");
+  const bool solid = TopExp_Explorer(whole, TopAbs_SOLID).More();
+  // What still stands on the profile is kept.
+  std::vector<TopoDS_Shape> kept;
+  for (TopExp_Explorer x(split.Shape(), solid ? TopAbs_SOLID : TopAbs_FACE); x.More(); x.Next()) {
+    BRepExtrema_DistShapeShape d(x.Current(), profile);
+    if (d.IsDone() && d.Value() < 1e-6) kept.push_back(x.Current());
+  }
+  require(!kept.empty(), "nothing of the extrusion is left");
+  for (auto& k : kept) {
+    const BBox b = geom::boundingBox(k);
+    const double reach = std::max((b.max - from.center()).dot(way), (b.min - from.center()).dot(way));
+    require(reach < 0.75 * far, "the extrusion does not meet that surface all the way round");
+  }
+  if (kept.size() == 1) return kept[0];
+  if (solid) {
+    BRep_Builder add;
+    TopoDS_Compound all;
+    add.MakeCompound(all);
+    for (auto& k : kept) add.Add(all, k);
+    return all;
+  }
+  BRepBuilderAPI_Sewing sew(1e-6);
+  for (auto& k : kept) sew.Add(k);
+  sew.Perform();
+  return sew.SewedShape();
 }
 
 TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const TopoDS_Shape& b, const Vec3& nearEdgeB,

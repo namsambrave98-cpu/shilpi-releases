@@ -488,6 +488,66 @@ Matched matchSurface(const TopoDS_Shape& a, const TopoDS_Shape& edgeA, const std
   return r;
 }
 
+TopoDS_Shape matchNeighbours(const TopoDS_Shape& made, const std::vector<EdgeOf>& neighbours, Match level, int* matched, Continuity* worst,
+                             std::string* why) {
+  int faces = 0;
+  for (TopExp_Explorer f(made, TopAbs_FACE); f.More(); f.Next()) ++faces;
+  if (faces != 1) {
+    *why = "only a result of one surface can be matched; this one has " + std::to_string(faces);
+    return made;
+  }
+  auto away = [](const TopoDS_Edge& from, const TopoDS_Shape& to) {   // the farthest of some points of one edge from the other
+    const BRepAdaptor_Curve c(from);
+    double far = 0;
+    for (int i = 0; i <= 8; ++i) {
+      const gp_Pnt p = c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 8.0);
+      far = std::max(far, geom::distance(to, geom::point({p.X(), p.Y(), p.Z()}).shape));
+    }
+    return far;
+  };
+  TopoDS_Shape now = made;
+  std::vector<EdgeOf> done;
+  for (const EdgeOf& n : neighbours) {
+    if (n.face.IsNull() || n.edge.IsNull()) continue;
+    const double tol = std::max(0.001, 0.01 * geom::boundingBox(n.edge).diagonal());
+    TopoDS_Edge side;
+    double best = tol;
+    for (TopExp_Explorer e(now, TopAbs_EDGE); e.More(); e.Next()) {
+      const TopoDS_Edge s = TopoDS::Edge(e.Current());
+      if (BRep_Tool::Degenerated(s)) continue;
+      if (const double d = std::max(away(s, n.edge), away(TopoDS::Edge(n.edge), s)); d < best) best = d, side = s;
+    }
+    if (side.IsNull()) {
+      *why = "a surface edge picked is not a whole side of the result";
+      continue;
+    }
+    MatchOptions o;
+    o.continuity = level;
+    o.preserveOtherEnd = done.empty() ? Match::Position : level;   // what was matched across stays matched
+    try {
+      now = matchSurface(now, side, {n}, o).surface;
+      done.push_back(n);
+    } catch (const GeometryError& e) {
+      *why = e.what();
+    }
+  }
+  // Measured at the end: a later side may have moved an earlier one.
+  for (const EdgeOf& n : done)
+    for (TopExp_Explorer e(now, TopAbs_EDGE); e.More(); e.Next()) {
+      const TopoDS_Edge s = TopoDS::Edge(e.Current());
+      if (BRep_Tool::Degenerated(s) || away(s, n.edge) > std::max(0.001, 0.01 * geom::boundingBox(n.edge).diagonal())) continue;
+      TopExp_Explorer f(now, TopAbs_FACE);
+      const Continuity k = edgeContinuity(s, f.Current(), n.edge, n.face);
+      if (!*matched) *worst = k;
+      else
+        worst->distance = std::max(worst->distance, k.distance), worst->angle = std::max(worst->angle, k.angle),
+        worst->curvature = std::max(worst->curvature, k.curvature), worst->curvatureRatio = std::max(worst->curvatureRatio, k.curvatureRatio);
+      ++*matched;
+      break;
+    }
+  return now;
+}
+
 TopoDS_Shape mergeSurfaces(const TopoDS_Shape& a, const TopoDS_Shape& b, bool smooth, double tol) {
   Handle(Geom_BSplineSurface) sa, sb;
   const TopoDS_Face fa = faceNurbs(a, sa), fb = faceNurbs(b, sb);

@@ -23,9 +23,11 @@ TopoDS_Shape helix(const Vec3& a, const Vec3& b, double radius, double turns, bo
 // Spiral from radius r1 to r2 along the axis a→b. When a and b coincide the
 // spiral is flat, on the plane through a with the given normal.
 TopoDS_Shape spiral(const Vec3& a, const Vec3& b, double r1, double r2, double turns, const Vec3& normal,
-                    const Vec3& startDir);
+                    const Vec3& startDir, bool clockwise = false);
 // Hanging chain between two points; sag is the depth of the lowest point below the lower end.
 TopoDS_Shape catenary(const Vec3& a, const Vec3& b, double sag, const Vec3& up);
+double catenarySagForLength(const Vec3& a, const Vec3& b, double length, const Vec3& up);
+double catenarySagThrough(const Vec3& a, const Vec3& b, const Vec3& through, const Vec3& up);
 // Parabola by its vertex and focus, running out to the side of `end`.
 TopoDS_Shape parabola(const Vec3& vertex, const Vec3& focus, const Vec3& end, const Vec3& fallbackNormal);
 // One branch of a hyperbola by centre, vertex and a point it passes through.
@@ -45,10 +47,14 @@ TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, int first,
 TopoDS_Shape closeCrv(const TopoDS_Shape& c, bool moveEnd);
 // Points that split a curve into `segments` equal lengths (ends included on open curves).
 std::vector<Vec3> divideCount(const TopoDS_Shape& c, int segments);
+// A helix or spiral wound round a curve: `turns` times, from `radius` out from it at the start to `radius1` at the end.
+TopoDS_Shape coil(const TopoDS_Shape& path, double radius, double radius1, double turns, bool leftHanded);
 // Points every `length` along a curve, from its start.
 std::vector<Vec3> divideLength(const TopoDS_Shape& c, double length);
 // One smooth NURBS curve of the given degree within `tol` of the original.
 TopoDS_Shape fitCrv(const TopoDS_Shape& c, int degree, double tol, int* poleCount = nullptr);
+// The same, but corners sharper than `kinkDegrees` stay corners: each smooth stretch is fitted on its own.
+TopoDS_Shape fitCrvKeeping(const TopoDS_Shape& c, int degree, double tol, double kinkDegrees, int* poleCount = nullptr);
 // Offset a curve that lies on a surface, across the surface, by distance (negative: other side).
 TopoDS_Shape offsetCrvOnSrf(const TopoDS_Shape& curve, const TopoDS_Shape& surface, double distance);
 // Curve with its direction reversed (the geometry itself is rebuilt).
@@ -99,7 +105,8 @@ TopoDS_Shape blendEdge(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape
 // Drill a round hole into the face nearest `pointOnSurface`, straight in along its
 // normal; `depth` <= 0 goes right through.
 TopoDS_Shape drillCylinder(const TopoDS_Shape& s, const Vec3& pointOnSurface, double radius, double depth,
-                           Vec3* centre = nullptr, Vec3* direction = nullptr, double pointAngle = 180);
+                           Vec3* centre = nullptr, Vec3* direction = nullptr, double pointAngle = 180,
+                           const Vec3* along = nullptr);   // along: drill this way (towards the surface) instead of square to it
 // Cut flat closed curves through a solid or polysurface along `direction`: to `depth`,
 // or right through both ways when `bothSides` (or depth <= 0).
 TopoDS_Shape cutHoleFromCurves(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& curves, const Vec3& direction,

@@ -11,12 +11,18 @@
 #include "command_helpers.hpp"
 
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
+#include <GeomAPI_ProjectPointOnCurve.hxx>
+#include <Geom_Curve.hxx>
+#include <TopExp_Explorer.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <Geom_Surface.hxx>
 #include <TopExp.hxx>
@@ -135,6 +141,54 @@ FaceNames namesAfterMove(const Object& was, const TopoDS_Shape& now, const TopoD
   return out;
 }
 
+// The half of a curve that runs from the point nearest `vertex` towards `end`.
+TopoDS_Shape halfFrom(const TopoDS_Shape& s, const Vec3& vertex, const Vec3& end) {
+  double first = 0, last = 0;
+  const Handle(Geom_Curve) curve = BRep_Tool::Curve(TopoDS::Edge(TopExp_Explorer(s, TopAbs_EDGE).Current()), first, last);
+  const GeomAPI_ProjectPointOnCurve nearest(gp_Pnt(vertex.x, vertex.y, vertex.z), curve, first, last);
+  if (nearest.NbPoints() == 0) return s;
+  const double mid = nearest.LowerDistanceParameter();
+  auto from = [&](double t) {
+    const gp_Pnt p = curve->Value(t);
+    return (Vec3{p.X(), p.Y(), p.Z()} - end).length();
+  };
+  return from(last) < from(first) ? BRepBuilderAPI_MakeEdge(curve, mid, last).Edge() : BRepBuilderAPI_MakeEdge(curve, first, mid).Edge();
+}
+
+// Spiral as asked: Pitch (0: by the number of turns) and ReverseTwist.
+TopoDS_Shape spiralOf(CommandContext& c) {
+  const Answers a = c.a();
+  if (a.on("AroundCurve")) {
+    const TopoDS_Shape path = c.doc().get(a.object("path"))->shape;
+    const double half = a.on("Diameter") ? 0.5 : 1, pitch = a.num("Pitch", 0);
+    return mdl::coil(path, a.number("2") * half, a.number("3") * half, pitch > 0 ? geom::length(path) / pitch : a.number("4"), a.on("ReverseTwist"));
+  }
+  const double pitch = a.num("Pitch", 0), length = (c.point(1) - c.point(0)).length();
+  if (pitch > 0 && length < 1e-9) throw GeometryError("a flat spiral has no pitch; give it turns (Pitch=0)");
+  const double half = a.on("Diameter") ? 0.5 : 1;   // the two sizes are given across
+  return mdl::spiral(c.point(0), c.point(1), c.number(2) * half, c.number(3) * half, pitch > 0 ? length / pitch : c.number(4), c.cplane().normal(),
+                     c.cplane().xAxis, a.on("ReverseTwist"));
+}
+
+// Points along a curve each the same straight distance from the one before.
+std::vector<Vec3> divideChord(const TopoDS_Shape& s, double chord) {
+  if (chord <= 1e-9) throw GeometryError("the length must be more than zero");
+  const std::vector<Vec3> fine = mdl::divideCount(s, 4000);   // close enough together to step between
+  std::vector<Vec3> out{fine.front()};
+  for (std::size_t i = 1; i < fine.size(); ++i)
+    while ((fine[i] - out.back()).length() >= chord - 1e-9) {
+      // Where between the last two the distance from the last mark is reached.
+      double lo = 0, hi = 1;
+      for (int k = 0; k < 50; ++k) {
+        const double mid = (lo + hi) / 2;
+        ((fine[i - 1] + (fine[i] - fine[i - 1]) * mid - out.back()).length() < chord ? lo : hi) = mid;
+      }
+      out.push_back(fine[i - 1] + (fine[i] - fine[i - 1]) * hi);
+      if (out.size() > 100000) throw GeometryError("that makes too many points; use a longer length");
+    }
+  return out;
+}
+
 }  // namespace
 
 void registerModellingCommands(CommandRegistry& r) {
@@ -168,14 +222,27 @@ void registerModellingCommands(CommandRegistry& r) {
   {
     CommandDef d;
     d.name = "Helix", d.group = "Curves", d.persona = Persona::All;
-    d.help = "Helix by axis and radius (click where it starts): Vertical, Diameter, Turns or Pitch, Twist";
+    d.help = "Helix by axis and radius (click where it starts): Vertical, AroundCurve, Diameter, Turns or Pitch, Twist";
     d.inputs = {pt("Start of axis"), pt("End of axis"), num("Radius", "10")};
     d.trailing = {OptionSpec::number("Turns", "10"), OptionSpec::list("Twist", {"Right", "Left"}, "Right")};
     d.next = [](const Answers& a) -> std::optional<InputSpec> {
       auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      if (a.on("AroundCurve")) {
+        if (!a.has("path")) {
+          InputSpec s = obj1("Curve to wind round", [](const Object& o) { return o.kind() == GeomKind::Curve; });
+          s.key = "path", s.fresh = true;
+          return s;
+        }
+        if (a.has("r")) return std::nullopt;
+        auto s = num("Radius", "10");
+        s.key = "r";
+        s.options = {OptionSpec::toggle("Diameter", false), OptionSpec::list("Mode", {"Turns", "Pitch"}, "Turns"),
+                     OptionSpec::number("Turns", "10"), OptionSpec::number("Pitch", "10"), OptionSpec::list("Twist", {"Right", "Left"}, "Right")};
+        return s;
+      }
       if (!a.has("a")) {
         auto s = point("Start of axis", "a");
-        s.options = {OptionSpec::toggle("Vertical", false, false)};
+        s.options = {OptionSpec::toggle("Vertical", false, false), OptionSpec::action("AroundCurve")};
         return s;
       }
       if (!a.has("b")) {
@@ -194,6 +261,12 @@ void registerModellingCommands(CommandRegistry& r) {
     };
     auto make = [](CommandContext& c) -> NamedShape {
       const Answers a = c.a();
+      if (a.on("AroundCurve")) {
+        const TopoDS_Shape path = c.doc().get(a.object("path"))->shape;
+        const double radius = a.number("r") * (a.on("Diameter") ? 0.5 : 1);
+        const double turns = a.opt("Mode") == "Pitch" ? geom::length(path) / std::max(1e-9, a.num("Pitch", 10)) : a.num("Turns", 10);
+        return freshShape(mdl::coil(path, radius, radius, turns, a.opt("Twist") == "Left"), "helix");
+      }
       const Vec3 from = a.point("a"), up = c.cplane().normal();
       Vec3 to;
       if (a.isNumber("b")) to = from + up * a.number("b");
@@ -220,34 +293,88 @@ void registerModellingCommands(CommandRegistry& r) {
     add(r, std::move(d));
   }
   {
-    CommandDef d{"Spiral", {}, "Spiral from one radius to another along an axis; a zero-length axis makes a flat spiral",
+    CommandDef d{"Spiral", {}, "Spiral from one radius to another along an axis (a zero-length axis makes a flat one), or AroundCurve",
           "Curves", Persona::All,
           {pt("Start of axis"), pt("End of axis (same point for a flat spiral)"), num("First radius", "10"),
            num("Second radius", "20"), num("Turns", "5")},
-          [](CommandContext& c) {
-            c.addResult(freshShape(mdl::spiral(c.point(0), c.point(1), c.number(2), c.number(3), c.number(4),
-                                               c.cplane().normal(), c.cplane().xAxis),
-                                   "spiral"));
-          }};
-    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(mdl::spiral(c.point(0), c.point(1), c.number(2), c.number(3), c.number(4), c.cplane().normal(), c.cplane().xAxis)); };
+          [](CommandContext& c) { c.addResult(freshShape(spiralOf(c), "spiral")); }};
+    d.inputs[0].options = {OptionSpec::toggle("ReverseTwist", false, false), OptionSpec::number("Pitch", "0", false), OptionSpec::toggle("Diameter", false, false)};
+    for (std::size_t i = 1; i < d.inputs.size(); ++i) d.inputs[i].options = d.inputs[0].options;
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      auto keyed = [&](std::size_t i) {
+        InputSpec s = in[i];
+        s.key = std::to_string(i);
+        return s;
+      };
+      if (a.on("AroundCurve")) {
+        if (!a.has("path")) {
+          InputSpec s = obj1("Curve to wind round", [](const Object& o) { return o.kind() == GeomKind::Curve; });
+          s.key = "path", s.fresh = true, s.options = in[0].options;
+          return s;
+        }
+      } else if (!a.has("0")) {
+        InputSpec s = keyed(0);
+        s.options.push_back(OptionSpec::action("AroundCurve"));
+        return s;
+      } else if (!a.has("1"))
+        return keyed(1);
+      for (std::size_t i = 2; i < in.size(); ++i)
+        if (!a.has(std::to_string(i))) return keyed(i);
+      return std::nullopt;
+    };
+    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(spiralOf(c)); };
+    d.previewFillsRest = true;
     add(r, std::move(d));
   }
   {
-    CommandDef d{"Catenary", {}, "Hanging chain between two points, by how far it sags", "Curves", Persona::All,
-          {pt("Start of catenary"), pt("End of catenary"), num("Sag below the lower end", "10")},
-          [](CommandContext& c) {
-            c.addResult(freshShape(mdl::catenary(c.point(0), c.point(1), c.number(2), c.cplane().normal()), "catenary"));
-          }};
-    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(mdl::catenary(c.point(0), c.point(1), c.number(2), c.cplane().normal())); };
+    CommandDef d;
+    d.name = "Catenary", d.group = "Curves", d.persona = Persona::All;
+    d.help = "Hanging chain between two points, by how far it sags, its Length, or a point it goes ThroughPoint";
+    d.inputs = {pt("Start of catenary"), pt("End of catenary"), num("Sag below the lower end", "10")};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      auto keyed = [](InputSpec s, const char* key) { s.key = key; return s; };
+      if (!a.has("a")) return keyed(in[0], "a");
+      if (!a.has("b")) return keyed(in[1], "b");
+      if (a.on("ThroughPoint")) {
+        if (!a.has("through")) return keyed(pt("Point the chain goes through"), "through");
+      } else if (a.on("Length")) {
+        if (!a.has("length")) return keyed(num("Length of the chain"), "length");
+      } else if (!a.has("sag")) {
+        InputSpec s = keyed(in[2], "sag");
+        s.options = {OptionSpec::action("Length"), OptionSpec::action("ThroughPoint")};
+        return s;
+      }
+      return std::nullopt;
+    };
+    auto make = [](CommandContext& c) {
+      const Answers a = c.a();
+      const Vec3 p = a.point("a"), q = a.point("b"), up = c.cplane().normal();
+      const double sag = a.on("ThroughPoint") ? mdl::catenarySagThrough(p, q, a.point("through"), up)
+                         : a.on("Length")     ? mdl::catenarySagForLength(p, q, a.number("length"), up)
+                                              : a.number("sag");
+      return mdl::catenary(p, q, sag, up);
+    };
+    d.run = [make](CommandContext& c) { c.addResult(freshShape(make(c), "catenary")); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c)); };
     add(r, std::move(d));
   }
   {
     CommandDef d{"Parabola", {}, "Parabola by vertex, focus and how far it runs out", "Curves", Persona::All,
           {pt("Vertex"), pt("Focus"), pt("End of parabola")},
           [](CommandContext& c) {
-            c.addResult(freshShape(mdl::parabola(c.point(0), c.point(1), c.point(2), c.cplane().normal()), "parabola"));
+            const Answers a = c.a();
+            TopoDS_Shape s = mdl::parabola(c.point(0), c.point(1), c.point(2), c.cplane().normal());
+            if (a.on("Half")) s = halfFrom(s, c.point(0), c.point(2));
+            c.addResult(freshShape(s, "parabola"));
+            if (a.on("MarkFocus")) c.addResult(geom::point(c.point(1)));
           }};
-    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(mdl::parabola(c.point(0), c.point(1), c.point(2), c.cplane().normal())); };
+    d.inputs[0].options = {OptionSpec::toggle("Half", false, false), OptionSpec::toggle("MarkFocus", false, false)};
+    d.inputs[1].options = d.inputs[2].options = d.inputs[0].options;
+    d.preview = [](CommandContext& c, CommandPreview& out) {
+      TopoDS_Shape s = mdl::parabola(c.point(0), c.point(1), c.point(2), c.cplane().normal());
+      if (c.a().on("Half")) s = halfFrom(s, c.point(0), c.point(2));
+      out.shapes.push_back(s);
+    };
     add(r, std::move(d));
   }
   {
@@ -263,13 +390,16 @@ void registerModellingCommands(CommandRegistry& r) {
         auto s = point(vertex ? "Vertex" : foci ? "First focus" : "Centre", "p");
         if (!vertex && !foci && !a.on("Vertex"))
           s.options = {OptionSpec::action("Vertex"), OptionSpec::action("FromVertex"), OptionSpec::action("FromFoci")};
+        s.options.push_back(OptionSpec::toggle("BothBranches", false, false));
+        s.options.push_back(OptionSpec::toggle("MarkFoci", false, false));
+        s.options.push_back(OptionSpec::toggle("ShowAsymptotes", false, false));
         return s;
       }
       if (!a.has("q")) return point(vertex ? "Focus" : foci ? "Second focus" : a.on("Vertex") ? "Vertex" : "Focus", "q");
       if (!a.has("end")) return point("End of hyperbola", "end");
       return std::nullopt;
     };
-    auto make = [](CommandContext& c) -> NamedShape {
+    auto make = [](CommandContext& c) -> std::vector<NamedShape> {
       const Answers a = c.a();
       const Vec3 p = a.point("p"), q = a.point("q"), end = a.point("end"), n = c.cplane().normal();
       Vec3 centre = p, vertex = q;
@@ -298,10 +428,35 @@ void registerModellingCommands(CommandRegistry& r) {
         if (x <= 0 || half < 1e-9 || half >= f - 1e-9) throw GeometryError("no hyperbola with that focus goes through that point");
         vertex = p + e * half;
       }
-      return freshShape(mdl::hyperbola(centre, vertex, end, n), "hyperbola");
+      std::vector<NamedShape> made{freshShape(mdl::hyperbola(centre, vertex, end, n), "hyperbola")};
+      const Vec3 axis = (vertex - centre).normalized(), rel = end - centre;
+      const double half = (vertex - centre).length(), x = rel.dot(axis), y = (rel - axis * x).length();
+      if (a.on("BothBranches")) {   // the other branch is this one seen in a mirror through the centre
+        gp_Trsf mirror;
+        mirror.SetMirror(gp_Ax2(gp_Pnt(centre.x, centre.y, centre.z), gp_Dir(axis.x, axis.y, axis.z)));
+        made.push_back(freshShape(BRepBuilderAPI_Transform(made[0].shape, mirror, true).Shape(), "hyperbola"));
+      }
+      if (a.on("ShowAsymptotes")) {   // the two lines through the centre that the branches close on
+        const double other = y / std::sinh(std::acosh(x / half));
+        const Vec3 side = (rel - axis * rel.dot(axis)).normalized();
+        for (double turn : {1.0, -1.0}) {
+          const Vec3 run = (axis * half + side * (turn * other)) * (x / half);
+          made.push_back(geom::line(centre - run, centre + run));
+        }
+      }
+      if (a.on("MarkFoci")) {
+        const double other = y / std::sinh(std::acosh(x / half)), far = std::hypot(half, other);
+        made.push_back(geom::point(centre - axis * far));
+        made.push_back(geom::point(centre + axis * far));
+      }
+      return made;
     };
-    d.run = [make](CommandContext& c) { c.addResult(make(c)); };
-    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };
+    d.run = [make](CommandContext& c) {
+      for (auto& s : make(c)) c.addResult(std::move(s));
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      for (auto& s : make(c)) out.shapes.push_back(s.shape);
+    };
     add(r, std::move(d));
   }
   {
@@ -395,11 +550,14 @@ void registerModellingCommands(CommandRegistry& r) {
             if (two != one) c.doc().remove(two);
             c.created.push_back(one);
           }});
+  InputSpec method = choice("Method", {"Line", "MoveEnd"}, "Line");
+  method.options = {OptionSpec::number("Tolerance", "0", false).as("Close only gaps this small (0: any gap)")};
   add(r, {"CloseCrv", {}, "Close open curves with a straight segment, or by moving the end to the start", "Curves",
-          Persona::All, {objs("Open curves to close", isCurve), choice("Method", {"Line", "MoveEnd"}, "Line")},
+          Persona::All, {objs("Open curves to close", isCurve), method},
           [](CommandContext& c) {
             // One that is closed already does not stop the others.
-            int closed = 0;
+            int closed = 0, wide = 0;
+            const double within = c.a().num("Tolerance", 0);
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
               Vec3 a, b, ta, tb;
@@ -408,10 +566,16 @@ void registerModellingCommands(CommandRegistry& r) {
                 ++closed;
                 continue;
               }
+              if (within > 0 && (a - b).length() > within) {
+                ++wide;
+                continue;
+              }
               c.doc().replaceShape(id, mdl::closeCrv(o->shape, c.text(1) == "MoveEnd"), {});
               c.created.push_back(id);
             }
+            if (c.created.empty() && wide) throw GeometryError("the gap is wider than the tolerance");
             if (c.created.empty()) throw GeometryError(closed == 1 ? "the curve is already closed" : "the curves are already closed");
+            if (wide) c.print(std::to_string(wide) + (wide == 1 ? " curve has a wider gap and was left open" : " curves have wider gaps and were left open"));
             if (closed) c.print(std::to_string(closed) + (closed == 1 ? " curve was" : " curves were") + " closed already");
           }});
   {
@@ -436,6 +600,10 @@ void registerModellingCommands(CommandRegistry& r) {
       s.options.push_back(OptionSpec::toggle("Split", false, false));
       s.options.push_back(OptionSpec::toggle("MarkEnds", true));
       s.options.push_back(OptionSpec::toggle("GroupOutput", false));
+      if (length) {
+        s.options.push_back(OptionSpec::toggle("Reverse", false, false).as("Measure from the other end"));
+        s.options.push_back(OptionSpec::toggle("Chord", false, false).as("Equal straight distances"));
+      }
       return s;
     };
     d.run = [](CommandContext& c) {
@@ -444,6 +612,9 @@ void registerModellingCommands(CommandRegistry& r) {
       for (auto id : a.objects("obj")) {
         const TopoDS_Shape s = shapeOfRef(c.doc(), id);
         auto p = a.on("Length") ? mdl::divideLength(s, a.number("n")) : mdl::divideCount(s, int(std::lround(a.number("n"))));
+        // Measured from the other end: the same points on the curve turned round.
+        if (a.on("Length") && a.on("Reverse")) p = mdl::divideLength(mdl::reverseCurve(s), a.number("n"));
+        if (a.on("Length") && a.on("Chord")) p = divideChord(a.on("Reverse") ? mdl::reverseCurve(s) : s, a.number("n"));
         std::vector<ObjectId> made;
         if (a.on("Split")) {
           if (isSubRef(id)) throw GeometryError("Split works on whole curves; DupEdge the edge first");
@@ -483,13 +654,19 @@ void registerModellingCommands(CommandRegistry& r) {
     };
     add(r, std::move(d));
   }
-  add(r, {"FitCrv", {}, "Rebuild curves as one smooth curve of a set degree within a tolerance", "Curves", Persona::All,
-          {objs("Curves to fit", isCurve), num("Degree", "3"), num("Tolerance", "0.01"),
+  InputSpec toFit = objs("Curves to fit", isCurve);
+  toFit.options = {OptionSpec::number("AngleTolerance", "0", false).as("Keep corners sharper than (degrees; 0: none)")};
+  add(r, {"FitCrv", {}, "Rebuild curves as one smooth curve of a set degree within a tolerance (AngleTolerance: keep sharp corners)", "Curves", Persona::All,
+          {toFit, num("Degree", "3"), num("Tolerance", "0.01"),
            choice("Delete input", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               int poles = 0;
-              auto res = mdl::fitCrv(c.doc().get(id)->shape, c.integer(1), c.number(2), &poles);
+              // A tolerance of 0 is the file's own.
+              const double within = c.number(2) > 0 ? c.number(2) : c.doc().state().absoluteTolerance;
+              const double kink = c.a().num("AngleTolerance", 0);
+              const TopoDS_Shape in = c.doc().get(id)->shape;
+              auto res = kink > 0 ? mdl::fitCrvKeeping(in, c.integer(1), within, kink, &poles) : mdl::fitCrv(in, c.integer(1), within, &poles);
               if (c.text(3) == "Yes") {
                 c.doc().replaceShape(id, res, {});
                 c.created.push_back(id);
@@ -499,11 +676,62 @@ void registerModellingCommands(CommandRegistry& r) {
               c.print("Fitted with " + std::to_string(poles) + " control points");
             }
           }});
-  add(r, {"OffsetCrvOnSrf", {}, "Offset a curve that lies on a surface, across the surface", "Curves", Persona::All,
-          {curveIn("Curve on the surface"), objs("Surface", isSurfaceLike, 1, false), num("Distance (negative: other side)", "5")},
-          [](CommandContext& c) {
-            c.addResult(freshShape(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], c.number(2)), "offsetonsrf"));
-          }});
+  InputSpec across = num("Distance (negative: other side)", "5");
+  across.options = {OptionSpec::toggle("Flip", false, false), OptionSpec::number("Number", "1", false), OptionSpec::action("ThroughPoint")};
+  {
+    CommandDef d{"OffsetCrvOnSrf", {}, "Offset a curve that lies on a surface, across the surface (ThroughPoint; Flip: the other side; Number: several, each as far again)",
+                 "Curves", Persona::All, {curveIn("Curve on the surface"), objs("Surface", isSurfaceLike, 1, false), across},
+                 [](CommandContext& c) {
+                   const int copies = std::clamp(int(std::lround(c.a().num("Number", 1))), 1, 1000);
+                   double d = 0;
+                   if (c.a().on("ThroughPoint")) {
+                     // How far across the surface the point is, and on which side: the offset is moved until it passes through.
+                     const Vec3 p = c.a().point("p");
+                     const TopoDS_Vertex v = BRepBuilderAPI_MakeVertex(occ::P(p));
+                     auto away = [&](const TopoDS_Shape& s) {
+                       BRepExtrema_DistShapeShape meet(v, s);
+                       return meet.IsDone() ? meet.Value() : 1e300;
+                     };
+                     const double reach = away(c.shapes(0)[0]), close = std::max(1e-6, c.doc().state().absoluteTolerance);
+                     if (reach <= close) throw GeometryError("that point is on the curve");
+                     double left = 1e300;
+                     for (const double side : {1.0, -1.0}) {
+                       try {
+                         double at = side * reach;
+                         for (int i = 0; i < 12; ++i) {
+                           const double miss = away(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], at));
+                           if (miss < left) left = miss, d = at;
+                           if (miss <= close) break;
+                           at += side * miss;   // the straight distance is never more than the way over the surface
+                         }
+                       } catch (const std::exception&) {
+                       }
+                       if (left <= close) break;
+                     }
+                     if (left > std::max(10 * close, 0.01 * reach)) throw GeometryError("no offset on the surface passes through that point");
+                   } else
+                     d = c.a().on("Flip") ? -c.number(2) : c.number(2);
+                   for (int i = 1; i <= copies; ++i)
+                     c.addResult(freshShape(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], d * i), "offsetonsrf"));
+                 }};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i) {
+        if (i == 2 && a.on("ThroughPoint")) {
+          if (a.has("p")) return std::nullopt;
+          InputSpec s = pt("Point to offset through");
+          s.key = "p", s.rubberBand = false;
+          s.options = {OptionSpec::number("Number", "1", false)};
+          return s;
+        }
+        if (a.has(std::to_string(i))) continue;
+        InputSpec s = in[i];
+        s.key = std::to_string(i);
+        return s;
+      }
+      return std::nullopt;
+    };
+    add(r, std::move(d));
+  }
   InputSpec flipIt = choice("Flip", {"Yes", "No"}, "No");
   flipIt.options = {OptionSpec::toggle("ReverseU", false, false), OptionSpec::toggle("ReverseV", false, false), OptionSpec::toggle("SwapUV", false, false)};
   add(r, {"Dir", {}, "Show which way curves run and which way surfaces face, and flip them; ReverseU, ReverseV and SwapUV turn a surface's directions",
@@ -565,15 +793,47 @@ void registerModellingCommands(CommandRegistry& r) {
           }});
 
   // ---------------------------------------------------------------- transforms
-  add(r, {"Angle", {}, "Measure the angle between two lines given by points", "Analyze", Persona::All,
-          {pt("Start of first line"), pt("End of first line"), pt("Start of second line"), pt("End of second line")},
-          [](CommandContext& c) {
-            Vec3 a = c.point(1) - c.point(0), b = c.point(3) - c.point(2);
-            if (a.length() < 1e-12 || b.length() < 1e-12) throw GeometryError("each line needs two different points");
-            double ang = std::atan2(a.cross(b).length(), a.dot(b)) * 180.0 / kPi;
-            c.resultMessage = "Angle = " + fmt(ang, 4) + " degrees (" + fmt(180 - ang, 4) + " the other way)";
-          },
-          false});
+  {
+    CommandDef d{"Angle", {}, "Measure the angle between two lines given by points, or two straight curves or edges (TwoObjects=Yes)", "Analyze", Persona::All,
+                 {pt("Start of first line"), pt("End of first line"), pt("Start of second line"), pt("End of second line")},
+                 [](CommandContext& c) {
+                   Vec3 a, b;
+                   if (c.a().on("TwoObjects")) {
+                     auto along = [&](const char* key) {
+                       Vec3 p, q, s, t;
+                       mdl::curveEnds(shapeOfRef(c.doc(), c.a().object(key)), p, q, s, t);
+                       return q - p;
+                     };
+                     a = along("one"), b = along("two");
+                   } else
+                     a = c.point(1) - c.point(0), b = c.point(3) - c.point(2);
+                   if (a.length() < 1e-12 || b.length() < 1e-12) throw GeometryError("each line needs two different points");
+                   double ang = std::atan2(a.cross(b).length(), a.dot(b)) * 180.0 / kPi;
+                   c.resultMessage = "Angle = " + fmt(ang, 4) + " degrees (" + fmt(180 - ang, 4) + " the other way)";
+                 },
+                 false};
+    d.next = [inputs = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      if (a.on("TwoObjects")) {
+        for (auto [key, prompt] : {std::pair{"one", "First line or straight edge"}, {"two", "Second line or straight edge"}})
+          if (!a.has(key)) {
+            InputSpec s = obj1(prompt, isCurve);
+            s.key = key, s.acceptEdges = true;
+            return s;
+          }
+        return std::nullopt;
+      }
+      for (std::size_t i = 0; i < inputs.size(); ++i) {
+        const std::string key = std::to_string(i);
+        if (a.has(key)) continue;
+        InputSpec s = inputs[i];
+        s.key = key;
+        if (i == 0) s.options = {OptionSpec::toggle("TwoObjects", false, false)};
+        return s;
+      }
+      return std::nullopt;
+    };
+    add(r, std::move(d));
+  }
 
   // ---------------------------------------------------------------- solids
   add(r, {"CreateSolid", {}, "Make closed solids from surfaces that meet or cross and enclose a space", "Solids",
@@ -589,10 +849,18 @@ void registerModellingCommands(CommandRegistry& r) {
           }});
   add(r, {"Boolean2Objects", {}, "Boolean of two objects, choosing which result to keep", "Solids", Persona::Model,
           {obj1("First object", hasFaces), obj1("Second object", hasFaces),
-           choice("Result", {"Union", "FirstMinusSecond", "SecondMinusFirst", "Intersection"}, "Union")},
+           choice("Result", {"Union", "FirstMinusSecond", "SecondMinusFirst", "Intersection", "InverseIntersection"}, "Union")},
           [](CommandContext& c) {
             NamedShape a = named(c.doc(), c.object(0)), b = named(c.doc(), c.object(1));
             std::string m = c.text(2);
+            if (m == "InverseIntersection") {   // what is in one but not in both
+              if (geom::sameExtent(a.shape, geom::booleanDifference(a, {b}).shape)) throw GeometryError("the objects do not overlap, so nothing was changed");
+              for (const NamedShape& part : {geom::booleanDifference(a, {b}), geom::booleanDifference(b, {a})})
+                if (TopExp_Explorer(part.shape, TopAbs_FACE).More()) c.addResult(part);
+              c.doc().remove(c.object(0));
+              c.doc().remove(c.object(1));
+              return;
+            }
             NamedShape res = m == "Union"              ? geom::booleanUnion({a, b})
                              : m == "FirstMinusSecond" ? geom::booleanDifference(a, {b})
                              : m == "SecondMinusFirst" ? geom::booleanDifference(b, {a})
@@ -604,9 +872,34 @@ void registerModellingCommands(CommandRegistry& r) {
             c.doc().remove(c.object(0));
             c.doc().remove(c.object(1));
           }});
+  // Where the cut does not go all the way round: the loose ends of the lines in which the objects meet.
+  auto whereItStops = [](const TopoDS_Shape& solid, const std::vector<TopoDS_Shape>& tools) {
+    std::string out;
+    try {
+      std::vector<Vec3> ends;
+      for (auto& tool : tools)
+        for (auto& line : srf::intersect({solid, tool})) {
+          Vec3 a, b, ta, tb;
+          mdl::curveEnds(line, a, b, ta, tb);
+          if ((a - b).length() > 1e-4) ends.push_back(a), ends.push_back(b);
+        }
+      int shown = 0;
+      for (std::size_t i = 0; i < ends.size() && shown < 3; ++i) {
+        int near = 0;
+        for (auto& q : ends) near += (q - ends[i]).length() < 1e-3 ? 1 : 0;
+        if (near > 1) continue;
+        char at[96];
+        std::snprintf(at, sizeof at, "%s (%.4g, %.4g, %.4g)", shown ? " and" : ". The cut stops at", ends[i].x, ends[i].y, ends[i].z);
+        out += at, ++shown;
+      }
+      if (ends.empty()) out = ". The objects do not cross";
+    } catch (const std::exception&) {  // where it stops cannot be said
+    }
+    return out;
+  };
   add(r, {"BooleanSplit", {}, "Split solids into the parts inside and outside other objects", "Solids", Persona::Model,
           {objs("Solids to split", hasFaces), objs("Cutting objects", hasFaces), choice("Delete cutting objects", {"No", "Yes"}, "No")},
-          [](CommandContext& c) {
+          [whereItStops](CommandContext& c) {
             std::vector<TopoDS_Shape> tools;
             for (auto id : c.objects(1)) tools.push_back(c.doc().get(id)->shape);
             int missed = 0;
@@ -617,6 +910,7 @@ void registerModellingCommands(CommandRegistry& r) {
                 keep = mdl::booleanSplit(c.doc().get(id)->shape, tools);
               } catch (const GeometryError& e) {  // the others may still be crossed
                 ++missed, why = e.what();
+                why += whereItStops(c.doc().get(id)->shape, tools);
                 continue;
               }
               auto src = c.doc().get(id);
@@ -645,7 +939,8 @@ void registerModellingCommands(CommandRegistry& r) {
     d.inputs = {objs("Curves", isCurve), pts("Click inside a region to take or leave it", 1)};
     auto options = [] {
       return std::vector<OptionSpec>{OptionSpec::action("AllRegions"), OptionSpec::toggle("CombineRegions", true),
-                                     OptionSpec::list("DeleteInput", {"None", "All", "Used"}, "None")};
+                                     OptionSpec::list("DeleteInput", {"None", "All", "Used"}, "None"),
+                                     OptionSpec::list("Output", {"Curves", "Surfaces"}, "Curves"), OptionSpec::toggle("SimplifyCurves", false)};
     };
     d.next = [options](const Answers& a) -> std::optional<InputSpec> {
       if (!a.has("obj")) {
@@ -676,7 +971,11 @@ void registerModellingCommands(CommandRegistry& r) {
         for (auto id : ids) curves.push_back(c.doc().get(id)->shape);
         left = mdl::curveLeftovers(curves, out);
       }
-      for (auto& w : out) c.addResult(freshShape(w, "crvbool"));
+      if (a.opt("Output") == "Surfaces")
+        for (auto& face : geom::planarRegions(out)) c.addResult(freshShape(face, "crvbool"));
+      else
+        for (auto& w : out)
+          c.addResult(freshShape(a.on("SimplifyCurves") ? simplifiedCurve(w, c.doc().state().absoluteTolerance) : w, "crvbool"));
       for (std::size_t i = 0; i < ids.size(); ++i) {
         if (take == "All" || (left[i] && left[i]->empty())) {
           c.doc().remove(ids[i]);
@@ -711,6 +1010,7 @@ void registerModellingCommands(CommandRegistry& r) {
     InputSpec distance = num("Distance (negative: inwards)", "5");
     distance.alongFace = 0;
     distance.options = {OptionSpec::action("Points")};
+    face.options = {OptionSpec::toggle("Several", false, false)};
     // The distance typed, or how far one picked point is from another, square to the face.
     auto moved = [](CommandContext& c, const Object& o, const TopoDS_Shape& face) {
       const Answers a = c.a();
@@ -734,6 +1034,43 @@ void registerModellingCommands(CommandRegistry& r) {
                   "Solids", Persona::Model, {face, distance}, [moved](CommandContext& c) {
                     ObjectId ref = c.object(0);
                     if (!isFaceRef(ref)) throw GeometryError("pick a face (click it, or type #object.fN)");
+                    if (c.objects(0).size() > 1) {   // each face along its own normal, by the same distance
+                      // A face is found again, after the ones before it have moved, by its middle and normal.
+                      auto middle = [](const TopoDS_Shape& f) {
+                        double u0, u1, v0, v1;
+                        BRepTools::UVBounds(TopoDS::Face(f), u0, u1, v0, v1);
+                        BRepGProp_Face at(TopoDS::Face(f));
+                        gp_Pnt p;
+                        gp_Vec n;
+                        at.Normal((u0 + u1) / 2, (v0 + v1) / 2, p, n);
+                        return std::pair{p, n.Magnitude() > 1e-12 ? n.Normalized() : n};
+                      };
+                      std::map<ObjectId, std::vector<std::pair<gp_Pnt, gp_Vec>>> faces;
+                      for (auto one : c.objects(0)) {
+                        if (!isFaceRef(one)) throw GeometryError("pick faces (click them, or type #object.fN)");
+                        faces[refObject(one)].push_back(middle(shapeOfRef(c.doc(), one)));
+                      }
+                      for (auto& [id, list] : faces) {
+                        Object o = *c.doc().get(id);
+                        for (auto& [p, n] : list) {
+                          TopoDS_Shape found;
+                          double best = 1e300;
+                          for (TopExp_Explorer f(o.shape, TopAbs_FACE); f.More(); f.Next()) {
+                            if (middle(f.Current()).second.Dot(n) < 0.999) continue;
+                            BRepExtrema_DistShapeShape d(BRepBuilderAPI_MakeVertex(p), f.Current());
+                            if (d.IsDone() && d.Value() < best) best = d.Value(), found = f.Current();
+                          }
+                          if (found.IsNull()) throw GeometryError("one of the faces was lost when another moved; move them one at a time");
+                          const Object before = o;
+                          const auto [shape, by] = moved(c, o, found);
+                          o.shape = shape;
+                          o.names = namesAfterMove(before, o.shape, found, by);
+                        }
+                        c.doc().replace(id, o);
+                        c.created.push_back(id);
+                      }
+                      return;
+                    }
                     ObjectId id = refObject(ref);
                     Object o = *c.doc().get(id);
                     const Object before = o;
@@ -748,6 +1085,7 @@ void registerModellingCommands(CommandRegistry& r) {
       if (!a.has("0")) {
         InputSpec s = face;
         s.key = "0";
+        if (a.on("Several")) s.repeat = true, s.prompt = "Faces to move";
         return s;
       }
       if (a.on("Points")) {

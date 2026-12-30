@@ -6,6 +6,7 @@
 #include <TopoDS_Shape.hxx>
 #include <gp_Trsf.hxx>
 
+#include <functional>
 #include <vector>
 
 namespace ak::corners {
@@ -18,5 +19,7 @@ int nearest(const TopoDS_Shape& s, const Vec3& p);
 // may twist. Throws GeometryError when a face cannot follow.
 TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const Vec3& delta);
 TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp_Trsf& by);  // the corners turn or move by it
+// Each corner goes where `to` says, a map that keeps straight things straight (scaling one way more than another).
+TopoDS_Shape moveBy(const TopoDS_Shape& s, const std::vector<int>& which, const std::function<Vec3(const Vec3&)>& to);
 
 }  // namespace ak::corners

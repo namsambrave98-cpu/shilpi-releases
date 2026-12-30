@@ -12,12 +12,14 @@
 #include <GeomAPI.hxx>
 #include <math_Jacobi.hxx>
 #include <TColStd_HArray1OfBoolean.hxx>
+#include <TColgp_Array1OfPnt2d.hxx>
 #include <TColgp_Array1OfVec.hxx>
 #include <math_Vector.hxx>
 #include <math_Matrix.hxx>
 #include <math_Gauss.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <Law_Linear.hxx>
+#include <BRepAdaptor_CompCurve.hxx>
 #include <akriti/document.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
@@ -996,7 +998,7 @@ NamedShape sweep1(const NamedShape& rail, const NamedShape& profile, bool solid)
   return {mk.Shape(), propagateNames({src}, mk.Shape(), &mk, nextTag("sweep"))};
 }
 
-NamedShape pipe(const NamedShape& rail, double radius, double endRadius) {
+NamedShape pipe(const NamedShape& rail, double radius, double endRadius, const std::vector<std::pair<double, double>>& along) {
   require(radius > kTol, "the radius must be more than zero");
   TopoDS_Wire spine = toWire(rail.shape);
   TopExp_Explorer e(spine, TopAbs_EDGE);
@@ -1027,6 +1029,51 @@ NamedShape pipe(const NamedShape& rail, double radius, double endRadius) {
       last = to, first = false;
     }
   }
+  if (!along.empty()) {
+    require(!corners, "a pipe with radii part way needs a rail without corners");
+    std::vector<std::pair<double, double>> at{{0.0, 1.0}};
+    for (const auto& [t, r] : along) {
+      require(t > at.back().first + 1e-6 && t < 1 - 1e-6, "give the places part way in order, each between 0 and 1");
+      require(r > kTol, "each radius must be more than zero");
+      at.push_back({t, r / radius});
+    }
+    at.push_back({1.0, endRadius > 0 ? endRadius / radius : 1.0});
+    TColgp_Array1OfPnt2d values(1, int(at.size()));
+    // Circles set along the rail and lofted through: the size eases from each place to the next and
+    // never goes past the ones given.
+    BRepAdaptor_CompCurve whole(spine);
+    const double first = whole.FirstParameter(), length = GCPnts_AbscissaPoint::Length(whole);
+    require(length > kTol, "the rail is too short");
+    std::vector<std::pair<double, double>> sections;   // place along the rail, size
+    for (std::size_t i = 1; i < at.size(); ++i) {
+      const int steps = std::max(6, int(std::ceil((at[i].first - at[i - 1].first) * 64)));
+      for (int k = i == 1 ? 0 : 1; k <= steps; ++k) {
+        const double f = double(k) / steps, eased = f * f * (3 - 2 * f);
+        sections.push_back({at[i - 1].first + (at[i].first - at[i - 1].first) * f, radius * (at[i - 1].second + (at[i].second - at[i - 1].second) * eased)});
+      }
+    }
+    BRepOffsetAPI_ThruSections loft(Standard_True, Standard_False);
+    gp_Vec side;
+    for (std::size_t i = 0; i < sections.size(); ++i) {
+      const GCPnts_AbscissaPoint place(1e-7, whole, sections[i].first * length, first);
+      require(place.IsDone(), "could not find the places along the rail");
+      gp_Pnt here;
+      gp_Vec way;
+      whole.D1(place.Parameter(), here, way);
+      require(way.Magnitude() > kTol, "the rail has no direction at one of the places");
+      way.Normalize();
+      // The circles' starting points are carried along so that the surface does not twist.
+      if (i == 0) side = gp_Vec(gp_Ax2(here, gp_Dir(way)).XDirection());
+      else side -= way * side.Dot(way);
+      require(side.Magnitude() > kTol, "the rail turns too sharply");
+      side.Normalize();
+      const gp_Circ round(gp_Ax2(here, gp_Dir(way), gp_Dir(side)), sections[i].second);
+      loft.AddWire(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(round).Edge()).Wire());
+    }
+    loft.Build();
+    require(loft.IsDone(), "the pipe failed; a radius may be too large for the bends");
+    return fresh(loft.Shape(), "pipe");
+  }
   if (endRadius > 0 && std::abs(endRadius - radius) > kTol) {   // the circle grows or shrinks evenly along the rail
     require(!corners, "a pipe with two radii needs a rail without corners");
     BRepOffsetAPI_MakePipeShell ps(spine);
@@ -1054,7 +1101,7 @@ NamedShape pipe(const NamedShape& rail, double radius, double endRadius) {
 }
 
 template <class Algo>
-static NamedShape runBoolean(Algo& alg, const std::vector<NamedShape>& inputs, const char* op, const char* whenEmpty) {
+static NamedShape runBoolean(Algo& alg, const std::vector<NamedShape>& inputs, const char* op, const char* whenEmpty, bool merge = true) {
   alg.SetRunParallel(true);
   alg.SetFuzzyValue(1e-7);
   alg.SetNonDestructive(true);  // the inputs stay untouched, so a stop really leaves them as they were
@@ -1063,13 +1110,13 @@ static NamedShape runBoolean(Algo& alg, const std::vector<NamedShape>& inputs, c
   require(alg.IsDone() && !alg.HasErrors(), std::string("the ") + op + " failed");
   require(TopExp_Explorer(alg.Shape(), TopAbs_FACE).More(), whenEmpty);
   // Merge coplanar faces so the result is clean, then follow both histories.
-  alg.SimplifyResult(true, true);
+  if (merge) alg.SimplifyResult(true, true);
   work::check();
   TopoDS_Shape r = unwrap(alg.Shape());
   return {r, propagateNames(inputs, r, &alg, nextTag(op))};
 }
 
-NamedShape booleanUnion(const std::vector<NamedShape>& shapes) {
+NamedShape booleanUnion(const std::vector<NamedShape>& shapes, bool mergeFaces) {
   require(shapes.size() >= 2, "select at least two objects to union");
   BRepAlgoAPI_Fuse alg;
   TopTools_ListOfShape args, tools;
@@ -1077,7 +1124,7 @@ NamedShape booleanUnion(const std::vector<NamedShape>& shapes) {
   for (std::size_t i = 1; i < shapes.size(); ++i) tools.Append(shapes[i].shape);
   alg.SetArguments(args);
   alg.SetTools(tools);
-  return runBoolean(alg, shapes, "union", "the union came out empty");
+  return runBoolean(alg, shapes, "union", "the union came out empty", mergeFaces);
 }
 
 NamedShape booleanDifference(const NamedShape& a, const std::vector<NamedShape>& toolsIn) {

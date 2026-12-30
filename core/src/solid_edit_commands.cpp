@@ -1,6 +1,10 @@
 // More commands for solids and surfaces: rounding and bevelling picked edges, bosses and ribs,
 // push-pull, merging faces, cutting with curves, variable offsets and blends, tweening, and
 // measuring clashes, floating bodies and cut volumes.
+#include <akriti/annotation.hpp>
+#include <sstream>
+#include <gp_Pnt2d.hxx>
+#include <TColgp_Array1OfPnt2d.hxx>
 #include "curve_chain.hpp"
 #include "nurbs_core.hpp"
 #include "xform.hpp"
@@ -129,6 +133,13 @@ std::map<ObjectId, std::vector<TopoDS_Edge>> edgesOf(CommandContext& c, const st
     needFaces(c.doc(), ref);
     auto& v = out[refObject(ref)];
     if (isEdgeRef(ref)) v.push_back(TopoDS::Edge(shapeOfRef(c.doc(), ref)));
+    if (isFaceRef(ref)) {   // a face stands for all the edges round it
+      TopTools_IndexedMapOfShape round;
+      TopExp::MapShapes(shapeOfRef(c.doc(), ref), TopAbs_EDGE, round);
+      for (int i = 1; i <= round.Extent(); ++i)
+        if (std::none_of(v.begin(), v.end(), [&](const TopoDS_Edge& e) { return e.IsSame(round(i)); }))
+          if (const TopoDS_Edge e = TopoDS::Edge(round(i)); !BRep_Tool::Degenerated(e)) v.push_back(e);
+    }
   }
   return out;
 }
@@ -156,6 +167,30 @@ NamedShape bevelled(const NamedShape& s, const std::vector<TopoDS_Edge>& edges, 
   m.Build();
   if (!m.IsDone()) throw GeometryError("the fillet failed; try a smaller radius");
   return {m.Shape(), propagateNames({s}, m.Shape(), &m, tag)};
+}
+
+// Every edge with its own radius or distance.
+NamedShape bevelledEach(const NamedShape& s, const std::vector<std::pair<TopoDS_Edge, double>>& edges, bool chamfer) {
+  for (auto& [e, r] : edges)
+    if (!(r > 0)) throw GeometryError(chamfer ? "the distances must be more than zero" : "the radii must be more than zero");
+  const std::string tag = nextTag(chamfer ? "chamfer" : "fillet");
+  auto done = [&](BRepBuilderAPI_MakeShape& m) -> NamedShape {
+    m.Build();
+    if (!m.IsDone()) throw GeometryError(chamfer ? "the chamfer failed; try smaller distances" : "the fillet failed; try smaller radii");
+    return {m.Shape(), propagateNames({s}, m.Shape(), &m, tag)};
+  };
+  if (chamfer) {
+    BRepFilletAPI_MakeChamfer m(s.shape);
+    for (auto& [e, r] : edges) m.Add(r, e);
+    return done(m);
+  }
+  BRepFilletAPI_MakeFillet m(s.shape);
+  for (auto& [e, r] : edges) {
+    // Edges that run on from one another share one rounding: give the pieces one radius each through the law.
+    if (const int ic = m.Contour(e); ic > 0) m.SetRadius(r, ic, e);
+    else m.Add(r, e);
+  }
+  return done(m);
 }
 
 // Merging faces of a SubD works on its cage, so that it stays a SubD. `picked` are cage faces;
@@ -388,7 +423,22 @@ TopoDS_Shape variableOffset(const TopoDS_Shape& f, const std::vector<double>& d)
 }
 
 // The fillet, chamfer or blend between two crossing surfaces with a radius that changes along it.
-srf::FilletResult between(const TopoDS_Shape& a, const Vec3& pa, const TopoDS_Shape& b, const Vec3& pb, double r1, double r2, const std::string& what) {
+// "0.5:3,0.8:1.5": the size wanted at places along the way, as a share of the length from the start.
+std::vector<std::pair<double, double>> handlesOf(const std::string& text) {
+  std::vector<std::pair<double, double>> out;
+  std::stringstream all(text);
+  for (std::string one; std::getline(all, one, ',');) {
+    if (one.empty() || one == "0") continue;
+    double at = 0, size = 0;
+    if (std::sscanf(one.c_str(), "%lf:%lf", &at, &size) != 2 || !(at > 0 && at < 1) || !(size > 0))
+      throw GeometryError("write handles as place:size, the place between 0 and 1, for example 0.5:3,0.8:1.5");
+    out.emplace_back(at, size);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+srf::FilletResult between(const TopoDS_Shape& a, const Vec3& pa, const TopoDS_Shape& b, const Vec3& pb, double r1, double r2, const std::string& what,
+                          const std::vector<std::pair<double, double>>& handles = {}, std::pair<Vec3, Vec3>* ends = nullptr) {
   if (!(r1 > 0) || !(r2 > 0)) throw GeometryError("both radii must be more than zero");
   auto keep = [](const TopoDS_Shape& s, const TopoDS_Shape& tool, const Vec3& at) {
     BRepAlgoAPI_Splitter sp;
@@ -415,16 +465,44 @@ srf::FilletResult between(const TopoDS_Shape& a, const Vec3& pa, const TopoDS_Sh
     if (ef(i).Extent() == 2 && !BRep_Tool::IsClosed(TopoDS::Edge(ef.FindKey(i)), TopoDS::Face(ef(i).First()))) shared.push_back(TopoDS::Edge(ef.FindKey(i)));
   if (shared.empty()) throw GeometryError("the two surfaces have to cross each other, or share an edge");
   BRepFilletAPI_MakeFillet m(sew.SewedShape());
-  if (shared.size() == 1) m.Add(r1, r2, shared[0]);
-  else {
+  // The size along the way: the two ends, and any handles between them.
+  std::vector<std::pair<double, double>> sizes{{0, r1}};
+  sizes.insert(sizes.end(), handles.begin(), handles.end());
+  sizes.emplace_back(1, r2);
+  auto sizeAt = [&](double u) {
+    for (std::size_t i = 1; i < sizes.size(); ++i)
+      if (u <= sizes[i].first) return sizes[i - 1].second + (sizes[i].second - sizes[i - 1].second) * (u - sizes[i - 1].first) / (sizes[i].first - sizes[i - 1].first);
+    return r2;
+  };
+  if (shared.size() == 1) {
+    if (ends) *ends = {Chain(shared[0]).point(0), Chain(shared[0]).point(Chain(shared[0]).end())};
+    if (handles.empty()) m.Add(r1, r2, shared[0]);
+    else {
+      TColgp_Array1OfPnt2d law(1, int(sizes.size()));
+      for (std::size_t i = 0; i < sizes.size(); ++i) law.SetValue(int(i) + 1, gp_Pnt2d(sizes[i].first, sizes[i].second));
+      m.Add(law, shared[0]);
+    }
+  } else {
     // Along a chain the radius goes by the length covered.
     std::vector<TopoDS_Shape> parts(shared.begin(), shared.end());
     const Chain all(geom::joinCurves(parts, 1e-4).shape);
     const double len = all.length();
+    if (ends) *ends = {all.point(0), all.point(all.end())};
     for (auto& e : shared) {
       const Chain k(e);
-      auto at = [&](double s) { return r1 + (r2 - r1) * std::clamp(all.length(0, all.nearest(k.point(s))) / len, 0.0, 1.0); };
-      m.Add(at(0), at(k.end()), e);
+      auto share = [&](double s) { return std::clamp(all.length(0, all.nearest(k.point(s))) / len, 0.0, 1.0); };
+      const double from = share(0), to = share(k.end());
+      std::vector<std::pair<double, double>> inside{{0, sizeAt(from)}, {1, sizeAt(to)}};
+      for (auto& [u, r] : handles)
+        if (std::abs(to - from) > 1e-9)
+          if (const double t = (u - from) / (to - from); t > 1e-3 && t < 1 - 1e-3) inside.emplace_back(t, r);
+      std::sort(inside.begin(), inside.end());
+      if (inside.size() == 2) m.Add(inside[0].second, inside[1].second, e);
+      else {
+        TColgp_Array1OfPnt2d law(1, int(inside.size()));
+        for (std::size_t i = 0; i < inside.size(); ++i) law.SetValue(int(i) + 1, gp_Pnt2d(inside[i].first, inside[i].second));
+        m.Add(law, e);
+      }
     }
   }
   m.Build();
@@ -494,13 +572,25 @@ void registerSolidEditCommands(CommandRegistry& r) {
     d.inputs = {edgesInput(chamfer ? "Edges to bevel, or whole solids" : "Edges to round, or whole solids"), num(chamfer ? "Distance" : "Radius", "1"), text("Edge names, or all", "all")};
     d.next = [chamfer](const Answers& a) -> Next {
       const std::string next = chamfer ? "NextDistance" : "NextRadius";
-      std::vector<Opt> o{chamfer ? Opt::number("OtherDistance", "0", false) : Opt::number("EndRadius", "0", false), Opt::text("Names", "all", false)};
+      std::vector<Opt> o{chamfer ? Opt::number("OtherDistance", "0", false) : Opt::number("EndRadius", "0", false), Opt::text("Names", "all", false),
+                         Opt::toggle("EachEdge", false, false), Opt::toggle("FaceEdges", false, false)};
       if (!a.has("edges")) {
         // As in Rhino, a number typed here is the size to use.
         o.insert(o.begin(), Opt::text(next, "ask", false));
         InputSpec s = keyed(edgesInput(chamfer ? "Edges to bevel, or whole solids (a number sets the distance)" : "Edges to round, or whole solids (a number sets the radius)"), "edges", o);
         s.numberOption = next;
+        s.acceptFaces = a.on("FaceEdges");   // a click on a face then takes the edges round it, not the whole solid
         return s;
+      }
+      // EachEdge: a size for every edge or face picked, one after another.
+      if (a.on("EachEdge")) {
+        const auto picked = a.objects("edges");
+        for (std::size_t k = 0; k < picked.size(); ++k) {
+          const std::string key = "size" + std::to_string(k);
+          if (!a.has(key))
+            return keyed(num(std::string(chamfer ? "Distance" : "Radius") + " for pick " + std::to_string(k + 1) + " of " + std::to_string(picked.size()), "1"), key, o);
+        }
+        return std::nullopt;
       }
       const std::string set = a.opt(next);
       if (!a.has("size") && (set.empty() || set == "ask"))
@@ -519,8 +609,28 @@ void registerSolidEditCommands(CommandRegistry& r) {
         while (std::getline(ss, n, ';'))
           if (!n.empty()) names.push_back(n);
       }
+      // With EachEdge every pick has its own size; an edge picked twice takes the later one.
+      std::map<ObjectId, std::vector<std::pair<TopoDS_Edge, double>>> own;
+      if (a.on("EachEdge")) {
+        const auto picked = a.objects("edges");
+        for (std::size_t k = 0; k < picked.size(); ++k) {
+          const std::string key = "size" + std::to_string(k);
+          if (!a.isNumber(key)) return out;
+          for (auto& [id, es] : edgesOf(c, {picked[k]})) {
+            if (es.empty()) throw GeometryError("with EachEdge pick edges or faces, not whole solids");
+            for (auto& e : es) {
+              std::erase_if(own[id], [&](auto& q) { return q.first.IsSame(e); });
+              own[id].push_back({e, a.number(key)});
+            }
+          }
+        }
+      }
       for (auto& [id, picked] : edgesOf(c, a.objects("edges"))) {
         const NamedShape s = named(c.doc(), id);
+        if (a.on("EachEdge")) {
+          out.push_back({id, bevelledEach(s, own[id], chamfer)});
+          continue;
+        }
         std::vector<TopoDS_Edge> es = picked;
         for (auto& n : names) {
           const TopoDS_Shape e = findEdge(s.shape, s.names, n);
@@ -532,7 +642,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
       return out;
     };
     d.preview = [make, chamfer](CommandContext& c, CommandPreview& out) {
-      if (!c.a().has("size") && c.a().opt(chamfer ? "NextDistance" : "NextRadius") == "ask") return;
+      if (!c.a().on("EachEdge") && !c.a().has("size") && c.a().opt(chamfer ? "NextDistance" : "NextRadius") == "ask") return;
       for (auto& [id, s] : make(c.a(), c)) out.shapes.push_back(s.shape);
     };
     d.run = [make](CommandContext& c) {
@@ -547,6 +657,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
           {[] {
              InputSpec s = objs("Faces to leave open, or a whole solid to hollow it closed", faceOrSolid);
              s.acceptFaces = true, s.fresh = true;
+             s.options = {OptionSpec::toggle("DeleteInput", true, false)};
              return s;
            }(), num("Wall thickness", "1")},
           [](CommandContext& c) {
@@ -559,7 +670,16 @@ void registerSolidEditCommands(CommandRegistry& r) {
               if (refFace(ref) > int(n.size())) throw GeometryError("that face has no name; explode and join the solid, then try again");
               v.push_back(n[std::size_t(refFace(ref) - 1)]);
             }
-            for (auto& [id, names] : open) replaceGeometry(c, id, geom::shell(named(c.doc(), id), c.number(1), names)), c.created.push_back(id);
+            for (auto& [id, names] : open) {
+              const NamedShape made = geom::shell(named(c.doc(), id), c.number(1), names);
+              if (c.a().opt("DeleteInput") != "No") {
+                replaceGeometry(c, id, made), c.created.push_back(id);
+                continue;
+              }
+              Object o = *c.doc().get(id);   // beside the original
+              o.id = kNoObject, o.shape = made.shape, o.names = made.names, o.history.reset();
+              c.created.push_back(c.doc().add(std::move(o)));
+            }
           }});
 
   // ---- growing solids
@@ -587,16 +707,16 @@ void registerSolidEditCommands(CommandRegistry& r) {
               }
               if (join) put(c, id, body, "boss");
             }});
-    add(r, {"Rib", {}, "Thicken a flat curve into a rib that runs into a solid", "Solid tools", Persona::Model,
-            {obj1("Flat curve", isCurve), num("Thickness", "2"), obj1("Object it runs into", hasFaces), choice("Thicken", {"InCurvePlane", "AcrossCurvePlane"}, "InCurvePlane")}, [](CommandContext& c) {
-              const TopoDS_Shape s = c.shapes(0)[0];
+    add(r, {"Rib", {}, "Thicken flat curves into ribs that run into a solid", "Solid tools", Persona::Model,
+            {objs("Flat curves", isCurve), num("Thickness", "2"), obj1("Object it runs into", hasFaces), choice("Thicken", {"InCurvePlane", "AcrossCurvePlane"}, "InCurvePlane")}, [](CommandContext& c) {
               const double t = c.number(1);
               if (t <= 0) throw GeometryError("the thickness must be more than zero");
               const ObjectId id = refObject(c.object(2));
-              const TopoDS_Shape body = c.doc().get(id)->shape;
+              TopoDS_Shape body = c.doc().get(id)->shape;
+              const bool join = isSolid(*c.doc().get(id));
+              for (const TopoDS_Shape& s : c.shapes(0)) {   // each rib runs into what the ones before made
               const Chain k(s);
               const Plane pl = curvePlane(s, c.cplane());
-              const bool join = isSolid(*c.doc().get(id));
               TopoDS_Shape made;
               if (c.text(3) == "InCurvePlane") {
                 const auto pts = k.polyline(1e-3 * std::max(1.0, k.length() / 100));
@@ -637,11 +757,13 @@ void registerSolidEditCommands(CommandRegistry& r) {
                   break;
                 }
               }
-              if (join) put(c, id, made, "rib");
+              if (join) body = made;
               else c.addResult(freshShape(made, "rib"));
+              }
+              if (join) put(c, id, body, "rib");
             }});
-    CommandDef pp{"PushPull", {"ExtrudeFace"}, "Pull a flat face out to add to a solid, or push it in to cut; Direction=Yes goes along two "
-                  "picked points instead of square to the face", "Solid tools", Persona::Model, {faceInput("Flat face", 1, false), distanceFromFace()}, [](CommandContext& c) {
+    // What the object becomes.
+    auto pushed = [](CommandContext& c) -> TopoDS_Shape {
       const TopoDS_Face f = pickedFace(c, c.object(0));
       const ObjectId id = refObject(c.object(0));
       const double d = c.a().number("1");
@@ -657,14 +779,20 @@ void registerSolidEditCommands(CommandRegistry& r) {
       const Vec3 by = way * d;
       const TopoDS_Shape s = c.doc().get(id)->shape, bar = BRepPrimAPI_MakePrism(f, occ::V(by)).Shape();
       // One open surface becomes a block; an open polysurface keeps its other faces.
-      if (!isSolid(*c.doc().get(id))) return put(c, id, pushedOpen(s, f, by, tolOf(c.doc())), "push");
+      if (!isSolid(*c.doc().get(id))) return pushedOpen(s, f, by, tolOf(c.doc()));
       TopoDS_Shape out = by.dot(n) > 0 ? BRepAlgoAPI_Fuse(s, bar).Shape() : BRepAlgoAPI_Cut(s, bar).Shape();
       out = unified(out);
       std::vector<TopoDS_Shape> solids;
       for (TopExp_Explorer x(out, TopAbs_SOLID); x.More(); x.Next()) solids.push_back(x.Current());
       if (solids.empty()) throw GeometryError("nothing would be left of the solid");
-      put(c, id, solids.size() == 1 ? solids[0] : out, "push");
-    }};
+      return solids.size() == 1 ? solids[0] : out;
+    };
+    CommandDef pp{"PushPull", {"ExtrudeFace"}, "Pull a flat face out to add to a solid, or push it in to cut; Direction=Yes goes along two "
+                  "picked points instead of square to the face", "Solid tools", Persona::Model, {faceInput("Flat face", 1, false), distanceFromFace()},
+                  [pushed](CommandContext& c) { put(c, refObject(c.object(0)), pushed(c), "push"); }};
+    pp.preview = [pushed](CommandContext& c, CommandPreview& out) {
+      if (c.a().isNumber("1")) out.shapes.push_back(pushed(c));
+    };
     pp.next = [](const Answers& a) -> std::optional<InputSpec> {
       if (!a.has("0")) {
         InputSpec s = faceInput("Flat face", 1, false);
@@ -761,6 +889,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
   add(r, {"UntrimBorder", {}, "Take away one trimmed border of a surface: a hole, or the outside", "Surfaces", Persona::Model, {[] {
              InputSpec s = objs("Edge of the border to take away", edgeOrFaces, 1, false);
              s.acceptEdges = true, s.fresh = true;
+             s.options = {OptionSpec::toggle("KeepTrimObjects", false, false)};
              return s;
            }()},
           [](CommandContext& c) {
@@ -773,11 +902,12 @@ void registerSolidEditCommands(CommandRegistry& r) {
             const TopoDS_Face f = TopoDS::Face(faces[0].Oriented(TopAbs_FORWARD));
             const TopoDS_Wire outer = BRepTools::OuterWire(f);
             std::vector<TopoDS_Wire> keep;
+            std::vector<TopoDS_Shape> taken;
             bool isOuter = false;
             for (TopExp_Explorer w(f, TopAbs_WIRE); w.More(); w.Next()) {
               TopTools_IndexedMapOfShape m;
               TopExp::MapShapes(w.Current(), TopAbs_EDGE, m);
-              if (m.Contains(e)) isOuter = w.Current().IsSame(outer);
+              if (m.Contains(e)) isOuter = w.Current().IsSame(outer), taken.push_back(w.Current());
               else keep.push_back(TopoDS::Wire(w.Current()));
             }
             // The same surface, so that the borders that stay keep fitting it.
@@ -801,6 +931,8 @@ void registerSolidEditCommands(CommandRegistry& r) {
             for (auto& w : keep) b.Add(made, w);
             if (faces[0].Orientation() == TopAbs_REVERSED) made.Reverse();
             put(c, id, made, "untrim");
+            if (c.a().opt("KeepTrimObjects") == "Yes")
+              for (auto& w : taken) c.addResult({w, {}});
           }});
   add(r, {"ConvertToSingleSpans", {}, "Split surfaces at their knots into pieces of one span each", "Surfaces", Persona::Model,
           {objs("Surfaces", faceOne), choice("Direction", {"Both", "U", "V"}, "Both"), choice("Delete input", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {
@@ -853,13 +985,36 @@ void registerSolidEditCommands(CommandRegistry& r) {
             const auto ids = a.objects("1");
             for (auto id : ids) b.add(geom::boundingBox(c.doc().get(id)->shape));
             const double far = b.diagonal() * 2 + 1;
+            // Depth: not right through, only so far from the curve into the objects, as a pocket.
+            const double depth = std::abs(a.num("Depth", 0));
+            if (depth > 0 && !k.closed()) throw GeometryError("a depth needs a closed curve; an open one is cut right through");
             if (!k.closed())
               for (bool atEnd : {false, true}) k.extend(atEnd, far, Chain::By::Line);  // the wire goes right through
-            const TopoDS_Shape wall = BRepPrimAPI_MakePrism(geom::move({k.shape(), {}}, d * -far).shape, occ::V(d * (2 * far))).Shape();
+            TopoDS_Shape wall;
+            if (depth > 0) {
+              BBox targets;
+              for (auto id : ids) targets.add(geom::boundingBox(c.doc().get(id)->shape));
+              const double side = (targets.center() - k.point(0)).dot(d) >= 0 ? 1 : -1;
+              TopoDS_Shape flat;
+              try {
+                flat = geom::planarSurface({k.shape()}).shape;
+              } catch (const GeometryError&) {
+                throw GeometryError("a depth needs a flat closed curve");
+              }
+              wall = BRepPrimAPI_MakePrism(flat, occ::V(d * (side * depth))).Shape();
+            } else
+              wall = BRepPrimAPI_MakePrism(geom::move({k.shape(), {}}, d * -far).shape, occ::V(d * (2 * far))).Shape();
             int cut = 0;
             for (auto id : ids) {
               const auto src = c.doc().get(id);
-              auto pieces = cutBy(src->shape, wall);
+              std::vector<TopoDS_Shape> pieces;
+              if (depth > 0) {
+                // What is left, and the plug that came out.
+                const TopoDS_Shape rest = BRepAlgoAPI_Cut(src->shape, wall).Shape(), plug = BRepAlgoAPI_Common(src->shape, wall).Shape();
+                for (auto& part : {rest, plug})
+                  for (TopExp_Explorer x(part, TopAbs_SOLID); x.More(); x.Next()) pieces.push_back(x.Current());
+              } else
+                pieces = cutBy(src->shape, wall);
               if (pieces.size() < 2) continue;
               ++cut;
               // The largest first: by volume, and surfaces, which have none, by area.
@@ -898,14 +1053,18 @@ void registerSolidEditCommands(CommandRegistry& r) {
     } else if (!a.has("0")) {
       return lineOption(ask(wire, "0"));
     }
-    if (!a.has("1")) return ask(solids, "1");
+    if (!a.has("1")) {
+      InputSpec s = ask(solids, "1");
+      s.options.push_back(OptionSpec::number("Depth", "0", false));
+      return s;
+    }
     if (!a.has("2")) return ask(cutting, "2");
     if (!a.has("3")) return ask(kept, "3");
     if (a.text("3") == "Pick" && !a.has("at")) return ask(pt("Point in or beside the piece to keep"), "at");
     if (a.text("3") == "No" && !a.has("4")) return ask(otherSide, "4");
     return std::nullopt;
   };
-  wc.trailing = {OptionSpec::toggle("DeleteInput", true)};   // may be typed after the last answer too
+  wc.trailing = {OptionSpec::toggle("DeleteInput", true), OptionSpec::number("Depth", "0", false)};   // may be typed after the last answer too
   add(r, std::move(wc));
   auto slicePlane = [](CommandContext& c, const Plane& pl, const std::vector<ObjectId>& ids, std::vector<TopoDS_Shape>& out) {
     for (auto id : ids) {
@@ -917,15 +1076,51 @@ void registerSolidEditCommands(CommandRegistry& r) {
       out.push_back(geom::planeSurface(planeAt(at, q - at.xAxis * (w / 2) - at.yAxis * (w / 2)), w, w).shape);
     }
   };
-  add(r, {"CutPlane", {}, "Flat surfaces through objects along a line, to cut with", "Surfaces", Persona::Model, {objs("Objects", cuttable), pt("Start of the cutting line"), pt("End of the cutting line")}, [slicePlane](CommandContext& c) {
-            Plane p;
-            p.origin = c.point(1), p.xAxis = (c.point(2) - c.point(1)).normalized(), p.yAxis = c.cplane().normal();
-            if (p.xAxis.cross(p.yAxis).length() < 1e-6) throw GeometryError("the line needs two different points on the construction plane");
-            p.xAxis = (p.xAxis - p.yAxis * p.xAxis.dot(p.yAxis)).normalized();
-            std::vector<TopoDS_Shape> out;
-            slicePlane(c, p, c.objects(0), out);
-            for (auto& s : out) c.addResult(freshShape(s, "cutplane"));
-          }});
+  {
+    CommandDef d;
+    d.name = "CutPlane", d.group = "Surfaces", d.persona = Persona::Model;
+    d.help = "Flat surfaces through objects along a line, to cut with; 3Point for a tilted one, Level for one along the construction plane";
+    d.inputs = {objs("Objects", cuttable), pt("Start of the cutting line"), pt("End of the cutting line")};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      auto keyed = [](InputSpec s, const char* key) { s.key = key; return s; };
+      if (!a.has("objects")) return keyed(in[0], "objects");
+      if (!a.has("a")) {
+        InputSpec s = keyed(pt(a.on("Level") ? "Point the level plane goes through" : "Start of the cutting line"), "a");
+        if (!a.on("Level") && !a.on("3Point")) s.options = {OptionSpec::action("3Point"), OptionSpec::action("Level")};
+        return s;
+      }
+      if (a.on("Level")) return std::nullopt;
+      if (!a.has("b")) return keyed(a.on("3Point") ? pt("Second point of the plane") : in[2], "b");
+      if (a.on("3Point") && !a.has("third")) return keyed(pt("Third point of the plane"), "third");
+      return std::nullopt;
+    };
+    auto make = [slicePlane](CommandContext& c) {
+      const Answers a = c.a();
+      Plane p = c.cplane();
+      p.origin = a.point("a");
+      if (a.on("3Point")) {
+        p.xAxis = (a.point("b") - p.origin).normalized();
+        const Vec3 to = a.point("third") - p.origin;
+        const Vec3 y = to - p.xAxis * to.dot(p.xAxis);
+        if (p.xAxis.length() < 0.5 || y.length() < 1e-6) throw GeometryError("the three points must not be in one line");
+        p.yAxis = y.normalized();
+      } else if (!a.on("Level")) {
+        p.xAxis = (a.point("b") - p.origin).normalized(), p.yAxis = c.cplane().normal();
+        if (p.xAxis.cross(p.yAxis).length() < 1e-6) throw GeometryError("the line needs two different points on the construction plane");
+        p.xAxis = (p.xAxis - p.yAxis * p.xAxis.dot(p.yAxis)).normalized();
+      }
+      std::vector<TopoDS_Shape> out;
+      slicePlane(c, p, a.objects("objects"), out);
+      return out;
+    };
+    d.run = [make](CommandContext& c) {
+      for (auto& s : make(c)) c.addResult(freshShape(s, "cutplane"));
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      for (auto& s : make(c)) out.shapes.push_back(s);
+    };
+    add(r, std::move(d));
+  }
   add(r, {"InfinitePlane", {"IP"}, "Curves and points where an endless plane meets objects", "Curves", Persona::All, {objs("Objects", [](const Object& o) { return notMesh(o) || o.kind() == GeomKind::Mesh; }), pt("Point on the plane"), choice("Plane", {"CPlane", "XY", "YZ", "ZX", "TwoPoints"}, "CPlane"), pt("Second point, for a plane by two points", "0,0")}, [](CommandContext& c) {
             const std::string w = c.text(2);
             Plane p = c.cplane();
@@ -967,7 +1162,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
     d.inputs = {obj1("First surface", faceOne), obj1("Second surface", faceOne), num("Radius at the start", "1"), num("Radius at the end", "2"), choice("Trim and join", {"Trim", "TrimAndJoin", "No"}, "Trim")};
     const std::string word = what == "chamfer" ? "Distance" : "Radius";
     d.next = [word](const Answers& a) -> Next {
-      const std::vector<Opt> o{Opt::list("TrimAndJoin", {"Trim", "TrimAndJoin", "No"}, "Trim")};
+      const std::vector<Opt> o{Opt::list("TrimAndJoin", {"Trim", "TrimAndJoin", "No"}, "Trim"), Opt::text("Handles", "0", false)};
       auto face = [&](const std::string& p) {
         InputSpec s = obj1(p, faceOne);
         s.fresh = true;
@@ -977,15 +1172,41 @@ void registerSolidEditCommands(CommandRegistry& r) {
       if (!a.has("b")) return keyed(face("Second surface, on the side to keep"), "b", o);
       if (!a.has("r1")) return keyed(num(word + " at the start", "1"), "r1", o);
       if (!a.has("r2")) return keyed(num(word + " at the end", "2"), "r2", o);
+      if (!a.has("accept")) return xf::review(o, {}, "Press Enter to accept (Handles=0.5:3 gives a size part way along)");
       return std::nullopt;
     };
-    d.run = [what](CommandContext& c) {
+    auto build = [what](CommandContext& c, std::pair<Vec3, Vec3>* ends) {
+      const Answers a = c.a();
+      const ObjectId i = a.object("a"), j = a.object("b");
+      const auto A = c.doc().get(i), B = c.doc().get(j);
+      const Vec3 pa = geom::closestPoint(A->shape, a.picked(i).value_or(geom::centroid(A->shape))), pb = geom::closestPoint(B->shape, a.picked(j).value_or(geom::centroid(B->shape)));
+      return between(A->shape, pa, B->shape, pb, a.number("r1"), a.number("r2"), what, handlesOf(a.opt("Handles")), ends);
+    };
+    // The blend as it would be, with its two ends named so that the sizes are not put the wrong way round.
+    d.preview = [build](CommandContext& c, CommandPreview& out) {
+      const Answers a = c.a();
+      if (!a.has("r2") || a.object("a") == a.object("b")) return;
+      std::pair<Vec3, Vec3> ends;
+      for (auto& s : build(c, &ends).blend) out.shapes.push_back(s);
+      for (auto [at, text] : {std::pair{ends.first, "start " + std::to_string(a.number("r1"))}, std::pair{ends.second, "end " + std::to_string(a.number("r2"))}}) {
+        while (text.find('.') != std::string::npos && (text.back() == '0' || text.back() == '.')) {
+          const bool dot = text.back() == '.';
+          text.pop_back();
+          if (dot) break;
+        }
+        Annotation n;
+        n.text = text;
+        n.plane = c.cplane();
+        n.plane.origin = at;
+        out.notes.push_back(n);
+      }
+    };
+    d.run = [what, build](CommandContext& c) {
       const Answers a = c.a();
       const ObjectId i = a.object("a"), j = a.object("b");
       if (i == j) throw GeometryError("pick two different surfaces");
-      const auto A = c.doc().get(i), B = c.doc().get(j);
-      const Vec3 pa = geom::closestPoint(A->shape, a.picked(i).value_or(geom::centroid(A->shape))), pb = geom::closestPoint(B->shape, a.picked(j).value_or(geom::centroid(B->shape)));
-      const auto f = between(A->shape, pa, B->shape, pb, a.number("r1"), a.number("r2"), what);
+      const auto A = c.doc().get(i);
+      const auto f = build(c, nullptr);
       const std::string trim = a.opt("TrimAndJoin");
       if (trim == "TrimAndJoin") {
         std::vector<TopoDS_Shape> all{f.a, f.b};

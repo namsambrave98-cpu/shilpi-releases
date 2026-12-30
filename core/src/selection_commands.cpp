@@ -441,12 +441,14 @@ void registerSelectionCommands(CommandRegistry& r) {
   addSel(r, "SelCrv", "Select all curves", [](const Document&, const Object& o) { return plainCurve(o); });
   addSel(r, "SelPt", "Select all point objects", [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Point; });
   addSel(r, "SelSrf", "Select all single surfaces",
-         [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Surface; });
+         [](const Document&, const Object& o) {  // a ball or a ring is one surface that happens to close
+           return !o.annotation && (o.kind() == GeomKind::Surface || (o.kind() == GeomKind::Solid && faceCount(o.shape) == 1));
+         });
   addSel(r, "SelPolysrf", "Select all polysurfaces, open or closed", [](const Document&, const Object& o) {
     return !o.annotation && (o.kind() == GeomKind::PolySurface || (o.kind() == GeomKind::Solid && faceCount(o.shape) > 1));
   });
   addSel(r, "SelClosedPolysrf", "Select all closed polysurfaces (solids)",
-         [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Solid; });
+         [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Solid && faceCount(o.shape) > 1; });
   addSel(r, "SelOpenPolysrf", "Select all open polysurfaces", [](const Document&, const Object& o) {
     return !o.annotation && o.kind() == GeomKind::PolySurface && nakedEdges(o.shape) > 0;
   });
@@ -590,26 +592,64 @@ void registerSelectionCommands(CommandRegistry& r) {
             for (auto id : c.objects(0))
               if (!c.doc().get(id)->groups.empty()) setGroups(c, id, {});
           }});
-  add(r, {"AddToGroup", {}, "Add objects to the group of another object", "Select", Persona::All,
-          {objs("Objects to add"), obj1("An object in the group")},
+  {
+    CommandDef d{"AddToGroup", {}, "Add objects to the group of another object, or to the group of a Name", "Select", Persona::All,
+                 {objs("Objects to add"), obj1("An object in the group")},
+                 [setGroups, membersOf](CommandContext& c) {
+                   const Answers a = c.a();
+                   std::string g;
+                   if (a.on("Name")) {
+                     g = a.text("name");
+                     if (membersOf(c.doc(), g).empty()) throw GeometryError("there is no group called " + g);
+                   } else {
+                     auto target = c.doc().get(refObject(a.object("1")));
+                     if (target->groups.empty()) throw GeometryError("that object is not in a group");
+                     g = target->groups.back();
+                   }
+                   for (auto ref : a.objects("0")) {
+                     const ObjectId id = refObject(ref);
+                     auto gs = c.doc().get(id)->groups;
+                     if (std::find(gs.begin(), gs.end(), g) == gs.end()) gs.push_back(g);
+                     setGroups(c, id, gs);
+                   }
+                 }};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("0")) {
+        InputSpec s = in[0];
+        s.key = "0";
+        return s;
+      }
+      if (a.on("Name")) {
+        if (a.has("name")) return std::nullopt;
+        InputSpec s = text("Name of the group");
+        s.key = "name";
+        return s;
+      }
+      if (a.has("1")) return std::nullopt;
+      InputSpec s = in[1];
+      s.key = "1", s.options = {OptionSpec::action("Name")};
+      return s;
+    };
+    add(r, std::move(d));
+  }
+  InputSpec leaving = objs("Objects to take out");
+  leaving.options = {OptionSpec::toggle("Copy", false, false)};
+  add(r, {"RemoveFromGroup", {}, "Take objects out of their outermost group, leaving the rest of it (Copy leaves them in and takes copies out)", "Select",
+          Persona::All, {leaving},
           [setGroups](CommandContext& c) {
-            auto target = c.doc().get(c.object(1));
-            if (target->groups.empty()) throw GeometryError("that object is not in a group");
-            std::string g = target->groups.back();
-            for (auto id : c.objects(0)) {
-              auto gs = c.doc().get(id)->groups;
-              if (std::find(gs.begin(), gs.end(), g) == gs.end()) gs.push_back(g);
-              setGroups(c, id, gs);
-            }
-          }});
-  add(r, {"RemoveFromGroup", {}, "Take objects out of their outermost group, leaving the rest of it", "Select",
-          Persona::All, {objs("Objects to take out")},
-          [setGroups](CommandContext& c) {
+            const bool copy = c.a().on("Copy");
             for (auto id : c.objects(0)) {
               auto gs = c.doc().get(id)->groups;
               if (gs.empty()) continue;
               gs.pop_back();
-              setGroups(c, id, gs);
+              ObjectId out = id;
+              if (copy) {
+                Object o = *c.doc().get(id);
+                o.id = kNoObject, o.history.reset();
+                out = c.doc().add(std::move(o));
+                c.created.push_back(out);
+              }
+              setGroups(c, out, gs);
             }
           }});
   add(r, {"SetGroupName", {}, "Rename the outermost group of an object", "Select", Persona::All,
@@ -640,9 +680,10 @@ void registerSelectionCommands(CommandRegistry& r) {
           },
           false});
 
-  add(r, {"SelLast", {}, "Select what the last command made", "Select", Persona::All, {},
+  add(r, {"SelLast", {}, "Select what the last command made or changed", "Select", Persona::All, {},
           [](CommandContext& c) {
-            std::set<ObjectId> last(c.doc().lastCreated().begin(), c.doc().lastCreated().end());
+            const auto& changed = c.doc().lastChanged().empty() ? c.doc().lastCreated() : c.doc().lastChanged();
+            std::set<ObjectId> last(changed.begin(), changed.end());
             selectWhere(c, [last](const Document&, const Object& o) { return last.count(o.id) > 0; });
           },
           false});
@@ -834,7 +875,7 @@ void registerSelectionCommands(CommandRegistry& r) {
   }
   add(r, {"SelBoundary", {}, "Select objects inside a closed flat curve, seen along the curve's plane normal",
           "Select", Persona::All,
-          {obj1("Closed boundary curve", isClosedCurveObj), choice("Mode", {"Window", "Crossing"}, "Window")},
+          {obj1("Closed boundary curve", isClosedCurveObj), choice("Mode", {"Window", "Crossing", "InvertWindow", "InvertCrossing"}, "Window")},
           [](CommandContext& c) {
             auto bo = c.doc().get(c.object(0));
             BRepLib_FindSurface fs(bo->shape, 1e-6, true);
@@ -844,10 +885,11 @@ void registerSelectionCommands(CommandRegistry& r) {
             TopExp_Explorer fe(fill, TopAbs_FACE);
             if (!fe.More()) throw GeometryError("could not make a region from that curve");
             TopoDS_Face region = TopoDS::Face(fe.Current());
-            bool crossing = c.text(1) == "Crossing";
+            // InvertWindow: nothing of it is inside; InvertCrossing: not all of it is.
+            const bool invert = c.text(1) == "InvertWindow" || c.text(1) == "InvertCrossing";
+            bool crossing = c.text(1) == "Crossing" || c.text(1) == "InvertWindow";
             ObjectId bid = bo->id;
-            selectWhere(c, [region, pln, crossing, bid](const Document&, const Object& o) {
-              if (o.id == bid) return false;
+            const std::function<bool(const Object&)> inside = [region, pln, crossing](const Object& o) {
               if (crossing && meetsRegion(o.shape, region, pln)) return true;
               auto pts = samplePoints(o.shape);
               if (pts.empty()) return false;
@@ -861,7 +903,8 @@ void registerSelectionCommands(CommandRegistry& r) {
                 if (fc.State() != TopAbs_OUT) ++in;
               }
               return crossing ? in > 0 : in == int(pts.size());
-            });
+            };
+            selectWhere(c, [inside, invert, bid](const Document&, const Object& o) { return o.id != bid && inside(o) != invert; });
           },
           false});
   InputSpec start = obj1("Curve in the chain", isCurve);

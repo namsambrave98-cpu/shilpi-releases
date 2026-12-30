@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace ak::app {
 
@@ -28,11 +29,12 @@ class BimLibrary {
   void draw();  // its window, while shown
   void offer() { shown_ = true; }
   bool shown() const { return shown_; }
+  bool revitChanged() { return std::exchange(revitChanged_, false); }  // a Revit library was added or taken off in the window
   std::string folder() const;  // where it is installed (UTF-8), empty when it is not
 
  private:
   std::unique_ptr<PackageJob> job_;
-  bool shown_ = false;
+  bool shown_ = false, revitChanged_ = false;
 };
 
 }  // namespace ak::app

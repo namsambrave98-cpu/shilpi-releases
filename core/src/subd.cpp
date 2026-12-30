@@ -73,7 +73,7 @@ int Net::edge(int a, int b) const {
 
 namespace {
 struct Sharp {
-  std::vector<char> edge;                   // crease or open
+  std::vector<double> edge;                 // how sharp: kSharp for open and fully creased, 0 smooth
   std::vector<int> count;                   // sharp edges at each point
   std::vector<std::array<int, 2>> ends;     // the points at the far ends of the first two
   std::vector<char> fixed;                  // corners
@@ -83,8 +83,9 @@ Sharp sharpOf(const SubD& s, const Net& n) {
   q.edge.assign(n.edges.size(), 0), q.count.assign(s.v.size(), 0), q.ends.assign(s.v.size(), {-1, -1}), q.fixed.assign(s.v.size(), 0);
   for (size_t e = 0; e < n.edges.size(); ++e) {
     const auto [a, b] = n.edges[e];
-    if (n.edgeFaces[e].size() == 2 && !s.crease.count({a, b})) continue;
-    q.edge[e] = 1;
+    const double h = n.edgeFaces[e].size() != 2 ? kSharp : sharpness(s.crease, {a, b});
+    if (h <= 0) continue;
+    q.edge[e] = h;
     for (auto [p, o] : {std::pair{a, b}, {b, a}}) {
       if (q.count[S(p)] < 2) q.ends[S(p)][S(q.count[S(p)])] = o;
       ++q.count[S(p)];
@@ -107,21 +108,45 @@ SubD step(const SubD& s, const Net& n, const Sharp& q) {
   }
   for (size_t e = 0; e < ne; ++e) {
     const Vec3 a = s.v[S(n.edges[e][0])], b = s.v[S(n.edges[e][1])];
-    r.v[nv + e] = q.edge[e] ? (a + b) * 0.5 : (a + b + r.v[nv + ne + S(n.edgeFaces[e][0])] + r.v[nv + ne + S(n.edgeFaces[e][1])]) * 0.25;
+    const double h = std::min(q.edge[e], 1.0);   // a soft edge under 1 lies part of the way
+    const Vec3 mid = (a + b) * 0.5;
+    r.v[nv + e] = h >= 1 ? mid : (a + b + r.v[nv + ne + S(n.edgeFaces[e][0])] + r.v[nv + ne + S(n.edgeFaces[e][1])]) * (0.25 * (1 - h)) + mid * h;
   }
   for (size_t i = 0; i < nv; ++i) {
     const auto& es = n.vertexEdges[i];
     const Vec3 p = s.v[i];
-    if (q.fixed[i] || es.empty()) {
+    if (es.empty() || s.corner.count(int(i))) {
       r.v[i] = p;
-    } else if (q.count[i] == 2) {
-      r.v[i] = (p * 6 + s.v[S(q.ends[i][0])] + s.v[S(q.ends[i][1])]) / 8;
-    } else {
+      continue;
+    }
+    // Where the point goes with this many sharp edges at it, the far ends of the first two being `ends`.
+    auto rule = [&](int count, const std::array<int, 2>& ends) -> Vec3 {
+      if (count > 2) return p;
+      if (count == 2) return (p * 6 + s.v[S(ends[0])] + s.v[S(ends[1])]) / 8;
       Vec3 f, m;
       for (int k : n.vertexFaces[i]) f += r.v[nv + ne + S(k)];
       for (int k : es) m += (s.v[S(n.edges[S(k)][0])] + s.v[S(n.edges[S(k)][1])]) * 0.5;
       const double c = double(es.size());
-      r.v[i] = (f / double(n.vertexFaces[i].size()) + m * (2 / c) + p * (c - 3)) / c;
+      return (f / double(n.vertexFaces[i].size()) + m * (2 / c) + p * (c - 3)) / c;
+    };
+    // Soft edges that run out in this step: the point goes part of the way between before and after.
+    int later = 0, ending = 0;
+    std::array<int, 2> laterEnds{-1, -1};
+    double share = 0;
+    for (int k : es) {
+      const double h = q.edge[S(k)];
+      if (h <= 0) continue;
+      if (h < kSharp && h <= 1) {
+        ++ending, share += h;
+        continue;
+      }
+      if (later < 2) laterEnds[S(later)] = n.edges[S(k)][0] == int(i) ? n.edges[S(k)][1] : n.edges[S(k)][0];
+      ++later;
+    }
+    r.v[i] = rule(q.count[i], q.ends[i]);
+    if (ending) {
+      const double w = share / ending;
+      r.v[i] = r.v[i] * w + rule(later, laterEnds) * (1 - w);
     }
   }
   r.f.reserve(nf * 4);
@@ -131,8 +156,12 @@ SubD step(const SubD& s, const Net& n, const Sharp& q) {
     for (size_t k = 0; k < m; ++k)
       r.f.push_back({f[k], int(nv) + n.faceEdges[i][k], int(nv + ne + i), int(nv) + n.faceEdges[i][(k + m - 1) % m]});
   }
-  for (size_t e = 0; e < ne; ++e)
-    if (q.edge[e] && n.edgeFaces[e].size() == 2) r.crease.insert(key(n.edges[e][0], int(nv + e))), r.crease.insert(key(n.edges[e][1], int(nv + e)));
+  for (size_t e = 0; e < ne; ++e) {
+    if (n.edgeFaces[e].size() != 2 || q.edge[e] <= 0) continue;
+    const double h = q.edge[e] >= kSharp ? kSharp : q.edge[e] - 1;   // a soft edge loses one with each step
+    if (h > 0)
+      for (int v : n.edges[e]) r.crease[key(v, int(nv + e))] = h;
+  }
   r.corner = s.corner;
   return r;
 }
@@ -189,8 +218,12 @@ SubD refined(const SubD& s, int times) {
 }
 
 std::vector<Vec3> onSurface(const SubD& s, std::vector<Vec3>* normals) {
-  // Any cage has four-sided faces after one step, and its own points come first.
-  const SubD r = refined(s, normals ? 2 : 1);
+  // Any cage has four-sided faces after one step, and its own points come first. Soft creases
+  // have to run out before the places on the surface can be read off.
+  int times = normals ? 2 : 1;
+  for (auto& [k, h] : s.crease)
+    if (h < kSharp) times = std::max(times, int(std::ceil(h)));
+  const SubD r = refined(s, times);
   const Net n(r);
   auto l = limitOf(r, n, sharpOf(r, n), normals != nullptr);
   l.at.resize(s.v.size());
@@ -965,7 +998,12 @@ bool oriented(const SubD& s) {
 std::string describe(const SubD& s) {
   const Net n(s);
   std::string r = std::string(closed(s) ? "closed" : "open") + " SubD, " + std::to_string(s.f.size()) + " faces, " + std::to_string(n.edges.size()) + " edges, " + std::to_string(s.v.size()) + " points";
-  if (!s.crease.empty()) r += ", " + std::to_string(s.crease.size()) + (s.crease.size() == 1 ? " crease" : " creases");
+  std::size_t soft = 0;
+  for (auto& [k, h] : s.crease) soft += h < kSharp;
+  auto count = [&](std::size_t n, const char* what) {
+    if (n) r += ", " + std::to_string(n) + " " + what + (n == 1 ? "" : "s");
+  };
+  count(s.crease.size() - soft, "crease"), count(soft, "soft crease");
   if (s.mirror) r += ", the same on both sides of a plane";
   if (s.around) r += ", the same " + std::to_string(s.turns) + " times round a line";
   return r;

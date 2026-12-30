@@ -219,6 +219,7 @@ std::vector<render::OverlayLine> App::directionOverlay(const ViewPanel& v) {
 }
 
 bool App::viewCommand(const std::string& line) {
+  if (sceneCommand(line)) return true;
   std::vector<std::string> w;
   {
     std::stringstream ss(line);
@@ -476,8 +477,7 @@ bool App::viewCommand(const std::string& line) {
       v.title = render::viewName(c.kind);
     } else if (a == "delete") {
       if (!doc_.state().notes.count("view:" + name)) return print("No view called " + name), true;
-      doc_.removeNote("view:" + name);
-      doc_.removeNote("viewplane:" + name);
+      scenes::remove(doc_, name);
       print("Deleted view " + name);
     } else {
       print("NamedView Save, Restore or Delete <name>, or List");

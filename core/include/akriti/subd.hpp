@@ -27,10 +27,26 @@ namespace ak {
 struct Object;
 struct Mesh;
 
+// How sharp each creased edge is, by its two points, lower number first. kSharp is a full crease;
+// a soft one is above 0 and at most 4, the scale Rhino's 0 to 100 % goes on: the edge is held sharp
+// for that many steps of subdivision and is smooth from then on.
+using Creases = std::map<std::pair<int, int>, double>;
+inline constexpr double kSharp = 5, kSoftest = 4;
+// 0 for a smooth edge.
+inline double sharpness(const Creases& c, const std::pair<int, int>& k) {
+  const auto it = c.find(k);
+  return it == c.end() ? 0 : it->second;
+}
+// Puts an edge's sharpness in; of two that fall on one edge the sharper stays.
+inline void sharpen(Creases& c, const std::pair<int, int>& k, double s) {
+  auto [it, fresh] = c.try_emplace(k, s);
+  if (!fresh && it->second < s) it->second = s;
+}
+
 struct SubD {
   std::vector<Vec3> v;
   std::vector<std::vector<int>> f;            // three corners or more, counter-clockwise from outside
-  std::set<std::pair<int, int>> crease;       // sharp edges, lower number first; open edges always are
+  Creases crease;                             // sharp and soft edges; open edges are always sharp
   std::set<int> corner;                       // points the surface goes to with a sharp corner
   std::optional<Plane> mirror;                // Reflect: both sides of this plane stay alike
   std::optional<Plane> around;                // Radiate: the same `turns` times round this plane's normal
@@ -98,14 +114,15 @@ SubD withoutFaces(const SubD& s, const std::set<int>& faces);
 SubD dissolved(const SubD& s, const std::set<int>& edges);                         // edges go, the faces beside them become one
 SubD extruded(const SubD& s, const std::set<int>& faces, const std::set<int>& openEdges, const std::function<Vec3(int, const Vec3&)>& to, std::vector<int>* made = nullptr);
 SubD inset(const SubD& s, const std::set<int>& faces, double distance, bool each);
-SubD beveled(const SubD& s, const std::set<int>& edges, double distance, int segments, bool keepMiddle);
+SubD beveled(const SubD& s, const std::set<int>& edges, double distance, int segments, bool keepMiddle, bool* cut = nullptr);   // cut: the distance was cut down somewhere
 // InsertEdge. With `distance` above 0 the row lies that far along every face it crosses, and `at` is not used.
 SubD withLoop(const SubD& s, int edge, double at, bool ring, bool both = false, double distance = 0);
 SubD withPath(const SubD& s, const std::vector<Vec3>& points);                     // InsertPoint
 SubD splitFaces(const SubD& s, const std::set<int>& faces);                        // SubDivide some faces
 // Points in order. Rings are matched by themselves; of two rows (ring = false) the first of one meets the last of the other.
 // `seam` moves the pairing of two rings on by that many points from the one found, which twists the tunnel.
-SubD bridged(const SubD& s, const std::vector<int>& loopA, const std::vector<int>& loopB, int segments, bool ring = true, int seam = 0);
+SubD bridged(const SubD& s, const std::vector<int>& loopA, const std::vector<int>& loopB, int segments, bool ring = true, int seam = 0,
+             double straightness = 0);   // 0 leaves each side the way its surface goes, 1 goes straight across
 SubD filled(const SubD& s, const std::vector<int>& loop);
 SubD stitched(const SubD& s, const std::vector<int>& a, const std::vector<int>& b);  // each point of a onto the same one of b
 SubD slid(const SubD& s, const std::set<int>& edges, double part, double distance = 0);                 // -1..1, towards the next edge on either side

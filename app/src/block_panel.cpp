@@ -136,6 +136,8 @@ void App::blockWindows() {
       ImGui::BeginDisabled(!used || !def->file.empty() || doc_.state().blockEdit);
       if (ImGui::Button("Edit in place", wide)) runCommandLine("BlockEdit #" + std::to_string(blocks::uses(doc_, def->id).front()));
       ImGui::EndDisabled();
+      if (ImGui::Button("Duplicate", wide)) runCommandLine("DuplicateBlock " + inQuotes(sel)), focusInput_ = true;   // asks for the name
+      if (ImGui::Button("Export to a file...", wide)) runCommandLine("ExportBlock " + inQuotes(sel)), focusInput_ = true;   // asks for the file
       if (def && !def->file.empty() && ImGui::Button("Read its file again", wide)) attempt([&] { blocks::update(doc_, def->id); });
       if (ImGui::Button("Delete", wide)) {
         if (used) ImGui::OpenPopup("delete block");
@@ -183,6 +185,10 @@ void App::blockWindows() {
       bool save = ImGui::Button("Save");
       ImGui::SameLine();
       bool drop = ImGui::Button("Cancel");
+      ImGui::SameLine();
+      ImGui::BeginDisabled(doc_.selection().empty());
+      if (ImGui::Button("Take selected out")) runCommandLine("RemoveFromBlock"), focusInput_ = true;
+      ImGui::EndDisabled();
       if (save || drop) runCommandLine(save ? "BlockEditEnd Save" : "BlockEditEnd Cancel");
     }
     ImGui::End();

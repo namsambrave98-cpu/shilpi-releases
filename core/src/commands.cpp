@@ -14,6 +14,7 @@
 #include <TopoDS.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <akriti/geometry.hpp>
 
@@ -79,6 +80,38 @@ std::map<std::string, std::string>& rememberedNumbers() {
 }
 std::string numberKey(const CommandDef& def, const InputSpec& in, LengthUnit units) {
   return def.name + "|" + in.prompt + "|" + std::to_string(int(units));
+}
+
+// A question whose answer is worth keeping: not one that asks to delete something or to give up work, so that
+// Enter never does that just because it was asked for once.
+bool remembersChoice(const InputSpec& in) {
+  if (lower(in.prompt).find("delete") != std::string::npos || lower(in.prompt).find("remove") != std::string::npos) return false;
+  return std::find(in.choices.begin(), in.choices.end(), "Cancel") == in.choices.end();
+}
+
+// The command whose name is nearest a misspelt one: at most two letters out. "" when none is.
+std::string closestCommand(const std::string& typed) {
+  const std::string want = lower(typed);
+  if (want.size() < 3) return "";
+  std::string best;
+  std::size_t least = 3;
+  for (const std::string& name : CommandRegistry::instance().complete("", Persona::All)) {
+    const std::string have = lower(name);
+    if (have.size() + 2 < want.size() || want.size() + 2 < have.size()) continue;
+    std::vector<std::size_t> row(have.size() + 1);
+    for (std::size_t j = 0; j <= have.size(); ++j) row[j] = j;
+    for (std::size_t i = 1; i <= want.size(); ++i) {
+      std::size_t corner = row[0];
+      row[0] = i;
+      for (std::size_t j = 1; j <= have.size(); ++j) {
+        const std::size_t above = row[j];
+        row[j] = std::min({above + 1, row[j - 1] + 1, corner + (want[i - 1] == have[j - 1] ? 0 : 1)});
+        corner = above;
+      }
+    }
+    if (row[have.size()] < least) least = row[have.size()], best = name;
+  }
+  return best;
 }
 
 std::string bare(std::string t) {  // scripts may write _Copy=_Yes
@@ -487,6 +520,18 @@ double Answers::num(const std::string& name, double otherwise) const {
   return parseDouble(opt(name), d) ? d : otherwise;
 }
 
+std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> surfaceEdgesOf(const Document& doc, const std::vector<ObjectId>& ids) {
+  std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> out;
+  for (auto id : ids) {
+    if (!isEdgeRef(id)) continue;
+    const TopoDS_Shape edge = shapeOfRef(doc, id);
+    TopTools_IndexedDataMapOfShapeListOfShape of;
+    TopExp::MapShapesAndAncestors(doc.get(refObject(id))->shape, TopAbs_EDGE, TopAbs_FACE, of);
+    if (of.Contains(edge) && !of.FindFromKey(edge).IsEmpty()) out.push_back({edge, of.FindFromKey(edge).First()});
+  }
+  return out;
+}
+
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id) {
   auto o = doc.get(refObject(id));
   if (!o) throw GeometryError("object " + std::to_string(refObject(id)) + " is gone");
@@ -555,7 +600,7 @@ void CommandRegistry::add(CommandDef def) {
   // Only ones that do nothing but work on the model: they are run on a copy of it.
   static const std::set<std::string> shownByRunning{
       // surfaces and solids
-      "Patch", "RailRevolve", "Drape", "Fin", "Ribbon", "DevLoft", "ExtrudeCrvToPoint", "ExtrudeSrfToPoint",
+      "Patch", "RailRevolve", "DraftCurve", "HandleCurve", "Drape", "Fin", "Ribbon", "DevLoft", "ExtrudeCrvToPoint", "ExtrudeSrfToPoint",
       "ExtrudeCrvTapered", "ExtrudeSrfTapered", "ExtrudeSrfAlongCrv", "ExtrudeCrvAlongCrv", "ExtrudeAlong", "Boss", "Rib",
       "BlendEdge", "Shell", "PushPull", "FoldFace", "MoveEdge", "MoveUntrimmedEdge", "MoveUntrimmedFace", "Slab",
       "ConnectSrf", "CutPlane", "FitSrf", "RebuildUV", "Rebuild", "RibbonOffset", "TweenSurfaces", "VariableOffsetSrf",
@@ -567,11 +612,18 @@ void CommandRegistry::add(CommandDef def) {
       "EndBulge", "ExtractSubCrv", "SubCrv", "Fair", "FilletCorners", "FilletCrv", "FitCrv", "InsertControlPoint",
       "InsertEditPoint", "InsertKink", "InsertKnot", "InsertLineIntoCrv", "ModifyRadius", "MoveCrv", "MoveUVN",
       "OffsetCrvOnSrf", "OffsetMultiple", "OffsetNormal", "ShortPath", "Smooth", "Weight", "ArraySrf",
+      "Divide", "Parabola", "Hyperbola", "Conic", "Spiral", "Catenary",
       // meshes and SubD
       "OffsetMesh", "ExtrudeMesh", "MultiPipe", "Weld", "Unweld", "SubdivideMesh", "TriangulateNonPlanarQuads",
       "AlignVertices", "SplitMeshEdge", "ShrinkWrap", "ReduceMesh", "CollapseMeshFacesByArea", "CollapseMeshFacesByAspectRatio",
       "CollapseMeshFacesByEdgeLength", "ExtractConnectedMeshFaces", "ExtractMeshFacesByArea",
-      "ExtractMeshFacesByAspectRatio", "ExtractMeshFacesByDraftAngle", "ExtractMeshFacesByEdgeLength"};
+      "ExtractMeshFacesByAspectRatio", "ExtractMeshFacesByDraftAngle", "ExtractMeshFacesByEdgeLength",
+      // drawing by points and sizes
+      "3DFace", "Bounce", "ClosestPt", "Column", "Convert", "CrvSeam", "DrapePt", "ExtractCurvatureGraph", "ExtractIsocurve",
+      "FixedLengthCrvEdit", "HBar", "InfinitePlane", "JoinEdge", "MeshTrim", "Parabola3Pt", "Paraboloid", "Point", "PointGrid",
+      "PointCloudContour", "PointCloudSection", "PointsFromUV", "RebuildCrvNonUniform", "ReducePointCloud", "ReducePolyline",
+      "RemoveControlPoint", "RemoveKnot", "RemoveMicroEdges", "SetSurfaceTangent", "SimplifyCrv", "SphereTangentToThreeSurfaces",
+      "SrfControlPtGrid", "SrfPt", "SrfPtGrid", "Symmetry", "Taper", "TruncatedPyramid", "Wall"};
   if (!def.preview && shownByRunning.count(def.name))
     def.preview = [run = def.run, next = def.next, inputs = def.inputs](CommandContext& c, CommandPreview& out) {
       // Only once every answer is there.
@@ -679,7 +731,8 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   if (const auto b = args[0].find_first_not_of("!_-'"); !def && b != std::string::npos && b > 0)
     def = CommandRegistry::instance().find(args[0].substr(b));
   if (!def) {
-    say("Unknown command: " + args[0]);
+    const std::string near = closestCommand(args[0]);
+    say("Unknown command: " + args[0] + (near.empty() ? "" : " (did you mean " + near + "?)"));
     status_ = Status::Failed;
     return status_;
   }
@@ -775,6 +828,10 @@ bool CommandSession::refusesNumber(const InputSpec& in, double value) {
 // get the usual one, so that a script does the same every time.
 std::string CommandSession::usual(const InputSpec& in) const {
   if (in.fixedDefault) return in.defaultValue;
+  if (def_ && !scripted_ && !replaying_ && in.kind == InputKind::Choice && remembersChoice(in)) {
+    const auto it = rememberedNumbers().find(numberKey(*def_, in, doc_.state().units));
+    if (it != rememberedNumbers().end() && std::find(in.choices.begin(), in.choices.end(), it->second) != in.choices.end()) return it->second;
+  }
   if (def_ && !scripted_ && !replaying_ && (in.kind == InputKind::Number || in.kind == InputKind::Integer)) {
     const auto it = rememberedNumbers().find(numberKey(*def_, in, doc_.state().units));
     if (it != rememberedNumbers().end()) return it->second;
@@ -784,6 +841,10 @@ std::string CommandSession::usual(const InputSpec& in) const {
 
 void CommandSession::store(InputValue v) {
   ++stamp_;
+  if (const std::string* word = std::get_if<std::string>(&v); word && !scripted_ && !replaying_)
+    if (const InputSpec* in = def_->next ? (step_ ? &*step_ : nullptr) : &def_->inputs[index_];
+        in && in->kind == InputKind::Choice && !in->fixedDefault && remembersChoice(*in))
+      rememberedNumbers()[numberKey(*def_, *in, doc_.state().units)] = *word;
   if (const double* d = std::get_if<double>(&v); d && !scripted_ && !replaying_)
     if (const InputSpec* in = def_->next ? (step_ ? &*step_ : nullptr) : &def_->inputs[index_];
         in && (in->kind == InputKind::Number || in->kind == InputKind::Integer) && !in->defaultValue.empty()) {
@@ -1047,6 +1108,8 @@ std::optional<CommandPreview> CommandSession::preview(const std::optional<Vec3>&
       if (!ps.empty()) next = ps;
     } else if (cursor) {
       next = *cursor;
+    } else if (double d; in->orNumber && !in->defaultValue.empty() && parseDouble(usual(*in), d)) {
+      next = d;   // a size that can be clicked or typed: with the mouse elsewhere, what Enter would give
     }
   } else if (in->kind == InputKind::Number || in->kind == InputKind::Integer) {
     // What a click there would give, else what Enter gives.
@@ -1089,10 +1152,18 @@ std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<I
         double d;
         if (!std::holds_alternative<std::monostate>(values[i]) || in.defaultValue.empty()) continue;
         if ((in.kind == InputKind::Number || in.kind == InputKind::Integer) && parseDouble(usual(in), d)) values[i] = d;
-        else if (in.kind == InputKind::Choice) values[i] = in.defaultValue;
+        else if (in.kind == InputKind::Choice) values[i] = usual(in);
       }
     }
-    else keys.push_back(step_ ? step_->key : ""), values.push_back(*next);
+    else {
+      keys.push_back(step_ ? step_->key : ""), values.push_back(*next);
+      for (int guard = 0; def_->previewFillsRest && guard < 8; ++guard) {
+        const auto s = def_->next(Answers(doc_, workPlane(), keys, values, options_, startCPlane_, view));
+        double d;
+        if (!s || s->kind != InputKind::Number || !parseDouble(usual(*s), d)) break;
+        keys.push_back(s->key), values.push_back(d);
+      }
+    }
   }
   CommandContext ctx(doc_, workPlane(), std::move(values), {});
   ctx.setFlow(std::move(keys), options_, startCPlane_, view);
@@ -1100,8 +1171,11 @@ std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<I
   try {
     def_->preview(ctx, out);
   } catch (const std::exception& e) {
-    if (!step_ || !step_->review) return std::nullopt;  // not enough answers yet, or no solution at this place
-    // Every answer is in, so this is what stands in the way.
+    // Before every answer is in there is nothing to say, except where a size is being given and does not work
+    // ("try a smaller radius"): that is shown beside the cursor, as it is when every answer is in.
+    const InputSpec* in = currentInput();
+    const bool sizing = next && in && (in->kind == InputKind::Number || (in->kind == InputKind::Point && in->orNumber)) && std::string(e.what()).rfind("missing", 0) != 0;
+    if (!sizing && (!step_ || !step_->review)) return std::nullopt;
     out = {};
     out.label = e.what();
   } catch (...) {
@@ -1133,7 +1207,7 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
   auto toks = splitArgs(text);
   // A line typed where words are wanted is the words, spaces and all.
   if (auto* in = currentInput(); in && in->kind == InputKind::Text && toks.size() > 1 && wantOption_.empty() &&
-                                 text.find('"') == std::string::npos) {
+                                 text.find('"') == std::string::npos && !namesOption(in->options, toks[0])) {
     store(text);
     return advance();
   }
@@ -1178,7 +1252,8 @@ void CommandSession::feedTokens(const std::vector<std::string>& given, std::size
       }
     }
     // The last answer may be several words: AssignMaterial #1 enter White marble.
-    if (index_ + 1 == def_->inputs.size() && def_->inputs[index_].kind == InputKind::Text && lower(toks[i]) != "enter") {
+    if (index_ + 1 == def_->inputs.size() && def_->inputs[index_].kind == InputKind::Text && lower(toks[i]) != "enter" &&
+        !(currentInput() && namesOption(currentInput()->options, toks[i]))) {
       std::string rest = toks[i];
       while (++i < toks.size()) rest += " " + toks[i];
       feedToken(rest);
@@ -1752,7 +1827,9 @@ void CommandSession::meshNewShapes() {
     auto o = doc_.get(id);
     if (!o || o->block) continue;
     try {
-      meshForDisplay(o->shape);
+      const auto note = doc_.state().notes.find("displayquality");
+      const std::string file = note == doc_.state().notes.end() ? std::string() : note->second;
+      meshForDisplay(o->shape, displayQuality(o->displayQuality.empty() ? file : o->displayQuality));
     } catch (const work::Cancelled&) {
       throw;
     } catch (...) {  // a shape the mesher chokes on is for the view to deal with, not a failed command
@@ -1767,6 +1844,7 @@ CommandSession::Status CommandSession::execute() {
   const bool modifies = def_->modifiesDocument;
   // What does not change the model has nothing to put back, and may be writing a file.
   const work::Stop stop = modifies ? work::Stop::Allowed : work::Stop::No;
+  const std::uint64_t mark = doc_.revisionMark();
   try {
     if (modifies) doc_.begin(def_->name);
     // In the window this runs beside the interface, which waits and watches for Esc.
@@ -1797,6 +1875,7 @@ CommandSession::Status CommandSession::execute() {
     if (modifies) doc_.commit();
     created_ = ctx.created, parts_ = ctx.parts;
     if (!created_.empty()) doc_.setLastCreated(created_);
+    if (modifies) doc_.noteChanged(mark);
     if (ctx.cplaneChanged) {
       cplaneChanged_ = true;
       newCPlane_ = ctx.newCPlane;

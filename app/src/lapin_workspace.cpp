@@ -111,11 +111,17 @@ void App::loadBimLibrary() {
   } catch (const std::exception& e) {
     print(std::string("BIM library: ") + e.what());
   }
+  try {
+    const bool any = !ai::revitLibraries().empty();
+    const std::string has = ai::tellRevitLibraries(bim_->engine());
+    if (any && has != revitTold_) print("Revit library: " + (revitTold_ = has));
+  } catch (const std::exception&) {  // an add-on without the Revit libraries
+  }
 }
 
 void App::openRevit(const std::string& path) {
   if (!lapinPage().installed()) return print("Revit files open in BIM mode: open the BIM screen, install its add-on, then open the file again");
-  if (ai::revitReader().empty()) return print("This copy of " AK_APP_NAME " has no Revit reader (design-studio-rvt)");
+  if (!ai::isRevitFamily(path) && ai::revitReader().empty()) return print("This copy of " AK_APP_NAME " has no Revit reader (design-studio-rvt)");
   revitWaiting_ = path;
   setPersona(Persona::Bim);
 }
@@ -157,7 +163,7 @@ void App::lapinFrame() {
       if (!library_) library_ = std::make_unique<BimLibrary>();
       library_->offer();
     }
-    if (ImGui::MenuItem("Open Revit...") && revitWaiting_.empty()) revitWaiting_ = openFileDialog("Open a Revit project", {{"Revit project", {"rvt", "rte"}}});
+    if (ImGui::MenuItem("Open Revit...") && revitWaiting_.empty()) revitWaiting_ = openFileDialog("Open a Revit project or family", {{"Revit project or family", {"rvt", "rte", "rfa"}}, {"Revit project", {"rvt", "rte"}}, {"Revit family", {"rfa"}}});
     screenTabs(false);
     ImGui::EndMainMenuBar();
   }
@@ -184,6 +190,7 @@ void App::lapinFrame() {
   if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) return page.hide();
   if (library_ && library_->shown()) {  // its window too: Lapin's own would cover it
     library_->draw();
+    if (library_->revitChanged() && bim_) loadBimLibrary();
     if (library_->shown()) return page.hide();
     if (bim_) loadBimLibrary();  // perhaps updated
   }

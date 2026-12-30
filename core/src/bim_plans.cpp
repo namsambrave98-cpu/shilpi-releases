@@ -352,6 +352,7 @@ void showPlans(Document& doc, const TopoDS_Shape& all, const std::vector<Storey>
         lowest = false;
         continue;
       }
+      if (found->second.find("EOF") != std::string::npos) continue;  // read to its end: nothing stands on this floor
     }
     const double cut = 1200.0 / mm;
     BRepAlgoAPI_Section section(all, gp_Pln(gp_Pnt(0, 0, s.elevation / mm + cut), gp_Dir(0, 0, 1)));

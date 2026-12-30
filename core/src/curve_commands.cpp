@@ -1,9 +1,12 @@
 // More commands for curves: joining corners, extending, tweening, converting, taking curves
 // apart, and finding points and shapes from them.
+#include <akriti/modelling.hpp>
+#include "command_helpers.hpp"
 #include "curve_chain.hpp"
 #include "nurbs_core.hpp"
 #include "xform.hpp"
 
+#include <akriti/subd.hpp>
 #include <akriti/hatching.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/surfaces.hpp>
@@ -93,13 +96,16 @@ struct Corner {
 };
 
 // The two curves brought to the point where they meet, longer or shorter, keeping the picked sides.
-Corner meet(const Chain& A, const Vec3& pickA, const Chain& B, const Vec3& pickB, double tol, Chain::By by, bool extend = true) {
+Corner meet(const Chain& A, const Vec3& pickA, const Chain& B, const Vec3& pickB, double tol, Chain::By by, bool extend = true,
+            std::optional<Chain::By> others = std::nullopt) {   // for ends that are neither straight nor round
   auto variants = [&](const Chain& c, double len) {
     std::vector<Chain> v{c};
     if (!extend || c.closed()) return v;
     for (bool atEnd : {true, false}) {
       Chain x = c;
-      x.extend(atEnd, len, by);
+      const auto& end = (atEnd ? c.segs.back() : c.segs.front()).c;
+      const bool plain = !Handle(Geom_Line)::DownCast(end).IsNull() || !Handle(Geom_Circle)::DownCast(end).IsNull();
+      x.extend(atEnd, len, plain ? by : others.value_or(by));
       v.push_back(x);
     }
     return v;
@@ -273,6 +279,7 @@ void cornerCommand(CommandRegistry& r, const std::string& name, const std::strin
     o.push_back(Opt::toggle("Join", false));
     if (what != "connect") o.push_back(Opt::toggle("Trim", true));
     o.push_back(Opt::list("ExtendArcsBy", {"Arc", "Line"}, "Arc"));
+    o.push_back(Opt::list("ExtendOtherCurvesBy", {"Arc", "Line", "Smooth"}, "Arc"));
     if (a.has("one") && a.has("two")) return std::nullopt;
     InputSpec s = !a.has("one") ? curvePick("First curve to " + what + ", near the corner", "one", o) : curvePick("Second curve", "two", o);
     if (what == "fillet") s.numberOption = "Radius";  // a number typed at either pick is the radius
@@ -299,7 +306,7 @@ void cornerCommand(CommandRegistry& r, const std::string& name, const std::strin
       k = {ca.part(0, kink), ca.part(kink, ca.end())};
     } else {
       const Vec3 pa = a.picked(i).value_or(ca.point(ca.end() / 2)), pb = a.picked(j).value_or(cb.point(cb.end() / 2));
-      k = meet(ca, pa, cb, pb, tol, byOf(a.opt("ExtendArcsBy")));
+      k = meet(ca, pa, cb, pb, tol, byOf(a.opt("ExtendArcsBy")), true, byOf(a.opt("ExtendOtherCurvesBy")));
     }
     const Plane pl = planeFor({k.a.shape(), k.b.shape()}, c.cplane());
     Chain bridge;
@@ -526,17 +533,19 @@ void registerCurveCommands(CommandRegistry& r) {
     d.name = "Extend", d.aliases = {"Ex", "ExtendDynamic"}, d.group = "Curves", d.help = "Make a curve longer: by a length, to a point, or to other objects";
     d.inputs = {ptOf("Click a curve near the end to extend", curveToPick), num("Length to add")};
     d.next = [](const Answers& a) -> Next {
-      const std::vector<Opt> o{Opt::list("Type", {"Natural", "Line", "Arc", "Smooth"}, "Natural"), Opt::toggle("ToObjects", false, false),
-                               Opt::toggle("Join", true)};
+      std::vector<Opt> o{Opt::list("Type", {"Natural", "Line", "Arc", "Smooth"}, "Natural"), Opt::toggle("ToObjects", false, false),
+                         Opt::toggle("Join", true), Opt::toggle("Several", false, false), Opt::toggle("Center", false, false)};
       if (a.on("ToObjects") && !a.has("to")) return keyed(objs("Objects to extend to"), "to");
       if (!a.has("at")) return keyed(ptOf("Click a curve near the end to extend", curveToPick), "at", o);
+      if (!a.on("ToObjects") && a.on("Center") && a.opt("Type") == "Arc" && !a.has("centre"))
+        return keyed(pt("Centre of the arc to add"), "centre", {o[0], o[4]});
       if (!a.on("ToObjects") && !a.has("len")) {
-        auto s = keyed(pt("Length to add, or a point to extend to"), "len", {o[0], o[2]});
+        auto s = keyed(pt("Length to add, or a point to extend to"), "len", {o[0], o[2], o[3], o[4]});
         s.orNumber = true;
         return s;
       }
-      // To objects: end after end, as they are clicked, until Enter.
-      for (int k = 1; a.on("ToObjects") && k < 1000; ++k) {
+      // To objects, or the same length again: end after end, as they are clicked, until Enter.
+      for (int k = 1; (a.on("ToObjects") || (a.on("Several") && a.isNumber("len"))) && k < 1000; ++k) {
         const std::string key = "at" + std::to_string(k), last = k == 1 ? "at" : "at" + std::to_string(k - 1);
         if (!a.isPoint(last)) break;
         if (!a.has(key)) {
@@ -581,6 +590,28 @@ void registerCurveCommands(CommandRegistry& r) {
       if (a.isNumber("len")) len = a.number("len");
       else {
         const Vec3 p = cursor ? *cursor : a.point("len");
+        if (type == "Arc" && a.on("Center") && a.isPoint("centre")) {
+          // The centre is set square to the end, so that the arc leaves it smoothly; the point says how far round.
+          const Vec3 from = atEnd ? k.point(k.end()) : k.point(0);
+          const Vec3 out = atEnd ? k.tangent(k.end(), true) : -k.tangent(0);
+          Vec3 centre = a.point("centre");
+          centre = centre - out * (centre - from).dot(out);
+          const double radius = (from - centre).length();
+          if (radius < 1e-6) throw GeometryError("that centre lies straight ahead of the end or on it");
+          const Vec3 x = (from - centre) / radius;
+          const Vec3 q = p - centre;
+          double turn = std::atan2(q.dot(out), q.dot(x));
+          if (turn <= 1e-6) turn += 2 * 3.14159265358979323846;
+          Handle(Geom_Circle) full = new Geom_Circle(gp_Ax2(occ::P(centre), occ::D(x.cross(out)), occ::D(x)), radius);
+          Chain added(BRepBuilderAPI_MakeEdge(full, 0, turn).Edge());
+          Chain grown = atEnd ? k : added;
+          if (atEnd) grown.append(added);
+          else {
+            grown.reverse();
+            grown.append(k);
+          }
+          return grown.shape();
+        }
         if (type == "Arc") {  // an arc that leaves the end smoothly and ends on the point
           const Vec3 from = atEnd ? k.point(k.end()) : k.point(0);
           const Vec3 out = atEnd ? k.tangent(k.end(), true) : -k.tangent(0);
@@ -633,7 +664,7 @@ void registerCurveCommands(CommandRegistry& r) {
       };
       const ObjectId id = clicked(c);
       put(id, longer(a, c.doc(), id, nullptr), "at");
-      for (int k = 1; a.on("ToObjects") && a.isPoint("at" + std::to_string(k)); ++k) {
+      for (int k = 1; (a.on("ToObjects") || a.on("Several")) && a.isPoint("at" + std::to_string(k)); ++k) {
         const std::string key = "at" + std::to_string(k);
         const ObjectId named = a.pointObject(key);
         const ObjectId next = named != kNoObject ? named : nearestCurve(c.doc(), a.point(key));
@@ -685,8 +716,12 @@ void registerCurveCommands(CommandRegistry& r) {
   }
 
   // ---- making curves from curves
-  add(r, {"Parabola3Pt", {}, "Parabola through three points", "Curves", Persona::All, {pt("Start"), pt("End"), pt("Point it passes through")}, [](CommandContext& c) {
-            const Vec3 a = c.point(0), b = c.point(1), m = c.point(2);
+  InputSpec firstOfThree = pt("Start");
+  firstOfThree.options = {OptionSpec::list("PickOrder", {"EndSecond", "MiddleSecond"}, "EndSecond")};
+  add(r, {"Parabola3Pt", {}, "Parabola through three points (PickOrder=MiddleSecond: start, a point on it, end)", "Curves", Persona::All,
+          {firstOfThree, pt("Second point"), pt("Third point")}, [](CommandContext& c) {
+            const bool middle = c.a().opt("PickOrder") == "MiddleSecond";
+            const Vec3 a = c.point(0), b = c.point(middle ? 2 : 1), m = c.point(middle ? 1 : 2);
             if ((b - a).cross(m - a).length() < 1e-9) throw GeometryError("the three points lie on a line");
             // Where the third point falls along the chord decides the parameter it is passed at.
             const double t = std::clamp((m - a).dot(b - a) / (b - a).dot(b - a), 0.05, 0.95);
@@ -696,9 +731,15 @@ void registerCurveCommands(CommandRegistry& r) {
             Handle(Geom_BezierCurve) z = new Geom_BezierCurve(p);
             c.addResult({BRepBuilderAPI_MakeEdge(z).Edge(), {}});
           }});
-  add(r, {"CSec", {}, "Cross-section curves through profile curves, where a line cuts across them", "Curves", Persona::Model,
+  {
+    CommandDef d{"CSec", {}, "Cross-section curves through profile curves, where a line cuts across them (Several: line after line)", "Curves", Persona::Model,
           {objs("Profile curves, in order", isCrv, 3), pt("Start of section line"), pt("End of section line"), choice("Closed", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {
-            const Vec3 a = c.point(1), along = (c.point(2) - a).normalized(), n = along.cross(c.cplane().normal());
+            const Answers in = c.a();
+            const bool several = in.on("Several");
+            const std::vector<Vec3> ends = several ? in.points("ends") : std::vector<Vec3>{c.point(1), c.point(2)};
+            if (ends.size() < 2 || ends.size() % 2) throw GeometryError("each section line needs two points");
+            for (std::size_t line = 0; line < ends.size(); line += 2) {
+            const Vec3 a = ends[line], along = (ends[line + 1] - a).normalized(), n = along.cross(c.cplane().normal());
             if (n.length() < 1e-9) throw GeometryError("the section line needs two different points");
             std::vector<Vec3> at;
             for (auto id : c.objects(0)) {
@@ -718,21 +759,46 @@ void registerCurveCommands(CommandRegistry& r) {
               }
             }
             if (at.size() < 3) throw GeometryError("the line has to cross at least three of the profile curves");
-            c.addResult(geom::interpCurve(at, c.text(3) == "Yes"));
-          }});
+            c.addResult(geom::interpCurve(at, c.text(several ? 2 : 3) == "Yes"));
+            }
+          }};
+    d.inputs[0].options = {OptionSpec::toggle("Several", false, false)};
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i) {
+        if ((i == 1 || i == 2) && a.on("Several")) {
+          if (a.has("ends")) continue;
+          InputSpec s = pts("Ends of the section lines, two for each", 2);
+          s.key = "ends", s.rubberBand = false;
+          return s;
+        }
+        if (a.has(std::to_string(i))) continue;
+        InputSpec s = in[i];
+        s.key = std::to_string(i);
+        return s;
+      }
+      return std::nullopt;
+    };
+    add(r, std::move(d));
+  }
   {
     CommandDef d;
     d.name = "TweenCurves", d.group = "Curves", d.help = "Curves in between two curves", d.inputs = {obj1("First curve", isCrv), obj1("Second curve", isCrv), num("Number of curves", "1")};
     d.next = [](const Answers& a) -> Next {
-      const std::vector<Opt> o{Opt::number("Number", "1"), Opt::list("MatchMethod", {"None", "SamplePoints"}, "None"), Opt::number("Samples", "20"), Opt::toggle("Flip", false, false)};
+      const std::vector<Opt> o{Opt::number("Number", "1"), Opt::list("MatchMethod", {"None", "SamplePoints"}, "None"), Opt::number("Samples", "20"), Opt::toggle("Flip", false, false),
+                               Opt::toggle("Refit", false)};
       if (!a.has("one")) return curvePick("First curve", "one", o);
       if (!a.has("two")) return curvePick("Second curve", "two", o);
       if (!a.has("accept")) return xf::accept(o);
       return std::nullopt;
     };
     auto make = [](const Answers& a, const Document& d) {
-      const Chain x(d.get(a.object("one"))->shape);
-      Chain y(d.get(a.object("two"))->shape);
+      // Refit: both are first made plain cubics, so curves built very differently blend evenly.
+      auto taken = [&](const char* key) {
+        const TopoDS_Shape s = d.get(a.object(key))->shape;
+        return a.on("Refit") ? mdl::fitCrv(s, 3, std::max(1e-6, d.state().absoluteTolerance)) : s;
+      };
+      const Chain x(taken("one"));
+      Chain y(taken("two"));
       const bool ring = x.closed() && y.closed();
       if (ring) {
         // Start the second where it is nearest the start of the first, and go round the same way.
@@ -811,13 +877,20 @@ void registerCurveCommands(CommandRegistry& r) {
             if (!atEnd) k.reverse();
             change(c, id, k.shape());
           }});
-  add(r, {"HandleCurve", {}, "Curve drawn by points with handles, as in drawing programs", "Curves", Persona::All, {pts("Point, then its handle, then the next point and handle", 4)}, [](CommandContext& c) {
+  InputSpec handles = pts("Point, then its handle, then the next point and handle", 4);
+  handles.options = {OptionSpec::toggle("Closed", false, false)};
+  add(r, {"HandleCurve", {}, "Curve drawn by points with handles, as in drawing programs (Closed joins the last point to the first)", "Curves", Persona::All, {handles}, [](CommandContext& c) {
             const auto p = c.points(0);
             Chain k;
-            for (std::size_t i = 0; i + 3 < p.size(); i += 2) {
+            auto piece = [&](const Vec3& a, const Vec3& leaving, const Vec3& arriving, const Vec3& b) {
               TColgp_Array1OfPnt q(1, 4);
-              q(1) = occ::P(p[i]), q(2) = occ::P(p[i + 1]), q(3) = occ::P(p[i + 2] * 2 - p[i + 3]), q(4) = occ::P(p[i + 2]);
+              q(1) = occ::P(a), q(2) = occ::P(leaving), q(3) = occ::P(arriving), q(4) = occ::P(b);
               k.segs.push_back({new Geom_BezierCurve(q), 0, 1});
+            };
+            for (std::size_t i = 0; i + 3 < p.size(); i += 2) piece(p[i], p[i + 1], p[i + 2] * 2 - p[i + 3], p[i + 2]);
+            if (c.a().on("Closed") && p.size() >= 4) {
+              const std::size_t last = p.size() / 2 * 2 - 2;
+              piece(p[last], p[last + 1], p[0] * 2 - p[1], p[0]);
             }
             c.addResult({k.shape(), {}});
             if (p.size() % 2) c.print("The last point had no handle and was left out");
@@ -858,17 +931,33 @@ void registerCurveCommands(CommandRegistry& r) {
               change(c, id, k.shape());
             }
           }});
-  add(r, {"Convert", {"ConvertCurves"}, "Turn curves into lines, or into arcs and lines", "Curves", Persona::All,
-          {objs("Curves to convert", isCrv), choice("Turn into", {"Arcs", "Lines"}, "Arcs"), num("Tolerance", "0.1")}, [](CommandContext& c) {
+  InputSpec within = num("Tolerance", "0.1");
+  within.options = {OptionSpec::number("MaxLength", "0", false), OptionSpec::number("MinLength", "0", false), OptionSpec::toggle("SimplifyInput", false)};   // 0: any length
+  add(r, {"Convert", {"ConvertCurves"}, "Turn curves into lines, or into arcs and lines (MaxLength: no new piece longer than that)", "Curves", Persona::All,
+          {objs("Curves to convert", isCrv), choice("Turn into", {"Arcs", "Lines"}, "Arcs"), within}, [](CommandContext& c) {
             const double tol = std::max(c.number(2), 1e-6);
+            const double longest = std::max(0.0, c.a().num("MaxLength", 0));
             int pieces = 0;
             for (auto id : c.objects(0)) {
-              const Chain k(c.doc().get(id)->shape);
+              const TopoDS_Shape in = c.doc().get(id)->shape;
+              const Chain k(c.a().on("SimplifyInput") ? simplifiedCurve(in, tol) : in);
               Chain out;
               if (c.text(1) == "Lines") {
-                const auto p = k.polyline(tol);
-                for (std::size_t i = 1; i < p.size(); ++i)
-                  if ((p[i] - p[i - 1]).length() > 1e-9) out.append(Chain(geom::line(p[i - 1], p[i]).shape));
+                auto p = k.polyline(tol);
+                if (const double shortest = c.a().num("MinLength", 0); shortest > 0 && p.size() > 2) {
+                  std::vector<Vec3> kept{p.front()};
+                  for (std::size_t i = 1; i + 1 < p.size(); ++i)
+                    if ((p[i] - kept.back()).length() >= shortest && (p.back() - p[i]).length() >= shortest) kept.push_back(p[i]);
+                  kept.push_back(p.back());
+                  p = std::move(kept);
+                }
+                for (std::size_t i = 1; i < p.size(); ++i) {
+                  const double chord = (p[i] - p[i - 1]).length();
+                  if (chord <= 1e-9) continue;
+                  const int parts = longest > 0 ? std::clamp(int(std::ceil(chord / longest - 1e-9)), 1, 10000) : 1;
+                  for (int j = 0; j < parts; ++j)
+                    out.append(Chain(geom::line(p[i - 1] + (p[i] - p[i - 1]) * (double(j) / parts), p[i - 1] + (p[i] - p[i - 1]) * (double(j + 1) / parts)).shape));
+                }
               } else {
                 std::function<void(double, double, int)> fit = [&](double s, double t, int depth) {
                   const Vec3 a = k.point(s), b = k.point(t), m = k.point((s + t) / 2);
@@ -886,6 +975,7 @@ void registerCurveCommands(CommandRegistry& r) {
                     const Vec3 p = k.point(s + (t - s) * i / 12);
                     worst = std::max(worst, (piece.point(piece.nearest(p)) - p).length());
                   }
+                  if (longest > 0 && !piece.segs.empty() && geom::length(piece.shape()) > longest) worst = 1e300;
                   if (worst > tol && depth < 14) fit(s, (s + t) / 2, depth + 1), fit((s + t) / 2, t, depth + 1);
                   else if (!piece.segs.empty()) out.append(piece);
                 };
@@ -933,10 +1023,12 @@ void registerCurveCommands(CommandRegistry& r) {
           }});
 
   // ---- taking curves and surfaces apart
-  add(r, {"ExtractControlPolygon", {}, "Polylines through the control points of curves and surfaces", "Curves", Persona::All, {objs("Curves or surfaces", [](const Object& o) { return isCrv(o) || faceOne(o); })}, [](CommandContext& c) {
+  add(r, {"ExtractControlPolygon", {}, "Polylines through the control points of curves and surfaces; the cage of a SubD", "Curves", Persona::All, {objs("Curves, surfaces or SubD", [](const Object& o) { return isCrv(o) || faceOne(o) || o.subd; })}, [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
-              if (isCurve(*o)) {
+              if (o->subd) {
+                c.addResult({mesh::toShape(subd::cageMesh(o->subd->cage)), {}});
+              } else if (isCurve(*o)) {
                 Handle(Geom_BSplineCurve) b = nurbs::wholeCurve(o->shape);
                 std::vector<Vec3> p;
                 for (int i = 1; i <= b->NbPoles(); ++i) p.push_back(occ::toVec(b->Pole(i)));
@@ -1192,7 +1284,8 @@ void registerCurveCommands(CommandRegistry& r) {
     d.name = name, d.group = "Transform", d.help = help;
     d.inputs = {obj1(surface ? "Surface" : "Curve"), pt("Point to move"), pt("Point to move to")};
     d.next = [surface](const Answers& a) -> Next {
-      const std::vector<Opt> o{Opt::number("Distance", "20"), Opt::toggle("FixEnds", true), Opt::toggle("Copy", false)};
+      std::vector<Opt> o{Opt::number("Distance", "20"), Opt::toggle("FixEnds", true), Opt::toggle("Copy", false)};
+      if (surface) o.push_back(Opt::list("Direction", {"Any", "Normal", "Vertical"}, "Any"));
       if (!a.has("obj")) return keyed(obj1(surface ? "Surface to edit" : "Curve to edit", [surface](const Object& x) { return surface ? faceOne(x) || x.kind() == GeomKind::Mesh : isCrv(x); }), "obj");
       if (!a.has("from")) {
         auto s = keyed(pt("Point on it to move"), "from", o);
@@ -1204,7 +1297,13 @@ void registerCurveCommands(CommandRegistry& r) {
     };
     auto make = [surface](const Answers& a) {
       auto o = a.doc.get(a.object("obj"));
-      const Vec3 from = geom::closestPoint(o->shape, a.point("from")), by = a.point("to") - from;
+      const Vec3 from = geom::closestPoint(o->shape, a.point("from"));
+      Vec3 by = a.point("to") - from;
+      if (surface && a.opt("Direction") != "Any" && !a.opt("Direction").empty()) {
+        if (a.opt("Direction") == "Normal" && mesh::of(o->shape)) throw GeometryError("Direction=Normal is for surfaces");
+        const Vec3 n = a.opt("Direction") == "Normal" ? srf::frameAt(o->shape, from).normal : a.cplane.normal();
+        by = n * by.dot(n);
+      }
       const double reach = a.num("Distance", 20);
       if (reach <= 0) throw GeometryError("the distance has to be more than zero");
       auto fall = [](double t) { return t >= 1 ? 0.0 : (1 - t * t) * (1 - t * t); };

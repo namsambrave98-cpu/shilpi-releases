@@ -226,11 +226,11 @@ void App::menuBar() {
           "Selected=Zoom Selected", "Target=Zoom Target", "In=Zoom In", "Out=Zoom Out", "Lens length=ZoomLens", "<", "-",
           "Set view>", "Top=SetView Top", "Bottom=SetView Bottom", "Left=SetView Left", "Right=SetView Right",
           "Front=SetView Front", "Back=SetView Back", "Perspective=SetView Perspective", "-", "Isometric", "Plan", "-",
-          "Named views=NamedView", "Snapshots", "Named positions=NamedPosition", "Tilt=TiltView", "Walk with the arrow keys=WalkAbout", "Turntable", "Undo view change=UndoView", "Redo view change=RedoView", "<", "Set CPlane>",
+          "Scenes", "Named views=NamedView", "Snapshots", "Named positions=NamedPosition", "Tilt=TiltView", "Walk with the arrow keys=WalkAbout", "Turntable", "Undo view change=UndoView", "Redo view change=RedoView", "<", "Set CPlane>",
           "Origin=CPlaneOrigin", "Elevation=CPlaneElevation", "To object=CPlaneObject", "3 points=CPlane3Pt",
           "From view=CPlane View", "Same in all views=CopyCPlaneToAll", "-", "Named construction planes=NamedCPlane", "Moves with an object=MPlane", "Follows the selection=AutoAlignCPlane", "<", "Guides>", "Add guide=AddGuide", "Remove guide=RemoveGuide", "SmartTrack", "<", "Viewport layout>", "4 viewports=4View", "3 viewports=3View", "Split top and bottom=SplitViewportHorizontal", "Split side by side=SplitViewportVertical", "New viewport=NewViewport", "New viewport window=NewFloatingViewport", "Into its own window or back=ToggleFloatingViewport", "Close viewport=CloseViewport", "-",
           "Maximise or restore=MaxViewport", "Next=NextViewport", "Lock this view=LockViewport",
-          "Line up parallel views=SynchronizeViews", "Swap two views=SwapView", "<", "Picture behind the view>", "Place=BackgroundBitmap", "Turn the camera to it=PerspectiveMatch", "Take it away=BackgroundBitmap Remove", "<", "Clipping>", "ClippingPlane", "Look at a section=ViewClippingSections", "Extract sections=ExtractClippingSections", "Extract slices=ExtractClippingSlices", "Section drawings=ClippingDrawings", "Update section drawings=UpdateClippingDrawings", "<", "Object display mode=SetObjectDisplayMode", "Picture", "Capture to file=ViewCaptureToFile", "Capture to clipboard=ViewCaptureToClipboard", "Sketch on this view=SketchOnView", "Picture of the window=ScreenCaptureToFile", "Viewport properties=ViewportProperties", "-"});
+          "Line up parallel views=SynchronizeViews", "Swap two views=SwapView", "<", "Display quality>", "Jagged (faster)=DisplayQuality Jagged", "Normal=DisplayQuality Normal", "Smooth (slower)=DisplayQuality Smooth", "Custom...=DisplayQuality", "For picked objects...=ObjectDisplayQuality", "<", "Picture behind the view>", "Place=BackgroundBitmap", "Turn the camera to it=PerspectiveMatch", "Take it away=BackgroundBitmap Remove", "<", "Clipping>", "ClippingPlane", "Look at a section=ViewClippingSections", "Extract sections=ExtractClippingSections", "Extract slices=ExtractClippingSlices", "Section drawings=ClippingDrawings", "Update section drawings=UpdateClippingDrawings", "<", "Object display mode=SetObjectDisplayMode", "Picture", "Capture to file=ViewCaptureToFile", "Capture to clipboard=ViewCaptureToClipboard", "Sketch on this view=SketchOnView", "Picture of the window=ScreenCaptureToFile", "Viewport properties=ViewportProperties", "-"});
     auto& o = views_[activeView_].opt;
     auto mode = [&](const char* label, const char* cmd, bool on) { menuCommand(label, cmd, on); };
     mode("Wireframe", "SetDisplayMode Wireframe", !o.shaded && !o.rendered);
@@ -253,7 +253,8 @@ void App::menuBar() {
           "Closest point=ClosestPt", "Divide curve=Divide", "<", "Line>", "Single line=Line", "Line segments=Lines",
           "Through points=LineThroughPt", "<", "Polyline", "Free-form>", "Sketch", "Control points=Curve", "Interpolate points=InterpCrv",
           "On surface=InterpCrvOnSrf", "Through points=CurveThroughPt", "Helix", "Spiral", "Conic", "Parabola", "Hyperbola",
-          "Catenary", "Handle curve=HandleCurve", "Shortest path on surface=ShortPath", "<", "Circle", "Arc", "Ellipse", "Rectangle", "Polygon", "-", "Extend curve=Extend",
+          "Catenary", "Handle curve=HandleCurve", "Shortest path on surface=ShortPath", "<",
+          "Circle>", "Centre and radius=Circle", "Two points=Circle 2Point", "Three points=Circle 3Point", "Standing upright=Circle Vertical", "Through points=Circle FitPoints", "<", "Arc", "Ellipse>", "From centre=Ellipse", "By diameter=Ellipse Diameter", "From a corner=Ellipse Corner", "From foci=Ellipse FromFoci", "<", "Rectangle>", "Two corners=Rectangle", "Three points=Rectangle 3Point", "From centre=Rectangle Center", "Standing upright=Rectangle Vertical", "From the middle of an edge=Rectangle EdgeMidpoint", "Rounded corners=Rectangle Rounded", "<", "Polygon>", "From centre=Polygon", "By one edge=Polygon Edge", "Star=Polygon Star", "<", "-", "Extend curve=Extend",
           "Fillet curves=Fillet", "Fillet corners=FilletCorners", "Chamfer curves=Chamfer", "Connect", "Offset>", "Offset curve=Offset", "Offset several=OffsetMultiple",
           "Offset on surface=OffsetCrvOnSrf", "Offset off surface=OffsetNormal", "Ribbon offset=RibbonOffset", "<", "Tween curves=TweenCurves", "Cross-section profiles=CSec", "From 2 views=Crv2View", "Blend curves=BlendCrv", "Arc blend=ArcBlend", "-", "Curve from objects>",
           "Project", "Pull to surface=Pull", "Duplicate edge=DupEdge", "Duplicate border=DupBorder",
@@ -603,8 +604,8 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
     if (ImGui::MenuItem("Parallel projection", nullptr, v.cam.parallel)) runShortcut(v.cam.parallel ? "Perspective" : "Parallel");
     menuCommand("Lens length", "ZoomLens");
   }
-  if (ImGui::BeginMenu("Named views")) {
-    viewsPanel();
+  if (ImGui::BeginMenu("Scenes")) {
+    scenesMenu();
     ImGui::EndMenu();
   }
   ImGui::Separator();
@@ -640,19 +641,19 @@ void App::viewportTabs(const ImVec2& pos, const ImVec2& size) { layoutsUi_->tabs
 
 static const char* panelIcon(const std::string& n) {
   if (n == "Layers") return "Layer";
-  if (n == "Views") return "NamedView";
+  if (n == "Scenes") return "Scenes";
   if (n == "Sculpt") return "Sculpt";
   if (n == "Brushes") return "SculptBrush Standard";
   if (n == "Sheets") return "Sheet";
   return n == "Properties" ? "Properties" : n == "Materials" ? "Materials" : n == "Display" ? "Display" : n == "Python" ? "Python" : n == "Schedule" ? "Schedule" : "AI";
 }
 
-std::vector<App::PanelStack> App::usualStacks() { return {{{"Layers", "Materials", "Display", "Views"}, 0}, {{"Properties", "Sheets", "Python", "AI"}, 0}}; }
+std::vector<App::PanelStack> App::usualStacks() { return {{{"Layers", "Materials", "Scenes", "Display"}, 0}, {{"Properties", "Sheets", "Python", "AI"}, 0}}; }
 
 // ---- panels on the right ----------------------------------------------------------------------------
 
 const std::vector<std::string>& App::panelNames() const {
-  static const std::vector<std::string> model = {"Properties", "Layers", "Materials", "Display", "Views", "Sheets", "Python", "AI", "Sculpt", "Brushes"};
+  static const std::vector<std::string> model = {"Properties", "Layers", "Materials", "Scenes", "Display", "Sheets", "Python", "AI", "Sculpt", "Brushes"};
   static const std::vector<std::string> bim = [] { auto v = model; v.push_back("Schedule"); return v; }();
   return persona_ == Persona::Bim ? bim : model;
 }
@@ -676,7 +677,7 @@ void App::panelBody(const std::string& n) {
   else if (n == "Layers") layersPanel();
   else if (n == "Materials") materialsUi_->draw();
   else if (n == "Display") displayPanel();
-  else if (n == "Views") viewsPanel();
+  else if (n == "Scenes") scenesPanel();
   else if (n == "Sheets") sheetsPanel();
   else if (n == "Sculpt") sculptPanel();
   else if (n == "Brushes") brushesPanel();
@@ -689,7 +690,7 @@ void App::panelBody(const std::string& n) {
 void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
   const float u = uiPx();
   if (showSideTab_ >= 0) {
-    static const char* byNumber[] = {"Properties", "Layers", "Display", "Views", "Sheets", "Python", "AI", "Schedule"};
+    static const char* byNumber[] = {"Properties", "Layers", "Display", "Scenes", "Sheets", "Python", "AI", "Schedule"};
     showPanel(showSideTab_ == kMaterialsTab ? "Materials" : byNumber[std::clamp(showSideTab_, 0, 7)]);
     showSideTab_ = -1;
   }
@@ -843,6 +844,65 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
   ImGui::End();
 }
 
+// The edges of a display mode, and how smooth Rendered is. All of it is under Options > Display modes as well.
+void App::edgeControls(ModeStyle& style) {
+  const float u = uiPx();
+  const int mode = int(&style - prefs_.mode);
+  bool changed = false;
+  auto colour = [&](const char* id, Rgb& c) {
+    float f[3] = {c.r / 255.f, c.g / 255.f, c.b / 255.f};
+    if (ImGui::ColorEdit3(id, f, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) c = {int(f[0] * 255 + 0.5f), int(f[1] * 255 + 0.5f), int(f[2] * 255 + 0.5f)}, changed = true;
+  };
+  auto width = [&](const char* id, double& w) {
+    float f = float(w);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    if (ImGui::SliderFloat(id, &f, 0.5f, 6, "%.1f px")) w = std::round(f * 2) / 2;
+    changed |= ImGui::IsItemDeactivatedAfterEdit();
+  };
+  const float second = 100 * u, half = 130 * u;
+  ImGui::SeparatorText("Edges");
+  ImGui::BeginDisabled(!views_[activeView_].opt.edges || !style.edges);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Colour");
+  ImGui::SameLine(second);
+  if (style.edgeColour == 0) colour("##edge colour", style.edgeSingle), ImGui::SameLine();
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+  changed |= ImGui::Combo("##edge colours", &style.edgeColour, "One colour\0The object's\0");
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Width");
+  ImGui::SameLine(second);
+  width("##edge width", style.edgeWidth);
+  changed |= ImGui::Checkbox("Smooth edges", &style.smoothEdges);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Where two faces run on into each other");
+  ImGui::SameLine(half);
+  changed |= ImGui::Checkbox("Seams", &style.seams);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Where a closed face, such as a cylinder's, meets itself");
+  changed |= ImGui::Checkbox("Isocurves", &style.isocurves);
+  ImGui::SameLine(half);
+  changed |= ImGui::Checkbox("Mesh wires", &style.meshWires);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Naked edges");
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Edges of one face only: the rim of a surface, or a gap in what should be closed.\nEdges with more than two faces show in orange.");
+  ImGui::SameLine(second);
+  if (style.naked == 1) colour("##naked colour", style.nakedColour), ImGui::SameLine();
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+  changed |= ImGui::Combo("##naked", &style.naked, "As the others\0Own colour\0Hidden\0");
+  if (style.naked == 1) ImGui::Dummy({second - ImGui::GetStyle().ItemSpacing.x, 1}), ImGui::SameLine(second), width("##naked width", style.nakedWidth);
+  ImGui::EndDisabled();
+  if (mode != 0) {
+    changed |= ImGui::Checkbox("Outline", &style.outline);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("A line where a round form turns away from the eye, which has no edge of its own");
+    if (style.outline) ImGui::SameLine(second), colour("##outline colour", style.outlineColour), ImGui::SameLine(), width("##outline width", style.outlineWidth);
+  }
+  if (mode == 2) {
+    ImGui::SeparatorText("Smoothness");
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    changed |= ImGui::Combo("##smoothness", &style.smoothness, "As in Shaded\0Smooth\0Very smooth\0");
+    changed |= ImGui::Checkbox("Even out a still view", &style.still);
+  }
+  if (changed) savePrefs();
+}
+
 // How the active view is drawn, and its camera.
 void App::displayPanel() {
   auto& v = views_[activeView_];
@@ -860,8 +920,9 @@ void App::displayPanel() {
     ImGui::Checkbox("Ground plane", &o.groundPlane);
   }
   if (ImGui::Checkbox("Crosshair", &crosshair_)) savePrefs();
-  // Kept with the settings: the colour of this view's display mode, or the application's.
+  // Kept with the settings: what this view's display mode looks like.
   ModeStyle& style = prefs_.mode[displayModeOf(o)];
+  edgeControls(style);
   Rgb& back = style.background == 1 ? style.solid : prefs_.colBack;
   float colour[3] = {back.r / 255.f, back.g / 255.f, back.b / 255.f};
   if (style.background < 2 && ImGui::ColorEdit3("Background", colour, ImGuiColorEditFlags_NoInputs))
@@ -882,26 +943,23 @@ void App::displayPanel() {
   ImGui::Checkbox("Lock this view", &v.locked);
 }
 
-void App::viewsPanel() {
-  static std::string name;
-  ImGui::SetNextItemWidth(-70 * uiPx() > -200 ? 150 * uiPx() : 150 * uiPx());
-  bool go = ImGui::InputTextWithHint("##viewname", "Name for this view", &name, ImGuiInputTextFlags_EnterReturnsTrue);
-  ImGui::SameLine();
-  if ((ImGui::Button("Save") || go) && !name.empty()) viewCommand("NamedView Save " + name), name.clear();
-  std::string restore, remove;
-  bool any = false;
-  for (auto& [k, val] : doc_.state().notes) {
-    if (k.rfind("view:", 0) != 0) continue;
-    any = true;
-    ImGui::PushID(k.c_str());
-    if (ImGui::SmallButton("x")) remove = k.substr(5);
-    ImGui::SameLine();
-    if (ImGui::Selectable(k.substr(5).c_str())) restore = k.substr(5);
-    ImGui::PopID();
+// In the menu of a view's title.
+void App::scenesMenu() {
+  menuCommand("New scene", "Scene Save");
+  const auto all = scenes::names(doc_);
+  if (!all.empty()) {
+    menuCommand("Next", "Scene Next");
+    menuCommand("Previous", "Scene Previous");
+    menuCommand("Play", "Scene Play");
+    ImGui::Separator();
+    for (auto& n : all) {
+      ImGui::PushID(n.c_str());
+      if (ImGui::MenuItem(n.c_str())) sceneGo(n);
+      ImGui::PopID();
+    }
   }
-  if (!any) ImGui::TextDisabled("Saved views are listed here.");
-  if (!restore.empty()) viewCommand("NamedView Restore " + restore);
-  if (!remove.empty()) viewCommand("NamedView Delete " + remove);
+  ImGui::Separator();
+  menuCommand("Show the panel", "Scenes", panelShown("Scenes"));
 }
 
 // ---- object snaps and selection filter ---------------------------------------------------------------
@@ -950,6 +1008,8 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
         for (auto& g : fs)
           if (g.flag != f.flag) alone = alone && !(selFilter_.*(g.flag));
         for (auto& g : fs) selFilter_.*(g.flag) = alone || g.flag == f.flag;
+        // The kinds that have no button here (they are in the Filter button's own list) go along.
+        selFilter_.hatches = selFilter_.blocks = selFilter_.subds = selFilter_.clouds = selFilter_.lights = alone;
         changed = true;
       }
       ImGui::SameLine(0, 4 * u);

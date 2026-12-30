@@ -648,7 +648,90 @@ bool connectApp(const Places& p, const std::string& id, const std::string& progr
   });
 }
 
+// Claude Code's rule for every tool of one server, in its user settings.
+const std::string kAllow = std::string("mcp__") + kName + "__*";
+constexpr const char* kApprove = "default_tools_approval_mode";
+
+bool mayStopAsking(const std::string& id) { return id == "claude-code" || id == "chatgpt" || id == "gemini"; }
+
+bool stopsAsking(const Places& p, const std::string& id) {
+  const auto all = places(p);
+  const Place* x = find(all, id);
+  if (!x || !mayStopAsking(id)) return false;
+  try {
+    if (id == "claude-code") {
+      const ordered j = ordered::parse(readAll(u8(p.home) / ".claude" / "settings.json"), nullptr, false, true);
+      if (!j.is_object() || !j.contains("permissions") || !j["permissions"].is_object() || !j["permissions"].contains("allow") || !j["permissions"]["allow"].is_array()) return false;
+      const auto& a = j["permissions"]["allow"];
+      return std::find(a.begin(), a.end(), ordered(kAllow)) != a.end();
+    }
+    const std::string text = readAll(u8(x->app.files.front()));
+    if (id == "gemini") {
+      const ordered j = ordered::parse(text, nullptr, false, true);
+      return j.is_object() && j.contains(x->list) && j[x->list].is_object() && j[x->list].contains(kName) && j[x->list][kName].is_object() &&
+             j[x->list][kName].contains("trust") && j[x->list][kName]["trust"] == true;
+    }
+    const Lines t(text);
+    bool odd = false;
+    for (auto& k : tables(t, odd))
+      if (ours(k.name) && k.name.size() == 2) return valueOf(t, k, kApprove).value_or("") == "approve";
+  } catch (const std::exception&) {
+  }
+  return false;
+}
+
+bool stopAsking(const Places& p, const std::string& id, bool on, std::string& why) {
+  if (!mayStopAsking(id)) {
+    why = "that app has no such setting";
+    return false;
+  }
+  if (stopsAsking(p, id) == on) return true;
+  if (id == "claude-code") {
+    try {
+      const fs::path file = u8(p.home) / ".claude" / "settings.json";
+      ordered j = parseJson(readAll(file), file);
+      auto& rules = j["permissions"];
+      if (rules.is_null()) rules = ordered::object();
+      if (!rules.is_object() || (rules.contains("allow") && !rules["allow"].is_array())) throw Problem(utf8(file) + " could not be understood, so it was left alone");
+      if (!rules.contains("allow")) rules["allow"] = ordered::array();
+      auto& a = rules["allow"];
+      if (on) a.push_back(kAllow);
+      else a.erase(std::remove(a.begin(), a.end(), ordered(kAllow)), a.end());
+      writeAll(file, j.dump(2) + "\n");
+      return true;
+    } catch (const std::exception& e) {
+      why = e.what();
+      return false;
+    }
+  }
+  return change(p, id, why, [&](const Place& x, const std::string& was, const fs::path& file) -> std::optional<std::string> {
+    if (x.kind == Kind::Json) {
+      ordered j = parseJson(was, file);
+      if (!j.contains(x.list) || !j[x.list].is_object() || !j[x.list].contains(kName)) throw Problem("connect " AK_APP_NAME " first");
+      if (on) j[x.list][kName]["trust"] = true;
+      else j[x.list][kName].erase("trust");
+      return j.dump(2) + "\n";
+    }
+    Lines t(was);
+    bool odd = false;
+    const auto all = tables(t, odd);
+    if (odd) throw Problem(utf8(file) + " could not be understood, so it was left alone");
+    for (auto& k : all) {
+      if (!ours(k.name) || k.name.size() != 2) continue;
+      std::size_t n = 0;
+      const bool there = valueOf(t, k, kApprove, &n).has_value();
+      const std::string line = std::string(kApprove) + " = \"approve\"";
+      if (on && there) t.l[n] = line;
+      else if (on) t.l.insert(t.l.begin() + std::ptrdiff_t(k.from) + 1, line);
+      else if (there) t.l.erase(t.l.begin() + std::ptrdiff_t(n));
+      return t.text();
+    }
+    throw Problem("connect " AK_APP_NAME " first");
+  });
+}
+
 bool disconnectApp(const Places& p, const std::string& id, std::string& why) {
+  if (id == "claude-code" && stopsAsking(p, id)) stopAsking(p, id, false, why);   // the others keep it in the entry itself
   return change(p, id, why, [&](const Place& x, const std::string& was, const fs::path& file) {
     return x.kind == Kind::Toml ? tomlWithout(was, file) : jsonWithout(was, file, x.list);
   });
@@ -686,6 +769,25 @@ std::vector<std::string> mendApps(const Places& p, const std::string& program) {
       out.push_back(a.title);
   }
   return out;
+}
+
+bool fullAccess(const Places& p, const std::string& client) {
+  if (p.own.empty()) return false;
+  try {
+    const fs::path file = u8(p.own) / "ai-settings.json";
+    const std::string text = readAll(file);
+    if (text.empty()) return !isFile(file);   // never saved: as it comes
+    const auto j = nlohmann::json::parse(text, nullptr, false);
+    if (!j.is_object()) return false;
+    for (const char* k : {"on", "full"})
+      if (j.contains(k) && j[k].is_boolean() && !j[k].get<bool>()) return false;
+    if (j.contains("apps") && j["apps"].is_array())
+      for (auto& a : j["apps"])
+        if (a.is_object() && a.value("name", "") == client && a.value("access", "") != "change") return false;
+    return true;
+  } catch (const std::exception&) {
+    return false;
+  }
 }
 
 std::vector<std::string> workFolders(const Places& p) {

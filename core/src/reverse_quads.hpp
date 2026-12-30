@@ -17,7 +17,16 @@ struct Skin {
   double size = 0, area = 0;
   explicit Skin(const Soup& in);
   Vec3 nearest(const Vec3& p, const Vec3& like, int* face = nullptr) const;
+  std::vector<Vec3> vn;                            // of each point; none on edges
+  Vec3 raised(int tri, const Vec3& q) const;       // a place on a triangle, moved to where the form runs that the triangle cuts short
 };
+// How much of each corner of a triangle there is in a place on it.
+std::array<float, 3> shares(const std::vector<Vec3>& p, const Tri& t, const Vec3& at);
+// The flat triangles of a mesh lie a little under the round form they stand for, their corners do not. A
+// surface through both would be all ripples, so places inside a triangle are raised by what the normals at
+// its corners say, except where it is not round but bent (half of what "Phong tessellation", Boubekeur and
+// Alexa 2008, does, which is right for an evenly round form).
+Vec3 raised(const std::vector<Vec3>& p, const std::vector<Vec3>& normal, const Tri& t, const std::array<float, 3>& share, const Vec3& at);
 
 // The folds and open borders of a mesh as lines that run between corners.
 struct Folds {
@@ -57,6 +66,13 @@ struct Quads {
   };
   std::vector<Spot> spot;
   std::vector<int> line;                           // of each of its points: the fold it is on, or -1
+  // The mesh itself, its long sides cut, and the triangle of the even one that each of its points lies in.
+  struct Fine {
+    std::vector<Vec3> p;
+    std::vector<Tri> t;
+    std::vector<int> line, in;
+    std::vector<std::array<float, 3>> at;
+  } fine;
   void release(const Folds& folds);                // rounded folds have done their work once the patches lie
 };
 
@@ -67,6 +83,7 @@ struct QuadOptions {
   // each round of them.
   std::vector<std::vector<std::pair<Vec3, double>>> tight = {};
   std::shared_ptr<void>* ready = nullptr;          // keeps the first even mesh for the next layout of the same folds and count
+  bool light = false;                              // the same layout, without `fine`
 };
 // About how many patches the form asks for, as few as will do.
 int patchesFor(const Skin& on, const Folds& folds, double tolerance);

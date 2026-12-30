@@ -81,7 +81,7 @@ void addTransform(CommandRegistry& r, Transform t) {
     auto a = c.a();
     if (!a.has("obj")) return;
     if (t.extra) t.extra(a, out);
-    xf::show(c, out, a.objects("obj"), t.where(a));
+    xf::show(c, out, a.objects("obj"), t.where(a), t.copies(a));
   };
   add(r, std::move(d));
 }
@@ -855,15 +855,25 @@ void registerTransformCommands(CommandRegistry& r) {
       Vec3 start = rev ? s1 : s0, dir = rev ? -t1 : t0;
       auto pl = drafting::planeOf(a.doc.get(refObject(a.object("obj")))->shape, a.cplane);
       Vec3 side = sideways(dir, pl ? pl->normal() : a.cplane.normal());
+      const double step = std::max(1e-3, xf::boxOf(a.doc, refObject(ref)).diagonal() * 1e-4);
+      // Along the edge, and in the surface square to it, away from the surface.
+      auto frameAt = [&](const Vec3& p) {
+        const Vec3 t = tangentAt(edgeShape, p);
+        Vec3 off = srf::frameAt(face, p).normal.cross(t).normalized();
+        if (geom::distance(face, geom::point(p + off * step).shape) < step * 0.5) off = -off;
+        return std::pair{t, off};
+      };
+      // A curve that already stands on the edge keeps the angle it has to it.
+      const bool there = geom::distance(edgeShape, geom::point(start).shape) <= std::max(1e-6, a.doc.state().absoluteTolerance);
       std::vector<Placement> out;
       for (auto& p : a.points("to")) {
-        Vec3 t = tangentAt(edgeShape, p);
-        auto f = srf::frameAt(face, p);
-        Vec3 off = f.normal.cross(t).normalized();  // in the surface, square to the edge
-        double step = std::max(1e-3, xf::boxOf(a.doc, refObject(ref)).diagonal() * 1e-4);
-        if (geom::distance(face, geom::point(p + off * step).shape) < step * 0.5) off = -off;  // point away from the surface
+        auto [t, off] = frameAt(p);
         if (a.on("FlipSurface")) off = -off;
-        out.push_back({Map::frames(start, dir, side, dir.cross(side), p, off, t, off.cross(t))});
+        if (there) {
+          const auto [t0e, off0] = frameAt(start);
+          out.push_back({Map::frames(start, off0, t0e, off0.cross(t0e), p, off, t, off.cross(t))});
+        } else
+          out.push_back({Map::frames(start, dir, side, dir.cross(side), p, off, t, off.cross(t))});
       }
       return out;
     };
@@ -1259,9 +1269,14 @@ void registerTransformCommands(CommandRegistry& r) {
     d.aliases = {"SetPoints"};
     d.help = "Line objects up on a point in X, Y and/or Z. Curves and single surfaces flatten onto it, others move by their centre";
     d.group = "Transform";
-    d.inputs = {xf::objects("Select objects"), pt("Location for the points")};
-    d.next = [](const Answers& a) -> Next {
-      if (!a.has("obj")) return xf::objects("Select objects");
+    d.inputs = {[] {
+                  InputSpec s = xf::objects("Select objects");
+                  s.takesParts = true;
+                  return s;
+                }(),
+                pt("Location for the points")};
+    d.next = [first = d.inputs.front()](const Answers& a) -> Next {
+      if (!a.has("obj")) return first;
       if (a.has("at")) return std::nullopt;
       auto s = keyed(pt("Location for the points"), "at",
                      {Opt::toggle("X", false), Opt::toggle("Y", false), Opt::toggle("Z", true),
@@ -1289,16 +1304,28 @@ void registerTransformCommands(CommandRegistry& r) {
       auto a = c.a();
       bool copy = a.on("Copy");
       xf::Regroup regroup(c.doc());
+      std::vector<ObjectId> parts;   // picked points and faces: each goes onto the place by itself
       for (auto ref : a.objects("obj")) {
-        ObjectId id = refObject(ref);
+        if (isSubRef(ref)) {
+          parts.push_back(ref);
+          continue;
+        }
+        ObjectId id = ref;
         ObjectId n = xf::place(c, id, mapFor(a, id), copy ? "setpt" : nullptr);
         if (copy) regroup(n);
         c.created.push_back(n);
       }
+      if (!parts.empty()) {
+        const bool x = a.on("X"), y = a.on("Y"), z = a.on("Z");
+        if (!x && !y && !z) throw GeometryError("tick at least one of X, Y and Z");
+        const Plane p = a.opt("AlignTo") == "CPlane" ? a.cplane : Plane::worldXY();
+        xf::run(c, parts, {{Map::scale(p, a.point("at"), x ? 0 : 1, y ? 0 : 1, z ? 0 : 1)}}, copy, "setpt");
+      }
     };
     d.preview = [mapFor](CommandContext& c, CommandPreview& out) {
       auto a = c.a();
-      for (auto id : a.objects("obj")) xf::show(c, out, {refObject(id)}, {{mapFor(a, refObject(id))}});
+      for (auto id : a.objects("obj"))
+        if (!isSubRef(id)) xf::show(c, out, {id}, {{mapFor(a, id)}});
     };
     add(r, d);
   }
@@ -1333,7 +1360,8 @@ void registerTransformCommands(CommandRegistry& r) {
           n.annotation = an;
         } else if (hatching::isHatch(*o)) {
           hatching::map(c.doc(), n, [&](const TopoDS_Shape& s) { return xf::apply(s, flat); }, [&](const Vec3& p) { return flat(p); });
-        } else if (o->kind() == GeomKind::Solid || o->kind() == GeomKind::PolySurface) {
+        } else if (o->block || o->kind() == GeomKind::Solid || o->kind() == GeomKind::PolySurface) {
+          n.block.reset();   // a block cannot stay one use of its block and be flat: it comes out as loose lines
           n.shape = geom::flattenToPlane(o->shape, c.cplane()).shape;  // a solid leaves its edges
           n.names = {};
         } else {
@@ -1496,23 +1524,22 @@ void registerTransformCommands(CommandRegistry& r) {
     std::string tag = name;
     d.run = [warp, tag](CommandContext& c) {
       auto a = c.a();
-      warpObjects(c, a.objects("obj"), warp(a), a.on("Copy"), tag.c_str());
+      warpOrCarry(c, a.objects("obj"), warp(a), a.on("Copy"), a.on("Rigid"), tag.c_str());
     };
     d.preview = [warp](CommandContext& c, CommandPreview& out) {
       auto a = c.a();
-      auto w = warp(a);
-      for (auto id : a.objects("obj")) out.moved.push_back({id, w});
+      showWarpOrCarry(c, out, a.objects("obj"), warp(a), a.on("Rigid"));
     };
     add(r, d);
   };
   warpCommand(
-      "Stretch", "Lengthen the part of objects between two points; the rest keeps its shape",
+      "Stretch", "Lengthen the part of objects between two points; the rest keeps its shape (Length=Yes: type its new length)",
       {pt("Start of stretch axis"), pt("End of stretch axis"), num("Stretch factor", "1")},
       [](const Answers& a) -> Next {
-        if (!a.has("p1")) return keyed(pt("Start of stretch axis"), "p1", {xf::copyOption()});
+        if (!a.has("p1")) return keyed(pt("Start of stretch axis"), "p1", {xf::copyOption(), Opt::toggle("Rigid", false)});
         if (!a.has("p2")) return keyed(pt("End of stretch axis"), "p2", {xf::copyOption()});
         if (!a.has("to")) {
-          auto s = orNumber(keyed(pt("Stretch factor, or point to stretch to"), "to", {xf::copyOption()}));
+          auto s = orNumber(keyed(pt("Stretch factor, or point to stretch to"), "to", {xf::copyOption(), Opt::toggle("Length", false)}));
           s.from = a.point("p2");
           return s;
         }
@@ -1523,7 +1550,8 @@ void registerTransformCommands(CommandRegistry& r) {
         double len = u.length();
         if (len < 1e-9) throw GeometryError("the axis needs two different points");
         u = u / len;
-        double k = a.isNumber("to") ? a.number("to") : (a.point("to") - o).dot(u) / len;
+        // Length=Yes: the number typed is how long the part between the two points becomes.
+        double k = a.isNumber("to") ? a.number("to") / (a.on("Length") ? len : 1) : (a.point("to") - o).dot(u) / len;
         return [=](const Vec3& p) {
           double t = (p - o).dot(u);
           double nt = t <= 0 ? t : t >= len ? t + len * (k - 1) : t * k;
@@ -1534,7 +1562,7 @@ void registerTransformCommands(CommandRegistry& r) {
       "Maelstrom", "Swirl objects in a spiral about a centre",
       {pt("Centre"), num("First radius", "0"), num("Second radius", "100"), num("Twist angle", "90")},
       [](const Answers& a) -> Next {
-        if (!a.has("p1")) return keyed(pt("Centre"), "p1", {xf::copyOption()});
+        if (!a.has("p1")) return keyed(pt("Centre"), "p1", {xf::copyOption(), Opt::toggle("Rigid", false)});
         for (auto [k, p] : {std::pair{"r1", "First radius"}, std::pair{"r2", "Second radius"}})
           if (!a.has(k)) {
             auto s = orNumber(keyed(pt(p), k));

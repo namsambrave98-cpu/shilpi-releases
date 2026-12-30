@@ -4,7 +4,7 @@
   "display_name": "@AK_APP_NAME@",
   "version": "@PROJECT_VERSION@",
   "description": "Lets Claude look at and work in the drawing and model open in @AK_APP_NAME@ on this computer.",
-  "long_description": "Ask Claude about the drawing or model that is open in @AK_APP_NAME@, or ask it to draft in 2D, model in 3D, make building parts and pages, measure and build node graphs.\n\n@AK_APP_NAME@ has to be open. It asks you before Claude connects and before any file is opened, saved or exported. Every script Claude runs is one Undo in @AK_APP_NAME@. The connection stays on this computer.",
+  "long_description": "Ask Claude about the drawing or model that is open in @AK_APP_NAME@, or ask it to draft in 2D, model in 3D, work in the BIM model with its plumbing and electrical, make pages, measure and build node graphs.\n\n@AK_APP_NAME@ has to be open. A connected app has full access to what you are working on; AI tab > Other apps in @AK_APP_NAME@ makes it ask you first. Every script Claude runs is one Undo in @AK_APP_NAME@. The connection stays on this computer.",
   "author": { "name": "@AK_APP_NAME@" },
   "server": {
     "type": "binary",
@@ -18,7 +18,7 @@
       "required": false,
       "default": [],
       "title": "Folders for work without a window",
-      "description": "Claude may read and write files here without @AK_APP_NAME@ asking each time, when it works on a file that is not on the screen. Leave empty to allow none."
+      "description": "To keep work on files that are not on the screen to these folders. Leave empty for any folder, unless full access is turned off in @AK_APP_NAME@."
     }
   },
   "tools": [

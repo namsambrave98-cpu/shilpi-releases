@@ -257,7 +257,7 @@ std::vector<std::string> exportExtensions() {
   return v;
 }
 
-ImportReport importFile(Document& doc, const std::string& path) {
+ImportReport importFile(Document& doc, const std::string& path, const SkpOptions& skp) {
   std::string e = extOf(path);
   if (e == "akr" || e == "ish") {
     loadAkr(doc, path);
@@ -274,7 +274,7 @@ ImportReport importFile(Document& doc, const std::string& path) {
   Transaction tx(doc, "Import");
   ImportReport r;
   if (e == "step" || e == "stp") r = importStep(doc, path);
-  else if (e == "skp") r = importSkp(doc, path);
+  else if (e == "skp") r = importSkp(doc, path, skp);
   else if (e == "iges" || e == "igs") r = importIges(doc, path);
   else if (e == "3dm") r = import3dm(doc, path);
   else if (e == "stl" || e == "obj" || e == "ply") r = meshio::importFile(doc, path, e);
@@ -377,6 +377,7 @@ json objectJson(const ObjectPtr& o) {
   }
   plotjson::writeObject(jo, *o);
   if (o->isocurves > 0) jo["isocurves"] = o->isocurves;
+  if (!o->displayQuality.empty()) jo["displayQuality"] = o->displayQuality;
   if (!o->castsShadows) jo["castsShadows"] = false;
   if (!o->receivesShadows) jo["receivesShadows"] = false;
   jo["faceNames"] = o->names.faces;
@@ -399,7 +400,13 @@ json objectJson(const ObjectPtr& o) {
   if (o->subd) {
     // The smooth surface is worked out again from the cage.
     const SubD& s = o->subd->cage;
-    json js = {{"faces", s.f}, {"creases", s.crease}, {"corners", s.corner}, {"flat", s.flat}};
+    std::vector<std::pair<int, int>> hard;
+    json soft = json::array();
+    for (auto& [k, h] : s.crease)
+      if (h >= kSharp) hard.push_back(k);
+      else soft.push_back({k.first, k.second, h});
+    json js = {{"faces", s.f}, {"creases", hard}, {"corners", s.corner}, {"flat", s.flat}};
+    if (!soft.empty()) js["softCreases"] = soft;
     for (auto& p : s.v) js["points"].push_back({p.x, p.y, p.z});
     if (s.around) js["turns"] = s.turns, js["around"] = {s.around->origin.x, s.around->origin.y, s.around->origin.z, s.around->xAxis.x, s.around->xAxis.y, s.around->xAxis.z, s.around->yAxis.x, s.around->yAxis.y, s.around->yAxis.z};
     if (s.mirror) js["mirror"] = {s.mirror->origin.x, s.mirror->origin.y, s.mirror->origin.z, s.mirror->xAxis.x, s.mirror->xAxis.y, s.mirror->xAxis.z, s.mirror->yAxis.x, s.mirror->yAxis.y, s.mirror->yAxis.z};
@@ -455,6 +462,7 @@ Object objectFrom(const Document& doc, const json& jo) {
   }
   plotjson::readObject(jo, o);
   o.isocurves = std::clamp(jo.value("isocurves", 0), 0, 50);
+  o.displayQuality = jo.value("displayQuality", "");
   o.castsShadows = jo.value("castsShadows", true);
   o.receivesShadows = jo.value("receivesShadows", true);
   o.names.faces = jo.value("faceNames", std::vector<std::string>{});
@@ -499,7 +507,9 @@ Object objectFrom(const Document& doc, const json& jo) {
     SubD s;
     for (auto& p : js.at("points")) s.v.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
     s.f = js.at("faces").get<std::vector<std::vector<int>>>();
-    s.crease = js.value("creases", std::set<std::pair<int, int>>{}), s.corner = js.value("corners", std::set<int>{}), s.flat = js.value("flat", false);
+    for (auto& k : js.value("creases", std::vector<std::pair<int, int>>{})) s.crease[k] = kSharp;
+    for (auto& q : js.value("softCreases", json::array())) s.crease[{q.at(0).get<int>(), q.at(1).get<int>()}] = std::clamp(q.at(2).get<double>(), 0.0, kSoftest);
+    s.corner = js.value("corners", std::set<int>{}), s.flat = js.value("flat", false);
     if (auto m = js.value("around", std::vector<double>{}); m.size() == 9 && js.value("turns", 0) > 1 && js.value("turns", 0) <= 1000) s.around = Plane{{m[0], m[1], m[2]}, {m[3], m[4], m[5]}, {m[6], m[7], m[8]}}, s.turns = js.value("turns", 0);
     if (auto m = js.value("mirror", std::vector<double>{}); m.size() == 9) s.mirror = Plane{{m[0], m[1], m[2]}, {m[3], m[4], m[5]}, {m[6], m[7], m[8]}};
     o.subd = subd::form(std::move(s));
@@ -571,12 +581,12 @@ std::string toAkrString(const Document& doc, const std::map<std::string, std::st
   plotjson::writeState(j, st);
   texjson::writeState(j, st);
   for (auto& b : st.blocks) {
-    json jb = {{"id", b->id}, {"name", b->name}, {"description", b->description}, {"url", b->url}, {"file", b->file}, {"objects", json::array()}};
+    json jb = {{"id", b->id}, {"name", b->name}, {"description", b->description}, {"url", b->url}, {"file", b->file}, {"reference", b->reference}, {"objects", json::array()}};
     for (auto& m : b->objects) jb["objects"].push_back(objectJson(m));
     j["blocks"].push_back(std::move(jb));
   }
   if (st.blockEdit)
-    j["blockEdit"] = {{"block", st.blockEdit->block}, {"use", objectJson(st.blockEdit->use)}, {"members", st.blockEdit->members}, {"first", st.blockEdit->first}};
+    j["blockEdit"] = {{"block", st.blockEdit->block}, {"use", objectJson(st.blockEdit->use)}, {"members", st.blockEdit->members}, {"first", st.blockEdit->first}, {"left", st.blockEdit->left}};
   j["objects"] = json::array();
   for (auto& [id, o] : st.objects) {
     j["objects"].push_back(objectJson(o));
@@ -609,7 +619,7 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
     for (auto& jb : j["blocks"]) {
       auto b = std::make_shared<BlockDef>();
       b->id = jb.value("id", 0), b->name = jb.value("name", ""), b->description = jb.value("description", "");
-      b->url = jb.value("url", ""), b->file = jb.value("file", "");
+      b->url = jb.value("url", ""), b->file = jb.value("file", ""), b->reference = jb.value("reference", false);
       for (auto& jo : jb.value("objects", json::array())) b->objects.push_back(std::make_shared<const Object>(objectFrom(doc, jo)));
       all.push_back(b);
     }
@@ -629,6 +639,7 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
     e.block = j["blockEdit"].value("block", 0);
     e.members = j["blockEdit"]["members"].get<std::vector<ObjectId>>();
     e.first = j["blockEdit"].value("first", ObjectId(0));
+    e.left = j["blockEdit"].value("left", std::vector<ObjectId>{});
     Object u = objectFrom(doc, j["blockEdit"]["use"]);
     if (u.block && blocks::find(doc, e.block)) {
       u.shape = blocks::use(doc, e.block, u.block->at).shape;

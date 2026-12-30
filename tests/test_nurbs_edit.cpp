@@ -172,7 +172,7 @@ TEST_CASE("Options of the NURBS commands: typed beside any prompt or after the l
   CHECK(direction() == "V");
   c.feedText("Direction Both");
   CHECK(direction() == "Both");
-  CHECK(c.options().size() == 3);
+  CHECK(c.options().size() == 4);   // Direction, Symmetrical, Midpoints, Several
   const auto was = nurbs::controlPoints(shape(d, s));
   c.feedText("50,30,20");
   CHECK(c.status() == CommandSession::Status::Done);  // nothing more is asked
@@ -1170,4 +1170,55 @@ TEST_CASE("RemoveMicroEdges takes a sliver of a face out of a solid and leaves i
   CHECK(d.get(b)->kind() == GeomKind::Solid);
   CHECK(nurbs::countEdges(s).naked == 0);
   CHECK(geom::volume(s) == doctest::Approx(240000).epsilon(1e-4));
+}
+
+TEST_CASE("MatchSrf shows the matched surface before it is made") {
+  Document d;
+  CommandSession::runLine(d, "SrfPt 0,0,0 10,0,0 10,10,5 0,10,5");
+  CommandSession::runLine(d, "SrfPt 0,20,0 10,20,0 10,30,0 0,30,0");
+  CommandSession s(d);
+  s.start("MatchSrf");
+  int shown = 0;
+  for (int i = 1; i <= 4; ++i) {   // the near edge of the flat one, and the far edge of the sloped one
+    CommandSession t(d);
+    t.start("MatchSrf");
+    for (auto [ref, at] : {std::pair{ObjectId(2), Vec3{5, 20, 0}}, std::pair{ObjectId(1), Vec3{5, 10, 5}}}) {
+      int best = 0;
+      double near = 1e300;
+      for (int e = 1; e <= 4; ++e)
+        if (const double q = (geom::centroid(shapeOfRef(d, edgeRef(ref, e))) - at).length(); q < near) near = q, best = e;
+      t.feedText("#" + std::to_string(ref) + ".e" + std::to_string(best));
+    }
+    if (const auto p = t.preview(std::nullopt)) shown = int(p->shapes.size());
+  }
+  CHECK(shown == 1);
+}
+
+TEST_CASE("Move, Scale and SetPt take control points") {
+  Document d;
+  CommandSession::runLine(d, "Curve 0,0,0 10,10,0 20,10,0 30,0,0 enter");
+  auto points = [&] { return nurbs::controlPoints(d.get(1)->shape).at; };
+  auto with = [&](const std::string& command, std::vector<int> which, const std::vector<std::string>& then) {
+    d.clearSelection();
+    CommandSession s(d);
+    s.start(command);
+    std::vector<ObjectId> refs;
+    for (int i : which) refs.push_back(vertexRef(1, i));
+    const auto before = s.answered();
+    s.feedObjects(refs);
+    if (s.answered() == before) s.enter();
+    for (auto& t : then) s.feedText(t);
+    s.finishWithDefaults();
+  };
+  with("Move", {2, 3}, {"0,0,0", "0,0,5"});
+  auto p = points();
+  REQUIRE(p.size() == 4);
+  CHECK(p[1].z == doctest::Approx(5));
+  CHECK(p[2].z == doctest::Approx(5));
+  CHECK(p[0].z == doctest::Approx(0));
+  with("SetPt", {2, 3, 4}, {"0,3,0"});   // Z only
+  p = points();
+  CHECK(p[1].z == doctest::Approx(0));
+  CHECK(p[2].z == doctest::Approx(0));
+  CHECK(p[1].y == doctest::Approx(10));
 }

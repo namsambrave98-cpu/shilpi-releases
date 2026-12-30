@@ -8,9 +8,11 @@
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 using namespace ak;
@@ -34,7 +36,7 @@ sc::TriMesh ball(int levels, float R) {
 }
 
 // One stroke across the top of a ball.
-void stroke(sc::Session& s, sc::Brush brush, const sc::Detail& detail = {}, const sc::Symmetry& sym = {}) {
+void stroke(sc::Session& s, sc::Brush brush, const sc::Detail& detail = {}, const sc::Symmetry& sym = {}, float press = 1) {
   sc::BrushSettings b;
   b.brush = brush, b.radius = 30, b.intensity = 0.5f;
   s.beginStroke(b, sym, detail);
@@ -45,6 +47,7 @@ void stroke(sc::Session& s, sc::Brush brush, const sc::Detail& detail = {}, cons
     sc::Dab d;
     d.centre = h.point, d.view = {0, 0, 1}, d.up = {0, 1, 0};
     d.drag = brush == sc::Brush::Move ? sc::V3{0, float(i), float(i)} : sc::V3{5, 0, 1};
+    d.strength = press;
     s.dab(d);
   }
   s.endStroke();
@@ -81,6 +84,48 @@ TEST_CASE("sculpt: every brush changes the mesh, keeps it closed and can be undo
     REQUIRE(s.redo());
     CHECK(furthest(s.mesh(), out) == 0);
   }
+}
+
+TEST_CASE("sculpt: a lighter press does less with every brush") {
+  sc::TriMesh m = ball(4, 100);
+  for (auto& p : m.v) p = p * (1 + 0.01f * std::sin(p.x * 0.6f) * std::sin(p.y * 0.6f));  // something to smooth and polish
+  auto done = [&](sc::Brush b, float press) {
+    sc::Session s(m);
+    if (b == sc::Brush::Morph) s.storeMorph(), stroke(s, sc::Brush::Standard);
+    const auto from = s.mesh();
+    stroke(s, b, {}, {}, press);
+    const auto to = s.mesh();
+    double sum = 0;
+    for (std::size_t i = 0; i < from.v.size(); ++i) sum += (to.v[i] - from.v[i]).length() + (b == sc::Brush::Mask ? std::abs(to.maskAt(i) - from.maskAt(i)) : 0);
+    return sum;
+  };
+  for (int k = 0; k < int(sc::Brush::Count); ++k) {
+    const auto b = sc::Brush(k);
+    // Painting a group is all or nothing, and Snake Hook follows the pen: there a lighter press makes it thinner.
+    if (b == sc::Brush::PaintGroup || b == sc::Brush::SnakeHook) continue;
+    CAPTURE(sc::brushName(b));
+    const double light = done(b, 0.2f), middle = done(b, 0.5f), hard = done(b, 1);
+    CHECK(light > 0);
+    CHECK(light < middle * 0.95);
+    CHECK(middle < hard * 0.97);
+  }
+}
+
+TEST_CASE("sculpt: the Layer brush keeps its height as the pen lifts") {
+  const sc::TriMesh m = ball(4, 100);
+  sc::Session s(m);
+  sc::BrushSettings b;
+  b.brush = sc::Brush::Layer, b.radius = 30, b.intensity = 1;
+  s.beginStroke(b, {}, {});
+  sc::Dab d;
+  d.centre = {0, 0, 100}, d.view = {0, 0, 1};
+  s.dab(d);
+  const float high = furthest(s.mesh(), m);
+  d.strength = 0.05f;
+  s.dab(d);
+  s.endStroke();
+  CHECK(high > 1);
+  CHECK(furthest(s.mesh(), m) >= high * 0.99f);
 }
 
 TEST_CASE("sculpt: symmetry mirrors the stroke, and held points stay") {
@@ -300,6 +345,158 @@ TEST_CASE("sculpt: levels keep fine detail while the coarse form is changed, and
   CHECK(r.mesh().v == rough.v);
 }
 
+TEST_CASE("sculpt: quadFlow makes only four-sided faces in long rows, and keeps edges, rims and groups") {
+  // Of the points inside the surface, how many have four sides.
+  auto regular = [](const sc::TriMesh& m) {
+    std::map<std::pair<int, int>, int> side;
+    for (std::size_t i = 0; i < m.t.size(); ++i)
+      for (int k = 0; k < 3; ++k) {
+        const int a = m.t[i][k], b = m.t[i][(k + 1) % 3];
+        const auto& o = m.t[std::size_t(m.mate[i])];
+        const auto in = [&](int p) { return o[0] == p || o[1] == p || o[2] == p; };
+        if (!in(a) || !in(b)) ++side[{std::min(a, b), std::max(a, b)}];
+      }
+    std::vector<int> n(m.v.size(), 0);
+    for (auto& [e, faces] : side)
+      for (int p : {e.first, e.second}) n[std::size_t(p)] += faces == 1 ? 1000 : 1;
+    double four = 0, inside = 0;
+    for (int x : n) inside += x > 0 && x < 1000, four += x == 4;
+    return four / inside;
+  };
+  sc::RemeshOptions o;
+  o.target = 4000;
+  for (const auto& [name, m, least] : {std::tuple<const char*, sc::TriMesh, double>{"ball", ball(5, 100), 0.93}, {"bracket", shapes::bracket(20), 0.93}, {"leaf", shapes::leaf(100), 0.85}}) {
+    CAPTURE(name);
+    const auto out = sc::quadFlow(m, o);
+    const auto r = sc::report(out);
+    CHECK(r.quads * 2 == r.triangles);
+    CHECK(double(r.quads) == doctest::Approx(2000).epsilon(0.15));
+    CHECK(r.parts == 1);
+    CHECK(r.badEdges == 0);
+    CHECK(r.holes == sc::report(m).holes);
+    CHECK(regular(out) > least);
+    CHECK(shapes::off(m.v, out).mean < 0.2);
+  }
+  const sc::TriMesh part = shapes::bracket(20);
+  CHECK(shapes::off(shapes::onSharpEdges(part, 30), sc::quadFlow(part, o)).most < 0.001);
+}
+
+TEST_CASE("sculpt: quadFlow: size by bend and mask, both sides alike, guide lines, marks, thin walls") {
+  auto areaOf = [](const sc::TriMesh& m, std::size_t i) {
+    const auto& f = m.t[i];
+    return double((m.v[std::size_t(f[1])] - m.v[std::size_t(f[0])]).cross(m.v[std::size_t(f[2])] - m.v[std::size_t(f[0])]).length()) / 2;
+  };
+  auto middleOf = [](const sc::TriMesh& m, std::size_t i) {
+    const auto& f = m.t[i];
+    return (m.v[std::size_t(f[0])] + m.v[std::size_t(f[1])] + m.v[std::size_t(f[2])]) * (1.0f / 3);
+  };
+  // The middle size of the faces for which `in` holds.
+  auto size = [&](const sc::TriMesh& m, auto in) {
+    double sum = 0, n = 0;
+    for (std::size_t i = 0; i < m.t.size(); ++i)
+      if (in(middleOf(m, i))) sum += areaOf(m, i), ++n;
+    return sum / n;
+  };
+  sc::RemeshOptions o;
+  o.target = 4000;
+  const sc::TriMesh round = ball(5, 100);
+
+  sc::TriMesh egg = round;
+  for (auto& p : egg.v) p.x *= 3;
+  auto tip = [](const sc::V3& p) { return std::abs(p.x) > 270; };
+  auto side = [](const sc::V3& p) { return std::abs(p.x) < 100; };
+  const auto even = sc::quadFlow(egg, o);
+  o.adapt = 1;
+  const auto adapted = sc::quadFlow(egg, o);
+  CHECK(sc::report(adapted).closed());
+  CHECK(size(adapted, tip) / size(adapted, side) < 0.75 * size(even, tip) / size(even, side));
+  o.adapt = 0;
+
+  sc::TriMesh held = round;
+  held.mask.assign(held.v.size(), 0);
+  for (std::size_t i = 0; i < held.v.size(); ++i) held.mask[i] = held.v[i].z > 0;
+  o.maskDensity = 3;
+  const auto dense = sc::quadFlow(held, o);
+  CHECK(sc::report(dense).closed());
+  CHECK(size(dense, [](const sc::V3& p) { return p.z > 40; }) * 2 < size(dense, [](const sc::V3& p) { return p.z < -40; }));
+  CHECK(dense.mask.size() == dense.v.size());
+  o.maskDensity = 1;
+
+  sc::TriMesh bumpy = round;
+  for (auto& p : bumpy.v) p = p * (1 + 0.1f * std::sin(p.y * 0.04f) + 0.0008f * std::abs(p.x));
+  o.mirror = 1 | 2;  // alike about x, not about y
+  const auto twin = sc::quadFlow(bumpy, o);
+  CHECK(sc::report(twin).closed());
+  CHECK(double(twin.t.size()) == doctest::Approx(4000).epsilon(0.15));
+  auto less = [](const sc::V3& a, const sc::V3& b) { return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z); };
+  std::vector<sc::V3> there = twin.v;
+  std::sort(there.begin(), there.end(), less);
+  std::size_t alone = 0;
+  for (sc::V3 p : twin.v) {
+    p.x = -p.x;
+    alone += !std::binary_search(there.begin(), there.end(), p, less);
+  }
+  CHECK(alone == 0);
+  o.mirror = 0;
+
+  // A line round the ball aslant: the faces beside it run along it.
+  std::vector<sc::V3> line;
+  for (int i = 0; i <= 60; ++i) {
+    const float t = float(i) / 60 * 2.4f - 1.2f;
+    line.push_back(sc::V3{std::sin(t), 0.45f * std::sin(2 * t), std::cos(t)}.normalized() * 100);
+  }
+  o.guides = {line};
+  const auto led = sc::quadFlow(round, o);
+  double turned = 0;
+  int near = 0;
+  for (std::size_t i = 0; i < led.t.size(); ++i)
+    for (int k = 0; k < 3; ++k) {
+      const auto &a = led.v[std::size_t(led.t[i][k])], &b = led.v[std::size_t(led.t[i][(k + 1) % 3])];
+      const auto& other = led.t[std::size_t(led.mate[i])];
+      const auto in = [&](int p) { return other[0] == p || other[1] == p || other[2] == p; };
+      if (in(led.t[i][k]) && in(led.t[i][(k + 1) % 3])) continue;  // the line between the two halves of a face
+      for (std::size_t j = 0; j + 1 < line.size(); ++j)
+        if (((a + b) * 0.5f - (line[j] + line[j + 1]) * 0.5f).length() < 4) {
+          const double d = std::acos(std::min(1.0f, std::abs((b - a).normalized().dot((line[j + 1] - line[j]).normalized())))) * 57.2958;
+          turned += std::min(d, 90 - d), ++near;
+          break;
+        }
+    }
+  REQUIRE(near > 20);
+  CHECK(turned / near < 12);  // by chance: 22.5
+  o.guides.clear();
+
+  // Groups: their borders stay where they are, or only the faces are told apart.
+  sc::TriMesh part = shapes::bracket(12);
+  part.group.assign(part.t.size(), 0);
+  double was = 0;
+  for (std::size_t i = 0; i < part.t.size(); ++i)
+    if (middleOf(part, i).z > 10) part.group[i] = 7, was += areaOf(part, i);
+  part.crease.assign(part.t.size(), 0);
+  for (bool keep : {true, false}) {
+    CAPTURE(keep);
+    o.keepGroups = keep;
+    const auto out = sc::quadFlow(part, o);
+    CHECK(sc::report(out).closed());
+    double now = 0;
+    for (std::size_t i = 0; i < out.t.size(); ++i)
+      if (out.groupAt(i) == 7) now += areaOf(out, i);
+    CHECK(now == doctest::Approx(was).epsilon(keep ? 0.01 : 0.08));
+  }
+  o.keepGroups = true;
+
+  // A wall thinner than a face, and a disc thinner than one.
+  const auto wall = sc::quadFlow(sc::thicken(shapes::leaf(50), {.thickness = 1.0f}), o);
+  CHECK(sc::report(wall).closed());
+  CHECK(sc::report(wall).badEdges == 0);
+  CHECK(double(wall.t.size()) == doctest::Approx(4000).epsilon(0.15));
+  sc::TriMesh disc = round;
+  for (auto& p : disc.v) p.z *= 0.03f;
+  const auto flat = sc::quadFlow(disc, o);
+  CHECK(sc::report(flat).closed());
+  CHECK(shapes::off(disc.v, flat).most < std::sqrt(sc::area(disc) / 2000) * 0.8);
+}
+
 TEST_CASE("sculpt: decimation, remeshing, holes and welding") {
   const sc::TriMesh m = ball(5, 100);
   sc::DecimateOptions d;
@@ -363,8 +560,9 @@ TEST_CASE("sculpt: the whole-mesh tools are commands too") {
   CHECK(mesh::closed(*only()));
   const std::size_t quads = only()->f.size();
   doc.selectOnly(doc.objectIds());
-  CommandSession::runLine(doc, "ZRemesher TargetFaces=800");
+  CommandSession::runLine(doc, "ZRemesher TargetFaces=800 AdaptiveSize=50");
   CHECK(only()->f.size() < quads);
+  CHECK(std::all_of(only()->f.begin(), only()->f.end(), [](const auto& f) { return f.quad(); }));  // four sides each
   CHECK(mesh::closed(*only()));
   const std::size_t before = only()->f.size();
   doc.selectOnly(doc.objectIds());

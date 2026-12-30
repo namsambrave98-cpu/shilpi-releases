@@ -1,4 +1,5 @@
 // Akriti core: dimensions, text, leaders, their styles, and the small drafting tools around them.
+#include <regex>
 #include <akriti/annotation.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/modelling.hpp>
@@ -998,7 +999,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
       auto with = Opt::text("With", "").as("Replace with");
       with.remember = false;
       if (!a.has("text"))
-        return keyed(text("Text to find"), "text", {Opt::toggle("MatchCase", false), Opt::toggle("WholeWord", false).as("Whole words only"), Opt::toggle("WholeText", false), Opt::toggle("Replace", false), with});
+        return keyed(text("Text to find"), "text", {Opt::toggle("MatchCase", false), Opt::toggle("WholeWord", false).as("Whole words only"), Opt::toggle("WholeText", false), Opt::toggle("Regex", false), Opt::toggle("Replace", false), with});
       if (a.on("Replace") && !a.has("with") && a.opt("With").empty()) {
         auto s = keyed(text("Replace with"), "with");
         s.minCount = 0;
@@ -1019,12 +1020,25 @@ void registerAnnotationCommands(CommandRegistry& r) {
         while ((p = t.find(what, p)) != std::string::npos && a.on("WholeWord") && ((p && letter(t, p - 1) && letter(t, p)) || (letter(t, p + what.size()) && letter(t, p + what.size() - 1)))) ++p;
         return p;
       };
+      // Regex: the words are a regular expression, and $1 in the replacement is its first bracket.
+      std::optional<std::regex> pattern;
+      if (a.on("Regex")) {
+        try {
+          const std::string typed = a.on("WholeWord") ? "\\b(?:" + a.text("text") + ")\\b" : a.text("text");
+          pattern.emplace(typed, a.on("MatchCase") ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase);
+        } catch (const std::regex_error&) {
+          throw GeometryError("that is not a regular expression");
+        }
+      }
       std::vector<ObjectId> hits;
       for (auto id : c.doc().objectIds()) {
         auto o = c.doc().get(id);
         if (!o->annotation || !c.doc().isSelectable(*o)) continue;
-        auto t = low(o->annotation->display.empty() ? o->annotation->text : o->annotation->display);
-        if (a.on("WholeText") ? t == what : next(t, 0) != std::string::npos) hits.push_back(id);
+        const std::string shown = o->annotation->display.empty() ? o->annotation->text : o->annotation->display;
+        const std::string t = low(shown);
+        const bool found = pattern ? (a.on("WholeText") ? std::regex_match(shown, *pattern) : std::regex_search(shown, *pattern))
+                                   : (a.on("WholeText") ? t == what : next(t, 0) != std::string::npos);
+        if (found) hits.push_back(id);
       }
       c.doc().selectOnly(hits);
       if (!a.on("Replace")) {
@@ -1034,7 +1048,8 @@ void registerAnnotationCommands(CommandRegistry& r) {
       const std::string with = unescape(a.has("with") ? a.text("with") : a.opt("With"));
       changeNotes(c, hits, [&](Annotation& n) {
         if (a.on("WholeText")) {
-          if (low(n.text) == what) n.text = with;
+          if (pattern ? std::regex_match(n.text, *pattern) : low(n.text) == what)
+            n.text = pattern ? std::regex_replace(n.text, *pattern, with) : with;
           return;
         }
         // Only words that were typed: not the letters of a field, nor the sign of the measured figure.
@@ -1042,7 +1057,10 @@ void registerAnnotationCommands(CommandRegistry& r) {
         for (std::size_t p = 0; p < n.text.size();) {
           std::size_t e = std::min(n.text.find("%<", p), n.text.find("<>", p));
           std::string part = n.text.substr(p, e == std::string::npos ? e : e - p);
-          for (std::size_t q = 0; (q = next(low(part), q)) != std::string::npos; q += with.size()) part.replace(q, what.size(), with);
+          if (pattern)
+            part = std::regex_replace(part, *pattern, with);
+          else
+            for (std::size_t q = 0; (q = next(low(part), q)) != std::string::npos; q += with.size()) part.replace(q, what.size(), with);
           out += part;
           if (e == std::string::npos) break;
           const bool field = n.text.compare(e, 2, "%<") == 0;
@@ -1353,8 +1371,11 @@ void registerAnnotationCommands(CommandRegistry& r) {
     d.inputs = {text("Style", "Current"), text("Setting (such as TextHeight)"), text("Value")};
     d.run = [](CommandContext& c) {
       std::string n = c.text(0) == "Current" ? c.doc().state().annotationStyle : c.text(0);
+      // Two words that are not settings: CopyFrom takes all of another style's; ScaleSizes makes every size larger.
+      const std::string setting = lower(c.text(1));
+      const bool copy = setting == "copyfrom", grow = setting == "scalesizes";
       auto* f = annotation::styleField(c.text(1));
-      if (!f) throw GeometryError("there is no setting called " + c.text(1));
+      if (!f && !copy && !grow) throw GeometryError("there is no setting called " + c.text(1));
       std::string known;
       bool there = false;
       for (auto& s : annotation::styles(c.doc())) {
@@ -1364,7 +1385,31 @@ void registerAnnotationCommands(CommandRegistry& r) {
       if (!there) throw GeometryError("there is no annotation style called " + n + " (" + known + "); NewAnnotationStyle and DupAnnotationStyle make one");
       auto* have = annotation::find(c.doc(), n);
       AnnotationStyle s = have ? *have : AnnotationStyle{n, {}};
-      s.set[f->key] = annotation::checked(*f, c.text(2));
+      if (copy) {
+        std::string from = c.text(2);
+        bool found = false;
+        for (auto& other : annotation::styles(c.doc()))
+          if (lower(other.name) == lower(from)) from = other.name, found = true;
+        if (!found) throw GeometryError("there is no annotation style called " + from);
+        const auto* source = annotation::find(c.doc(), from);
+        s.set = source ? source->set : decltype(s.set){};
+      } else if (grow) {
+        double by = 0;
+        try {
+          by = std::stod(c.text(2));
+        } catch (const std::exception&) {
+        }
+        if (!(by > 0 && by < 1e4)) throw GeometryError("ScaleSizes takes a factor above zero, such as 2");
+        for (const char* key : {"TextHeight", "ArrowSize", "LeaderArrowSize", "ExtensionOffset", "ExtensionBeyond", "ExtensionLength", "TextGap",
+                                "LineBeyond", "LandingLength", "Kink1", "Kink2", "BaselineSpacing", "CentreMarkSize", "MaskMargin", "WrapWidth"}) {
+          const auto* field = annotation::styleField(key);
+          if (!field) continue;
+          const auto own = s.set.find(field->key);
+          const double now = std::atof((own != s.set.end() ? own->second : field->standard).c_str());
+          if (now != 0) s.set[field->key] = annotation::checked(*field, fmt(now * by, 6));
+        }
+      } else
+        s.set[f->key] = annotation::checked(*f, c.text(2));
       annotation::put(c.doc(), s);
     };
     addCmd(r, d);

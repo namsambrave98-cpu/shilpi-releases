@@ -72,6 +72,9 @@ int main(int argc, char** argv) {
     t = now();
     made = remesh(ball, z);
     row("ZRemesher ball 100k", ball, made, cellOf(ball, 256), now() - t);
+    t = now();
+    made = quadFlow(ball, z);
+    row("quadFlow ball 100k", ball, made, cellOf(ball, 256), now() - t);
   }
   if (wanted("levels")) {
     Session s(ball);

@@ -6,6 +6,10 @@
 
 #include "command_helpers.hpp"
 
+#include <BRepTools.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Wire.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
@@ -107,11 +111,30 @@ void registerHoleCommands(CommandRegistry& r) {
   };
   {
     InputSpec radius = num("Radius", "5");
-    radius.options = {OptionSpec::toggle("Diameter", false, false), OptionSpec::number("DrillPointAngle", "180")};
+    radius.options = {OptionSpec::toggle("Diameter", false, false), OptionSpec::number("DrillPointAngle", "180"),
+                      OptionSpec::list("Direction", {"Normal", "CPlane", "Points"}, "Normal")};
     InputSpec more = pts("More centres for the same hole (Enter: done)", 0);
-    CommandDef d{"RoundHole", {}, "Drill round holes into a surface, polysurface or solid (Diameter, DrillPointAngle)", "Solid tools",
+    CommandDef d{"RoundHole", {}, "Drill round holes into a surface, polysurface or solid (Diameter, DrillPointAngle, Direction=Normal, CPlane or two Points)", "Solid tools",
                  Persona::Model, {obj1("Object to drill", hasFaces), onSurface("Centre of the hole, on the surface", 0), radius,
                                   num("Depth (0 goes right through)", "0"), more}, {}};
+    // The two points of Direction=Points are asked for last, so the answers before them keep their places.
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i)
+        if (const std::string key = std::to_string(i); !a.has(key)) {
+          InputSpec s = in[i];
+          s.key = key;
+          return s;
+        }
+      if (a.opt("Direction") == "Points") {
+        for (const auto& [prompt, key] : {std::pair{"Start of the drilling direction", "from"}, std::pair{"End of the drilling direction", "to"}})
+          if (!a.has(key)) {
+            InputSpec s = pt(prompt);
+            s.key = key, s.options = in[2].options;
+            return s;
+          }
+      }
+      return std::nullopt;
+    };
     shown(std::move(d), [](CommandContext& c) {
       const ObjectId id = c.object(0);
       const double size = c.number(2), r = c.a().on("Diameter") ? size / 2 : size;
@@ -122,7 +145,13 @@ void registerHoleCommands(CommandRegistry& r) {
       TopoDS_Shape s = c.doc().get(id)->shape;
       for (auto& p : at) {
         const TopoDS_Shape before = s;
-        s = mdl::drillCylinder(s, p, r, c.number(3), nullptr, nullptr, angle);
+        Vec3 down = -c.cplane().normal();
+        if (c.a().opt("Direction") == "Points") {
+          down = c.a().point("to") - c.a().point("from");
+          if (down.length() < 1e-9) throw GeometryError("the direction needs two different points");
+          down = down.normalized();
+        }
+        s = mdl::drillCylinder(s, p, r, c.number(3), nullptr, nullptr, angle, c.a().opt("Direction") != "Normal" && !c.a().opt("Direction").empty() ? &down : nullptr);
         if (!cutSomething(before, s) && at.size() == 1) throw GeometryError("the hole would land off the object; nothing was changed");
       }
       return std::pair{id, s};
@@ -130,8 +159,10 @@ void registerHoleCommands(CommandRegistry& r) {
   }
   {
     InputSpec depth = num("Depth (0 goes right through)", "0");
-    depth.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false, false)};
-    CommandDef d{"MakeHole", {}, "Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput)",
+    depth.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false, false),
+                     OptionSpec::list("Direction", {"Curve", "CPlane", "Points"}, "Curve")};
+    CommandDef d{"MakeHole", {}, "Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput, "
+                 "Direction=Curve, CPlane or two Points)",
                  "Solid tools", Persona::Model,
                  {objs("Closed curves for the holes", isClosedCurveObj), obj1("Object to cut", hasFaces), depth}, {}};
     auto make = [](CommandContext& c) {
@@ -145,9 +176,14 @@ void registerHoleCommands(CommandRegistry& r) {
       const Vec3 cc = occ::toVec(g.CentreOfMass());
       Vec3 n = c.cplane().normal();
       BRepLib_FindSurface fs(curves[0], 1e-4, true);
-      if (fs.Found())
+      if (fs.Found() && c.a().opt("Direction") != "CPlane")   // CPlane: straight along it, however the curve leans
         if (auto pl = Handle(Geom_Plane)::DownCast(fs.Surface())) n = occ::toVec(pl->Axis().Direction());
       if ((centreOf(body) - cc).dot(n) < 0) n = n * -1.0;
+      if (c.a().opt("Direction") == "Points") {   // the way the two points go, as given
+        n = c.a().point("to") - c.a().point("from");
+        if (n.length() < 1e-9) throw GeometryError("the direction needs two different points");
+        n = n.normalized();
+      }
       const double depth = c.number(2);
       const bool both = c.a().on("BothSides") && depth > 0;
       // The depth is counted from the curve: one that stops short of the object makes no hole.
@@ -168,16 +204,42 @@ void registerHoleCommands(CommandRegistry& r) {
           if (!isSubRef(curve) && c.doc().get(curve)) c.doc().remove(curve);
     };
     d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).second); };
+    // The two points of Direction=Points are asked for last, so the answers before them keep their places.
+    d.next = [in = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (std::size_t i = 0; i < in.size(); ++i)
+        if (const std::string key = std::to_string(i); !a.has(key)) {
+          InputSpec s = in[i];
+          s.key = key;
+          return s;
+        }
+      if (a.opt("Direction") == "Points") {
+        for (const auto& [prompt, key] : {std::pair{"Start of the direction", "from"}, std::pair{"End of the direction", "to"}})
+          if (!a.has(key)) {
+            InputSpec s = pt(prompt);
+            s.key = key, s.options = in.back().options;
+            return s;
+          }
+      }
+      return std::nullopt;
+    };
     add(r, std::move(d));
   }
-  add(r, {"PlaceHole", {}, "Place a closed curve on a surface as a hole, by its base point", "Solid tools",
+  InputSpec turned = num("Turn (degrees)", "0");
+  turned.options = {OptionSpec::toggle("Flip", false, false)};
+  add(r, {"PlaceHole", {}, "Place a closed curve on a surface as a hole, by its base point (Flip mirrors it)", "Solid tools",
           Persona::Model,
           {obj1("Closed curve for the hole", isClosedCurveObj), pt("Base point on the curve"),
            obj1("Object to cut", hasFaces), onSurface("Where the base point goes, on the surface", 2),
-           num("Depth (0 goes right through)", "0"), num("Turn (degrees)", "0")},
+           num("Depth (0 goes right through)", "0"), turned},
           [](CommandContext& c) {
             ObjectId target = c.object(2);
-            auto s = mdl::placeHole(c.doc().get(target)->shape, shapeOfRef(c.doc(), c.object(0)), c.point(1), c.point(3),
+            TopoDS_Shape curve = shapeOfRef(c.doc(), c.object(0));
+            if (c.a().on("Flip")) {   // mirrored about the line through the base point along the construction plane x axis
+              gp_Trsf mirror;
+              mirror.SetMirror(gp_Ax2(occ::P(c.point(1)), occ::D(c.cplane().yAxis)));
+              curve = BRepBuilderAPI_Transform(curve, mirror, true).Shape();
+            }
+            auto s = mdl::placeHole(c.doc().get(target)->shape, curve, c.point(1), c.point(3),
                                     c.number(4), c.number(5) * kPi / 180, c.cplane().normal());
             finish(c, target, s, "hole");
           }});
@@ -233,8 +295,11 @@ void registerHoleCommands(CommandRegistry& r) {
             t.SetMirror(gp_Ax2(occ::P(a), occ::D(n.normalized())));
             finish(c, p.id, cutOrRefuse(c.doc().get(p.id)->shape, moved(p.parts.hole, t)), "hole");
           }});
-  add(r, {"ArrayHole", {}, "Copy a hole in rows and columns", "Solid tools", Persona::Model,
-          {rimEdge(), num("Number in the first direction", "3"), num("Number in the second direction", "1"),
+  InputSpec grid = rimEdge();
+  grid.options = {OptionSpec::number("Angle", "0", false),     // turns the rows and columns about the hole's axis
+                  OptionSpec::number("GridAngle", "90", false)};   // between the two directions: 90 is square
+  add(r, {"ArrayHole", {}, "Copy a hole in rows and columns (Angle turns them, GridAngle slants them)", "Solid tools", Persona::Model,
+          {grid, num("Number in the first direction", "3"), num("Number in the second direction", "1"),
            num("Spacing in the first direction", "20"), num("Spacing in the second direction", "20")},
           [](CommandContext& c) {
             auto p = pickHole(c, 0);
@@ -247,6 +312,15 @@ void registerHoleCommands(CommandRegistry& r) {
             xa = xa.normalized();
             Vec3 ya = d.cross(xa).normalized();
             if (ya.dot(c.cplane().yAxis) < 0) ya = ya * -1.0;
+            if (const double turn = c.a().num("Angle", 0) * kPi / 180; turn != 0) {
+              const Vec3 x = xa;
+              xa = x * std::cos(turn) + ya * std::sin(turn);
+              ya = ya * std::cos(turn) - x * std::sin(turn);
+            }
+            if (const double slant = c.a().num("GridAngle", 90) * kPi / 180; std::abs(slant - kPi / 2) > 1e-9) {
+              if (std::abs(std::sin(slant)) < 0.02) throw GeometryError("the two directions of the grid are too nearly the same");
+              ya = xa * std::cos(slant) + ya * std::sin(slant);
+            }
             TopoDS_Shape s = c.doc().get(p.id)->shape;
             int off = 0;
             for (int i = 0; i < na; ++i)
@@ -281,12 +355,74 @@ void registerHoleCommands(CommandRegistry& r) {
             if (off) c.print(std::to_string(off) + (off == 1 ? " hole falls" : " holes fall") + " off the part and cut nothing");
             finish(c, p.id, s, "hole");
           }});
-  add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries)", "Surfaces", Persona::Model,
-          {objs("Surfaces or open polysurfaces", [](const Object& o) {
-            return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface;
-          })},
+  InputSpec holed = objs("Surfaces or open polysurfaces (or a hole's edge, for that hole only)", [](const Object& o) {
+    // a picked edge is looked at as a curve of no object
+    return o.kind() == GeomKind::Surface || o.kind() == GeomKind::PolySurface || (o.id == kNoObject && o.kind() == GeomKind::Curve);
+  });
+  holed.acceptEdges = true;
+  holed.options = {OptionSpec::toggle("KeepTrimObjects", false, false), OptionSpec::number("MaximumEdgeLength", "0", false)};
+  add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries); KeepTrimObjects, MaximumEdgeLength (0: any)", "Surfaces", Persona::Model,
+          {holed},
           [](CommandContext& c) {
-            for (auto id : c.objects(0)) finish(c, refObject(id), mdl::untrimHoles(c.doc().get(refObject(id))->shape), "untrim");
+            const bool keep = c.a().opt("KeepTrimObjects") == "Yes";
+            std::map<ObjectId, std::vector<TopoDS_Shape>> picked;   // hole edges, per object
+            std::set<ObjectId> whole;
+            for (auto id : c.objects(0))
+              if (isSubRef(id)) picked[refObject(id)].push_back(shapeOfRef(c.doc(), id));
+              else whole.insert(id), picked[id];
+            // With a longest length, a whole surface means "every hole that small": picked one by one.
+            if (const double most = c.a().num("MaximumEdgeLength", 0); most > 0) {
+              int small = 0;
+              for (auto id : whole) {
+                for (TopExp_Explorer f(c.doc().get(id)->shape, TopAbs_FACE); f.More(); f.Next()) {
+                  const TopoDS_Face face = TopoDS::Face(f.Current());
+                  const TopoDS_Wire outer = BRepTools::OuterWire(face);
+                  for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
+                    if (!w.Current().IsSame(outer) && geom::length(w.Current()) <= most)
+                      if (TopExp_Explorer k(w.Current(), TopAbs_EDGE); k.More()) picked[id].push_back(k.Current()), ++small;
+                }
+                if (picked[id].empty()) picked.erase(id);
+              }
+              whole.clear();
+              if (picked.empty() && !small) throw GeometryError("no hole is that small; nothing was changed");
+            }
+            for (auto& [id, edges] : picked) {
+              const TopoDS_Shape s = c.doc().get(id)->shape;
+              std::vector<TopoDS_Shape> loops;
+              if (!whole.count(id)) {
+                // Only the holes whose edges were picked; a surface's outer boundary is left alone.
+                TopoDS_Shape now = s;
+                for (auto& e : edges) {
+                  bool outer = false, inner = false;
+                  for (TopExp_Explorer f(now, TopAbs_FACE); f.More(); f.Next()) {
+                    const TopoDS_Face face = TopoDS::Face(f.Current());
+                    const TopoDS_Wire rim = BRepTools::OuterWire(face);
+                    for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
+                      for (TopExp_Explorer k(w.Current(), TopAbs_EDGE); k.More(); k.Next())
+                        if (k.Current().IsSame(e)) (w.Current().IsSame(rim) ? outer : inner) = true;
+                  }
+                  if (outer && !inner) throw GeometryError("that edge is the outer boundary, not a hole");
+                  if (!inner) continue;   // that hole went with an edge picked before
+                  auto [next, loop] = srf::untrimLoop(now, e);
+                  if (loop.IsNull()) continue;
+                  now = next;
+                  loops.push_back(loop);
+                }
+                finish(c, id, now, "untrim");
+                if (keep)
+                  for (auto& w : loops) c.addResult({w, {}});
+                continue;
+              }
+              if (keep)
+                for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next()) {
+                  const TopoDS_Face face = TopoDS::Face(f.Current());
+                  const TopoDS_Wire outer = BRepTools::OuterWire(face);
+                  for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
+                    if (!w.Current().IsSame(outer)) loops.push_back(w.Current());
+                }
+              finish(c, id, mdl::untrimHoles(s), "untrim");
+              for (auto& w : loops) c.addResult({w, {}});
+            }
           }});
 }
 

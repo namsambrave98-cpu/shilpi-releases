@@ -28,7 +28,7 @@ add_executable(akriti_tests
   test_cleanup.cpp
   test_visibility.cpp
   test_holes.cpp
-  test_clipping.cpp
+  test_clipping.cpp test_scenes.cpp test_edges.cpp
   test_history.cpp
   test_nurbs.cpp
   test_materials.cpp test_looks.cpp
@@ -50,7 +50,7 @@ add_executable(akriti_tests
   test_ai.cpp
   test_ai_chat.cpp
   test_ai_headless.cpp
-  test_ai_bim.cpp
+  test_ai_bim.cpp test_revit_libraries.cpp
   test_pdf_join.cpp
   test_ai_connect.cpp
   test_properties.cpp
@@ -73,7 +73,7 @@ target_include_directories(akriti_link_tests PRIVATE ${doctest_SOURCE_DIR}/docte
 target_link_libraries(akriti_link_tests PRIVATE akriti::link nlohmann_json::nlohmann_json)
 add_test(NAME link COMMAND akriti_link_tests)
 if(TARGET akriti_render)
-  add_executable(akriti_render_tests test_render.cpp test_main.cpp)
+  add_executable(akriti_render_tests test_render.cpp test_rendered_view.cpp ../app/src/scene_path.cpp test_main.cpp)
   target_include_directories(akriti_render_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
   target_link_libraries(akriti_render_tests PRIVATE akriti::core akriti::render)
   # Needs a GPU or a software Vulkan driver (lavapipe); CI runs it on Linux only.
@@ -107,3 +107,9 @@ if(AKRITI_AUDIT_SOURCES)
 endif()
 add_executable(command_smoke EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/command_smoke/smoke.cpp)
 target_link_libraries(command_smoke PRIVATE akriti::core)
+
+# The Sketch page's side of the AI tools, in node: no browser is needed. Skipped where there is no node.
+find_program(AKRITI_NODE node)
+if(AKRITI_NODE)
+  add_test(NAME sketch_ai COMMAND ${AKRITI_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/sketch_ai.test.mjs)
+endif()

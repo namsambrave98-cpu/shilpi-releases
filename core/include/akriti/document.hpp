@@ -336,6 +336,7 @@ struct Object {
   std::optional<ParametricComponent> parametric;
   PlotAttributes plot;                // linetype, print colour and width, section style
   int isocurves = 0;                  // lines along a surface in the views: 0 none, else Rhino's density
+  std::string displayQuality;         // how finely it is drawn (tessellate.hpp); empty = as the file says
   bool castsShadows = true;           // in Rendered views and Render
   bool receivesShadows = true;
   LayoutId space = 0;                 // 0 = in the model, else on this layout's page
@@ -361,6 +362,7 @@ struct BlockDef {
   int id = 0;
   std::string name, description, url;
   std::string file;                   // read from this file and brought up to date from it; empty = the document's own
+  bool reference = false;             // a linked file whose layers are kept locked under one of its own (LayerStyle=Reference)
   std::vector<ObjectPtr> objects;
 };
 using BlockPtr = std::shared_ptr<const BlockDef>;
@@ -370,6 +372,7 @@ struct BlockEditing {
   ObjectPtr use;
   std::vector<ObjectId> members;
   ObjectId first = 0;                 // objects made from here on belong to the block too
+  std::vector<ObjectId> left;         // taken out of the block while editing (RemoveFromBlock)
 };
 
 class Document {
@@ -496,6 +499,10 @@ class Document {
   // Objects the last finished command made (SelLast, and "last" when typing objects).
   const std::vector<ObjectId>& lastCreated() const { return lastCreated_; }
   void setLastCreated(std::vector<ObjectId> ids) { lastCreated_ = std::move(ids); }
+  // What the last command that changed anything made or changed (SelLast): take a mark before it, note after it.
+  std::uint64_t revisionMark() const { return revision_; }
+  void noteChanged(std::uint64_t mark);
+  const std::vector<ObjectId>& lastChanged() const { return lastChanged_; }
 
   // These objects and the rest of their groups: those given first, in order. Members that cannot
   // be picked (hidden, locked) are left out.
@@ -565,7 +572,7 @@ class Document {
   std::map<ObjectId, std::uint64_t> pickedWhen_;  // for each selected object; ids no longer selected may linger
   std::uint64_t pickStamp_ = 0;
   std::set<ObjectId> prevSelection_;
-  std::vector<ObjectId> lastCreated_;
+  std::vector<ObjectId> lastCreated_, lastChanged_;
   ObjectId nextId_ = 1;
   LayerId nextLayerId_ = 1;
   std::uint64_t revision_ = freshCounter();   // no two documents give an object the same revision

@@ -915,7 +915,7 @@ struct Session::Impl : Topo::Hooks {
     if ((brush.feel.byPart || brush.feel.byGroup) && !seeded) seed(d, r);
     if (grabs(b)) {
       if (!grabbing) grab(d, r);
-      pull(d.drag * std::clamp(brush.intensity * 1.0f, 0.0f, 1.0f));
+      pull(d.drag * I);
       return;
     }
     if (b == Brush::Mask) return maskStamp(d, r, I);
@@ -986,8 +986,8 @@ struct Session::Impl : Topo::Hooks {
             if (layerStamp[std::size_t(p)] != stroke)
               layerStamp[std::size_t(p)] = stroke, layerHeight[std::size_t(p)] = 0, layerOrigin[std::size_t(p)] = q, layerNormal[std::size_t(p)] = n[std::size_t(p)];
             float& h = layerHeight[std::size_t(p)];
-            h = std::max(h, smooth01(w * 1.5f));
-            m = layerOrigin[std::size_t(p)] + layerNormal[std::size_t(p)] * (sign * r * 0.4f * I * h) - q;
+            h = std::max(h, smooth01(w * 1.5f) * I);  // a pen let go of does not take it down again
+            m = layerOrigin[std::size_t(p)] + layerNormal[std::size_t(p)] * (sign * brush.radius * 0.4f * h) - q;
             break;
           }
           case Brush::Nudge: m = (step - N * step.dot(N)) * (w * std::min(1.0f, I * 2)); break;

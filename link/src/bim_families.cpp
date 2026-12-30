@@ -6,6 +6,7 @@
 #include <akriti/blocks.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/materials.hpp>
 #include <akriti/units.hpp>
 
 #include <BRepAdaptor_Curve.hxx>
@@ -21,6 +22,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <iomanip>
 #include <map>
@@ -105,6 +107,7 @@ struct Definition {
   json symbol = json::array();  // items of the 2D symbol, mm about the insertion point
   int left = 0;                 // surfaces without a volume, which the BIM family goes without
   double width = 0, height = 0;  // mm, of the solid that cuts the wall (doors and windows)
+  std::map<std::string, std::pair<std::string, double>> materials;  // BIM materials the bodies are of: name -> colour, opacity
   std::string why;               // why there is nothing to send
 };
 
@@ -129,6 +132,76 @@ void addLines(const Document& doc, const Object& o, json& items) {
   }
 }
 
+// How the family gives along one axis when it is made larger or smaller. Its wide empty stretches (a pane between
+// two bars, a panel between two rails) take the change in proportion; what is close together (a bar, a handle, a moulding)
+// keeps its size. A shape with no such stretch, a round top for one, grows evenly.
+struct Give {
+  double lo = 0, hi = 0;                          // metres
+  std::vector<std::pair<double, double>> stops;   // where, and how much of the change has been taken by there, 0 to 1
+  double most = 0;                                // how much smaller it can be
+  double at(double c) const {
+    if (c <= stops.front().first) return 0;
+    for (std::size_t i = 1; i < stops.size(); ++i)
+      if (c <= stops[i].first) {
+        const double run = stops[i].first - stops[i - 1].first;
+        return run < 1e-12 ? stops[i].second : stops[i - 1].second + (stops[i].second - stops[i - 1].second) * (c - stops[i - 1].first) / run;
+      }
+    return 1;
+  }
+};
+std::optional<Give> giveOf(std::vector<double> at) {
+  std::sort(at.begin(), at.end());
+  std::vector<double> c;
+  for (double v : at)
+    if (c.empty() || v - c.back() > 1e-4) c.push_back(v);
+  if (c.size() < 2) return {};
+  Give g;
+  g.lo = c.front(), g.hi = c.back();
+  const double size = g.hi - g.lo;
+  double widest = 0, total = 0;
+  for (std::size_t i = 1; i < c.size(); ++i) widest = std::max(widest, c[i] - c[i - 1]);
+  const double least = std::max({0.4 * widest, 0.04 * size, 0.02});
+  for (std::size_t i = 1; i < c.size(); ++i)
+    if (c[i] - c[i - 1] >= least) total += c[i] - c[i - 1];
+  auto mm = [](double v) { return std::round(v * 1e6) / 1e6; };
+  if (total < 0.3 * size) {
+    g.stops = {{mm(g.lo), 0}, {mm(g.hi), 1}};
+    g.most = 0.95 * size;
+    return g;
+  }
+  double done = 0;
+  g.stops.push_back({mm(c.front()), 0});
+  for (std::size_t i = 1; i < c.size(); ++i) {
+    const double run = c[i] - c[i - 1];
+    if (run < least) continue;
+    if (mm(c[i - 1]) > g.stops.back().first) g.stops.push_back({mm(c[i - 1]), done / total});
+    done += run;
+    g.stops.push_back({mm(c[i]), done / total});
+  }
+  if (mm(c.back()) > g.stops.back().first) g.stops.push_back({mm(c.back()), 1});
+  g.stops.back().second = 1;
+  g.most = total - 0.005;
+  return g;
+}
+
+// The material a body is of in BIM: the render material's name and colour, else one named by its colour.
+std::string bodyMaterial(const Document& doc, const Object& o, Definition& out) {
+  auto hex = [](const Color& c) {
+    char s[8];
+    std::snprintf(s, sizeof s, "#%02x%02x%02x", int(c.r), int(c.g), int(c.b));
+    return std::string(s);
+  };
+  const MaterialPtr m = materialOf(doc, o);
+  if (!m) {
+    const std::string c = hex(doc.displayColor(o));
+    if (c == "#000000") return {};   // drawn by its layer's plain black: no colour was chosen
+    out.materials["Colour " + c] = {c, 1.0};
+    return "Colour " + c;
+  }
+  out.materials[m->name] = {hex(m->base), m->opacity};
+  return m->name;
+}
+
 Definition define(const Document& doc, const Family& f) {
   Definition out;
   Object use;  // one use at the base point: the members in the family's own frame
@@ -138,6 +211,7 @@ Definition define(const Document& doc, const Family& f) {
   const bool hole = cutsWalls(f.cls);  // a door or a window: some solid is what it cuts from the wall
   int solids = 0, cutters = 0;
   BBox opening;
+  std::vector<double> along[3];
   for (const Object& o : blocks::members(doc, use, true)) {
     if (o.annotation || o.shape.IsNull()) continue;
     const GeomKind kind = o.kind();
@@ -156,6 +230,8 @@ Definition define(const Document& doc, const Family& f) {
     if (t.corners.empty()) continue;
     std::vector<double> metres(t.vertices.size());
     for (std::size_t i = 0; i < metres.size(); ++i) metres[i] = std::round(t.vertices[i] * 1000) / 1e6;
+    for (std::size_t i = 0; i < metres.size(); ++i)
+      if (!cutter || i % 3 != 1) along[i % 3].push_back(metres[i]);   // how deep the solid that cuts is says nothing of the frame
     const std::vector<std::int32_t> corners(t.corners.begin(), t.corners.end());
     const std::string name = cutter ? "Opening " + std::to_string(++cutters) : "Body " + std::to_string(++solids);
     if (cutter) opening.add(geom::boundingBox(o.shape));
@@ -165,6 +241,7 @@ Definition define(const Document& doc, const Family& f) {
                        {"t64", base64(corners.data(), corners.size() * sizeof(std::int32_t))}};
     json body = {{"name", name}, {"op", "mesh"}, {"mesh", {{"parts", json::array({part})}}}};
     if (cutter) body["mode"] = "cutter";
+    else if (const std::string material = bodyMaterial(doc, o, out); !material.empty()) body["material"] = material;
     bodies.push_back(std::move(body));
   }
   if (!solids) out.why = hole ? "needs a closed solid for its frame or leaf, besides the one that cuts the wall" : "needs a closed solid; nothing picked has a volume";
@@ -175,6 +252,29 @@ Definition define(const Document& doc, const Family& f) {
     out.width = std::max(opening.max.x - opening.min.x, opening.max.y - opening.min.y) * mm;
     out.height = (opening.max.z - opening.min.z) * mm;
   }
+  if (out.def.is_null()) return out;
+  // Sizes of its own: each placed copy, and each named size of the family, may have another width, depth and height.
+  const double mm = units::mm(doc) / 1000.0;
+  const bool turned = opening.valid() && opening.max.y - opening.min.y > opening.max.x - opening.min.x;   // a door drawn along Y
+  struct Side {
+    int axis;
+    const char *letter, *key, *label;
+  };
+  json stretch = json::array(), params = json::array();
+  for (const Side& s : {Side{turned ? 1 : 0, turned ? "y" : "x", "W", "Width"}, Side{turned ? 0 : 1, turned ? "x" : "y", "D", "Depth"}, Side{2, "z", "H", "Height"}}) {
+    const auto give = giveOf(along[s.axis]);
+    if (!give) continue;
+    const bool byOpening = opening.valid() && s.key[0] != 'D';   // a door is as wide as its opening, not as its frame
+    const double from[3] = {opening.min.x, opening.min.y, opening.min.z}, to[3] = {opening.max.x, opening.max.y, opening.max.z};
+    const double size = std::round((byOpening ? (to[s.axis] - from[s.axis]) * mm : give->hi - give->lo) * 1e6) / 1e6;
+    if (size < 0.001) continue;
+    json stops = json::array();
+    for (auto& [c, share] : give->stops) stops.push_back({c, share});
+    stretch.push_back({{"axis", s.letter}, {"to", s.key}, {"size", size}, {"at", give->at(0)}, {"stops", stops}});
+    params.push_back({{"key", s.key}, {"label", s.label}, {"kind", "length"}, {"default", size}, {"min", std::max(0.001, std::ceil((size - give->most) * 1000) / 1000)}});
+  }
+  for (auto& b : out.def["bodies"]) b["stretch"] = stretch;
+  out.def["params"] = params;
   return out;
 }
 
@@ -195,6 +295,7 @@ json execute(LapinEngine& lapin, const std::string& command, json args) {
 
 struct Part {
   std::string id, name, uid, hash, symbol;
+  json def;
 };
 
 // The library's parts that came from Design Studio: their description says from which family.
@@ -212,7 +313,7 @@ std::vector<Part> readParts(LapinEngine& lapin) {
     std::istringstream words(said.substr(lead));
     std::string uid, hash;
     words >> uid >> hash;
-    out.push_back({p.value("id", ""), p.value("name", ""), uid, hash, def.value("planSymbol", "")});
+    out.push_back({p.value("id", ""), p.value("name", ""), uid, hash, def.value("planSymbol", ""), def});
   }
   return out;
 }
@@ -243,6 +344,51 @@ std::map<int, Part> match(const std::vector<Family>& all, const std::vector<Part
   return out;
 }
 
+// What was set for the family in BIM stays when its shape changes: formulas, the user's own parameters, named sizes, whether a
+// size is each copy's own. A size left as it was made follows the shape.
+void keepWhatWasSet(json& def, const json& old) {
+  if (!old.is_object() || !old.contains("params") || !old["params"].is_array()) return;
+  auto made = [&](const std::string& key) -> double {
+    for (auto& b : old.value("bodies", json::array()))
+      for (auto& s : b.value("stretch", json::array()))
+        if (s.is_object() && s.value("to", json()) == key) return s.value("size", -1.0);
+    return -1;
+  };
+  std::set<std::string> ours;
+  for (auto& p : def["params"]) {
+    const std::string key = p.value("key", "");
+    ours.insert(key);
+    for (auto& was : old["params"]) {
+      if (!was.is_object() || was.value("key", "") != key) continue;
+      const json fresh = p["default"], least = p["min"];
+      p = was;
+      const bool untouched = !was.contains("default") || (was["default"].is_number() && std::abs(was["default"].get<double>() - made(key)) < 1e-6);
+      if (untouched && !was.contains("formula")) p["default"] = fresh;
+      p["min"] = least;
+    }
+  }
+  for (auto& was : old["params"])
+    if (was.is_object() && !ours.count(was.value("key", ""))) def["params"].push_back(was);
+  for (const char* key : {"sizes", "features"})
+    if (old.contains(key)) def[key] = old[key];
+}
+
+// The materials its bodies name, made in the model when it has none of that name.
+void makeMaterials(LapinEngine& lapin, const Definition& d) {
+  if (d.materials.empty()) return;
+  std::set<std::string> there;
+  for (auto& n : json::parse(lapin.nodes()))
+    if (n.is_object() && n.value("type", json()) == "IfcMaterial" && n.contains("name") && n["name"].is_string()) there.insert(n["name"].get<std::string>());
+  for (auto& [name, look] : d.materials) {
+    if (there.count(name)) continue;
+    const json made = execute(lapin, "material.create", {{"name", name}, {"color", look.first}});
+    if (look.second < 0.999 && made.is_object() && made.contains("id")) try {
+        execute(lapin, "material.update", {{"id", made["id"]}, {"opacity", look.second}});
+      } catch (const std::exception&) {  // the colour alone, then
+      }
+  }
+}
+
 void writePart(LapinEngine& lapin, const Family& f, Definition d, const std::string& hash, const Part* old) {
   lapin.call("doc.begin", json{{"label", "Family from Design Studio"}}.dump());
   try {
@@ -258,6 +404,8 @@ void writePart(LapinEngine& lapin, const Family& f, Definition d, const std::str
       d.def["planSymbol"] = id;
     }
     d.def["description"] = "From Design Studio family " + f.uid + " " + hash;
+    if (old) keepWhatWasSet(d.def, old->def);
+    makeMaterials(lapin, d);
     std::string part = old ? old->id : "";
     if (old) execute(lapin, "studio.updatePart", {{"id", old->id}, {"name", f.block->name}, {"def", d.def}});
     else part = execute(lapin, "studio.createPart", {{"name", f.block->name}, {"def", d.def}}).at("id").get<std::string>();
@@ -424,12 +572,17 @@ struct Pose {
   Vec3 at;          // mm
   double turn = 0;  // degrees
   bool mirror = false;
+  double scale[3] = {1, 1, 1};  // along its own width, depth and height
 };
 std::optional<Pose> poseOf(const Document& doc, const blocks::Matrix& m) {
-  const Vec3 x{m[0], m[4], m[8]}, y{m[1], m[5], m[9]}, z{m[2], m[6], m[10]};
+  Vec3 x{m[0], m[4], m[8]}, y{m[1], m[5], m[9]};
+  const Vec3 z{m[2], m[6], m[10]};
   constexpr double eps = 1e-6;
-  if (!blocks::rigid(m) || std::abs(z.x) > eps || std::abs(z.y) > eps || std::abs(z.z - 1) > eps || std::abs(x.z) > eps || std::abs(y.z) > eps) return {};
   Pose p;
+  p.scale[0] = std::hypot(x.x, x.y), p.scale[1] = std::hypot(y.x, y.y), p.scale[2] = z.z;
+  if (p.scale[0] < eps || p.scale[1] < eps || p.scale[2] < eps) return {};
+  if (std::abs(z.x) > eps || std::abs(z.y) > eps || std::abs(x.z) > eps || std::abs(y.z) > eps) return {};   // tilted
+  if (std::abs(x.x * y.x + x.y * y.y) > eps * p.scale[0] * p.scale[1]) return {};                              // sheared
   p.at = {m[3] * units::mm(doc), m[7] * units::mm(doc), m[11] * units::mm(doc)};
   p.turn = std::atan2(-y.x, y.y) * 180.0 / std::acos(-1.0);
   p.mirror = blocks::mirrored(m);
@@ -448,7 +601,21 @@ void placeFamily(CommandContext& c) {
   std::vector<Floor> floors;
   std::set<std::string> inModel;
   readModel(lapin, floors, inModel);
-  const auto parts = match(families(doc), readParts(lapin));
+  const auto read = readParts(lapin);
+  const auto parts = match(families(doc), read);
+  // What each part was made, by axis: a copy scaled in 3D becomes one of that size.
+  struct Made {
+    std::string key;
+    int axis;
+    double size;
+  };
+  std::map<std::string, std::vector<Made>> sizes;
+  for (auto& p : read) {
+    const json bodies = p.def.value("bodies", json::array());
+    if (bodies.empty()) continue;
+    for (auto& s : bodies[0].value("stretch", json::array()))
+      if (s.is_object() && s.value("to", json()).is_string()) sizes[p.id].push_back({s["to"].get<std::string>(), s.value("axis", "x")[0] - 'x', s.value("size", 0.0)});
+  }
 
   struct Todo {
     ObjectId use;
@@ -481,7 +648,7 @@ void placeFamily(CommandContext& c) {
     const auto part = parts.find(b->id);
     const auto pose = poseOf(doc, o->block->at);
     if (part == parts.end()) stays.push_back(label + " " + b->name + ": the BIM library does not have this family");
-    else if (!pose || o->space != 0) stays.push_back(label + " " + b->name + ": a family keeps its size and stands upright (move, turn or mirror it only)");
+    else if (!pose || o->space != 0) stays.push_back(label + " " + b->name + ": a family stands upright (it can be moved, turned, mirrored and made larger or smaller, not tilted)");
     else {
       todo.push_back({id, part->second.id, *pose, {}, {}});
       if (cutsWalls(family->cls)) todo.back().name = b->name, todo.back().opening = openingCorners(doc, *o);
@@ -501,12 +668,17 @@ void placeFamily(CommandContext& c) {
       Floor floor = floors.front();
       for (auto& f : floors)
         if (f.elevation <= t.pose.at.z + 100.0) floor = f;
-      const json args{{"typeId", t.part},
+      json args{{"typeId", t.part},
                       {"storeyId", floor.id},
                       {"at", {t.pose.at.x / 1000.0, t.pose.at.y / 1000.0}},
                       {"z", (t.pose.at.z - floor.elevation) / 1000.0},
                       {"rotation", t.pose.turn},
                       {"mirror", t.pose.mirror}};
+      json values = json::object();
+      if (std::abs(t.pose.scale[0] - 1) > 1e-6 || std::abs(t.pose.scale[1] - 1) > 1e-6 || std::abs(t.pose.scale[2] - 1) > 1e-6)
+        if (const auto it = sizes.find(t.part); it != sizes.end())
+          for (auto& s : it->second) values[s.key] = std::round(s.size * t.pose.scale[s.axis] * 1e6) / 1e6;
+      if (!values.empty()) args["values"] = values;
       elements.push_back(execute(lapin, "studio.placePart", args).at("id").get<std::string>());
       if (!t.name.empty()) {
         execute(lapin, "element.setParam", {{"ids", {elements.back()}}, {"name", kFamilyParam}, {"kind", "text"}, {"value", t.name}});

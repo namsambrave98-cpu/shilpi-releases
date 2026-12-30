@@ -32,6 +32,20 @@ class LiveLayer {
                     const Vec3& anchor, int msaa) = 0;
 };
 
+// The edges of surfaces and meshes by what they are; the rest of their look is in DisplayOptions.
+struct EdgeLook {
+  bool smooth = true;                // where faces run on into each other
+  bool seams = true;                 // where a closed face meets itself
+  bool wires = true;                 // inside a polygon mesh
+  int naked = 0;                     // 0 as the other edges, 1 in a colour and width of their own, 2 not shown
+  Color nakedColor{230, 0, 200}, manyColor{255, 130, 0};   // the second: more than two faces at an edge
+  float nakedWidth = 2;
+  bool outline = false;              // where a form turns away from the eye
+  Color outlineColor{20, 20, 24};
+  float outlineWidth = 1.5f;
+  bool operator==(const EdgeLook&) const = default;
+};
+
 struct DisplayOptions {
   bool shaded = true;
   bool edges = true;
@@ -43,6 +57,10 @@ struct DisplayOptions {
   bool rendered = false;             // Rendered mode: materials, textures, sun and sky lighting
   bool shadows = true;               // Rendered: sun shadows
   bool groundPlane = true;           // Rendered: a ground under the model that takes shadows
+  bool renderedEdges = false;        // Rendered: `edges` counts there too, not only for selected objects
+  int fine = 0;                      // Rendered: 1, 2 = smoother meshes of its own, finer the closer they are seen
+  int refine = 0;                    // Rendered: a view that stands still is drawn this many times more, a little apart, and evened out
+  EdgeLook look;
   bool waitForTextures = true;       // off: small stand-ins until big textures are ready (the app)
   float curvatureRed = 0.02f;         // CurvatureAnalysis: 1 / the radius drawn red (mm)
   float analysisDir[3] = {0, 0, 1};   // Draft angle: the way the mould opens; zebra: across the stripes
@@ -105,7 +123,7 @@ class SceneCache {
  public:
   // Give another cache to share its materials and textures (the material editor's small pictures do).
   explicit SceneCache(Gpu& gpu, const SceneCache* shareMaterials = nullptr);
-  SceneCache(Gpu& gpu, std::shared_ptr<MaterialCache> materials) : gpu_(gpu), materials_(std::move(materials)) {}
+  SceneCache(Gpu& gpu, std::shared_ptr<MaterialCache> materials);
   ~SceneCache();
   void sync(const Document& doc);
   void clear();
@@ -130,6 +148,7 @@ class SceneCache {
     std::uint32_t seat = 0, vertex0 = 0, index0 = 0, edge0 = 0;
     ObjectId id = 0;
     std::uint64_t revision = 0;
+    std::string quality;             // the display quality it was meshed with
     std::shared_ptr<const DisplayMesh> mesh;
     ObjectPtr part;                  // a member of a block, drawn for the use of the block `id` belongs to
     bool taken = false;              // a use of a block: its members are drawn instead
@@ -140,6 +159,9 @@ class SceneCache {
     WGPUBuffer lengths = nullptr;    // per segment: distance along the curve at both ends, for dashes
     std::uint32_t indexCount = 0;
     std::uint32_t edgeVertexCount = 0;
+    std::uint32_t edgesNoWires = 0;  // the same without the wires of a mesh, where those come last
+    bool open = false;               // has naked edges, or edges with more than two faces
+    TopoDS_Shape shape;              // what a fine mesh was made from: a copy of the object's shape with triangles of its own
     std::uint32_t pointCount = 0;    // point objects are drawn as small crosses
     // For Rendered views, made when first needed.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> faceRange;  // per face: first index, count
@@ -158,6 +180,11 @@ class SceneCache {
   static ObjectId partId(ObjectId use, std::size_t n) { return (ObjectId(n + 1) << 32) | use | (ObjectId(1) << 63); }
   static ObjectId owner(ObjectId id) { return id >> 63 ? id & 0xffffffffu : id; }
   std::shared_ptr<const DisplayMesh> mesh(ObjectId id) const;
+  // The finer mesh of an entry for Rendered views, no farther than `off` mm from the true surface if that is not too
+  // much. It is made beside the window; until it is there, and where it would look no different, the entry itself.
+  const Entry& fine(ObjectId key, const Object& o, const Entry& usual, double off, bool wait);
+  bool refining() const;                                 // some are being made
+  std::uint64_t fineGeneration() const { return fineGeneration_; }   // changes when one has come in
   // The cut faces and outlines to be seen from a view, one entry per object and clipping plane.
   struct Cap {
     ObjectId object = 0;
@@ -180,20 +207,32 @@ class SceneCache {
   };
   std::shared_ptr<Drawing> drawing(std::uint32_t w, std::uint32_t h, int samples);
   // The mapping uniform of an object, and its stored texture coordinates.
-  WGPUBindGroup decalGroup(ObjectId id, const Object& o, std::size_t n);
-  WGPUBindGroup mappingGroup(ObjectId id, const Object& o);
-  WGPUBuffer textureCoordinates(ObjectId id, const Object& o);
+  WGPUBindGroup decalGroup(const Entry& e, const Object& o, std::size_t n);
+  WGPUBindGroup mappingGroup(const Entry& e, const Object& o);
+  WGPUBuffer textureCoordinates(const Entry& e, const Object& o);
   WGPUBuffer noCoordinates(std::uint32_t vertices);  // zeros, for objects that need none
 
  private:
   void release(Entry& e);
-  void upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves);
+  void upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves, bool share = true);
   void fill(Entry& e, const DisplayMesh& m, bool wholeCurves, bool share);
   void send();                                          // the pools' new shapes to the graphics
   void pack();                                          // the pools again without the shapes that are gone
   std::vector<std::unique_ptr<Pool>> pools_;
   std::uint32_t seats_ = 0;
   std::size_t seated_ = 0;
+  struct Fine {
+    std::uint64_t revision = 0;
+    int level = 0, asked = 0;        // how fine it is, and how fine it was last wanted; 0: not yet
+    bool same = false;               // it would look no different
+    Entry entry;
+  };
+  class Refiner;                     // the thread that makes them
+  void takeFine();                   // what is finished
+  void put(Fine& f, ObjectId key, int level, std::shared_ptr<const DisplayMesh> m, const TopoDS_Shape& shape);
+  std::map<ObjectId, Fine> fine_;
+  std::unique_ptr<Refiner> refiner_;
+  std::uint64_t fineGeneration_ = 0, fineTriangles_ = 0;
   Gpu& gpu_;
   std::shared_ptr<MaterialCache> materials_;
   std::map<std::tuple<std::uint32_t, std::uint32_t, int>, std::weak_ptr<Drawing>> drawings_;
@@ -202,6 +241,7 @@ class SceneCache {
   std::map<ObjectId, Entry> entries_;
   ObjectMap synced_;                      // the objects the entries are of
   const Document* syncedWith_ = nullptr;  // and at which change of it: the same again needs no look
+  std::string quality_;   // the file's display quality the meshes were made with
   std::uint64_t syncedAt_ = 0;
   std::map<std::pair<const void*, const void*>, Entry> capEntries_;  // by the region's and outline's own data
   std::vector<TopoDS_Shape> capShapes_;
@@ -240,6 +280,9 @@ class ViewportRenderer {
   bool warming() const;
   bool materialsReady(int msaa = 4);  // false: they are being made
   std::vector<std::uint8_t> readPixels();
+  // The picture is still getting better: draw again, nothing else needed (DisplayOptions::fine and refine).
+  bool refining() const { return moreToCome_; }
+  int samples() const { return samples_; }   // how many more pictures the one on show is made of
   // What is under a pixel (searching `radius` pixels around it); renders the ID pass on demand.
   // edgesFirst: any edge or curve within the radius wins over the face under the cursor.
   PickHit pick(const Document& doc, const Camera& cam, int x, int y, int radius = 4, PickFirst first = PickFirst::Nearest);
@@ -289,7 +332,7 @@ class ViewportRenderer {
   // What the last picture was made from. The same again needs no drawing.
   struct Seen {
     const Document* doc = nullptr;
-    std::uint64_t change = 0, textures = 0;
+    std::uint64_t change = 0, textures = 0, fine = 0;
     std::uint32_t w = 0, h = 0;
     bool real = false;
     Camera cam;
@@ -313,12 +356,24 @@ class ViewportRenderer {
   void shadowMap();                // made when a view first shows shadows
   struct ShadowOf {
     const Document* doc = nullptr;
-    std::uint64_t change = 0, textures = 0;
+    std::uint64_t change = 0, textures = 0, fine = 0;
     Vec3 sun, target;
     ViewContext view;
     bool operator==(const ShadowOf&) const = default;
   };
   std::optional<ShadowOf> shadowOf_;  // what the shadow map holds
+
+  // A still view of Rendered is drawn again and again, each time moved by less than a pixel and with the sun a little
+  // to the side, and the average is shown: lines and highlights without steps, shadows with soft edges.
+  bool drawPicture(const Document& doc, const Camera& cam, const DisplayOptions& opt, const std::vector<OverlayLine>& overlay, int sample);
+  void average(int sample);
+  int samples_ = 0;                  // in the picture shown; 0: only the first, plain one
+  bool moreToCome_ = false;
+  WGPUTexture sampleTex_ = nullptr, sumTex_ = nullptr;
+  WGPUTextureView sampleView_ = nullptr, sumView_ = nullptr;
+  WGPUBindGroup firstGroup_ = nullptr, sampleGroup_ = nullptr, sumGroup_ = nullptr;
+  void averageTargets();
+  void releaseAverage();
 
   Gpu& gpu_;
   SceneCache& cache_;
@@ -353,7 +408,7 @@ class ViewportRenderer {
     double distance = 0;
   };
   std::vector<Draw> draws_;
-  void addDraws(const Document& doc, const Camera& cam, ObjectId id, const Object& o, const SceneCache::Entry& e, std::size_t slot);
+  void addDraws(const Document& doc, const Camera& cam, const Object& o, const SceneCache::Entry& e, std::size_t slot);
   enum class Look { View, None, Clear, Plain, Real };  // per draw slot: as the view, or the object's own mode
   std::vector<Look> looks_;
   std::vector<bool> ghost_;  // per draw slot: a hidden object drawn as edges for picking
@@ -362,6 +417,8 @@ class ViewportRenderer {
     float width = 1;          // pixels
     bool wide = false;        // needs drawWide
     bool picked = false;      // a selected object
+    bool edges = false;       // its edges are to be seen
+    std::uint32_t edgeCount = 0;  // so many ends of segments: without the wires where those are not wanted
     bool facesMany = false, edgesMany = false;  // drawn with the others
   };
   std::vector<SlotLine> lines_;                // per draw slot

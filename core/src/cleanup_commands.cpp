@@ -2,6 +2,8 @@
 // curve clean-up (SimplifyCrv, Fair, RebuildCrvNonUniform, ReducePolyline,
 // MakeUniform, ConvertToBeziers, OffsetMultiple) and flat curve booleans
 // (PlanarUnion, PlanarDifference, PlanarIntersection).
+#include <optional>
+#include <algorithm>
 #include <akriti/commands.hpp>
 #include <akriti/layers.hpp>
 #include <akriti/modelling.hpp>
@@ -57,6 +59,52 @@ std::vector<TopoDS_Edge> edgesInOrder(const TopoDS_Shape& s) {
     for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) out.push_back(TopoDS::Edge(e.Current()));
   }
   return out;
+}
+
+// Joins each run of lines that carry straight on, and of arcs of one circle, into a single piece. Returns how many went.
+int mergeNeighbours(std::vector<TopoDS_Edge>& edges, double tolerance) {
+  auto along = [](const TopoDS_Edge& e) {   // points in the direction of travel
+    BRepAdaptor_Curve c(e);
+    std::vector<Vec3> p;
+    for (int i = 0; i <= 32; ++i) p.push_back(occ::toVec(c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 32)));
+    if (e.Orientation() == TopAbs_REVERSED) std::reverse(p.begin(), p.end());
+    return p;
+  };
+  auto one = [&](const TopoDS_Edge& a, const TopoDS_Edge& b) -> std::optional<TopoDS_Edge> {
+    const GeomAbs_CurveType kind = BRepAdaptor_Curve(a).GetType();
+    if (kind != BRepAdaptor_Curve(b).GetType() || (kind != GeomAbs_Line && kind != GeomAbs_Circle)) return std::nullopt;
+    const std::vector<Vec3> first = along(a), second = along(b);
+    const Vec3 from = first.front(), joint = first.back(), to = second.back();
+    if ((joint - second.front()).length() > tolerance || (to - from).length() <= tolerance) return std::nullopt;
+    std::vector<Vec3> all = first;
+    all.insert(all.end(), second.begin(), second.end());
+    if (kind == GeomAbs_Line) {
+      const Vec3 way = (to - from).normalized();
+      if ((joint - from).dot(way) <= 0 || (to - joint).dot(way) <= 0) return std::nullopt;   // doubles back
+      for (const Vec3& p : all)
+        if ((p - from - way * (p - from).dot(way)).length() > tolerance) return std::nullopt;
+      return BRepBuilderAPI_MakeEdge(occ::P(from), occ::P(to)).Edge();
+    }
+    GC_MakeArcOfCircle arc(occ::P(from), occ::P(joint), occ::P(to));
+    if (!arc.IsDone()) return std::nullopt;
+    const TopoDS_Edge made = BRepBuilderAPI_MakeEdge(Handle(Geom_TrimmedCurve)(arc.Value())).Edge();
+    const TopoDS_Shape as = made;
+    for (const Vec3& p : all)
+      if ((geom::closestPoint(as, p) - p).length() > tolerance) return std::nullopt;
+    return made;
+  };
+  int gone = 0;
+  std::vector<TopoDS_Edge> out;
+  for (const TopoDS_Edge& e : edges) {
+    if (!out.empty())
+      if (const auto both = one(out.back(), e)) {
+        out.back() = *both, ++gone;
+        continue;
+      }
+    out.push_back(e);
+  }
+  edges = std::move(out);
+  return gone;
 }
 
 TopoDS_Shape joinEdges(const std::vector<TopoDS_Edge>& es) {
@@ -128,6 +176,78 @@ std::vector<TopoDS_Shape> outlinesOf(const TopoDS_Shape& faces) {
 
 }  // namespace
 
+TopoDS_Shape simplifiedCurve(const TopoDS_Shape& shape, double tol, int* linesMade, int* arcsMade, int* joined) {
+  int lines = 0, arcs = 0;
+  // The line or arc an edge really is, if it is one.
+  auto plain = [&](const TopoDS_Edge& e) -> std::optional<TopoDS_Edge> {
+      auto p = sampleEdge(e, 64);
+      if (lineDev(p) <= tol) {
+        ++lines;
+        return BRepBuilderAPI_MakeEdge(occ::P(p.front()), occ::P(p.back())).Edge();
+      }
+      Vec3 ctr;
+      double rad;
+      if (circle3(p.front(), p[32], p.back(), ctr, rad)) {
+        double dev = 0;
+        for (auto& q : p) dev = std::max(dev, std::abs((q - ctr).length() - rad));
+        if (dev <= tol) {
+          GC_MakeArcOfCircle arc(occ::P(p.front()), occ::P(p[32]), occ::P(p.back()));
+          if (arc.IsDone()) {
+            ++arcs;
+            return BRepBuilderAPI_MakeEdge(Handle(Geom_TrimmedCurve)(arc.Value())).Edge();
+          }
+        }
+      }
+      return std::nullopt;
+  };
+  // One curve made of pieces (as imported drawings often are) comes apart at its corners, where the
+  // knot is as full as the degree, so each piece can be looked at by itself.
+  auto pieces = [](const TopoDS_Edge& e) {
+    std::vector<TopoDS_Edge> parts;
+    double f = 0, l = 0;
+    const Handle(Geom_BSplineCurve) b = Handle(Geom_BSplineCurve)::DownCast(BRep_Tool::Curve(e, f, l));
+    if (b.IsNull()) return parts;
+    std::vector<double> at{f};
+    for (int k = 2; k < b->NbKnots(); ++k)
+      if (b->Multiplicity(k) >= b->Degree() && b->Knot(k) > f + 1e-9 && b->Knot(k) < l - 1e-9) at.push_back(b->Knot(k));
+    at.push_back(l);
+    if (at.size() < 3) return parts;
+    for (std::size_t i = 1; i < at.size(); ++i) {
+      BRepBuilderAPI_MakeEdge made(Handle(Geom_Curve)(b), at[i - 1], at[i]);
+      if (!made.IsDone()) return std::vector<TopoDS_Edge>{};
+      parts.push_back(made.Edge());
+    }
+    if (e.Orientation() == TopAbs_REVERSED) {
+      std::reverse(parts.begin(), parts.end());
+      for (auto& part : parts) part.Reverse();
+    }
+    return parts;
+  };
+  std::vector<TopoDS_Edge> out;
+  for (auto& e : edgesInOrder(shape)) {
+    BRepAdaptor_Curve cu(e);
+    if (cu.GetType() == GeomAbs_Line || cu.GetType() == GeomAbs_Circle) {
+      out.push_back(e);
+      continue;
+    }
+    if (const auto one = plain(e)) {
+      out.push_back(*one);
+      continue;
+    }
+    auto parts = pieces(e);
+    bool any = false;
+    for (auto& part : parts)
+      if (const auto one = plain(part)) part = *one, any = true;
+    if (any) out.insert(out.end(), parts.begin(), parts.end());
+    else out.push_back(e);   // nothing plain in it: leave the curve whole
+  }
+  const int merged = mergeNeighbours(out, tol);
+  if (linesMade) *linesMade += lines;
+  if (arcsMade) *arcsMade += arcs;
+  if (joined) *joined += merged;
+  return joinEdges(out);
+}
+
 void registerCleanupCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- properties and layers
   {
@@ -154,7 +274,7 @@ void registerCleanupCommands(CommandRegistry& r) {
                     o.drafting = d;
                   }
                 }
-                if (copy("Display")) o.isocurves = src->isocurves, o.castsShadows = src->castsShadows, o.receivesShadows = src->receivesShadows;
+                if (copy("Display")) o.isocurves = src->isocurves, o.displayQuality = src->displayQuality, o.castsShadows = src->castsShadows, o.receivesShadows = src->receivesShadows;
                 if (copy("Material")) o.material = src->material, o.faceMaterials.clear();
                 if (copy("Mapping") && src->mapping) o.mapping = src->mapping;
                 if (copy("Hatch") && src->drafting && !src->drafting->hatch.empty()) {
@@ -189,14 +309,21 @@ void registerCleanupCommands(CommandRegistry& r) {
               c.created.push_back(id);
             }
           }});
-  add(r, {"CopyToLayer", {}, "Copy objects onto another layer (made if needed)", "General", Persona::All,
-          {objs("Objects to copy"), text("Layer name")},
+  CommandDef copyTo{"CopyToLayer", {}, "Copy objects onto another layer, named (made if needed) or that of another object (FromObject)",
+                    "General", Persona::All, {objs("Objects to copy"), text("Layer name")},
           [](CommandContext& c) {
-            auto* l = c.doc().layerByName(c.text(1));
-            LayerId lid = l ? l->id : c.doc().addLayer(c.text(1), Color{30, 110, 200, 255});
-            if (!l) c.resultMessage = "There was no layer called " + c.text(1) + ", so a new one was made (Undo takes it back)";
+            const Answers a = c.a();
+            LayerId lid;
+            if (a.on("FromObject"))
+              lid = c.doc().get(refObject(a.object("like")))->layer;
+            else {
+              const std::string wanted = a.text("layer");
+              auto* l = c.doc().layerByName(wanted);
+              lid = l ? l->id : c.doc().addLayer(wanted, Color{30, 110, 200, 255});
+              if (!l) c.resultMessage = "There was no layer called " + wanted + ", so a new one was made (Undo takes it back)";
+            }
             xf::Regroup regroup(c.doc());   // the copies are grouped among themselves
-            for (auto id : c.objects(0)) {
+            for (auto id : a.objects("objs")) {
               Object o = *c.doc().get(id);
               o.id = kNoObject;
               o.layer = lid;
@@ -204,7 +331,25 @@ void registerCleanupCommands(CommandRegistry& r) {
               c.created.push_back(c.doc().add(o));
               regroup(c.created.back());
             }
-          }});
+          }};
+  copyTo.next = [](const Answers& a) -> std::optional<InputSpec> {
+    if (!a.has("objs")) {
+      InputSpec s = objs("Objects to copy");
+      s.key = "objs";
+      return s;
+    }
+    if (a.on("FromObject")) {
+      if (a.has("like")) return std::nullopt;
+      InputSpec s = obj1("Object on the layer");
+      s.key = "like";
+      return s;
+    }
+    if (a.has("layer")) return std::nullopt;
+    InputSpec s = text("Layer name");
+    s.key = "layer", s.options = {OptionSpec::action("FromObject")};
+    return s;
+  };
+  add(r, std::move(copyTo));
   add(r, {"SetLayerToObject", {}, "Make the layer of an object the current layer", "General", Persona::All,
           {obj1("Object")},
           [](CommandContext& c) {
@@ -212,42 +357,47 @@ void registerCleanupCommands(CommandRegistry& r) {
             c.doc().setCurrentLayer(l);
             c.resultMessage = "Current layer: " + c.doc().layer(l)->name;
           }});
-  add(r, {"OneLayerOn", {}, "Show only one layer and hide every other", "General", Persona::All, {text("Layer name")},
-          [](CommandContext& c) {
-            auto* l = c.doc().layerByName(c.text(0));
-            if (!l) throw GeometryError("there is no layer called " + c.text(0));
-            layers::oneLayerOn(c.doc(), l->id);
-          }});
-  add(r, {"OneLayerOff", {}, "Hide one layer", "General", Persona::All, {text("Layer name")},
-          [](CommandContext& c) {
-            auto* l = c.doc().layerByName(c.text(0));
-            if (!l) throw GeometryError("there is no layer called " + c.text(0));
-            layers::setVisible(c.doc(), {l->id}, false);
-          }});
+  // A layer is named, or shown by an object that is on it (FromObject).
+  auto oneLayer = [&](const char* name, const char* help, std::function<void(CommandContext&, LayerId)> act) {
+    CommandDef d{name, {}, help, "General", Persona::All, {text("Layer name")}, [act](CommandContext& c) {
+                   const Answers a = c.a();
+                   if (a.on("FromObject")) {
+                     act(c, c.doc().get(refObject(a.object("like")))->layer);
+                     return;
+                   }
+                   auto* l = c.doc().layerByName(a.text("layer"));
+                   if (!l) throw GeometryError("there is no layer called " + a.text("layer"));
+                   act(c, l->id);
+                 }};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      if (a.on("FromObject")) {
+        if (a.has("like")) return std::nullopt;
+        InputSpec s = obj1("Object on the layer");
+        s.key = "like";
+        return s;
+      }
+      if (a.has("layer")) return std::nullopt;
+      InputSpec s = text("Layer name");
+      s.key = "layer", s.options = {OptionSpec::action("FromObject")};
+      return s;
+    };
+    add(r, std::move(d));
+  };
+  oneLayer("OneLayerOn", "Show only one layer and hide every other; FromObject picks the layer by an object",
+           [](CommandContext& c, LayerId l) { layers::oneLayerOn(c.doc(), l); });
+  oneLayer("OneLayerOff", "Hide one layer; FromObject picks the layer by an object",
+           [](CommandContext& c, LayerId l) { layers::setVisible(c.doc(), {l}, false); });
   add(r, {"DupLayer", {}, "Make a copy of a layer, with or without its objects", "General", Persona::All,
           {text("Layer to copy"), text("Name of the copy"), choice("Copy its objects", {"No", "Yes"}, "No")},
           [](CommandContext& c) {
             auto* l = c.doc().layerByName(c.text(0));
             if (!l) throw GeometryError("there is no layer called " + c.text(0));
             if (c.doc().layerByName(c.text(1))) throw GeometryError("there is already a layer called " + c.text(1));
-            LayerId src = l->id;
-            Layer copy = *l;
-            LayerId nid = c.doc().addLayer(c.text(1), copy.color);
-            copy.id = nid;
-            copy.name = c.text(1);
-            c.doc().setLayer(copy);
-            xf::Regroup regroup(c.doc());
-            if (c.text(2) == "Yes")
-              for (auto id : c.doc().objectIds()) {
-                auto o = c.doc().get(id);
-                if (!o || o->layer != src) continue;
-                Object n = *o;
-                n.id = kNoObject;
-                n.layer = nid;
-                n.names = nameFresh(n.shape, nextTag("duplayer"));
-                c.created.push_back(c.doc().add(n));
-                regroup(c.created.back());
-              }
+            const LayerId src = l->id;
+            const auto made = layers::duplicate(c.doc(), {src}, c.text(2) == "Yes");
+            if (made.empty()) throw GeometryError("that layer could not be copied");
+            layers::rename(c.doc(), made.front(), c.text(1));
+            for (auto id : layers::objectsOn(c.doc(), made, true)) c.created.push_back(id);
           }});
 
   // ---------------------------------------------------------------- curve clean-up
@@ -255,41 +405,13 @@ void registerCleanupCommands(CommandRegistry& r) {
           "Curves", Persona::All, {objs("Curves", isCurve), num("Tolerance", "0.001")},
           [](CommandContext& c) {
             double tol = c.number(1);
-            int lines = 0, arcs = 0;
+            int lines = 0, arcs = 0, merged = 0;
             for (auto id : c.objects(0)) {
-              std::vector<TopoDS_Edge> out;
-              for (auto& e : edgesInOrder(c.doc().get(id)->shape)) {
-                BRepAdaptor_Curve cu(e);
-                if (cu.GetType() == GeomAbs_Line || cu.GetType() == GeomAbs_Circle) {
-                  out.push_back(e);
-                  continue;
-                }
-                auto p = sampleEdge(e, 64);
-                if (lineDev(p) <= tol) {
-                  out.push_back(BRepBuilderAPI_MakeEdge(occ::P(p.front()), occ::P(p.back())).Edge());
-                  ++lines;
-                  continue;
-                }
-                Vec3 ctr;
-                double rad;
-                if (circle3(p.front(), p[32], p.back(), ctr, rad)) {
-                  double dev = 0;
-                  for (auto& q : p) dev = std::max(dev, std::abs((q - ctr).length() - rad));
-                  if (dev <= tol) {
-                    GC_MakeArcOfCircle arc(occ::P(p.front()), occ::P(p[32]), occ::P(p.back()));
-                    if (arc.IsDone()) {
-                      out.push_back(BRepBuilderAPI_MakeEdge(Handle(Geom_TrimmedCurve)(arc.Value())).Edge());
-                      ++arcs;
-                      continue;
-                    }
-                  }
-                }
-                out.push_back(e);
-              }
-              c.doc().replaceShape(id, joinEdges(out), {});
+              c.doc().replaceShape(id, simplifiedCurve(c.doc().get(id)->shape, tol, &lines, &arcs, &merged), {});
               c.created.push_back(id);
             }
             c.resultMessage = std::to_string(lines) + " pieces made straight lines, " + std::to_string(arcs) + " made arcs";
+            if (merged) c.resultMessage += ", " + std::to_string(merged) + " joined to the piece before";
           }});
   add(r, {"Fair", {}, "Smooth out wiggles in curves while staying within a tolerance", "Curves", Persona::All,
           {objs("Curves", isCurve), num("Tolerance", "0.01")},
@@ -419,12 +541,23 @@ void registerCleanupCommands(CommandRegistry& r) {
               c.print("#" + std::to_string(id) + ": " + std::to_string(before) + " points down to " + std::to_string(out.size()));
             }
           }});
-  add(r, {"OffsetMultiple", {}, "Several offsets of a flat curve, evenly spaced", "Curves", Persona::All,
-          {obj1("Curve to offset", isCurve), num("Distance between copies (negative: other side)", "2"),
-           num("Number of copies", "3")},
+  InputSpec many = num("Number of copies", "3");
+  many.options = {OptionSpec::list("Corner", {"Sharp", "Round", "Chamfer", "None"}, "Sharp")};
+  add(r, {"OffsetMultiple", {}, "Several offsets of flat curves, evenly spaced (Corner: what fills an outside corner)", "Curves", Persona::All,
+          {objs("Curves to offset", isCurve), num("Distance between copies (negative: other side)", "2"), many},
           [](CommandContext& c) {
-            auto s = c.doc().get(c.object(0))->shape;
-            for (int i = 1; i <= c.integer(2); ++i) c.addResult(geom::offsetCurve(s, c.number(1) * i, c.cplane()));
+            using Corner = geom::OffsetStyle::Corner;
+            const std::string corner = c.a().opt("Corner");
+            geom::OffsetStyle style;
+            style.corner = corner == "Round" ? Corner::Round : corner == "Chamfer" ? Corner::Chamfer : corner == "None" ? Corner::None : Corner::Sharp;
+            for (auto id : c.objects(0)) {
+              const TopoDS_Shape s = c.doc().get(id)->shape;
+              for (int i = 1; i <= c.integer(2); ++i) {
+                if (style.corner == Corner::Sharp) c.addResult(geom::offsetCurve(s, c.number(1) * i, c.cplane()));
+                else
+                  for (auto& made : geom::offsetCurves(s, c.number(1) * i, c.cplane(), style)) c.addResult(made);
+              }
+            }
           }});
 
   // ---------------------------------------------------------------- flat curve booleans

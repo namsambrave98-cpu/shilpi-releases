@@ -4,11 +4,15 @@
 
 #include <akriti/ai/bim.hpp>
 #include <akriti/ai/headless.hpp>
+#include <akriti/ai/js.hpp>
 #include <akriti/bim_view.hpp>
+#include <akriti/draft/files.hpp>
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 using namespace ak;
 using namespace ak::ai;
@@ -38,6 +42,48 @@ TEST_CASE("BIM calls a program may not make") {
   CHECK(!bimRefused("doc.query", {{"name", "references.scan"}, {"args", json::object()}}).empty());
   // A wall's path of points is not a file.
   CHECK(bimRefused("doc.execute", {{"command", "rebar.add"}, {"args", {{"path", json::array({json::array({0, 0})})}}}}).empty());
+}
+
+TEST_CASE("time a script waits for something to start is not its own") {
+  double waited = 0;
+  JsLimits l;
+  l.seconds = 0.3;
+  l.waited = [&] { return waited; };
+  auto slow = [&](const std::string&, const std::string&) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    waited += 0.5;
+    return std::string("1");
+  };
+  CHECK(runJs("__n('x'); let n = 0; for (let i = 0; i < 1000; i++) n += i; n", "", slow, l).ok);
+  waited = 0;
+  CHECK_FALSE(runJs("__n('x'); for (;;) {}", "", slow, l).ok);
+}
+
+TEST_CASE("BIM services in a script: a bathroom connected, seen in a picture" * doctest::skip(noEngine())) {
+  Slot h;
+  ToolBox t(h);
+  const json r = run(t, R"(
+    const s = bim.model().storeys[0].id, w = (x1,y1,x2,y2) => bim.architecture.addWall({storeyId:s,x1,y1,x2,y2,height:3}).id
+    const south = w(0,0,4,0); w(4,0,4,3); w(4,3,0,3); w(0,3,0,0)
+    bim.architecture.addDoor({wallId:south, along:1})
+    bim.architecture.addRoom({storeyId:s, x:2, y:1.5, name:'Bath', function:'Bath'})
+    for (const [kind,x,y] of [['toilet',3.8,1],['washbasin',3.8,2],['shower',0.5,2.5]]) bim.furniture.place({storeyId:s, kind, x, y, against:true})
+    bim.mep.placeDevice({storeyId:s, role:'light', x:2, y:1.5}); bim.mep.placeDevice({storeyId:s, role:'exhaustFan', x:0.1, y:1})
+    const plan = bim.query('mep.planConnect', {storeyId:s}), made = bim.mep.connectFixtures({storeyId:s, standard:'india'})
+    return {planned: plan.connected, made: made.connected, boards: bim.query('mep.boards').length})");
+  INFO(r.dump());
+  const json& v = r.contains("result") ? r["result"] : r;
+  CHECK(v.value("made", 0) >= 5);
+  CHECK(v.value("made", 0) == v.value("planned", -1));
+  CHECK(v.value("boards", 0) == 1);
+  if (!draft::dwgReady()) {
+    MESSAGE("the plan is read by the DWG part, which is not next to these tests");
+    return;
+  }
+  const auto seen = t.call("see_view", {{"view", "bim:"}, {"width", 900}}, caller);
+  CHECK(seen.png.size() > 4000);
+  if (const char* to = std::getenv("AK_TEST_PICTURES")) std::ofstream(std::string(to) + "/bim-plan.png", std::ios::binary).write(reinterpret_cast<const char*>(seen.png.data()), std::streamsize(seen.png.size()));
+  CHECK_THROWS(t.call("see_view", {{"view", "bim:Nowhere"}}, caller));
 }
 
 TEST_CASE("BIM in a script: walls and a door, one undo, saved in the .ish file" * doctest::skip(noEngine())) {
@@ -112,4 +158,79 @@ TEST_CASE("BIM from a Revit file: a wall, and a pipe made an MEP run" * doctest:
   REQUIRE(r["result"]["pipes"].size() == 1);
   CHECK(r["result"]["pipes"][0]["props"].contains("systemId"));  // made a run of Lapin's MEP
   CHECK(shown(h.doc()) > 0);
+}
+
+// The app's window with the BIM screen up: Lapin there holds the file's model, and App::bimReady and bimPull keep the two together.
+struct OnScreen : Slot {
+  std::unique_ptr<BimEngine> lapin = BimEngine::start();
+  std::shared_ptr<const std::string> loaded;
+  bool up = false;
+  int loads = 0;
+  void frame() {
+    if (up && loaded == doc().bimModel()) return;
+    ++loads;
+    lapin->sync().load(doc().bimModel().get());
+    loaded = doc().bimModel(), up = true;
+  }
+  BimScreen bimScreen() override { return up && loaded == doc().bimModel() ? BimScreen{&lapin->sync(), lapin->port()} : BimScreen{}; }
+  void bimRefresh() override {
+    if (bimScreen().sync && bimTake(lapin->sync(), doc())) loaded = doc().bimModel();
+  }
+  void bimTaken() override { loaded = doc().bimModel(); }
+};
+
+TEST_CASE("BIM while its screen is up: changes, a failed script and undo reach both the screen and the file" * doctest::skip(noEngine())) {
+  OnScreen h;
+  ToolBox t(h);
+  const std::string count = "bim.objects({class:'IfcWall'}).length";
+  auto wall = [&](int y) { h.frame(); return run(t, "bim.architecture.addWall({x1:0,y1:" + std::to_string(y) + ",x2:5,y2:" + std::to_string(y) + "}); " + count)["result"].get<int>(); };
+  auto walls = [&] { return run(t, count)["result"].get<int>(); };
+  auto onScreen = [&] { return h.lapin->sync().engine().state().elements; };
+  CHECK(wall(0) == 1);
+  CHECK(wall(1) == 2);
+  CHECK(wall(2) == 3);
+  h.frame();
+  CHECK(h.loads == 1);   // the screen holds what was made there: it is not loaded again, with its views and history lost
+  const auto three = onScreen();
+  CHECK_THROWS(run(t, "bim.architecture.addWall({x1:0,y1:7,x2:5,y2:7}); throw new Error('no')"));
+  h.frame();
+  CHECK(onScreen() == three);
+  run(t, "undo()");
+  CHECK(walls() == 2);   // at once, before the screen has caught up
+  h.frame();
+  CHECK(walls() == 2);
+  CHECK(onScreen() == three - 1);
+  h.doc().setNote("anything", "1");   // a step of the window's or the person's on top, which has nothing to do with it
+  run(t, "undo()");
+  CHECK(h.doc().state().notes.count("anything") == 1);
+  h.frame();
+  CHECK(walls() == 1);
+  CHECK(wall(4) == 2);
+  // Together with an object of its own: both go.
+  h.frame();
+  const auto had = h.doc().objectCount();
+  run(t, "bim.architecture.addWall({x1:0,y1:5,x2:5,y2:5}); cad.Box([0,0,0],[1,1],1); draft.LINE([0,0],[1,1]); 1");
+  h.frame();
+  run(t, "undo()");
+  CHECK(h.doc().objectCount() == had);
+  h.frame();
+  CHECK(walls() == 2);
+  CHECK(h.loads == 1);
+  // What the person did on the BIM screen since is not taken back with it.
+  h.frame();
+  bimCall(h.lapin->sync().engine(), "doc.execute", {{"command", "architecture.addWall"}, {"args", {{"x1", 0}, {"y1", 9}, {"x2", 5}, {"y2", 9}}}});
+  CHECK_THROWS(run(t, "undo()"));
+  CHECK(walls() == 3);
+  CHECK(shown(h.doc()) > 0);
+}
+
+TEST_CASE("BIM without a window: undo twice in a row" * doctest::skip(noEngine())) {
+  Slot h;
+  ToolBox t(h);
+  for (int y : {0, 1, 2}) run(t, "bim.architecture.addWall({x1:0,y1:" + std::to_string(y) + ",x2:5,y2:" + std::to_string(y) + "}); cad.Box([0,0,0],[1,1],1); 1");
+  for (int left : {2, 1, 0}) {
+    run(t, "undo()");
+    CHECK(run(t, "bim.objects({class:'IfcWall'}).length")["result"] == left);
+    CHECK(run(t, "objects({kind:'solid'}).length")["result"] == 4 * left);   // the box and the wall's three layers
+  }
 }

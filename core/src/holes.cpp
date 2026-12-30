@@ -211,11 +211,16 @@ TopoDS_Face capOf(const TopoDS_Face& f, const TopoDS_Wire& w) {
 }  // namespace
 
 TopoDS_Shape drillCylinder(const TopoDS_Shape& s, const Vec3& pointOnSurface, double radius, double depth,
-                           Vec3* centreOut, Vec3* dirOut, double pointAngle) {
+                           Vec3* centreOut, Vec3* dirOut, double pointAngle, const Vec3* along) {
   require(radius > 0, "the radius must be more than zero");
   Vec3 at, out;
   const TopoDS_Face face = faceAt(s, pointOnSurface, at, out);
   Vec3 dir = out * -1.0;
+  if (along && along->length() > 1e-9) {
+    dir = along->normalized();
+    if (dir.dot(out) > 0) dir = -dir;   // into the surface, whichever way it was given
+    require(-dir.dot(out) > 0.1, "that direction runs almost along the surface");
+  }
   double big = diagonal(s) * 2 + 10;
   double len = depth > 0 ? depth : big;
   // Start a little outside the surface so the cut opens it cleanly. Inside a curve the surface
@@ -235,6 +240,7 @@ TopoDS_Shape drillCylinder(const TopoDS_Shape& s, const Vec3& pointOnSurface, do
     rise = std::min(rise * 1.6, radius);
   }
   double lead = std::max(radius, 1.0) * 0.05 + 1e-3 + rise;
+  if (const double cos_ = -dir.dot(out); cos_ < 1 - 1e-9) lead += radius * std::sqrt(1 - cos_ * cos_) / cos_;   // a slanted drill starts further back
   gp_Ax2 ax(P(at - dir * lead), D(dir));
   TopoDS_Shape tool = BRepPrimAPI_MakeCylinder(ax, radius, len + lead).Shape();
   if (depth > 0 && pointAngle > 0 && pointAngle < 180) {   // the tip a twist drill leaves at the bottom

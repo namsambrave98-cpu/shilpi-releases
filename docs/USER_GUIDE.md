@@ -12,7 +12,7 @@ folder and a few names inside files still say Akriti.
 - **Viewports** (centre): Top, Front, Right and Perspective. Click a view's
   name for its menu (change view, zoom extents, maximise, shaded, x-ray).
 - **Side panels** (right): two, one above the other, with their tabs as icons
-  down the right edge. *Layers*, *Materials*, *Display* and *Views* start in the
+  down the right edge. *Layers*, *Materials*, *Scenes* and *Display* start in the
   upper one, *Properties*, *Sheets*, *Python* and *AI* in the lower one. Drag an
   icon to another place or to the other panel, drag the line between them, and
   use + for more and the gear to move, close or put them back. The Window menu
@@ -132,6 +132,31 @@ it follows your hand, and sharp again as soon as it stands still. Views that do 
 drawn again at all. The size, area and volume of an object with many faces are worked out when you
 press the button for it in Properties, so that a click on a big object never makes you wait.
 
+### Scenes
+
+A scene keeps how the model looks now under a name, as in SketchUp: where the view looks from, which objects are hidden, which layers are on, what the clipping planes cut, the display mode, the sun and the construction plane.
+
+- **Make one:** set up the view, open the *Scenes* panel on the right and press **+**. Type a name, or keep *Scene 1*.
+- **Go to one:** click it. The view glides there, and Undo takes back what it changed in the model.
+- **Change one:** set the view up again and press the round arrow (Update).
+- **Name and order:** double-click a scene to rename it, drag it up or down, right-click for the rest.
+- **What it brings back:** press the sliders button, then untick what a scene should leave alone, such as the layers.
+- **Play:** shows them one after another; Esc stops. Under the sliders button you set how long the way takes and how long each stands. Right-click a scene to leave it out.
+
+Named views, and the scenes of a SketchUp file, are listed there too, with their camera alone until you press Update. Typed: `Scene Save|Update|Restore|Next|Previous|Play|Stop|Rename|Delete|List`. Scenes are kept in the file, a `.3dm` too, until another program saves it again.
+
+### Edges and smooth forms
+
+The *Display* panel has the edges of the display mode the view is in: their colour (one, or each object's), width, and which are shown.
+
+- **Smooth edges:** where two faces run on into each other, as along a fillet.
+- **Seams:** where a closed face, such as a cylinder's, meets itself.
+- **Naked edges:** edges of one face only, the rim of a surface or a gap in what should be closed. *Own colour* makes gaps easy to find; edges with more than two faces are then orange.
+- **Isocurves**, **Mesh wires:** lines along surfaces, and the edges inside meshes. Rendered starts without them.
+- **Outline:** a line where a round form turns away from you.
+
+Rendered draws round forms from finer meshes than Shaded, made while you work, so a form may get smoother a moment after it appears. *Smoothness* has *Very smooth* for close looks and *As in Shaded* for the lightest drawing. A Rendered view that stands still is evened out over the next few pictures.
+
 ### More views
 
 Point at a view's title and open its menu, then **Viewport layout**: split the view, open a new one, close it, or take it into a window of its own. The same is in View > Viewport layout and as commands: SplitViewportVertical, SplitViewportHorizontal, NewViewport, NewFloatingViewport, ToggleFloatingViewport, CloseViewport, 3View and 4View (back to the usual four). Drag the border between views to size them. There can be ten.
@@ -167,8 +192,8 @@ back. The left panel holds its tools. One key starts a tool with no Enter, and i
 | Key | Tool | Key | Tool |
 |---|---|---|---|
 | Space | Select | P | Push/Pull (double-click repeats the last distance) |
-| E | Eraser | F | Offset |
-| B | Paint | M | Move (tap Ctrl to copy, then type `x5` or `/5`) |
+| E | Eraser | F | Offset (double-click repeats) |
+| B | Paint | M | Move |
 | L | Line | Q | Rotate |
 | R | Rectangle | S | Scale |
 | C | Circle | T | Tape measure and guides |
@@ -180,6 +205,33 @@ that close a flat outline make a surface, a line drawn across a face splits it, 
 an edge joins the faces beside it. The cursor snaps to ends, middles, edges and faces; the arrow keys lock a direction,
 Shift holds the one you are on, and Esc cancels. The middle button orbits, with Shift it pans, and the wheel zooms at
 the cursor. Everything drawn is ordinary Design Studio geometry and saves to `.3dm` as usual.
+
+**Move** takes what is selected. With nothing selected it takes the face, edge or corner under the cursor, and what
+joins it stretches to follow, so that dragging a ridge line up makes a roof.
+
+**Select** takes a whole shape with one click. A double-click takes just the face with its edges (or an edge with the
+faces beside it), which Move then stretches (or, with Ctrl, copies on its own) and Delete takes out; a third click takes everything joined to the shape.
+To run a moulding round a face, double-click the face (or Alt+click it with Follow Me) and then click the small shape
+standing across one of its edges.
+
+**Scale** puts grips on the box round what is selected. Drag a corner to size it evenly, or an edge or face grip to
+stretch it that way only; Shift swaps the two, Ctrl works from the middle, and a typed `2` or `2,1.5` sets the factor.
+
+**Edges you don't want to see** can be left in place: with the Eraser, Shift+click hides an edge and Ctrl+click also
+softens it, so that the faces shade smoothly across. Type `UnhideEdges` to draw them again.
+
+**Ctrl**, tapped or held through the click, gives a tool its other way:
+
+| Tool | With Ctrl |
+|---|---|
+| Push/Pull | Starts a new face: the old outline stays, to build storey on storey |
+| Move, Rotate | Copies; then type `x5` for five in a row, or `/5` to share five over the distance or angle |
+| Rectangle | Draws from the centre |
+| Scale | Scales about the middle |
+| Tape | Measures without placing a guide |
+| Paint | Paints the whole object; Shift paints everything that looks the same |
+
+With Select, Ctrl adds to the selection and Shift adds or takes away.
 
 ## Mouse
 
@@ -416,6 +468,12 @@ ShrinkWrap makes one closed mesh round anything, open or overlapping, for printi
   *Close holes* off leaves an open surface open, *Extra detail* adds smaller faces where fine detail needs them.
 - Sculpting on levels: *Divide* (Ctrl+D) adds a finer level. Shift+D goes down to shape the large forms, D up again to
   the detail, which follows. *Keep the detail as levels* builds levels over a DynaMesh, ZRemesher or Decimate result.
+- *Pen:* pressure sets how strong a stroke is, or also its size. *Pen softness* sets how light a touch is enough. If the
+  pressure bar stays empty while you press, choose another *Pen driver* below it.
+- *Alpha:* the one you pick is used by every brush, unless *One alpha for every brush* is off.
+- *ZRemesher* makes new four-sided faces in rows that run along the form. *Half*, *Same* and *Double* set the target from
+  what there is. *Adaptive size* puts smaller faces where the form bends. Paint a mask to have more faces there, or
+  fewer. *Draw guide lines*, then draw on the form where rows should run. With symmetry on, both sides come out the same.
 
 ## SubD
 SubD objects are smooth forms shaped by a cage of points, edges and faces, as in Rhino. The SubD menu and the SubD Tools tab hold them.
@@ -622,7 +680,14 @@ STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
 **SketchUp files** (`.skp`) are read and rebuilt: faces become flat surfaces and closed ones solids, circles and arcs
 true curves, smoothed round shapes true cylinders, cones and spheres, components blocks, groups groups, tags layers,
 and materials and their pictures materials placed as they were. Scenes become named views, section planes clipping
-planes (switched off), and guides, text and dimensions come too. The command line says what came in and what did not.
+planes (switched off, on a layer of their own), and guides, text and dimensions come too. The command line says what
+came in and what did not.
+
+A flat face comes in as one face, also where the file holds it as several: parts split by lines SketchUp hides or
+softens, and the triangles of models made from meshes. Lines you can see in SketchUp between larger faces stay. On
+opening a `.skp`, a small window lets you turn either off, and leave out loose lines, text and dimensions, guides,
+section planes or hidden things. It remembers your choice.
+
 Design Studio does not write `.skp`. The reader is [OpenSKP](https://github.com/iamahsanmehmood/openskp), an open-source
 reading of the format that is not from or endorsed by Trimble, so keep the original file.
 

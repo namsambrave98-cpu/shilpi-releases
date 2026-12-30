@@ -10,6 +10,7 @@ namespace ak::ai {
 struct JsLimits {
   double seconds = 0;                       // 0 = none
   std::size_t memory = std::size_t(256) << 20;
+  std::function<double()> waited;           // seconds that do not count, such as an engine starting; asked when the time is up
 };
 
 struct JsResult {

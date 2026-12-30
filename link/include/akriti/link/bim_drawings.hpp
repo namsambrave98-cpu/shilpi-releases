@@ -27,6 +27,8 @@ void rememberLayerChoices(const std::vector<std::pair<std::string, std::string>>
 
 // Lapin's plan of every floor on its locked layer in `doc`; the number of floors that changed.
 int refreshBimPlans(LapinEngine& engine, Document& doc);
+// The same plans for the next bim::showModel to draw, which is then spared cutting every solid of the building.
+void offerBimPlans(LapinEngine& engine);
 
 // Adds LayersToBim, LayersToBimCount and BimPlans, and the refresh of the plans on leaving BIM (once).
 void registerBimDrawingCommands();

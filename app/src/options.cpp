@@ -46,7 +46,7 @@ constexpr Page kPages[] = {
     {AK_APP_NAME " Options", "Alerter", "long command sound flash done finished seconds notify"},
     {AK_APP_NAME " Options", "Aliases", "short names commands abbreviations import export"},
     {AK_APP_NAME " Options", "Appearance", "theme dark light colour color background grid axis selected locked layer crosshair icons size interface tabs panels menus"},
-    {AK_APP_NAME " Options", "Display Modes", "wireframe shaded rendered ghosted background gradient edges isocurves width point size transparency"},
+    {AK_APP_NAME " Options", "Display Modes", "wireframe shaded rendered ghosted background gradient edges isocurves width point size transparency naked open smooth tangent seams mesh wires outline silhouette smoothness"},
     {AK_APP_NAME " Options", "Drafting Screen", "2d crosshair pickbox grips snap reach right click wheel"},
     {AK_APP_NAME " Options", "Files", "autosave template export import backup defaults texture picture folders search paths"},
     {AK_APP_NAME " Options", "General", "startup commands repeat isocurves density options window updates privacy"},
@@ -421,7 +421,7 @@ void App::optionsWindow() {
       changed |= prefPage(page, k);
     } else if (page == "Nudge") {
       changed |= prefPage(page, k);
-      ImGui::SeparatorText("Steps (mm)");
+      ImGui::SeparatorText("Steps (in the file's units)");
       number("on their own", nudgeStep_[0], 1e-6, 1e6);
       number("with Ctrl", nudgeStep_[1], 1e-6, 1e6);
       number("with Shift", nudgeStep_[2], 1e-6, 1e6);

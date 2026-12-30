@@ -86,10 +86,11 @@ NamedShape revolve(const NamedShape& profile, const Vec3& axisPoint, const Vec3&
 NamedShape loft(const std::vector<NamedShape>& sections, bool solid = false, bool ruled = false);
 NamedShape sweep1(const NamedShape& rail, const NamedShape& profile, bool solid = false);
 // endRadius > 0: the radius changes evenly from `radius` at the start to it at the end.
-NamedShape pipe(const NamedShape& rail, double radius, double endRadius = 0);
+// `along`: radii part way, as (fraction of the rail, radius), for a rail without corners.
+NamedShape pipe(const NamedShape& rail, double radius, double endRadius = 0, const std::vector<std::pair<double, double>>& along = {});
 
 // These throw rather than return a shape with nothing in it.
-NamedShape booleanUnion(const std::vector<NamedShape>& shapes);
+NamedShape booleanUnion(const std::vector<NamedShape>& shapes, bool mergeFaces = true);   // mergeFaces: flat neighbours become one
 NamedShape booleanDifference(const NamedShape& a, const std::vector<NamedShape>& tools);
 NamedShape booleanIntersection(const NamedShape& a, const NamedShape& b);
 // True when a difference took nothing away: no new faces, and the same area and volume.

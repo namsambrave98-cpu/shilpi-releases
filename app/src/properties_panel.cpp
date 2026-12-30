@@ -421,6 +421,18 @@ void PropertiesUi::attributes(const Picked& p) {
   text("##name", name.value_or(""), name ? "" : "varies", p.ids,
        [this](const std::string& s, const Ids& ids) { change(ids, "Name", [&](Object& o) { o.name = s; }); });
 
+  props::row("Hyperlink");
+  const auto link = shared(objs, [](const Object& o) {
+    const auto it = o.userText.find("Hyperlink");
+    return it == o.userText.end() ? std::string() : it->second;
+  });
+  text("##link", link.value_or(""), link ? "" : "varies", p.ids, [this](const std::string& s, const Ids& ids) {
+    change(ids, "Hyperlink", [&](Object& o) {
+      if (s.empty()) o.userText.erase("Hyperlink");
+      else o.userText["Hyperlink"] = s;
+    });
+  });
+
   props::row("Layer");
   const auto layer = shared(objs, [](const Object& o) { return o.layer; });
   const Layer* l = layer ? doc.layer(*layer) : nullptr;
@@ -467,6 +479,16 @@ void PropertiesUi::attributes(const Picked& p) {
     for (const char* m : {"", "Wireframe", "Shaded", "Ghosted", "Rendered"})
       if (ImGui::Selectable(*m ? m : "As the view", mode && *mode == m)) change(p.ids, "Display mode", [m](Object& o) { o.plot.display = m; });
     ImGui::EndCombo();
+  }
+
+  if (std::any_of(objs.begin(), objs.end(), [](const ObjectPtr& o) { return !o->block && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid); })) {
+    props::row("Display quality");
+    const auto fine = shared(objs, [](const Object& o) { return o.displayQuality; });
+    if (ImGui::BeginCombo("##fine", !fine ? "Varies" : fine->empty() ? "As the file" : fine->c_str())) {
+      for (const char* q : {"", "Jagged", "Normal", "Smooth"})
+        if (ImGui::Selectable(*q ? q : "As the file", fine && *fine == q)) change(p.ids, "Display quality", [q](Object& o) { o.displayQuality = q; });
+      ImGui::EndCombo();
+    }
   }
 
   // Which of flat things that lie on each other is seen.

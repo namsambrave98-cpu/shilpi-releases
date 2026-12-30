@@ -1,0 +1,115 @@
+# The AI connection tried for real on Windows: the app is cross-built as the releases are, started on a Windows
+# computer, and worked in by three stand-in AI apps at once (tools/check_ai.py). Nothing is published; the zip and
+# the pictures are attached to the run.
+name: AI check on Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/ai-*']
+    paths-ignore: ['docs/**', '*.md']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ai-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # the "BIM add-on" run whose Lapin goes with this source
+  ADDON_RUN: '52663512502'
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      TEST_LABEL: AI test copy
+      UPDATE_URL_BASE: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "8.0.x" }
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-mingw-w64-x86-64-posix nsis zip unzip
+      - name: Restore Open CASCADE
+        id: occt
+        uses: actions/cache/restore@v4
+        with:
+          path: build/occt8-win
+          key: occt-8.0.0-mingw-x64-${{ hashFiles('tools/release/build_occt_x64.sh', 'cmake/toolchains/mingw-w64-x86_64.cmake') }}
+      - name: Build Open CASCADE
+        if: steps.occt.outputs.cache-hit != 'true'
+        run: sh tools/release/build_occt_x64.sh "$PWD/build/occt8-win"
+      - name: Keep Open CASCADE
+        if: steps.occt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/occt8-win
+          key: ${{ steps.occt.outputs.cache-primary-key }}
+      - name: Build Design Studio
+        run: |
+          OCCT_DIR="$PWD/build/occt8-win" bash tools/release/release.sh x64 "$PWD/out"
+          mkdir -p share && cp out/Design-Studio-windows-x64.zip share/
+          (cd build/release/tests-x64 && zip -q "$GITHUB_WORKSPACE/share/tests.zip" akriti_tests.exe)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Design-Studio-AI-test-Intel-AMD
+          path: share
+          compression-level: 0
+
+  windows:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Design-Studio-AI-test-Intel-AMD, path: got }
+      - name: Unpack, with the BIM add-on
+        shell: bash
+        run: |
+          7z x -y -oapp got/Design-Studio-windows-x64.zip > /dev/null
+          mv "app/Design Studio" app/ds
+          7z x -y -oapp/ds/bin got/tests.zip > /dev/null
+          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -n Design-Studio-BIM-add-on -D addon
+          mkdir app/ds/bim
+          python tools/release/unpack_addon.py "$(find addon -name '*-BIM-win-x64.zip' | head -1)" app/ds/bim
+          mkdir pictures
+      - name: Tests of the AI side
+        shell: bash
+        run: |
+          cd app/ds/bin
+          ./akriti_tests.exe -tc="AI*,windows*,gate*,headless*,connect*" > ../../../pictures/tests.txt 2>&1 || bad=1
+          grep -E "ERROR|test cases|assertions" ../../../pictures/tests.txt || tail -20 ../../../pictures/tests.txt
+          exit ${bad:-0}
+      - name: Three AI apps at once in the running app
+        if: always()
+        shell: pwsh
+        run: |
+          # what the screen shows, every five seconds
+          $eyes = Start-Job -ArgumentList "$PWD/pictures" -ScriptBlock {
+            param($to)
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            for ($i = 0; $i -lt 200; $i++) {
+              $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+              [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+              $p.Save("$to/screen-{0:d3}.png" -f $i); $p.Dispose()
+              Start-Sleep 5
+            }
+          }
+          python tools/check_ai.py app/ds/bin --out pictures --need sketch,sketchscreen,bim,bimscreen,dwg
+          $code = $LASTEXITCODE
+          Stop-Job $eyes; Receive-Job $eyes -ErrorAction SilentlyContinue | Select-Object -First 5
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AI-check-pictures
+          path: pictures

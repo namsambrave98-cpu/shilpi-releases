@@ -562,3 +562,49 @@ TEST_CASE("History keeps the options and the clicked ends") {
   run1(d, "Move " + ref(p) + " enter 0,0,0 10,0,0");
   CHECK(away(at(d, flowed), {0, 380, 5}) < 1e-6);
 }
+
+TEST_CASE("Preview: more commands show what they would make, also at a number that Enter would answer") {
+  Desk k;
+  auto shows = [&](const char* start, std::optional<Vec3> cursor) {
+    k.s.start(start);
+    const auto p = k.s.preview(cursor);
+    const std::size_t n = p ? p->shapes.size() : 0;
+    k.s.cancel();
+    return n;
+  };
+  CHECK(shows("Paraboloid", Vec3{0, 0, 0}) == 1);
+  CHECK(shows("Paraboloid 0,0", std::nullopt) == 1);
+  CHECK(shows("SrfPt 0,0 10,0", Vec3{10, 10, 0}) == 1);
+  CHECK(shows("TruncatedPyramid 0,0", std::nullopt) == 1);
+  CHECK(shows("PointGrid 0,0", std::nullopt) > 1);
+  CHECK(k.d.objectIds().empty());   // only shown
+}
+
+TEST_CASE("Preview: the SubD through curves, and making a SubD, are shown before they are made") {
+  Desk k;
+  const auto a = run1(k.d, "Circle 0,0,0 10");
+  const auto b = run1(k.d, "Circle 0,0,20 6");
+  const std::size_t before = k.d.objectCount();
+  k.s.start("SubDLoft");
+  k.s.feedText(ref(a));
+  k.s.feedText(ref(b));
+  k.s.enter();
+  REQUIRE(k.reviewing());
+  auto pv = k.s.preview(std::nullopt);
+  REQUIRE(pv);
+  CHECK((!pv->shapes.empty() || !pv->lines.empty()));
+  CHECK(k.d.objectCount() == before);
+  k.s.enter();
+  CHECK(k.d.objectCount() == before + 1);
+  k.s.cancel();
+
+  const auto box = run1(k.d, "Box 40,0,0 50,10,0 10");
+  k.d.clearSelection();
+  k.s.start("ToSubD");
+  k.s.feedText(ref(box));
+  k.s.enter();
+  REQUIRE(k.reviewing());
+  CHECK(k.s.preview(std::nullopt));
+  k.s.enter();
+  CHECK(k.d.get(box) == nullptr);
+}

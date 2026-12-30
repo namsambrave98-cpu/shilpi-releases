@@ -2,6 +2,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
+#include <akriti/mesh.hpp>
 #include <doctest.h>
 
 #include <TopExp_Explorer.hxx>
@@ -282,4 +283,383 @@ TEST_CASE("Document text, base point, display modes and pictures") {
   CHECK_FALSE(q.get(p[0])->material.empty());
   run(q, "SelPicture", &said);
   CHECK(said == "1 picture selected");
+}
+
+TEST_CASE("FilletEdge takes a face for the edges round it, and a radius for each pick") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "FilletEdge FaceEdges=Yes " + part(d, 1, 'f', {50, 30, 40}) + " enter 5");
+  CHECK(faces(d, 1) == 10);   // the four edges of the top, mitred at the corners
+  d.undo();
+  const std::string a = part(d, 1, 'e', {0, 0, 20}), b = part(d, 1, 'e', {100, 60, 20});
+  run(d, "FilletEdge EachEdge=Yes " + a + " " + b + " enter 10 20");
+  CHECK(vol(d, 1) == doctest::Approx(240000 - (1 - kPi / 4) * (100 + 400) * 40).epsilon(1e-6));
+  d.undo();
+  run(d, "ChamferEdge EachEdge=Yes " + a + " " + b + " enter 10 20");
+  CHECK(vol(d, 1) == doctest::Approx(240000 - (50 + 200) * 40));
+}
+
+TEST_CASE("WireCut to a depth cuts a pocket, and PushPull shows what it will make") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "Circle 50,30,40 10");
+  run(d, "WireCut #2 #1 CurveNormal Yes Depth=15");
+  REQUIRE(d.objectCount() == 3);
+  double total = 0, small = 1e300;
+  for (auto id : d.objectIds())
+    if (d.get(id)->kind() == GeomKind::Solid) total += vol(d, id), small = std::min(small, vol(d, id));
+  CHECK(total == doctest::Approx(240000));
+  CHECK(small == doctest::Approx(kPi * 100 * 15));
+  // The preview of a push.
+  Document e;
+  run(e, "Box 0,0,0 100,60,0 40");
+  CommandSession s(e);
+  s.start("PushPull");
+  s.feedText(part(e, 1, 'f', {50, 30, 40}));
+  const auto shown = s.preview(Vec3{50, 30, 55});
+  REQUIRE(shown);
+  REQUIRE(shown->shapes.size() == 1);
+  CHECK(geom::volume(shown->shapes[0]) > 240000);
+}
+
+TEST_CASE("SplitFace takes a cut drawn on a face, a side wall included") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  const std::string wall = part(d, 1, 'f', {50, 0, 20});
+  run(d, "SplitFace " + wall + " Draw=Yes 0,0,20 100,0,20 enter");
+  CHECK(faces(d, 1) == 7);
+  CHECK(vol(d, 1) == doctest::Approx(240000));
+}
+
+TEST_CASE("Inset splits a flat face of a solid with a smaller copy of its outline") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "Inset " + part(d, 1, 'f', {50, 30, 40}) + " enter 10");
+  CHECK(faces(d, 1) == 7);
+  CHECK(vol(d, 1) == doctest::Approx(240000));
+  const std::string in = part(d, 1, 'f', {50, 30, 40});
+  CHECK(geom::area(shapeOfRef(d, faceRef(1, std::stoi(in.substr(in.find(".f") + 2))))) == doctest::Approx(80 * 40).epsilon(1e-6));
+}
+
+TEST_CASE("FilletSrf takes a face of a solid, which comes away as its own surface") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "Plane 40,0,20 140,60,20");
+  run(d, "FilletSrf 100,30,35 125,30,20 5");
+  CHECK(d.objectCount() == 4);
+}
+
+TEST_CASE("VariableFilletSrf takes a size part way along") {
+  Document plain, handled;
+  for (auto [doc, handles] : {std::pair{&plain, ""}, std::pair{&handled, " Handles=0.5:8"}}) {
+    run(*doc, "Plane 0,0,0 100,60,0");
+    run(*doc, "Line 50,0,-20 50,60,-20");
+    run(*doc, "ExtrudeCrv #2 enter 40");
+    run(*doc, std::string("VariableFilletSrf #1@10,30,0 #3@50,30,15 2 2 TrimAndJoin=No") + handles);
+    REQUIRE(doc->objectCount() >= 3);
+  }
+  auto blendArea = [](Document& doc) { return geom::area(doc.get(doc.objectIds().back())->shape); };
+  CHECK(blendArea(handled) > blendArea(plain) * 1.5);
+}
+
+TEST_CASE("FlowAlongSrf takes the clicked corner of the base to the clicked corner of the target") {
+  Document d;
+  run(d, "Plane 0,0,0 100,60,0");
+  run(d, "Plane 200,0,0 300,60,0");
+  run(d, "Point 10,10,0");
+  run(d, "FlowAlongSrf #3 enter #1@1,1,0 #2@299,59,0 Copy=Yes");
+  REQUIRE(d.objectCount() == 4);
+  const Vec3 p = geom::boundingBox(d.get(d.objectIds().back())->shape).center();
+  CHECK(p.x == doctest::Approx(290).epsilon(1e-4));
+  CHECK(p.y == doctest::Approx(50).epsilon(1e-4));
+}
+
+TEST_CASE("Sweep1 runs along a rail of two pieces and keeps to a surface") {
+  Document d;
+  run(d, "Line 0,0,0 100,0,0");
+  run(d, "Line 100,0,0 200,40,0");
+  run(d, "Line 0,0,0 0,0,20");
+  run(d, "Sweep1 ChainEdges=Yes #1 #2 enter #3 enter");
+  REQUIRE(d.objectCount() == 4);
+  CHECK(geom::area(d.get(d.objectIds().back())->shape) > 100 * 20 + 90 * 20);
+
+  Document s;
+  run(s, "Cylinder 0,0,0 50 100");
+  run(s, "Line 50,0,100 60,0,100");
+  run(s, "Sweep1 " + part(s, 1, 'e', {-50, 0, 100}) + " #2 enter AlignWithSurface=Yes");
+  CHECK(s.objectCount() == 3);
+}
+
+TEST_CASE("Insert LayerStyle=Reference keeps a file's layers locked under one of its own") {
+  Document from;
+  run(from, "Box 0,0,0 10,10,0 10");
+  const std::string path = "/tmp/ak_reference_part.akr";
+  io::exportFile(from, path);
+  Document d;
+  run(d, "Insert LinkFile=Yes LayerStyle=Reference " + path + " 0,0,0");
+  const Layer* top = d.layerAt("ak_reference_part");
+  REQUIRE(top);
+  CHECK(top->locked);
+  run(d, "UpdateLinkedBlocks");
+  CHECK(d.layerAt("ak_reference_part")->locked);
+  std::remove(path.c_str());
+}
+
+TEST_CASE("QuadRemesh goes by an edge length too") {
+  Document d;
+  run(d, "Box 0,0,0 100,100,0 100");
+  run(d, "QuadRemesh #1 enter EdgeLength=10");
+  REQUIRE(d.objectCount() == 2);
+  const auto m = mesh::of(d.get(d.objectIds().back())->shape);
+  CHECK(m->f.size() > 300);
+  CHECK(m->f.size() < 1200);
+}
+
+TEST_CASE("Curve commands show their result before the last answer") {
+  Document d;
+  auto a = run(d, "Line 0,0 10,0")[0];
+  d.clearSelection();
+  CommandSession s(d);
+  auto shown = [&](const std::string& cmd, const std::vector<std::string>& answers, std::optional<Vec3> cursor) {
+    d.clearSelection();
+    s.start(cmd);
+    for (auto& x : answers) s.feedText(x);
+    const std::size_t before = d.objectCount();
+    auto p = s.preview(cursor);
+    CHECK(d.objectCount() == before);
+    s.cancel();
+    return p && !p->shapes.empty();
+  };
+  const std::string one = "#" + std::to_string(a);
+  CHECK(shown("Divide", {one, "enter"}, std::nullopt));
+  CHECK(shown("Parabola", {"0,0,0", "0,5,0"}, Vec3{10, 20, 0}));
+  CHECK(shown("Spiral", {"0,0,0", "0,0,50", "10"}, Vec3{20, 0, 0}));
+  CHECK(shown("Hyperbola", {"0,0,0", "20,0,0"}, Vec3{10, 20, 0}));
+  CHECK(shown("Conic", {"0,0,0", "20,0,0", "10,10,0"}, Vec3{10, 5, 0}));
+  CHECK(shown("Catenary", {"0,0,0", "100,0,0"}, Vec3{50, -20, 0}));
+}
+
+TEST_CASE("Divide measures from the other end, and CloseCrv leaves wide gaps") {
+  Document d;
+  run(d, "Line 0,0 10,0");
+  run(d, "Divide #1 enter Length Reverse=Yes 3 MarkEnds=No");
+  bool at7 = false;
+  for (auto id : d.objectIds())
+    if (d.get(id)->kind() == GeomKind::Point) at7 = at7 || std::abs(geom::boundingBox(d.get(id)->shape).center().x - 7) < 1e-6;
+  CHECK(at7);
+  run(d, "Polyline 0,20 10,20 10,30 0,28 enter");
+  const ObjectId open = d.objectIds().back();
+  d.clearSelection();
+  CHECK_THROWS(run(d, "CloseCrv #" + std::to_string(open) + " enter Tolerance=1 Line"));
+  run(d, "CloseCrv #" + std::to_string(open) + " enter Tolerance=20 Line");
+}
+
+TEST_CASE("Small options: union keeping the originals, boxes one each, copies of pieces and faces, sublayers") {
+  Document d;
+  run(d, "Box 0,0,0 10,10,0 10");
+  run(d, "Box 5,0,0 15,10,0 10");
+  run(d, "BooleanUnion #1 #2 enter DeleteInput=No");
+  CHECK(d.objectCount() == 3);
+  run(d, "BoundingBox #1 #2 enter Cumulative=No");
+  CHECK(d.objectCount() == 5);
+  run(d, "ExtractSrf " + part(d, 1, 'f', {5, 5, 10}) + " enter Copy=Yes");
+  CHECK(d.objectCount() == 6);
+  CHECK(faces(d, 1) == 6);
+
+  Document l;
+  run(l, "Layer New A");
+  l.addLayer("A::B", Color{0, 0, 0});
+  run(l, "DupLayer A C No");
+  CHECK(l.layerAt("C::B"));
+
+  Document t;
+  run(t, "Box 0,0,0 10,10,0 10");
+  run(t, "Taper #1 enter 5,5,0 5,5,10 5 2 Rigid=Yes No");
+  CHECK(geom::volume(t.get(1)->shape) == doctest::Approx(1000));
+  run(t, "Stretch #1 enter Rigid=Yes 0,0,0 10,0,0 2");
+  CHECK(geom::volume(t.get(1)->shape) == doctest::Approx(1000));
+  Document ball;
+  run(ball, "Sphere 0,0,0 5");
+  ball.clearSelection();
+  run(ball, "SelClosedPolysrf");
+  CHECK(ball.selection().empty());
+  run(ball, "SelSrf");
+  CHECK(ball.selection().size() == 1);
+}
+
+TEST_CASE("Polygon, Ellipse and Rectangle can stand up or face along a curve") {
+  Document d;
+  run(d, "Polygon Vertical=Yes 0,0,0 10 6");
+  CHECK(geom::boundingBox(d.get(1)->shape).size().z > 10);
+  run(d, "Line 100,0,0 200,0,0");
+  run(d, "Ellipse AroundCurve=Yes 150,0,0 10 5");
+  const Vec3 size = geom::boundingBox(d.get(d.objectIds().back())->shape).size();
+  CHECK(size.x < 1e-3);
+  CHECK(size.z > 5);
+}
+
+TEST_CASE("Offset and Trim take an edge of a surface as a curve") {
+  Document d;
+  run(d, "Plane 0,0,0 100,60,0");
+  run(d, "Offset " + part(d, 1, 'e', {50, 0, 0}) + " 50,-10,0 Distance=5");
+  REQUIRE(d.objectCount() == 2);
+  CHECK(geom::boundingBox(d.get(d.objectIds().back())->shape).center().y == doctest::Approx(-5));
+  run(d, "Line 50,-30,0 50,-20,0");
+  run(d, "Line -10,30,0 120,30,0");
+  const ObjectId cut = d.objectIds().back();
+  run(d, "Trim " + part(d, 1, 'e', {0, 30, 0}) + " enter #" + std::to_string(cut) + "@-5,30,0 enter");
+  CHECK(geom::boundingBox(d.get(cut)->shape).min.x == doctest::Approx(0).epsilon(1e-6));
+}
+
+TEST_CASE("DeleteInput and OutputLayer on commands that make new objects") {
+  Document d;
+  run(d, "Layer Below");
+  run(d, "Point 0,0");
+  run(d, "Point 10,5");
+  run(d, "Point 20,0");
+  run(d, "Layer Above");
+  d.clearSelection();
+  run(d, "CurveThroughPt DeleteInput=Yes OutputLayer=Input #1 #2 #3 enter");
+  REQUIRE(d.objectCount() == 1);
+  CHECK(d.layer(d.get(d.objectIds()[0])->layer)->name == "Below");
+}
+
+TEST_CASE("Ribbon on both sides, Length in another unit, grouped contours and flats side by side") {
+  Document d;
+  run(d, "Line 0,0 100,0");
+  run(d, "Ribbon #1 enter 10 BothSides=Yes");
+  CHECK(d.objectCount() == 3);
+  std::string said;
+  d.clearSelection();
+  CommandSession::runLine(d, "Length #1 enter Units=cm", Plane::worldXY(), [&](const std::string& m) { said += m; });
+  d.clearSelection();
+  CHECK(said.find("10 cm") != std::string::npos);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  run(b, "Contour #1 enter 0,0,0 0,0,1 4 GroupOutput=Yes");
+  REQUIRE(b.objectCount() > 2);
+  CHECK(!b.get(b.objectIds().back())->groups.empty());
+  Document f;
+  run(f, "Plane 0,0,0 10,10,0");
+  run(f, "Smash #1");
+  f.clearSelection();
+  run(f, "Smash #1");
+  const auto ids = f.objectIds();
+  CHECK(geom::boundingBox(f.get(ids[ids.size() - 1])->shape).min.x > geom::boundingBox(f.get(ids[ids.size() - 2])->shape).max.x);
+}
+
+TEST_CASE("Angle of two lines picked, InverseIntersection, and a combined centroid") {
+  Document d;
+  run(d, "Line 0,0 10,0");
+  run(d, "Line 0,0 10,10");
+  std::string said;
+  auto say = [&](const std::string& m) { said += m; };
+  d.clearSelection();
+  CommandSession::runLine(d, "Angle TwoObjects=Yes #1 #2", Plane::worldXY(), say);
+  CHECK(said.find("45") != std::string::npos);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  run(b, "Box 5,0,0 15,10,0 10");
+  b.clearSelection();
+  run(b, "Boolean2Objects #1 #2 InverseIntersection");
+  double v = 0;
+  for (auto id : b.objectIds()) v += geom::volume(b.get(id)->shape);
+  CHECK(v == doctest::Approx(1000));
+  said.clear();
+  b.clearSelection();
+  CommandSession::runLine(b, "SelAll", Plane::worldXY(), say);
+  CommandSession::runLine(b, "VolumeCentroid", Plane::worldXY(), say);
+  CHECK(said.find("All together: centroid = 7.5") != std::string::npos);
+}
+
+TEST_CASE("Union keeping seams, box edges, a shell beside the original") {
+  Document d;
+  run(d, "Box 0,0,0 10,10,0 10");
+  run(d, "Box 10,0,0 20,10,0 10");
+  d.clearSelection();
+  run(d, "BooleanUnion #1 #2 enter MergeCoplanarFaces=No");
+  CHECK(faces(d, 1) == 10);
+  Document b;
+  run(b, "Box 0,0,0 10,10,0 10");
+  b.clearSelection();
+  run(b, "BoundingBox #1 enter Output=Curves");
+  CHECK(b.objectCount() == 13);
+  Document s;
+  run(s, "Box 0,0,0 10,10,0 10");
+  s.clearSelection();
+  run(s, "Shell #1 enter DeleteInput=No 1");
+  CHECK(s.objectCount() == 2);
+}
+
+TEST_CASE("RoundHole Direction=CPlane drills straight down into a slanted face") {
+  Document d;
+  run(d, "Polyline 0,0,0 40,0,0 40,0,40 0,0,20 0,0,0 enter");
+  run(d, "ExtrudeCrv #1 enter 40");
+  d.clearSelection();
+  const ObjectId wedge = d.objectIds().back();
+  const double before = std::abs(geom::volume(d.get(wedge)->shape));
+  REQUIRE(before > 1000);
+  run(d, "RoundHole #" + std::to_string(wedge) + " 20,-20,30 4 0 enter Direction=CPlane");
+  const BBox box = geom::boundingBox(d.get(wedge)->shape);
+  CHECK(box.valid());
+  CHECK(std::abs(geom::volume(d.get(wedge)->shape)) < before);
+}
+
+TEST_CASE("A layer can be picked by an object on it, and untrimming can keep the cut curves") {
+  Document d;
+  auto run = [&](const std::string& l) { return CommandSession::runLine(d, l); };
+  const ObjectId a = run("Line 0,0 10,0").at(0);
+  run("ChangeLayer #" + std::to_string(a) + " enter Walls");
+  d.clearSelection();
+  const ObjectId b = run("Line 0,5 10,5").at(0);
+  d.clearSelection();
+  run("ChangeLayer #" + std::to_string(b) + " enter FromObject=Yes #" + std::to_string(a));
+  CHECK(d.get(b)->layer == d.get(a)->layer);
+  CHECK(d.layer(d.get(a)->layer)->name == "Walls");
+  d.clearSelection();
+  run("OneLayerOff FromObject=Yes #" + std::to_string(a));
+  CHECK_FALSE(d.isVisible(*d.get(b)));
+  run("OneLayerOn Walls");
+  CHECK(d.isVisible(*d.get(b)));
+  d.clearSelection();
+  const ObjectId box = run("Box 20,0 30,10 5").at(0);
+  d.clearSelection();
+  run("RoundHole #" + std::to_string(box) + " 25,5,5 enter Diameter 4 2");
+  const std::size_t before = d.objectIds().size();
+  d.clearSelection();
+  const ObjectId sheet = run("Plane 50,0 60,10").at(0);
+  d.clearSelection();
+  CHECK(sheet != kNoObject);
+  CHECK(d.objectIds().size() == before + 1);
+  run("UntrimAll #" + std::to_string(sheet) + " enter KeepTrimObjects=Yes");
+  CHECK(d.objectIds().size() == before + 2);
+}
+
+TEST_CASE("Surfaces extrude along a direction or as walls alone") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const std::string sheet = "#" + std::to_string(run("Plane 0,0 10,10").at(0));
+  const auto walls = run("ExtrudeSrf " + sheet + " enter Solid=No 5");
+  CHECK(geom::area(d.get(walls.at(0))->shape) == doctest::Approx(200));
+  const auto slanted = run("ExtrudeSrf " + sheet + " enter Direction 0,0,0 5,0,5 10");
+  const BBox b = geom::boundingBox(d.get(slanted.at(0))->shape);
+  CHECK(b.max.x == doctest::Approx(10 + 10 / std::sqrt(2.0)));
+  CHECK(b.max.z == doctest::Approx(10 / std::sqrt(2.0)));
+}
+
+TEST_CASE("QuadRemesh runs along the form, or evenly, all four-sided either way") {
+  Document d;
+  run(d, "Torus 0,0,0 50 10");
+  for (const char* method : {"AlongForm", "Even"}) {
+    d.clearSelection();
+    const ObjectId made = CommandSession::runLine(d, std::string("QuadRemesh #1 enter Faces=600 Method=") + method).at(0);
+    const auto m = mesh::of(d.get(made)->shape);
+    REQUIRE(m);
+    CHECK(mesh::closed(*m));
+    CHECK(std::all_of(m->f.begin(), m->f.end(), [](auto& f) { return f.quad(); }));
+    CHECK(mesh::volume(*m) == doctest::Approx(2 * 3.14159265 * 3.14159265 * 50 * 100).epsilon(0.1));
+  }
 }

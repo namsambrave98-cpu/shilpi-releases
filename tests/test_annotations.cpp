@@ -288,3 +288,16 @@ TEST_CASE("Styles are copied, text is resized, dimensions get a layer, and notes
   CHECK(picked("SelAnnotationStyle Kitchen").count(a));
   CHECK(picked("SelAnnotationStyle Feet").empty());
 }
+
+TEST_CASE("An annotation style can copy another and scale all its sizes") {
+  Document d;
+  auto run = [&](const std::string& l) { return CommandSession::runLine(d, l); };
+  run("DupAnnotationStyle Default Big");
+  run("SetAnnotationStyle Big TextHeight 4");
+  run("DupAnnotationStyle Default Other");
+  run("SetAnnotationStyle Other CopyFrom Big");
+  run("SetAnnotationStyle Other ScaleSizes 2");
+  const auto* s = annotation::find(d, "Other");
+  REQUIRE(s);
+  CHECK(std::stod(s->set.at("TextHeight")) == doctest::Approx(8));
+}

@@ -7,6 +7,8 @@
 
 namespace ak::reverse {
 
+struct UV;
+
 struct SkinOptions {
   double asked = 0;              // what the points are counted by, where that is more than the tolerance worked to; 0 = the same
   double tolerance = 0;
@@ -70,7 +72,6 @@ class SplineSkin {
   int bare = 0;   // and patches that stood far off the form after the first fit
   Look look(const Skin& on, double limit) const;
   void fill(const Skin& on);
-  void seatStray(double far);
   std::vector<char> turned(const Skin& on, const std::vector<int>& which) const;
   double worstKink(double* share = nullptr, std::vector<int>* where = nullptr) const;   // degrees, across borders meant to be smooth; share over one degree
   struct Joined {
@@ -79,6 +80,8 @@ class SplineSkin {
   };
   // The polysurface. Patches that run on into each other exactly become one surface, as long as
   // that does not take more than `grow` times the control points; grow = 0 keeps every patch.
+  std::vector<int> crossing() const;   // patches where the skin runs through itself
+  std::vector<int> buckled() const;    // patches that turn by more than a right angle within a part of a cell
   TopoDS_Shape build(double grow = 2.5, Joined* made = nullptr) const;
 
  private:
@@ -87,6 +90,8 @@ class SplineSkin {
     int face;
     float u, v, w;
     signed char rim;             // the side it stays on, or -1
+    int id;                      // the point of the mesh it is, or -2 - the triangle it is the middle of; -1 = neither
+    float m;                     // how much of the form it stands for
     Vec3 to;
     std::array<float, 3> facing;   // the mesh's normal there; none for a point on a fold
   };
@@ -94,21 +99,43 @@ class SplineSkin {
   struct Block;
   std::vector<Block> blocks(double grow) const;
   std::vector<std::vector<int>> facesAt_, edgesAt_;
+  bool heal(const Skin& on, const SkinOptions& how, const std::function<void(const std::string&)>& progress);
   std::vector<char> corner_;
   std::vector<char> odd_;        // corners where the slopes need matching: not four patches, or an uneven share of them beside a fold
-  std::vector<float> stiff_, wide_;     // of each patch: how much smoother than the others it is kept
+  std::vector<float> stiff_, thin_, wide_;     // of each patch: how much smoother than the others it is kept
   void stiffen();
-  bool seenFrom(int face, int other, double& u, double& v) const;
+  bool seenFrom(int face, int other, double& u, double& v, const UV& to) const;
+  bool sees(int face, const std::array<Quads::Spot, 2>& point, const UV& to, UV& at) const;
   void settle(int& face, double& u, double& v) const;
-  std::vector<std::array<Quads::Spot, 2>> relax(const Quads& q, const std::vector<std::array<Quads::Spot, 2>>& onFold);
+  // The mesh laid out on the patches: each of its points has a place there (one on a fold has one from
+  // either side), and as many triangles as can be lie the right way up. As long as they do, the form can
+  // tie no knots in the skin, so points move on it only as far as that stays so.
+  using Places = std::vector<std::array<Quads::Spot, 2>>;
+  std::vector<Vec3> place_, middle_;  // its points, and the middles of its triangles
+  std::vector<Tri> even_;
+  bool slides_ = false;          // points pull only straight off the skin
+  double doubt_ = 0;             // points nearer to the skin than this are where they belong
+  std::vector<char> still_;      // points on folds
+  std::vector<int> nearFrom_, near_, trisFrom_, trisAt_;
+  std::vector<float> weight_, ground_, part_;
+  Places at_;
+  int seen(const Places& at, int tri, UV (&c)[3], int only = -1) const;
+  int lies(const Places& at, int tri) const;       // 1 the right way up, 0 cannot be told, -1 turned over or drawn very thin
+  void allow(const Places& was, Places& next) const;
+  void mend(int passes, int rings);
+  void level(int most, const Places& home, const std::vector<float>& trust, double reach);
+  Places relax(const Quads& q, const Places& onFold);
+  void layOut(const Quads& q, const Places& onFold);
+  bool middleOf(int tri, Sample& q) const;
+  void sample(std::size_t step, const std::vector<Sample>& rims);
   void findOdd();
-  void reseat(double beyond);
   std::vector<Sample> s_;
   std::vector<int> from_;        // samples of each face: from_[f] .. from_[f+1]
   void sort();
   void walk(Sample& q, bool cross) const;
   void walkAll(bool cross);
   void solve(Stage& g, double fair, int most, bool whole, const Progress& alive);
+  double fan(int corner, int edge) const;
   void smooth(int k);
 };
 

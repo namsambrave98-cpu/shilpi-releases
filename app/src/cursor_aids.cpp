@@ -79,6 +79,17 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
     s.osnap = true;
   }
   if (gumball_.active >= 0) s.skip = &gumball_.skip;
+  std::vector<std::pair<ObjectId, Vec3>> extra;
+  if (s.osnap && s.point) {
+    for (auto id : pointsOn_)
+      if (auto o = doc_.get(id); o && doc_.isVisible(*o))
+        if (const CpCache* net = controlNet(id))
+          for (auto& p : net->points) extra.emplace_back(id, p);
+    for (auto id : doc_.objectIds())
+      if (auto o = doc_.get(id); o && o->block && doc_.isVisible(*o) && (s.locked || !doc_.isLocked(*o)))
+        extra.emplace_back(id, Vec3{o->block->at[3], o->block->at[7], o->block->at[11]});
+    s.extra = &extra;
+  }
   SnapResult os;
   if (s.osnap) os = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
   if (s.osnap && !os.snapped && layoutsUi_->snapThrough(v, mx, my, pw, ph, os.kind, os.point)) os.snapped = true;
@@ -211,11 +222,14 @@ bool App::typedConstraint(const std::string& text) {
     for (auto& c : b) c = char(std::tolower((unsigned char)c));
     if (a == b) return false;
   }
-  // The name of an object snap uses it for this one point.
+  // The name of an object snap uses it for this one point. Rhino's long names will do as well.
+  static const std::map<std::string, std::string> longer{{"endpoint", "end"}, {"midpoint", "mid"}, {"center", "cen"}, {"centre", "cen"},
+                                                         {"intersection", "int"}, {"perpendicular", "perp"}, {"tangent", "tan"}, {"quadrant", "quad"}};
   for (auto& n : snapNames()) {
     std::string a = text, b = n.name;
     for (auto& c : a) c = char(std::tolower((unsigned char)c));
     for (auto& c : b) c = char(std::tolower((unsigned char)c));
+    if (auto it = longer.find(a); it != longer.end()) a = it->second;
     if (a == b) {
       oneShot_ = n.flag;
       return true;
@@ -560,8 +574,14 @@ bool App::moveObjects(const std::vector<ObjectId>& ids, const Vec3& delta, bool 
 void App::nudge(double right, double up, double out) {
   const Plane cp = views_[activeView_].cam.cplane();
   ImGuiIO& io = ImGui::GetIO();
-  double step = nudgeStep_[io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0] / unitToMm(doc_.state().units);
-  if (!cpSel_.empty() && prefs_.nudgeAlong >= 3) return moveControlPointsAlong(right, up, out, step);
+  // Steps are in the file's own units: 1 is a millimetre in a millimetre file and an inch in an inch one.
+  const double step = nudgeStep_[io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0];
+  auto said = [&] {
+    char text[64];
+    std::snprintf(text, sizeof text, "Nudged %g %s", step, unitName(doc_.state().units));
+    print(text);
+  };
+  if (!cpSel_.empty() && prefs_.nudgeAlong >= 3) return moveControlPointsAlong(right, up, out, step), said();
   Vec3 x = cp.xAxis, y = cp.yAxis, z = cp.normal();
   if (prefs_.nudgeAlong == 1) x = {1, 0, 0}, y = {0, 1, 0}, z = {0, 0, 1};
   if (prefs_.nudgeAlong == 2) {
@@ -569,15 +589,16 @@ void App::nudge(double right, double up, double out) {
     x = cam.right(), y = cam.up(), z = cam.forward() * -1.0;
   }
   Vec3 d = (x * right + y * up + z * out) * step;
-  if (!cpSel_.empty()) return moveControlPointsBy(d, false);
+  if (!cpSel_.empty()) return moveControlPointsBy(d, false), said();
   if (gumballOnParts()) {
     gp_Trsf t;
     t.SetTranslation(gp_Vec(d.x, d.y, d.z));
     changeParts("Nudge", [&](const Vec3& p) { return p + d; }, t);
-    return;
+    return said();
   }
   if (doc_.selection().empty()) return;
   moveObjects({doc_.selection().begin(), doc_.selection().end()}, d, false, false);
+  said();
 }
 
 // ---- parts of objects ---------------------------------------------------------------------------

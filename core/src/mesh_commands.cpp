@@ -3,10 +3,14 @@
 // are Akriti's own.
 #include "mesh_cmd.hpp"
 
+#include <TopoDS.hxx>
+#include <BRepLProp_SLProps.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <akriti/mapping.hpp>
 #include <akriti/subd.hpp>
 
 #include <akriti/drafting.hpp>
+#include <akriti/geometry.hpp>
 #include <akriti/surfaces.hpp>
 #include <akriti/tessellate.hpp>
 
@@ -53,6 +57,23 @@ double lengthOf(const Answers& a, const std::string& key, const std::string& fro
 double ballRadius(const Answers& a) {
   return (a.isNumber("radius") ? a.number("radius") : (a.point("radius") - a.point("base")).length()) * (a.on("Diameter") ? 0.5 : 1);
 }
+// A sphere by its centre and radius, the two ends of a diameter (2Point), or three points around it (3Point).
+std::pair<Plane, double> ballOf(const Answers& a) {
+  if (a.on("2Point")) {
+    Plane p = a.cplane;
+    p.origin = (a.point("p1") + a.point("p2")) * 0.5;
+    return {p, (a.point("p2") - a.point("p1")).length() * 0.5};
+  }
+  if (a.on("3Point")) {
+    const Vec3 p1 = a.point("p1"), u = a.point("p2") - p1, v = a.point("p3") - p1, w = u.cross(v);
+    if (w.length() <= 1e-9 * u.length() * v.length()) throw GeometryError("the three points are in a line");
+    const Vec3 mid = p1 + (v.cross(w) * u.dot(u) + w.cross(u) * v.dot(v)) * (1.0 / (2 * w.dot(w)));
+    Plane p;
+    p.origin = mid, p.xAxis = (p1 - mid).normalized(), p.yAxis = w.normalized().cross(p.xAxis);
+    return {p, (p1 - mid).length()};
+  }
+  return {at(a.cplane, a.point("base")), ballRadius(a)};
+}
 double heightOf(const Answers& a, const std::string& key, const std::string& from) {
   if (a.isNumber(key)) return a.number(key);
   const double h = up(a.cplane, a.point(from), a.point(key));
@@ -76,8 +97,30 @@ void primitive(CommandRegistry& r, const std::string& name, const std::string& h
     auto next = d.next;
     d.next = [next, liftFrom, liftKey](const Answers& a) {
       auto s = next(a);
+      if (s && s->key == "height" && a.on("Cube")) return std::optional<InputSpec>{};   // a cube's height is its side
       if (s && s->key == liftKey && a.isPoint(liftFrom)) s->alongLine = std::pair{a.point(liftFrom), a.cplane.normal()}, s->from = a.point(liftFrom);
       return s;
+    };
+  }
+  if (name == "SubDSphere" || name == "MeshSphere") {
+    auto next = d.next;
+    d.next = [next](const Answers& a) -> std::optional<InputSpec> {
+      auto s = next(a);
+      const bool two = a.on("2Point"), three = a.on("3Point");
+      if (!two && !three) {
+        if (s && s->key == "base") s->options.push_back(OptionSpec::action("2Point")), s->options.push_back(OptionSpec::action("3Point"));
+        return s;
+      }
+      const char* prompts[] = {two ? "Start of diameter" : "First point on the sphere", two ? "End of diameter" : "Second point", "Third point"};
+      for (int i = 0; i < (two ? 2 : 3); ++i) {
+        const std::string key = "p" + std::to_string(i + 1);
+        if (a.has(key)) continue;
+        InputSpec p = pt(prompts[i]);
+        p.key = key;
+        if (s) p.options = s->options;
+        return p;
+      }
+      return std::nullopt;
     };
   }
   if (name.rfind("SubD", 0) == 0) {
@@ -116,6 +159,7 @@ void registerShapes(CommandRegistry& r) {
     Plane p = at(a.cplane, a.point("first"));
     const Vec3 d = a.point("other") - p.origin;
     double x = d.dot(p.xAxis), y = d.dot(p.yAxis);
+    if (a.on("Cube")) y = std::copysign(std::abs(x), y);
     if (a.on("Center")) {
       p.origin = p.origin - p.xAxis * x - p.yAxis * y;
       x *= 2, y *= 2;
@@ -130,16 +174,17 @@ void registerShapes(CommandRegistry& r) {
             });
   primitive(r, "SubDBox", "Box as a SubD: rounded, or with sharp edges",
             {keyed(pt("First corner of base"), "first"), keyed(pt("Other corner of base"), "other"), upward("Height", "height")},
-            {n("XFaces", 2), n("YFaces", 2), n("ZFaces", 2), Opt::toggle("Crease", false).as("Sharp edges"), Opt::toggle("Center", false).as("First point is the middle")},
+            {n("XFaces", 2), n("YFaces", 2), n("ZFaces", 2), Opt::toggle("Crease", false).as("Sharp edges"), Opt::toggle("Center", false).as("First point is the middle"),
+             Opt::toggle("Cube", false).as("All sides the same as the first")},
             [boxAt](const Answers& a) {
               const auto [plane, x, y] = boxAt(a);
-              return mesh::box(plane, x, y, a.has("height") ? heightOf(a, "height", "other") : 1e-3, whole(a, "XFaces", 1), whole(a, "YFaces", 1), whole(a, "ZFaces", 1));
+              return mesh::box(plane, x, y, a.on("Cube") ? std::abs(x) : a.has("height") ? heightOf(a, "height", "other") : 1e-3, whole(a, "XFaces", 1), whole(a, "YFaces", 1), whole(a, "ZFaces", 1));
             },
             "other", "height");
   primitive(r, "SubDSphere", "Sphere as a SubD", {keyed(pt("Centre of sphere"), "base"), orNum(keyed(pt("Radius"), "radius"))}, {n("QuadFaces", 2), Opt::toggle("Diameter", false)}, [](const Answers& a) {
-    const double q = ballRadius(a);
+    const auto [p, q] = ballOf(a);
     if (q <= 1e-9) throw GeometryError("the radius must not be zero");
-    return mesh::quadBall(at(a.cplane, a.point("base")), {q, q, q}, whole(a, "QuadFaces", 1));
+    return mesh::quadBall(p, {q, q, q}, whole(a, "QuadFaces", 1));
   });
   primitive(r, "SubDEllipsoid", "Ellipsoid as a SubD, by its centre and three radii",
             {keyed(pt("Centre of ellipsoid"), "base"), orNum(keyed(pt("First radius"), "x")), orNum(keyed(pt("Second radius"), "y")), orNum(keyed(pt("Third radius"), "z"))}, {n("QuadFaces", 2)},
@@ -195,19 +240,18 @@ void registerShapes(CommandRegistry& r) {
             });
   primitive(r, "MeshBox", "Box as a mesh, with a chosen number of faces each way",
             {keyed(pt("First corner of base"), "first"), keyed(pt("Other corner of base"), "other"), upward("Height", "height")},
-            {n("XFaces", 10), n("YFaces", 10), n("ZFaces", 10), Opt::toggle("Center", false).as("First point is the middle")},
+            {n("XFaces", 10), n("YFaces", 10), n("ZFaces", 10), Opt::toggle("Center", false).as("First point is the middle"), Opt::toggle("Cube", false).as("All sides the same as the first")},
             [boxAt](const Answers& a) {
               const auto [plane, x, y] = boxAt(a);
-              return mesh::box(plane, x, y, a.has("height") ? heightOf(a, "height", "other") : 0, whole(a, "XFaces", 1),
+              return mesh::box(plane, x, y, a.on("Cube") ? std::abs(x) : a.has("height") ? heightOf(a, "height", "other") : 0, whole(a, "XFaces", 1),
                                whole(a, "YFaces", 1), whole(a, "ZFaces", 1));
             },
             "other", "height");
   primitive(r, "MeshSphere", "Sphere as a mesh, by rings or by even quads",
             {keyed(pt("Centre of sphere"), "base"), orNum(keyed(pt("Radius"), "radius"))},
             {Opt::list("Style", {"UV", "Quad"}, "UV"), n("VerticalFaces", 16), n("AroundFaces", 32), n("QuadFaces", 8), Opt::toggle("Diameter", false)}, [](const Answers& a) {
-              const double q = ballRadius(a);
+              const auto [p, q] = ballOf(a);
               if (q <= 1e-9) throw GeometryError("the radius must not be zero");
-              const Plane p = at(a.cplane, a.point("base"));
               return a.opt("Style") == "Quad" ? mesh::quadBall(p, {q, q, q}, whole(a, "QuadFaces", 1))
                                               : mesh::ellipsoid(p, {q, q, q}, whole(a, "AroundFaces", 3), whole(a, "VerticalFaces", 2));
             });
@@ -517,27 +561,115 @@ void registerConversions(CommandRegistry& r) {
                    const double size = geom::boundingBox(s).diagonal();
                    double dist = a.num("MaxDistance", 0);
                    if (dist <= 0) dist = std::clamp(size * 0.002, 1e-4, 50.0);
-                   Mesh m = mesh::fromShape(s, dist, std::clamp(a.num("MaxAngle", 20), 1.0, 90.0), a.num("MaxEdgeLength", 0), a.on("Quads"));
+                   double angle = std::clamp(a.num("MaxAngle", 20), 1.0, 90.0);
+                   // Density, when it is given, sets both: 0 is coarse, 1 is very fine.
+                   if (const double d = a.num("Density", -1); d >= 0) {
+                     const double coarse = 1 - std::min(d, 1.0);
+                     dist = std::clamp(size * (0.0002 + 0.02 * coarse * coarse), 1e-4, 100.0), angle = 4 + 41 * coarse;
+                   }
+                   Mesh m = mesh::fromShape(s, dist, angle, a.num("MaxEdgeLength", 0), a.on("Quads"));
                    faces += m.f.size();
                    addLike(c, id, mesh::toShape(m));
                  }
                  c.resultMessage = count(c.created.size(), "mesh", "meshes") + " with " + count(faces, "face");
                }},
               {Opt::number("MaxDistance", "0").as("Farthest from the surface (0 = by size)"), Opt::number("MaxAngle", "20"),
-               Opt::number("MaxEdgeLength", "0").as("Longest edge (0 = any)"), Opt::toggle("Quads", true)}));
+               Opt::number("MaxEdgeLength", "0").as("Longest edge (0 = any)"), Opt::toggle("Quads", true),
+               Opt::number("Density", "-1", false).as("0 coarse to 1 fine; -1 uses the two above")}));
   add(r, {"ExtractRenderMesh", {}, "Copy the mesh that shaded views show", "Mesh", Persona::All, {objs("Objects", hasFaces)}, [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               const auto s = c.doc().get(id)->shape;
               addLike(c, id, mesh::toShape(mesh::fromShape(s, std::clamp(geom::boundingBox(s).diagonal() * 0.002, 1e-5, 50.0), 15, 0, false)));
             }
           }});
-  add(r, {"ExtractAnalysisMesh", {}, "Copy a finer mesh, as the surface analysis displays use", "Mesh", Persona::All, {objs("Objects", hasFaces)},
-          [](CommandContext& c) {
-            for (auto id : c.objects(0)) {
-              const auto s = c.doc().get(id)->shape;
-              addLike(c, id, mesh::toShape(mesh::fromShape(s, std::clamp(geom::boundingBox(s).diagonal() * 0.0005, 1e-5, 20.0), 6, 0, false)));
-            }
-          }});
+  add(r, flow({"ExtractAnalysisMesh", {"CurvatureColours", "CurvatureColors"}, "Copy a finer mesh, as the surface analysis displays use; Colours= paints it by the surface's curvature", "Mesh", Persona::All,
+               {objs("Objects", hasFaces)}, [](CommandContext& c) {
+                 const Answers a = c.a();
+                 const std::string by = a.opt("Colours");
+                 for (auto id : a.objects("a0")) {
+                   const auto s = c.doc().get(id)->shape;
+                   const double fine = std::clamp(geom::boundingBox(s).diagonal() * 0.0005, 1e-5, 20.0);
+                   if (by.empty() || by == "None") {
+                     addLike(c, id, mesh::toShape(mesh::fromShape(s, fine, 6, 0, false)));
+                     continue;
+                   }
+                   // Face by face, so that each vertex knows the surface whose curvature it shows.
+                   std::vector<MeshPtr> parts;
+                   std::vector<double> value;
+                   for (TopExp_Explorer x(s, TopAbs_FACE); x.More(); x.Next()) {
+                     const TopoDS_Face face = TopoDS::Face(x.Current());
+                     auto part = std::make_shared<Mesh>(mesh::fromShape(face, fine * 4, 10, 0, false));
+                     const BRepAdaptor_Surface surface(face);
+                     const Handle(Geom_Surface) g = BRep_Tool::Surface(face);
+                     double u0, u1, v0, v1;
+                     BRepTools::UVBounds(face, u0, u1, v0, v1);
+                     GeomAPI_ProjectPointOnSurf onto;
+                     onto.Init(g, u0, u1, v0, v1);
+                     for (auto& p : part->v) {
+                       double k = 0;
+                       onto.Perform(gp_Pnt(p.x, p.y, p.z));
+                       if (onto.NbPoints()) {
+                         double u, v;
+                         onto.LowerDistanceParameters(u, v);
+                         // A hair inside the edges: at a pole the surface has no curvature of its own to give.
+                         u = std::clamp(u, u0 + (u1 - u0) * 1e-4, u1 - (u1 - u0) * 1e-4);
+                         v = std::clamp(v, v0 + (v1 - v0) * 1e-4, v1 - (v1 - v0) * 1e-4);
+                         BRepLProp_SLProps at(surface, u, v, 2, 1e-7);
+                         if (at.IsCurvatureDefined()) {
+                           const double k1 = at.MaxCurvature(), k2 = at.MinCurvature();
+                           const double sharpest = std::max(std::abs(k1), std::abs(k2)), flattest = std::min(std::abs(k1), std::abs(k2));
+                           k = by == "Gaussian" ? k1 * k2 : by == "Mean" ? std::abs(k1 + k2) / 2 : by == "MinRadius" ? sharpest : flattest;
+                         }
+                       }
+                       value.push_back(k);
+                     }
+                     parts.push_back(part);
+                   }
+                   Mesh m = mesh::joined(parts);
+                   if (m.v.size() != value.size()) throw GeometryError("the curvature could not be matched to the mesh");
+                   // The scale: what Range gives, else what all but the most extreme twentieth lies within.
+                   double top = a.num("Range", 0);
+                   if (top <= 0) {
+                     std::vector<double> sizes;
+                     for (double k : value) sizes.push_back(std::abs(k));
+                     std::sort(sizes.begin(), sizes.end());
+                     top = sizes[std::size_t(double(sizes.size() - 1) * 0.95)];
+                   }
+                   top = std::max(top, 1e-12);
+                   // Blue for least, green between, red for most; Gaussian has green at nought and blue for saddles.
+                   auto place = [&](double k) { return std::clamp(by == "Gaussian" ? 0.5 + k / (2 * top) : k / top, 0.0, 1.0); };
+                   auto paint = [](double t) {
+                     const double red = std::clamp(2 * t - 1, 0.0, 1.0), green = 1 - std::abs(2 * t - 1), blue = std::clamp(1 - 2 * t, 0.0, 1.0);
+                     return Color{std::uint8_t(std::lround(red * 255)), std::uint8_t(std::lround(green * 255)), std::uint8_t(std::lround(blue * 255)), 255};
+                   };
+                   m.color.clear();
+                   for (double k : value) m.color.push_back(paint(place(k)));
+                   // A view draws one colour to an object, so the copy comes as a group of bands, each painted its own.
+                   constexpr int kBands = 9;
+                   std::vector<std::vector<int>> bands(kBands);
+                   for (std::size_t f = 0; f < m.f.size(); ++f) {
+                     double k = 0;
+                     for (int i = 0; i < m.f[f].size(); ++i) k += value[std::size_t(m.f[f][i])] / m.f[f].size();
+                     bands[std::size_t(std::min(int(place(k) * kBands), kBands - 1))].push_back(int(f));
+                   }
+                   std::string group;
+                   std::set<std::string> used;
+                   for (auto& [other, o] : c.doc().state().objects) used.insert(o->groups.begin(), o->groups.end());
+                   for (int i = 1; group.empty() || used.count(group); ++i) group = "Curvature" + std::to_string(i);
+                   for (int b = 0; b < kBands; ++b) {
+                     if (bands[std::size_t(b)].empty()) continue;
+                     Object o;
+                     o.shape = mesh::toShape(mesh::compact(mesh::withFaces(m, bands[std::size_t(b)])));
+                     o.layer = c.doc().get(id)->layer;
+                     o.color = paint((b + 0.5) / kBands);
+                     o.groups = {group};
+                     o.names = nameFresh(o.shape, nextTag("curvature"));
+                     c.created.push_back(c.doc().add(std::move(o)));
+                   }
+                   c.print(by + " curvature: green to red up to " + fmt(top, 6) + (by == "Gaussian" ? " per mm squared, blue for saddles" : " per mm, blue where flat"));
+                 }
+               }},
+              {Opt::list("Colours", {"None", "Gaussian", "Mean", "MaxRadius", "MinRadius"}, "None"), Opt::number("Range", "0", false).as("Curvature shown full red (0 = by itself)")}));
   add(r, flow({"MeshToNURB", {"MeshToBrep"}, "Turn meshes into polysurfaces with flat faces, or solids when closed", "Mesh", Persona::All, {meshes()},
                [](CommandContext& c) {
                  auto a = c.a();
@@ -591,6 +723,26 @@ Mesh asMesh(const Document& d, ObjectId id) {
 Mesh together(const Document& d, const std::vector<ObjectId>& ids) {
   std::vector<MeshPtr> p;
   for (auto id : ids) p.push_back(std::make_shared<Mesh>(asMesh(d, id)));
+  return p.size() == 1 ? *p[0] : mesh::joined(p);
+}
+// What cuts meshes: meshes and surfaces as they are; a curve as a wall standing square to the construction
+// plane, tall enough to pass right through what it cuts.
+Mesh cutting(const Document& d, const std::vector<ObjectId>& ids, const std::vector<ObjectId>& targets, const Vec3& up) {
+  BBox reach;
+  for (auto id : targets) reach.add(geom::boundingBox(d.get(id)->shape));
+  std::vector<MeshPtr> p;
+  for (auto id : ids) {
+    const auto o = d.get(id);
+    if (o->kind() != GeomKind::Curve) {
+      p.push_back(std::make_shared<Mesh>(asMesh(d, id)));
+      continue;
+    }
+    BBox all = reach;
+    all.add(geom::boundingBox(o->shape));
+    const double far = all.diagonal() + 1;
+    const TopoDS_Shape wall = geom::extrude(geom::move({o->shape, {}}, up * -far), up * (2 * far), false).shape;
+    p.push_back(std::make_shared<Mesh>(mesh::fromShape(wall, std::clamp(all.diagonal() * 0.0005, 1e-4, 20.0), 6, 0, false)));
+  }
   return p.size() == 1 ? *p[0] : mesh::joined(p);
 }
 // Several cutters that may overlap: their union when all are closed, else side by side.
@@ -703,15 +855,16 @@ void registerCombining(CommandRegistry& r) {
             for (auto id : c.objects(0)) addLines(c, mesh::selfMeet(*meshOf(c.doc(), id)), "cut");
             if (c.created.empty()) c.resultMessage = "No place where a mesh crosses itself";
           }});
-  add(r, {"MeshSplit", {}, "Cut meshes into pieces where other meshes or surfaces pass through them", "Mesh", Persona::All,
-          {objs("Meshes to split", isMesh), objs("Cutting meshes or surfaces", meshable)}, [](CommandContext& c) {
+  auto cuts = [](const Object& o) { return o.kind() == GeomKind::Mesh || hasFaces(o) || o.kind() == GeomKind::Curve; };
+  add(r, {"MeshSplit", {}, "Cut meshes into pieces where other meshes, surfaces or curves (seen from above) pass through them", "Mesh", Persona::All,
+          {objs("Meshes to split", isMesh), objs("Cutting meshes, surfaces or curves", cuts)}, [](CommandContext& c) {
             auto cut = c.objects(1);
             int whole = 0;
             for (auto id : c.objects(0)) {
               auto with = cut;
               std::erase(with, id);
               if (with.empty()) continue;
-              auto p = mesh::split(*meshOf(c.doc(), id), together(c.doc(), with));
+              auto p = mesh::split(*meshOf(c.doc(), id), cutting(c.doc(), with, {id}, c.cplane().normal()));
               if (p.size() < 2) {
                 ++whole;
                 continue;
@@ -722,8 +875,8 @@ void registerCombining(CommandRegistry& r) {
             if (c.created.empty()) throw GeometryError("the cutters do not divide the mesh; they must pass all the way through it");
             if (whole) c.resultMessage = count(std::size_t(whole), "mesh was", "meshes were") + " not divided";
           }});
-  add(r, {"MeshTrim", {}, "Cut meshes with others and take away the piece you click", "Mesh", Persona::All,
-          {objs("Cutting meshes or surfaces", meshable), obj1("Mesh to trim", isMesh),
+  add(r, {"MeshTrim", {}, "Cut meshes with others (or curves, seen from above) and take away the piece you click", "Mesh", Persona::All,
+          {objs("Cutting meshes, surfaces or curves", cuts), obj1("Mesh to trim", isMesh),
            [] {
              auto s = pt("Click the piece to take away");
              s.onObject = 1;
@@ -734,7 +887,7 @@ void registerCombining(CommandRegistry& r) {
             auto with = c.objects(0);
             std::erase(with, id);
             if (with.empty()) throw GeometryError("the cutter must be another object");
-            auto p = mesh::split(*meshOf(c.doc(), id), together(c.doc(), with));
+            auto p = mesh::split(*meshOf(c.doc(), id), cutting(c.doc(), with, {id}, c.cplane().normal()));
             if (p.size() < 2) throw GeometryError("the cutters do not divide the mesh; they must pass all the way through it");
             std::size_t best = 0;
             double d = 1e300;

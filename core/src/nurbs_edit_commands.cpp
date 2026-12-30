@@ -1,5 +1,10 @@
 // Commands that edit curves and surfaces as NURBS: knots, control points, weights, degree, seams,
 // matching, blending, merging and joining. The geometry is in nurbs_*.cpp.
+#include <Geom_BSplineCurve.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Trsf.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepAdaptor_Curve.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
@@ -7,6 +12,7 @@
 #include <akriti/nurbs.hpp>
 #include <akriti/subd.hpp>
 
+#include "nurbs_core.hpp"
 #include "command_helpers.hpp"
 
 #include <BRepTools_History.hxx>
@@ -101,6 +107,8 @@ CommandDef with(std::vector<OptionSpec> options, CommandDef d) {
       InputSpec s = inputs[i];
       s.key = key;
       s.options = options;
+      // Several: the places are clicked one after another until Enter.
+      if (s.kind == InputKind::Point && a.on("Several")) s.repeat = true, s.minCount = 1, s.prompt += " (Enter: done)";
       if (s.onObject >= 0) s.onShape = shapeOfRef(a.doc, a.object(std::to_string(s.onObject))), s.onObject = -1;
       return s;
     }
@@ -109,6 +117,8 @@ CommandDef with(std::vector<OptionSpec> options, CommandDef d) {
   return d;
 }
 std::string opt(CommandContext& c, const char* name) { return c.a().opt(name); }
+// The place, or with Several the places, given as the second answer.
+std::vector<Vec3> placesOf(CommandContext& c) { return c.a().on("Several") ? c.points(1) : std::vector<Vec3>{c.point(1)}; }
 Dir dirOf(const std::string& s) { return s == "V" ? Dir::V : s == "Both" ? Dir::Both : Dir::U; }
 Match matchOf(const std::string& s) {
   return s == "Curvature" ? Match::Curvature : s == "Tangency" ? Match::Tangency : Match::Position;
@@ -134,6 +144,19 @@ std::string pointCount(const TopoDS_Shape& s) {
 }
 void sayPoints(CommandContext& c, const TopoDS_Shape& was, const TopoDS_Shape& now) {
   c.resultMessage = "Now " + pointCount(now) + " (was " + pointCount(was).substr(0, pointCount(was).find(" control")) + ")";
+}
+// The furthest a place of the old curve or surface lies from the new one.
+void sayMoved(CommandContext& c, const TopoDS_Shape& was, const TopoDS_Shape& now) {
+  double far = 0;
+  auto look = [&](const gp_Pnt& p) {
+    const Vec3 q{p.X(), p.Y(), p.Z()};
+    far = std::max(far, (geom::closestPoint(now, q) - q).length());
+  };
+  for (TopExp_Explorer e(was, TopAbs_EDGE); e.More(); e.Next()) {
+    const BRepAdaptor_Curve k(TopoDS::Edge(e.Current()));
+    for (int i = 0; i <= 64; ++i) look(k.Value(k.FirstParameter() + (k.LastParameter() - k.FirstParameter()) * i / 64));
+  }
+  c.resultMessage += "; the shape moved by up to " + fmt(far, 4) + " " + unitName(c.doc().state().units);
 }
 
 std::string describe(const Document& doc, const nurbs::Continuity& k) {
@@ -554,37 +577,47 @@ void registerNurbsEditCommands(CommandRegistry& r) {
   // ---- knots and control points
   for (auto [name, help] : {std::pair{"InsertKnot", "Add a knot to a curve or surface where you pick (the shape stays)"},
                             std::pair{"InsertEditPoint", "Add an edit point to a curve or surface where you pick (the shape stays)"}})
-    add(r, with({direction(), OptionSpec::toggle("Symmetrical", false), OptionSpec::toggle("Midpoints", false)}, {name, {}, help, group, Persona::All,
+    add(r, with({direction(), OptionSpec::toggle("Symmetrical", false), OptionSpec::toggle("Midpoints", false), OptionSpec::toggle("Several", false)}, {name, {}, help, group, Persona::All,
             {obj1("Curve or surface", curveOrSurface), ptOn("Place for the knot")},
             [](CommandContext& c) {
               const TopoDS_Shape was = shapeOf(c, 0);
-              const TopoDS_Shape now = c.a().on("Midpoints")
-                                           ? nurbs::insertMidKnots(was, dirOf(opt(c, "Direction")))
-                                           : nurbs::insertKnot(was, c.point(1), dirOf(opt(c, "Direction")), c.a().on("Symmetrical"));
+              TopoDS_Shape now = was;
+              if (c.a().on("Midpoints")) now = nurbs::insertMidKnots(was, dirOf(opt(c, "Direction")));
+              else
+                for (const Vec3& p : c.a().on("Several") ? c.points(1) : std::vector<Vec3>{c.point(1)})
+                  now = nurbs::insertKnot(now, p, dirOf(opt(c, "Direction")), c.a().on("Symmetrical"));
               put(c, c.object(0), now, "knot");
               sayPoints(c, was, now);
             }}));
-  add(r, with({direction()}, {"RemoveKnot", {}, "Remove the knot of a curve or surface nearest a point", group, Persona::All,
+  add(r, with({direction(), OptionSpec::toggle("Several", false)}, {"RemoveKnot", {}, "Remove the knot of a curve or surface nearest a point", group, Persona::All,
           {obj1("Curve or surface", curveOrSurface), ptOn("Point near the knot")},
           [](CommandContext& c) {
-            const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::removeKnot(was, c.point(1), dirOf(opt(c, "Direction")));
+            const TopoDS_Shape was = shapeOf(c, 0);
+            TopoDS_Shape now = was;
+            for (const Vec3& p : placesOf(c)) now = nurbs::removeKnot(now, p, dirOf(opt(c, "Direction")));
             put(c, c.object(0), now, "knot");
             sayPoints(c, was, now);
+            sayMoved(c, was, now);
           }}));
-  add(r, with({direction()}, {"InsertControlPoint", {}, "Add a control point to a curve, or a row of them to a surface, where you pick", group, Persona::All,
+  add(r, with({direction(), OptionSpec::toggle("Several", false)}, {"InsertControlPoint", {}, "Add a control point to a curve, or a row of them to a surface, where you pick", group, Persona::All,
           {obj1("Curve or surface", curveOrSurface), ptOn("Place for the control point")},
           [](CommandContext& c) {
-            const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::insertControlPoint(was, c.point(1), dirOf(opt(c, "Direction")));
+            const TopoDS_Shape was = shapeOf(c, 0);
+            TopoDS_Shape now = was;
+            for (const Vec3& p : placesOf(c)) now = nurbs::insertControlPoint(now, p, dirOf(opt(c, "Direction")));
             put(c, c.object(0), now, "points");
             sayPoints(c, was, now);
           }}));
-  add(r, with({direction()}, {"RemoveControlPoint", {}, "Take out the control point (on a surface the row) nearest a point; the shape changes a little",
+  add(r, with({direction(), OptionSpec::toggle("Several", false)}, {"RemoveControlPoint", {}, "Take out the control point (on a surface the row) nearest a point; the shape changes a little",
           group, Persona::All,
           {obj1("Curve or surface", curveOrSurface), ptOn("Point at or near the control point")},
           [](CommandContext& c) {
-            const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::removeControlPoint(was, c.point(1), dirOf(opt(c, "Direction")));
+            const TopoDS_Shape was = shapeOf(c, 0);
+            TopoDS_Shape now = was;
+            for (const Vec3& p : placesOf(c)) now = nurbs::removeControlPoint(now, p, dirOf(opt(c, "Direction")));
             put(c, c.object(0), now, "points");
             sayPoints(c, was, now);
+            sayMoved(c, was, now);
           }}));
   add(r, {"RemoveMultiKnot", {}, "Bring repeated knots down to one; where they are not a kink the shape stays", group, Persona::All,
           {objs("Curves or surfaces", curveOrSurface), choice("Remove kinks too", {"No", "Yes"}, "No"),
@@ -628,19 +661,33 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             for (auto& p : c.points(1)) which.push_back(nurbs::nearestControlPoint(shapeOf(c, 0), p));
             put(c, c.object(0), nurbs::moveUVN(shapeOf(c, 0), which, c.number(2), c.number(3), c.number(4)), "uvn");
           }});
-  add(r, with({OptionSpec::toggle("X", true), OptionSpec::toggle("Y", true), OptionSpec::toggle("Z", true)}, {"Smooth", {}, "Even out curves, surfaces, meshes and SubD (each control point or vertex moves towards its neighbours)", group, Persona::All,
+  add(r, with({OptionSpec::toggle("X", true), OptionSpec::toggle("Y", true), OptionSpec::toggle("Z", true), OptionSpec::list("Axes", {"World", "CPlane"}, "World")}, {"Smooth", {}, "Even out curves, surfaces, meshes and SubD (each control point or vertex moves towards its neighbours)", group, Persona::All,
           {objs("Curves, surfaces, meshes or SubD", [](const Object& o) { return curveOrSurface(o) || o.subd || o.kind() == GeomKind::Mesh; }),
            num("Smoothing factor (0 to 1)", "0.5"), num("Steps", "1")},
           [](CommandContext& c) {
-            const double f = std::clamp(c.number(1), 0.0, 1.0);
+            const double f = std::clamp(c.number(1), -10.0, 10.0);   // outside 0 to 1 exaggerates or overshoots
             const int steps = std::clamp(c.integer(2), 1, 100);
             const bool x = c.a().opt("X") != "No", y = c.a().opt("Y") != "No", z = c.a().opt("Z") != "No";
+            // Axes=CPlane: X, Y and Z are the construction plane's, so the shape is turned to lie with it and back.
+            const bool turned = c.a().opt("Axes") == "CPlane";
+            const Plane cp = c.cplane();
+            const Vec3 up = cp.normal();
+            auto toLocal = [&](std::vector<Vec3>& v) {
+              if (turned)
+                for (Vec3& p : v) p = {p.dot(cp.xAxis), p.dot(cp.yAxis), p.dot(up)};
+            };
+            auto toWorld = [&](std::vector<Vec3>& v) {
+              if (turned)
+                for (Vec3& p : v) p = cp.xAxis * p.x + cp.yAxis * p.y + up * p.z;
+            };
             for (auto id : c.objects(0)) {
               const Object o = *c.doc().get(id);
               if (o.subd) {
                 SubD s = o.subd->cage;
                 std::vector<std::vector<int>> faces = s.f;
+                toLocal(s.v);
                 smoothNet(s.v, faces, f, steps, x, y, z);
+                toWorld(s.v);
                 Object made = o;
                 subd::reshape(made, std::move(s));
                 c.doc().replace(id, made);
@@ -654,14 +701,22 @@ void registerNurbsEditCommands(CommandRegistry& r) {
                   faces.emplace_back();
                   for (int k = 0; k < face.size(); ++k) faces.back().push_back(t->at[std::size_t(face[k])]);
                 }
+                toLocal(at);
                 smoothNet(at, faces, f, steps, x, y, z);
+                toWorld(at);
                 Mesh made = *m;
                 for (std::size_t i = 0; i < made.v.size(); ++i) made.v[i] = at[std::size_t(t->at[i])];
                 made.n.clear();
                 c.doc().replaceShape(id, mesh::toShape(std::move(made)), o.names);
                 c.created.push_back(id);
               } else {
-                put(c, id, nurbs::smooth(o.shape, f, steps, x, y, z), "smooth");
+                if (turned) {
+                  gp_Trsf into;
+                  into.SetTransformation(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(up.x, up.y, up.z), gp_Dir(cp.xAxis.x, cp.xAxis.y, cp.xAxis.z)));
+                  const TopoDS_Shape local = BRepBuilderAPI_Transform(o.shape, into, true).Shape();
+                  put(c, id, BRepBuilderAPI_Transform(nurbs::smooth(local, f, steps, x, y, z), into.Inverted(), true).Shape(), "smooth");
+                } else
+                  put(c, id, nurbs::smooth(o.shape, f, steps, x, y, z), "smooth");
               }
             }
           }}));
@@ -738,15 +793,15 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             c.print("The curves meet with " + describe(c.doc(), nurbs::curveContinuity(a, p, b, q)));
           },
           false});
-  add(r, with({OptionSpec::toggle("PreserveOtherEnd", true), OptionSpec::toggle("Average", false), OptionSpec::toggle("Join", false)}, {"Match", {}, "Change the end of a curve so it carries on from another curve or edge", "Curves", Persona::All,
+  add(r, with({OptionSpec::toggle("PreserveOtherEnd", true), OptionSpec::toggle("Average", false), OptionSpec::toggle("Join", false), OptionSpec::toggle("Merge", false)}, {"Match", {}, "Change the end of a curve so it carries on from another curve or edge (Join, or Merge into one curve)", "Curves", Persona::All,
           {objs("Curve to change, open (near the end)", isCurve, 1, false), edgeOrCurve("Curve or edge to match (near the end)"),
            choice("Continuity", {"Position", "Tangency", "Curvature"}, "Curvature")},
           [](CommandContext& c) {
             const ObjectId ia = c.object(0), ib = c.object(1);
             if (ia == ib) throw GeometryError("pick two different curves");
             const TopoDS_Shape a = c.shapes(0)[0], b = c.shapes(1)[0];
-            const bool average = c.a().on("Average"), join = c.a().on("Join");
-            if (isEdgeRef(ib) && (average || join)) throw GeometryError("Average and Join need two curves, not a surface edge");
+            const bool average = c.a().on("Average"), merge = c.a().on("Merge"), join = c.a().on("Join") || merge;
+            if (isEdgeRef(ib) && (average || join)) throw GeometryError("Average, Join and Merge need two curves, not a surface edge");
             Vec3 p, q;
             clickedEnds(c, a, b, p, q);
             TopoDS_Shape b2 = b;
@@ -754,14 +809,22 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             if (average) nearestEnds(a2, b2, p, q);
             else p = q;
             c.resultMessage = "Matched. " + describe(c.doc(), nurbs::curveContinuity(a2, p, b2, q));
-            put(c, ia, join ? geom::joinCurves({a2, b2}, 1e-4).shape : a2, "match");
+            TopoDS_Shape made = join ? geom::joinCurves({a2, b2}, 1e-4).shape : a2;
+            if (merge) {   // one curve without a joint; where the two only touch, a corner stays
+              Handle(Geom_BSplineCurve) one = nurbs::wholeCurve(made);
+              for (int i = one->LastUKnotIndex() - 1; i > one->FirstUKnotIndex(); --i)
+                for (int m = one->Multiplicity(i) - 1; m >= 1; --m)
+                  if (!one->RemoveKnot(i, m, c.doc().state().absoluteTolerance)) break;
+              made = nurbs::curveShape(one);
+            }
+            put(c, ia, made, "match");
             if (join) c.doc().remove(ib);
             else if (average) put(c, ib, b2, "match");
           }}));
   add(r, {"EndBulge", {}, "Make a curve leave its end faster or slower, keeping its direction and curvature there", "Curves", Persona::All,
           {objs("Open curve", isCurve, 1, false), ptOn("Point near the end to change"), num("Bulge (1 stays, 2 is twice as strong)", "1.5")},
           [](CommandContext& c) { put(c, c.object(0), nurbs::endBulge(shapeOf(c, 0), c.point(1), c.number(2)), "bulge"); }});
-  add(r, with({OptionSpec::list("PreserveOtherEnd", {"None", "Position", "Tangency", "Curvature"}, "Position"), OptionSpec::toggle("Average", false),
+  CommandDef matchSrf = with({OptionSpec::list("PreserveOtherEnd", {"None", "Position", "Tangency", "Curvature"}, "Position"), OptionSpec::toggle("Average", false),
                OptionSpec::toggle("ChainEdges", false), OptionSpec::toggle("ClosestPoints", false),
                OptionSpec::list("Isocurves", {"Automatic", "Preserve", "Perpendicular"}, "Automatic")},
               {"MatchSrf", {}, "Change a surface near an untrimmed edge so it meets another surface's edge, or a chain of edges", group, Persona::All,
@@ -786,7 +849,25 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             if (o.average) put(c, other, m.other, "match");
             c.resultMessage = target[0].face.IsNull() ? "Matched to the curve"
                               : (target.size() > 1 ? "Matched to " + std::to_string(target.size()) + " edges. " : o.average ? "Matched halfway. " : "Matched. ") + describe(c.doc(), m.reached);
-          }}));
+          }});
+  // While the continuity is asked for, the surface as it would be.
+  matchSrf.preview = [](CommandContext& c, CommandPreview& out) {
+    if (c.objects(0).empty() || c.objects(1).empty()) return;
+    const ObjectId id = refObject(c.object(0)), other = refObject(c.object(1));
+    if (!oneSurface(*c.doc().get(id))) return;
+    const EdgePick a = edgePick(c, 0);
+    nurbs::MatchOptions o;
+    o.continuity = matchOf(c.text(2).empty() ? std::string("Tangency") : c.text(2));
+    o.preserveOtherEnd = matchOf(opt(c, "PreserveOtherEnd").empty() ? std::string("Position") : opt(c, "PreserveOtherEnd"));
+    const std::string iso = opt(c, "Isocurves");
+    o.isocurves = iso == "Preserve" ? nurbs::Isocurves::Preserve : iso == "Perpendicular" ? nurbs::Isocurves::Perpendicular : nurbs::Isocurves::Automatic;
+    o.closestPoints = c.a().on("ClosestPoints"), o.average = c.a().on("Average");
+    if (o.average && (other == id || !oneSurface(*c.doc().get(other)))) return;
+    const nurbs::Matched m = nurbs::matchSurface(c.doc().get(id)->shape, a.edge, edgesFrom(c.doc(), c.object(1), c.a().on("ChainEdges"), id), o);
+    out.shapes.push_back(m.surface);
+    if (o.average) out.shapes.push_back(m.other);
+  };
+  add(r, std::move(matchSrf));
   {
     CommandDef d{"BlendSrf", {}, "Smooth surface joining two surface edges, with handles for its shape", group, Persona::All,
                  {edgeOrCurve("First edge"), edgeOrCurve("Second edge"), num("Bulge", "1")},
@@ -805,10 +886,18 @@ void registerNurbsEditCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             const ObjectId a = c.object(0), b = c.object(1);
             if (a == b) throw GeometryError("pick two different surfaces");
-            const TopoDS_Shape s = nurbs::mergeSurfaces(shapeOf(c, 0), shapeOf(c, 1), c.a().on("Smooth"), c.doc().state().absoluteTolerance);
+            const TopoDS_Shape first = shapeOf(c, 0), second = shapeOf(c, 1);
+            const TopoDS_Shape s = nurbs::mergeSurfaces(first, second, c.a().on("Smooth"), c.doc().state().absoluteTolerance);
             put(c, a, s, "merge");
             c.doc().remove(b);
             c.resultMessage = "Merged: " + pointCount(s);
+            if (c.a().on("Smooth")) {   // smoothing the seam can pull the surfaces
+              BRep_Builder both;
+              TopoDS_Compound was;
+              both.MakeCompound(was);
+              both.Add(was, first), both.Add(was, second);
+              sayMoved(c, was, s);
+            }
           }}));
   {
     InputSpec in = objs("Polysurfaces, or two surface edges", hasFaces);

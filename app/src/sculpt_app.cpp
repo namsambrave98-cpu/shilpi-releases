@@ -37,6 +37,22 @@ std::string thousands(std::size_t n) {
   return std::to_string(n);
 }
 
+// How the pen is set, kept from one start to the next.
+void readPen(SculptSettings& s) {
+  std::ifstream f(settingsFolder() / "sculpt-pen.txt");
+  std::string tag;
+  int d = 0;
+  bool strength = true, size = false;
+  float soft = 50;
+  if (!(f >> tag >> strength >> size >> soft >> d) || tag != "pen1") return;
+  s.pressureIntensity = strength, s.pressureSize = size, s.penSoftness = std::clamp(soft, 0.0f, 100.0f);
+  s.penDriver = PenDriver(std::clamp(d, 0, int(PenDriver::Count) - 1));
+}
+void writePen(const SculptSettings& s) {
+  std::ofstream(settingsFolder() / "sculpt-pen.txt", std::ios::trunc)
+      << "pen1 " << s.pressureIntensity << ' ' << s.pressureSize << ' ' << s.penSoftness << ' ' << int(s.penDriver) << '\n';
+}
+
 // Brushes saved under a name, one line each in the settings folder.
 void readPresets(SculptState& s) {
   if (s.presetsRead) return;
@@ -82,7 +98,7 @@ SculptSettings::SculptSettings() {
 }
 
 SculptState& App::sculptState() {
-  if (!sculpt_) sculpt_ = std::make_shared<SculptState>();
+  if (!sculpt_) sculpt_ = std::make_shared<SculptState>(), readPen(sculpt_->set);
   return *sculpt_;
 }
 
@@ -135,6 +151,7 @@ bool App::sculptStart() {
   s.revisions.clear();
   for (auto id : ids) s.revisions.push_back(doc_.get(id)->revision);
   s.layer = std::make_unique<render::SculptLayer>(*s.session, s.origin, s.ids);
+  penDriver(s.set.penDriver), penListen(true);
   s.stroke = {};
   s.note = ids.size() > 1 ? std::to_string(ids.size()) + " meshes are sculpted as one. DynaMesh fuses them." : "";
   doc_.clearSelection();
@@ -207,6 +224,8 @@ void App::sculptFinish(bool keep) {
   s.wallStack = -1;
   s.quick = 0, s.palette = false, s.showHoles = false, s.planeShown = 0;
   s.rims.clear(), s.rimsOf = 0, s.offset = s.wall = s.extract = 0, s.polycount = 0;
+  penListen(false);
+  s.guides.clear(), s.drawGuides = false;
   s.holes.clear(), s.holesOf = 0, s.holePicked = -1, s.pickHole = s.splitOnDone = false, s.weldOf = 0, s.weldAsked = -1;
   s.layer.reset();
   s.session.reset();
@@ -408,7 +427,15 @@ bool App::sculptIntercept(const std::string& line) {
       const int faces = rest.empty() ? s.set.remeshFaces : std::clamp(int(number(10000)), 4, 4000000);
       o.target = std::size_t(faces) * (s.set.remeshQuads ? 2 : 1);
       o.quads = s.set.remeshQuads;
-      return sculpt::remesh(m, o);
+      if (!o.quads) return sculpt::remesh(m, o);
+      o.adapt = float(s.set.remeshAdapt) / 100, o.maskDensity = s.set.remeshDense, o.keepGroups = s.set.remeshGroups;
+      if (s.set.remeshMirror) o.mirror = int(s.set.symX) | int(s.set.symY) << 1 | int(s.set.symZ) << 2;
+      if (s.set.worldCentre) o.mirrorAt = {float(-s.origin.x), float(-s.origin.y), float(-s.origin.z)};
+      for (auto& line : s.guides) {
+        o.guides.emplace_back();
+        for (auto& p : line) o.guides.back().push_back(p.first);
+      }
+      return sculpt::quadFlow(m, o);
     }, true);
   if (same(head, "DecimationMaster") || same(head, "Decimate"))
     return tool("Decimation", [&](const sculpt::TriMesh& m) {
@@ -732,9 +759,13 @@ void App::sculptStamp(ViewPanel& v, ImVec2 at, std::uint32_t pw, std::uint32_t p
   sculpt::Dab d;
   d.view = -ray.d;
   d.up = asV3(v.cam.up());
-  const PenState& pen = penState();
-  if (pen.pen && s.set.pressureIntensity) d.strength = std::clamp(pen.pressure * 1.6f, 0.02f, 1.0f);
-  if (pen.pen && s.set.pressureSize) d.radiusScale = 0.3f + 0.7f * pen.pressure;
+  if (penState().pen) {
+    const float press = penStrength(k.pen.from, s.set.penSoftness);
+    // Snake Hook goes where the pen goes, so there a lighter press pulls a thinner horn instead.
+    if (s.set.pressureIntensity && k.brush == Brush::SnakeHook) d.radiusScale = 0.35f + 0.65f * press;
+    else if (s.set.pressureIntensity) d.strength = press;
+    if (s.set.pressureSize) d.radiusScale *= 0.3f + 0.7f * press;
+  }
   const ImVec2 step{at.x - k.last.x, at.y - k.last.y};
   if (s.set.turnAlpha && (step.x != 0 || step.y != 0)) d.angle = std::atan2(-step.x, -step.y);
   if (k.brush == Brush::SnakeHook || k.brush == Brush::Nudge) {
@@ -846,6 +877,21 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
     return true;
   }
 
+  if (k.on && k.view == index && k.guide) {
+    const bool down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    if (down && std::hypot(m.x - k.last.x, m.y - k.last.y) > 5 * uiPx() * scale) {
+      k.last = m;
+      const Ray3 ray = rayAt(v, s.origin, m, pw, ph);
+      sculpt::Hit h;
+      if (s.session->raycast(ray.o, ray.d, h)) s.guides.back().push_back({h.point, h.normal});
+    }
+    if (!down) {
+      if (s.guides.back().size() < 2) s.guides.pop_back();
+      k = {};
+    }
+    return true;
+  }
+
   if (k.on && k.view == index) {
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
       if (!k.orbit) {
@@ -870,6 +916,8 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
         if (onPlane(ray, k.anchor, k.planeNormal, now)) {
           sculpt::Dab d;
           d.centre = k.anchor, d.view = -ray.d, d.up = asV3(v.cam.up()), d.drag = now - k.anchor;
+          // As far as the hardest press so far: what was pulled does not go back as the pen lifts.
+          if (penState().pen && s.set.pressureIntensity) k.pen.read(penState().pressure), d.strength = penStrength(k.pen.most, s.set.penSoftness);
           s.session->dab(d);
         }
         k.last = m;
@@ -913,10 +961,12 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
       to = k.lazy;
     }
     const float gap = std::max(1.0f, s.set.spacing * k.screenRadius);
+    k.pen.read(penState().pressure);
     for (int n = 0; n < 48; ++n) {
       const float dx = to.x - k.last.x, dy = to.y - k.last.y, len = std::hypot(dx, dy);
       if (len < gap) break;
       const ImVec2 at{k.last.x + dx * gap / len, k.last.y + dy * gap / len};
+      k.pen.step(gap / len);
       sculptStamp(v, at, pw, ph);
       k.last = at;
     }
@@ -956,6 +1006,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   const bool hit = s.session->raycast(ray.o, ray.d, h);
   k = {};
   k.on = true, k.view = index, k.start = k.last = k.lazy = m;
+  k.pen.begin(pen.pressure);
   // Ctrl+Shift draws round what is to be shown (Alt: hidden); Ctrl from beside the mesh, round what is to be masked.
   if (!pen.touch && io.KeyCtrl && (io.KeyShift || !hit)) {
     k.area = io.KeyShift ? 2 : 1;
@@ -964,6 +1015,11 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   }
   if (pen.touch || !hit) {  // a finger turns the view; so does a drag that starts beside the mesh
     k.orbit = true;
+    return true;
+  }
+  if (s.drawGuides) {
+    k.guide = true;
+    s.guides.push_back({{h.point, h.normal}});
     return true;
   }
   Brush b = s.set.brush;
@@ -1101,6 +1157,13 @@ void App::sculptOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVe
       dl->AddQuad(c[0], c[1], c[2], c[3], IM_COL32(40, 110, 220, 220), 1.5f * u);
     }
   }
+  for (auto& line : s.guides)
+    for (std::size_t i = 0; i + 1 < line.size(); ++i) {
+      ImVec2 a, b;
+      const Vec3 q = s.origin + Vec3{line[i].first.x, line[i].first.y, line[i].first.z};
+      const bool away = line[i].second.dot(asV3(v.cam.kind == render::ViewKind::Perspective ? q - v.cam.eye() : v.cam.forward())) > 0;
+      if (seen(line[i].first, a) && seen(line[i + 1].first, b)) dl->AddLine(a, b, away ? IM_COL32(200, 60, 200, 50) : IM_COL32(200, 60, 200, 255), 2.5f * u);
+    }
   if (s.holePicked >= 0 && s.holePicked < int(s.holes.size()) && s.holesOf == s.layer->version()) {
     const sculpt::Hole& h = s.holes[std::size_t(s.holePicked)];
     for (std::size_t i = 0; i < h.rim.size() && i < s.pickedRim.size(); ++i) {
@@ -1243,8 +1306,35 @@ void App::sculptPanel() {
   auto secZremesherBody = [&] {
     ImGui::SetNextItemWidth(width);
     ImGui::SliderInt("##faces", &set.remeshFaces, 500, 1000000, "Target faces %d", ImGuiSliderFlags_Logarithmic);
+    {  // the target from what there is now
+      const float gap = ImGui::GetStyle().ItemSpacing.x, third = (width - 2 * gap) / 3;
+      const int now = int(std::min<std::size_t>(s.session->triangles() / 2, 4000000));
+      auto part = [&](const char* name, double times) {
+        if (ImGui::Button(name, {third, 0})) set.remeshFaces = std::clamp(int(now * times), 100, 1000000);
+      };
+      part("Half", 0.5), ImGui::SameLine(), part("Same", 1), ImGui::SameLine(), part("Double", 2);
+    }
     ImGui::Checkbox("Quads", &set.remeshQuads);
-    if (ImGui::Button("ZRemesher", {width, 0})) run("ZRemesher");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Only four-sided faces that run along the form. Off: even triangles");
+    if (set.remeshQuads) {
+      ImGui::SetNextItemWidth(width);
+      ImGui::SliderInt("##adapt", &set.remeshAdapt, 0, 100, set.remeshAdapt ? "Adaptive size %d" : "Adaptive size off");
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Smaller faces where the form bends more, larger ones where it is flat");
+      ImGui::SetNextItemWidth(width);
+      ImGui::SliderFloat("##dense", &set.remeshDense, 0.25f, 4, "Where masked: %.2f times the faces", ImGuiSliderFlags_Logarithmic);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Paint a mask where you want more faces (above 1) or fewer (below 1)");
+      ImGui::Checkbox("Keep polygroup borders", &set.remeshGroups);
+      ImGui::Checkbox("Both sides alike", &set.remeshMirror);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("With symmetry on, and a form that is the same on both sides, the faces are too");
+      const float gap = ImGui::GetStyle().ItemSpacing.x, half = (width - gap) / 2;
+      if (ImGui::Button(s.drawGuides ? "Stop drawing" : "Draw guide lines", {half, 0})) s.drawGuides = !s.drawGuides;
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Draw lines on the form that the rows of faces should run along");
+      ImGui::SameLine();
+      ImGui::BeginDisabled(s.guides.empty());
+      if (ImGui::Button("Clear lines", {half, 0})) s.guides.clear();
+      ImGui::EndDisabled();
+    }
+    if (ImGui::Button("ZRemesher", {width, 0})) s.drawGuides = false, run("ZRemesher");
   };
   auto secDecimationBody = [&] {
     ImGui::SetNextItemWidth(width);
@@ -1252,7 +1342,7 @@ void App::sculptPanel() {
     if (ImGui::Button("Decimate", {width, 0})) run("DecimationMaster");
   };
   auto secBrush = [&] {
-  if (ImGui::CollapsingHeader("Brush", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (ImGui::CollapsingHeader("Brush##section", ImGuiTreeNodeFlags_DefaultOpen)) {
     {
       const float side = 72 * u;
       ImGui::Text("%s", sculpt::brushName(set.brush));
@@ -1272,12 +1362,31 @@ void App::sculptPanel() {
     ImGui::SameLine();
     if (ImGui::RadioButton("ZSub", set.subtract)) set.subtract = true;
     ImGui::Checkbox("Front faces only", &set.frontOnly);
-    ImGui::Checkbox("Pen pressure sets strength", &set.pressureIntensity);
-    ImGui::Checkbox("Pen pressure sets size", &set.pressureSize);
+    bool pen = ImGui::Checkbox("Pen pressure sets strength", &set.pressureIntensity);
+    pen = ImGui::Checkbox("Pen pressure sets size", &set.pressureSize) || pen;
+    if (set.pressureIntensity || set.pressureSize) {
+      ImGui::SetNextItemWidth(width);
+      ImGui::SliderFloat("##soft", &set.penSoftness, 0, 100, "Pen softness %.0f");
+      pen = ImGui::IsItemDeactivatedAfterEdit() || pen;
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Higher: a light touch already gives a strong stroke");
+      const PenHeard heard = penHeard();
+      char text[64];
+      if (heard.driver) std::snprintf(text, sizeof text, "Pressure %.0f (%s)", heard.pressure * 100, heard.driver);
+      else std::snprintf(text, sizeof text, "No pen seen yet");
+      ImGui::ProgressBar(heard.driver ? heard.pressure : 0, {width, 0}, text);
+#if defined(_WIN32)
+      static const char* const drivers[] = {"Pen driver: automatic", "Pen driver: Windows Ink", "Pen driver: Wintab"};
+      int d = int(set.penDriver);
+      ImGui::SetNextItemWidth(width);
+      if (ImGui::Combo("##driver", &d, drivers, int(PenDriver::Count))) set.penDriver = PenDriver(d), penDriver(set.penDriver), pen = true;
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("If the bar above stays empty while you press, try another one");
+#endif
+    }
+    if (pen) writePen(set);
   }
   };
   auto secStrokeFeel = [&] {
-  if (ImGui::CollapsingHeader("Stroke feel")) {
+  if (ImGui::CollapsingHeader("Stroke feel##section")) {
     sculpt::BrushFeel& feel = set.feel[b];
     ImGui::SetNextItemWidth(width * 0.62f);
     if (ImGui::BeginCombo("Falloff", sculpt::falloffName(feel.falloff))) {
@@ -1310,7 +1419,7 @@ void App::sculptPanel() {
   }
   };
   auto secSavedBrushes = [&] {
-  if (ImGui::CollapsingHeader("Saved brushes")) {
+  if (ImGui::CollapsingHeader("Saved brushes##section")) {
     readPresets(s);
     ImGui::SetNextItemWidth(width * 0.62f);
     ImGui::InputTextWithHint("##brushname", "Name", s.presetName, sizeof s.presetName);
@@ -1331,13 +1440,13 @@ void App::sculptPanel() {
   }
   };
   auto secAlpha = [&] {
-  if (ImGui::CollapsingHeader("Alpha")) sculptAlphaGrid(width);
+  if (ImGui::CollapsingHeader("Alpha##section")) sculptAlphaGrid(width);
   };
   auto secStroke = [&] {
-  if (ImGui::CollapsingHeader("Stroke")) sculptStrokeOptions();
+  if (ImGui::CollapsingHeader("Stroke##section")) sculptStrokeOptions();
   };
   auto secSymmetry = [&] {
-  if (ImGui::CollapsingHeader("Symmetry", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (ImGui::CollapsingHeader("Symmetry##section", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Checkbox("X", &set.symX);
     ImGui::SameLine();
     ImGui::Checkbox("Y", &set.symY);
@@ -1356,7 +1465,7 @@ void App::sculptPanel() {
   }
   };
   auto secSculptrisPro = [&] {
-  if (ImGui::CollapsingHeader("Sculptris Pro", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (ImGui::CollapsingHeader("Sculptris Pro##section", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Checkbox("Add detail under the brush", &set.dyntopo);
     ImGui::SetNextItemWidth(width);
     ImGui::SliderInt("##detail", &set.detail, 1, 10, "Detail %d");
@@ -1364,7 +1473,7 @@ void App::sculptPanel() {
   }
   };
   auto secDeformation = [&] {
-  if (ImGui::CollapsingHeader("Deformation")) {
+  if (ImGui::CollapsingHeader("Deformation##section")) {
     ImGui::TextDisabled("All points that are not masked");
     static const char* shown[] = {"Smooth", "Relax", "Inflate", "Polish", "Polish by features", "Sharpen", "Noise", "Bend", "Twist", "Taper", "Stretch"};
     for (int f = 0; f < int(sculpt::Form::Count); ++f) {
@@ -1392,7 +1501,7 @@ void App::sculptPanel() {
   }
   };
   auto secGizmoAndProjection = [&] {
-  if (ImGui::CollapsingHeader("Gizmo and projection")) {
+  if (ImGui::CollapsingHeader("Gizmo and projection##section")) {
     if (ImGui::Checkbox("Move gizmo", &s.gizmo)) s.gizmoSeen = std::size_t(-1);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Arrows move, rings turn, boxes size. Masked points stay.");
     if (ImGui::Button("Project from other meshes", {width, 0})) sculptProject(0);
@@ -1400,7 +1509,7 @@ void App::sculptPanel() {
   }
   };
   auto secMorphTarget = [&] {
-  if (ImGui::CollapsingHeader("Morph target")) {
+  if (ImGui::CollapsingHeader("Morph target##section")) {
     if (ImGui::Button("Store", {width / 3 - 4 * u, 0})) s.session->storeMorph();
     ImGui::SameLine();
     ImGui::BeginDisabled(!s.session->hasMorph());
@@ -1412,7 +1521,7 @@ void App::sculptPanel() {
   }
   };
   auto secLayers = [&] {
-  if (ImGui::CollapsingHeader("Layers")) {
+  if (ImGui::CollapsingHeader("Layers##section")) {
     ImGui::SetNextItemWidth(width * 0.62f);
     ImGui::InputTextWithHint("##layername", "Name", s.layerName, sizeof s.layerName);
     ImGui::SameLine();
@@ -1439,7 +1548,7 @@ void App::sculptPanel() {
   }
   };
   auto secThicknessAndOffset = [&] {
-  if (ImGui::CollapsingHeader("Thickness and offset")) {
+  if (ImGui::CollapsingHeader("Thickness and offset##section")) {
     if (s.offset == 0) s.offset = diagonal * 0.01f;
     if (s.wall == 0) s.wall = diagonal * 0.02f;
     if (s.extract == 0) s.extract = diagonal * 0.01f;
@@ -1471,7 +1580,7 @@ void App::sculptPanel() {
   }
   };
   auto secHolesAndCaps = [&] {
-  if (ImGui::CollapsingHeader("Holes and caps")) {
+  if (ImGui::CollapsingHeader("Holes and caps##section")) {
     const std::uint64_t version = s.layer->version();
     if (s.holesOf != version && !s.stroke.on) {
       s.holesOf = version, s.holePicked = -1;
@@ -1532,7 +1641,7 @@ void App::sculptPanel() {
   }
   };
   auto secModifyTopology = [&] {
-  if (ImGui::CollapsingHeader("Modify topology")) {
+  if (ImGui::CollapsingHeader("Modify topology##section")) {
     ImGui::RadioButton("Mirror X", &s.mirrorAxis, 0);
     ImGui::SameLine();
     ImGui::RadioButton("Y##m", &s.mirrorAxis, 1);
@@ -1564,7 +1673,7 @@ void App::sculptPanel() {
   }
   };
   auto secRepair = [&] {
-  if (ImGui::CollapsingHeader("Repair")) {
+  if (ImGui::CollapsingHeader("Repair##section")) {
     if (ImGui::Button("Fix normals", {half, 0})) run("UnifyMeshNormals");
     ImGui::SameLine();
     if (ImGui::Button("Check", {half, 0})) run("Check");
@@ -1573,7 +1682,7 @@ void App::sculptPanel() {
   }
   };
   auto secPolygroups = [&] {
-  if (ImGui::CollapsingHeader("Polygroups")) {
+  if (ImGui::CollapsingHeader("Polygroups##section")) {
     pair("Group visible", "GroupVisible", "All that is shown becomes one polygroup", "Group masked", "GroupMasked", "The masked faces become a polygroup");
     pair("Auto groups", "AutoGroups", "One polygroup for each loose part", "By creases", "GroupsByCreases", "The areas that creases bound");
     ImGui::SetNextItemWidth(width);
@@ -1583,7 +1692,7 @@ void App::sculptPanel() {
   }
   };
   auto secCreases = [&] {
-  if (ImGui::CollapsingHeader("Creases")) {
+  if (ImGui::CollapsingHeader("Creases##section")) {
     ImGui::SetNextItemWidth(width);
     ImGui::SliderFloat("##creaseangle", &set.creaseAngle, 1, 90, "Sharper than %.0f degrees");
     pair("Crease edges", "CreaseByAngle", "Keep these edges sharp", "Crease PG", "CreasePG", "Keep the borders of polygroups sharp");
@@ -1591,7 +1700,7 @@ void App::sculptPanel() {
   }
   };
   auto secVisibility = [&] {
-  if (ImGui::CollapsingHeader("Visibility")) {
+  if (ImGui::CollapsingHeader("Visibility##section")) {
     ImGui::TextDisabled("Ctrl+Shift+drag: show only that\nwith Alt: hide it");
     ImGui::Checkbox("Lasso", &set.lasso);
     ImGui::SameLine();
@@ -1603,7 +1712,7 @@ void App::sculptPanel() {
   }
   };
   auto secMasking = [&] {
-  if (ImGui::CollapsingHeader("Masking")) {
+  if (ImGui::CollapsingHeader("Masking##section")) {
     ImGui::TextDisabled("Ctrl paints it, Ctrl+Alt takes it off.\nCtrl+drag from beside the mesh: a box");
     pair("Clear", "MaskClear", "Ctrl+click beside the mesh", "Mask all", "MaskAll", "Hold everything");
     pair("Invert", "MaskInvert", "Hold what is free", "Blur", "MaskBlur", "A soft edge");
@@ -1614,7 +1723,7 @@ void App::sculptPanel() {
   }
   };
   auto secMaterialAndLook = [&] {
-  if (ImGui::CollapsingHeader("Material and look", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (ImGui::CollapsingHeader("Material and look##section", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Text("%s", render::clayName(set.clay));
     sculptMaterialGrid(width);
     ImGui::Checkbox("Polyframe, show the faces (Shift+F)", &set.polyframe);
@@ -1622,7 +1731,7 @@ void App::sculptPanel() {
   }
   };
   auto secGeometry = [&] {
-    if (ImGui::CollapsingHeader("Geometry", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Geometry##section", ImGuiTreeNodeFlags_DefaultOpen)) {
       secSubdivisionBody();
       ImGui::Separator();
       secDynameshBody();
@@ -1633,16 +1742,16 @@ void App::sculptPanel() {
     }
   };
   auto secSubdivision = [&] {
-    if (ImGui::CollapsingHeader("Subdivision", ImGuiTreeNodeFlags_DefaultOpen)) secSubdivisionBody();
+    if (ImGui::CollapsingHeader("Subdivision##section", ImGuiTreeNodeFlags_DefaultOpen)) secSubdivisionBody();
   };
   auto secDynamesh = [&] {
-    if (ImGui::CollapsingHeader("DynaMesh")) secDynameshBody();
+    if (ImGui::CollapsingHeader("DynaMesh##section")) secDynameshBody();
   };
   auto secZremesher = [&] {
-    if (ImGui::CollapsingHeader("ZRemesher")) secZremesherBody();
+    if (ImGui::CollapsingHeader("ZRemesher##section")) secZremesherBody();
   };
   auto secDecimation = [&] {
-    if (ImGui::CollapsingHeader("Decimation")) secDecimationBody();
+    if (ImGui::CollapsingHeader("Decimation##section")) secDecimationBody();
   };
   // The new screen keeps ZBrush's order.
   const std::function<void()> today[] = {[&] { secBrush(); }, [&] { secStrokeFeel(); }, [&] { secSavedBrushes(); }, [&] { secAlpha(); }, [&] { secStroke(); }, [&] { secSymmetry(); }, [&] { secSculptrisPro(); }, [&] { secGeometry(); }, [&] { secDeformation(); }, [&] { secGizmoAndProjection(); }, [&] { secMorphTarget(); }, [&] { secLayers(); }, [&] { secThicknessAndOffset(); }, [&] { secHolesAndCaps(); }, [&] { secModifyTopology(); }, [&] { secRepair(); }, [&] { secPolygroups(); }, [&] { secCreases(); }, [&] { secVisibility(); }, [&] { secMasking(); }, [&] { secMaterialAndLook(); }};

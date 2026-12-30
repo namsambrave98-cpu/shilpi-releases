@@ -309,6 +309,41 @@ void registerMoreCommands(CommandRegistry& r) {
   auto add = [](CommandRegistry& reg, CommandDef d) { reg.add(std::move(d)); };
   const InputSpec file = text("File");
 
+  // ---- how finely curved surfaces are drawn
+  auto worded = [](const std::string& quality, const Answers& a) {
+    if (quality != "Custom") return quality;
+    char b[80];
+    std::snprintf(b, sizeof b, "Custom %g %g", std::clamp(a.num("Angle", 15), 1.0, 90.0), std::max(0.0, a.num("Distance", 0)));
+    return std::string(b);
+  };
+  const std::vector<OptionSpec> own{OptionSpec::number("Angle", "15").as("Custom: largest turn between triangles, degrees"),
+                                    OptionSpec::number("Distance", "0").as("Custom: farthest from the surface (0 = by size)")};
+  {
+    InputSpec how = choice("Display quality", {"Jagged", "Normal", "Smooth", "Custom"}, "Normal");
+    how.options = own;
+    add(r, {"DisplayQuality", {}, "How finely curved surfaces are drawn in this file: Jagged (faster), Normal, Smooth (slower) or Custom with Angle and Distance",
+            "View", Persona::All, {how}, [worded](CommandContext& c) {
+              const std::string quality = worded(c.text(0), c.a());
+              c.doc().setNote("displayquality", quality);
+              c.resultMessage = "Curved surfaces in this file are drawn " + quality;
+            }});
+  }
+  {
+    InputSpec how = choice("Display quality", {"File", "Jagged", "Normal", "Smooth", "Custom"}, "File");
+    how.options = own;
+    add(r, {"ObjectDisplayQuality", {"ApplyMeshSettings"}, "How finely the picked surfaces are drawn; File follows the file's DisplayQuality", "View", Persona::All,
+            {objs("Surfaces, polysurfaces or solids", hasFaces), how}, [worded](CommandContext& c) {
+              const std::string quality = c.text(1) == "File" ? std::string() : worded(c.text(1), c.a());
+              for (auto id : c.objects(0)) {
+                Object o = *c.doc().get(refObject(id));
+                if (o.displayQuality == quality) continue;
+                o.displayQuality = quality;
+                c.doc().replace(o.id, o);
+              }
+              c.resultMessage = quality.empty() ? "They follow the file's display quality again" : "They are drawn " + quality;
+            }});
+  }
+
   // ---- files
   add(r, {"STEPTree", {}, "List the parts and assemblies in a STEP file", "Files", Persona::All, {file}, stepTree, false});
   add(r, {"StepUnitsAndTolerance", {}, "Tell the units and the tolerance a STEP file is written in", "Files", Persona::All, {file}, stepUnits, false});

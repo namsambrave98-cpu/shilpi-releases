@@ -66,6 +66,7 @@ add_library(akriti_core
   src/curve_chain.cpp
   src/cage.cpp
   src/positions.cpp
+  src/scenes.cpp
   src/lighting.cpp
   src/subd.cpp src/subd_edit.cpp src/more_commands.cpp src/subd_commands.cpp src/mesh_quad.cpp
   src/animation.cpp
@@ -114,6 +115,7 @@ add_library(akriti_core
   src/mapping.cpp
   src/mapping_commands.cpp
   src/unwrap.cpp
+  src/edge_looks.cpp
   src/tessellate.cpp
   src/commands.cpp
   src/cursor.cpp
@@ -184,6 +186,7 @@ add_library(akriti_core
   src/sculpt/solid.cpp
   src/sculpt/preview.cpp
   src/sculpt/remesh.cpp
+  src/sculpt/quadflow.cpp
   src/sculpt/decimate.cpp
   src/sculpt/alpha.cpp
   src/sculpt/session.cpp

@@ -34,7 +34,21 @@ std::optional<Access> Gate::said(const std::string& key) const {
 
 bool Gate::allowed(const Caller& c) const {
   const auto a = said(keyOf(c));
-  return a && *a != Access::None;
+  return a ? *a != Access::None : full_;
+}
+
+bool Gate::everyone() const {
+  return full_ && std::none_of(remembered_.begin(), remembered_.end(), [](auto& r) { return r.access == Access::None; }) &&
+         std::none_of(session_.begin(), session_.end(), [](auto& s) { return s.second == Access::None; });
+}
+
+void Gate::setFull(bool on) {
+  full_ = on;
+  if (!on) return;
+  std::erase_if(questions_, [&](auto& q) {   // nothing is left to ask
+    const auto a = said(keyOf(q.caller));
+    return !a || *a == Access::Change;
+  });
 }
 
 Gate::Answer Gate::connect(const Caller& c, bool changes, double now) {
@@ -44,12 +58,14 @@ Gate::Answer Gate::connect(const Caller& c, bool changes, double now) {
   auto asked = [&] { return std::any_of(questions_.begin(), questions_.end(), [&](auto& q) { return q.kind == Question::Connect && keyOf(q.caller) == k; }); };
   if (!a && !asked() && beforeAsking) beforeAsking(), a = said(k);
   if (a) return *a == Access::Change || (*a == Access::Look && !changes) ? Answer::Yes : Answer::No;
+  if (full_) return Answer::Yes;
   if (asked()) return Answer::Waiting;
   questions_.push_back({Question::Connect, next_++, c, {}, now});
   return Answer::Waiting;
 }
 
 Gate::Answer Gate::file(const Caller& c, const FileUse& u, double now) {
+  if (const auto a = said(keyOf(c)); full_ && (!a || *a == Access::Change)) return Answer::Yes;
   const std::string k = keyOf(c) + "|" + u.key();
   if (auto i = files_.find(k); i != files_.end()) {
     if (now <= i->second.until) return i->second.yes ? Answer::Yes : Answer::No;

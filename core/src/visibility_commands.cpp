@@ -1,6 +1,7 @@
 // Hiding, showing, locking and isolating objects (Hide, Show, Lock, Unlock, Isolate ...).
 // A hidden object is not drawn, picked or exported as visible; a locked one is drawn
 // and snapped to, but cannot be picked or changed until it is unlocked.
+#include <akriti/edge_looks.hpp>
 #include <akriti/commands.hpp>
 
 #include "command_helpers.hpp"
@@ -40,18 +41,46 @@ InputSpec anyStateObjs(const std::string& prompt, std::function<bool(const Objec
 
 }  // namespace
 
+// A set hidden or locked under a name is remembered on its objects, so it is saved with the file.
+void markSet(Object& o, const char* key, const std::string& name) {
+  if (name.empty()) o.userText.erase(key);
+  else o.userText[key] = name;
+}
+
+InputSpec setNamed(const std::string& prompt) {
+  InputSpec s = objs(prompt);
+  s.options = {OptionSpec::text("Name", "", false)};
+  return s;
+}
+
 void registerVisibilityCommands(CommandRegistry& r) {
-  add(r, {"Hide", {}, "Hide objects (Show brings them back)", "Visibility", Persona::All, {objs("Objects to hide")},
+  add(r, {"Hide", {}, "Hide objects (Show brings them back; Name= keeps them as a set for ShowNamed)", "Visibility", Persona::All, {setNamed("Objects to hide")},
           [](CommandContext& c) {
             std::set<ObjectId> ids;
             for (auto id : c.objects(0)) ids.insert(refObject(id));
-            int n = change(c, [&](const Object& o) { return ids.count(o.id) > 0; }, [](Object& o) { o.hidden = 1; });
-            c.resultMessage = "Hid " + count(n, "object") + ". Show brings them back.";
+            const std::string name = c.a().opt("Name");
+            int n = change(c, [&](const Object& o) { return ids.count(o.id) > 0; }, [&](Object& o) { o.hidden = 1, markSet(o, "HiddenSet", name); });
+            c.resultMessage = "Hid " + count(n, "object") + (name.empty() ? ". Show brings them back." : " as " + name + ". ShowNamed brings them back.");
+          }});
+  add(r, {"ShowNamed", {}, "Show the objects that were hidden under a name", "Visibility", Persona::All, {InputSpec{InputKind::Text, "Name of the hidden set"}},
+          [](CommandContext& c) {
+            const std::string name = c.text(0);
+            int n = change(c, [&](const Object& o) { return o.hidden != 0 && o.userText.count("HiddenSet") && o.userText.at("HiddenSet") == name; },
+                           [](Object& o) { o.hidden = 0; });
+            if (!n) throw GeometryError("nothing hidden has the name " + name);
+            c.resultMessage = "Showed " + count(n, "object");
           }});
   add(r, {"Show", {}, "Show every hidden object", "Visibility", Persona::All, {},
           [](CommandContext& c) {
             int n = change(c, [](const Object& o) { return o.hidden != 0; }, [](Object& o) { o.hidden = 0; });
             c.resultMessage = n ? "Showed " + count(n, "object") : "Nothing is hidden";
+          }});
+  add(r, {"UnhideEdges", {}, "Draw the hidden and softened edges again, of the selected objects or of all", "Visibility", Persona::All, {},
+          [](CommandContext& c) {
+            const std::set<ObjectId> picked(c.doc().selection().begin(), c.doc().selection().end());
+            int n = change(c, [&](const Object& o) { return (picked.empty() || picked.count(o.id)) && (o.userText.count("HiddenEdges") || o.userText.count("SoftEdges")); },
+                           [](Object& o) { edgelooks::showAll(o); });
+            c.resultMessage = n ? "Showed the edges of " + count(n, "object") : "No edges are hidden";
           }});
   add(r, {"ShowSelected", {}, "Show some of the hidden objects", "Visibility", Persona::All,
           {anyStateObjs("Hidden objects to show", [](const Object& o) { return o.hidden != 0; })},
@@ -76,13 +105,22 @@ void registerVisibilityCommands(CommandRegistry& r) {
             }
             c.resultMessage = "Showed " + count(shown, "object") + ", hid " + count(hid, "object");
           }});
-  add(r, {"Lock", {}, "Lock objects: you still see and snap to them, but cannot pick them", "Visibility",
-          Persona::All, {objs("Objects to lock")},
+  add(r, {"Lock", {}, "Lock objects: you still see and snap to them, but cannot pick them (Name= keeps them as a set for UnlockNamed)", "Visibility",
+          Persona::All, {setNamed("Objects to lock")},
           [](CommandContext& c) {
             std::set<ObjectId> ids;
             for (auto id : c.objects(0)) ids.insert(refObject(id));
-            int n = change(c, [&](const Object& o) { return ids.count(o.id) > 0; }, [](Object& o) { o.locked = 1; });
-            c.resultMessage = "Locked " + count(n, "object") + ". Unlock frees them.";
+            const std::string name = c.a().opt("Name");
+            int n = change(c, [&](const Object& o) { return ids.count(o.id) > 0; }, [&](Object& o) { o.locked = 1, markSet(o, "LockedSet", name); });
+            c.resultMessage = "Locked " + count(n, "object") + (name.empty() ? ". Unlock frees them." : " as " + name + ". UnlockNamed frees them.");
+          }});
+  add(r, {"UnlockNamed", {}, "Unlock the objects that were locked under a name", "Visibility", Persona::All, {InputSpec{InputKind::Text, "Name of the locked set"}},
+          [](CommandContext& c) {
+            const std::string name = c.text(0);
+            int n = change(c, [&](const Object& o) { return o.locked != 0 && o.userText.count("LockedSet") && o.userText.at("LockedSet") == name; },
+                           [](Object& o) { o.locked = 0; });
+            if (!n) throw GeometryError("nothing locked has the name " + name);
+            c.resultMessage = "Unlocked " + count(n, "object");
           }});
   add(r, {"Unlock", {}, "Unlock every locked object", "Visibility", Persona::All, {},
           [](CommandContext& c) {
@@ -158,6 +196,8 @@ void registerVisibilityCommands(CommandRegistry& r) {
       {"Isometric", "A parallel isometric view from SW, SE, NE or NW"},
       {"Parallel", "Draw the active perspective view without perspective"},
       {"Perspective", "Draw the active view in perspective"},
+      {"Scene", "Save, Update, Restore, Next, Previous, Play, Rename, Delete or List scenes: the camera, hidden objects, layers, clipping planes, display mode and sun under one name"},
+      {"Scenes", "Show the Scenes panel"},
       {"NamedView", "Save, Restore, Delete or List named views (kept in the file)"},
       {"UndoView", "Go back to the previous view"},
       {"RedoView", "Go forward to the next view"},

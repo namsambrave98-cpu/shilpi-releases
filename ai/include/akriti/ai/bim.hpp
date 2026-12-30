@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace ak::proc {
 class Child;
@@ -17,6 +18,8 @@ namespace ak::ai {
 
 // The add-on's folder (lapin-host and resources/); empty when it is not installed. SHILPI_BIM names one.
 std::string bimEngineFolder();
+
+struct PictureRequest;
 
 // Lapin's engine without a window, holding one BIM model. It ends with this object.
 class BimEngine {
@@ -46,6 +49,8 @@ json bimSummary(link::LapinEngine& engine);
 json bimObjects(link::LapinEngine& engine, const json& filter);
 // Commands and queries that fit these words, one a line, with their arguments.
 std::string bimFind(link::LapinEngine& engine, const std::string& words, bool all);
+// A picture of a floor's plan (its name; empty: the first one) or of a view the BIM model keeps: a plan, a section, an elevation, a diagram.
+std::vector<std::uint8_t> bimPicture(link::LapinEngine& engine, const std::string& name, const PictureRequest& q);
 // How one command is called; empty when there is no such command.
 std::string bimUsage(link::LapinEngine& engine, const std::string& command);
 

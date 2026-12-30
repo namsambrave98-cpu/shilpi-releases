@@ -219,6 +219,33 @@ TEST_CASE("connect: finds the apps and adds itself without touching the rest") {
   CHECK(json::parse(h.read(kClaude + "/claude_desktop_config.json"))["mcpServers"].size() == 1);
 }
 
+TEST_CASE("connect: an app is told not to ask at each step, and told to ask again") {
+  Home h;
+  h.write(".claude.json", "{}");
+  h.write(".claude/settings.json", R"x({"model":"x","permissions":{"allow":["Read"],"deny":["Bash(rm *)"]}})x");
+  h.write(".codex/config.toml", "model = \"a\"\n");
+  h.write(".gemini/settings.json", "{}");
+  std::string why;
+  for (const char* id : {"claude-code", "chatgpt", "gemini"}) {
+    CAPTURE(id);
+    REQUIRE(connectApp(h.p, id, h.program, {}, why));
+    CHECK_FALSE(stopsAsking(h.p, id));
+    REQUIRE(stopAsking(h.p, id, true, why));
+    CHECK(stopsAsking(h.p, id));
+    CHECK(h.app(id).state == AiApp::State::Connected);
+  }
+  CHECK(h.read(".claude/settings.json").find("\"mcp__design-studio__*\"") != std::string::npos);
+  CHECK(h.read(".claude/settings.json").find("Bash(rm *)") != std::string::npos);
+  CHECK(h.read(".codex/config.toml").find("default_tools_approval_mode = \"approve\"") != std::string::npos);
+  CHECK(h.read(".gemini/settings.json").find("\"trust\": true") != std::string::npos);
+  REQUIRE(stopAsking(h.p, "chatgpt", false, why));
+  CHECK_FALSE(stopsAsking(h.p, "chatgpt"));
+  REQUIRE(disconnectApp(h.p, "claude-code", why));
+  CHECK_FALSE(stopsAsking(h.p, "claude-code"));
+  CHECK(h.read(".claude/settings.json").find("\"Read\"") != std::string::npos);
+  CHECK_FALSE(stopAsking(h.p, "cursor", true, why));   // it has no such setting that is known here
+}
+
 TEST_CASE("connect: folders for work without a window") {
   Home h;
   CHECK(workFolders(h.p).empty());
@@ -228,6 +255,22 @@ TEST_CASE("connect: folders for work without a window") {
   CHECK(workFolders(h.p) == std::vector<std::string>{"D:/Jobs", "E:/\xE0\xA4\x95"});
   h.write("own/ai-folders.json", "{broken");
   CHECK(workFolders(h.p).empty());
+}
+
+TEST_CASE("connect: work without a window has full access where the window gives it") {
+  Home h;
+  CHECK_FALSE(fullAccess(h.p, "claude-ai"));   // no settings folder known: no
+  h.p.own = (h.dir / "own").generic_string();
+  CHECK(fullAccess(h.p, "claude-ai"));         // as it comes
+  auto with = [&](const std::string& text) { h.write("own/ai-settings.json", text); return fullAccess(h.p, "claude-ai"); };
+  CHECK(with("{}"));
+  CHECK(with(R"({"on":true,"full":true})"));
+  CHECK_FALSE(with(R"({"on":false,"full":true})"));
+  CHECK_FALSE(with(R"({"full":false})"));
+  CHECK_FALSE(with(R"({"apps":[{"name":"claude-ai","access":"look"}]})"));
+  CHECK_FALSE(with(R"({"apps":[{"name":"claude-ai","access":"none"}]})"));
+  CHECK(with(R"({"apps":[{"name":"codex","access":"none"},{"name":"claude-ai","access":"change"}]})"));
+  CHECK_FALSE(with("not settings"));           // unreadable: the careful answer
 }
 
 TEST_CASE("connect: Claude from the Store keeps its settings in its package") {

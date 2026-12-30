@@ -2,6 +2,9 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
+#include <akriti/nurbs.hpp>
+#include <akriti/tessellate.hpp>
+#include <BRepTools.hxx>
 #include <akriti/units.hpp>
 
 #include <doctest.h>
@@ -568,4 +571,154 @@ TEST_CASE("FilletSrf can join the result, and FlowAlongSrf can keep heights upri
   const BBox b = geom::boundingBox(d.get(pin)->shape, true);
   CHECK(b.size().x == doctest::Approx(0).epsilon(1e-3));
   CHECK(b.size().z == doctest::Approx(2).epsilon(1e-3));
+}
+
+TEST_CASE("Display quality: jagged, normal, smooth and custom, for the file or one object") {
+  Document d;
+  auto ball = run(d, "Sphere 0,0,0 10")[0];
+  auto triangles = [&](const std::string& quality) {
+    const auto s = d.get(ball)->shape;
+    BRepTools::Clean(s);
+    return tessellate(s, displayQuality(quality)).triangleCount();
+  };
+  const auto jagged = triangles("Jagged"), normal = triangles("Normal"), smooth = triangles("Smooth");
+  CHECK(jagged * 2 < normal);
+  CHECK(normal * 3 < smooth);
+  CHECK(triangles("Custom 40 5") < normal);
+  CHECK(triangles("") == normal);   // nothing chosen draws as before
+
+  run(d, "DisplayQuality Smooth");
+  CHECK(d.state().notes.at("displayquality") == "Smooth");
+  run(d, "DisplayQuality Custom Angle=5 Distance=0.02");
+  CHECK(d.state().notes.at("displayquality") == "Custom 5 0.02");
+  d.clearSelection();
+  run(d, "ObjectDisplayQuality " + ref(ball) + " enter Jagged");
+  CHECK(d.get(ball)->displayQuality == "Jagged");
+
+  for (const char* ext : {"akr", "3dm"}) {
+    const std::string file = (std::filesystem::temp_directory_path() / ("quality." + std::string(ext))).string();
+    io::exportFile(d, file);
+    Document back;
+    io::importFile(back, file);
+    REQUIRE(back.objectCount() == 1);
+    CHECK(back.get(back.objectIds()[0])->displayQuality == "Jagged");
+    std::filesystem::remove(file);
+    if (std::string(ext) == "akr") CHECK(back.state().notes.at("displayquality") == "Custom 5 0.02");
+  }
+  d.clearSelection();
+  run(d, "ObjectDisplayQuality " + ref(ball) + " enter File");
+  CHECK(d.get(ball)->displayQuality.empty());
+}
+
+TEST_CASE("Loft can blend into the surface whose edge it starts from") {
+  // A sloped surface, and a loft from its top edge to a line further on.
+  double angle[2] = {0, 0};
+  int k = 0;
+  for (const char* match : {"", "Match=Tangency "}) {
+    Document d;
+    auto slope = run(d, "SrfPt 0,0,0 10,0,0 10,10,5 0,10,5")[0];
+    auto line = run(d, "Line 0,20,5 10,20,5")[0];
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(d.get(slope)->shape, TopAbs_EDGE, edges);
+    int top = 0;
+    for (int i = 1; i <= edges.Extent(); ++i)
+      if (const BBox b = geom::boundingBox(edges(i), true); b.min.y > 9.9) top = i;
+    REQUIRE(top > 0);
+    d.clearSelection();
+    auto made = run(d, "Loft " + ref(slope) + ".e" + std::to_string(top) + " " + ref(line) + " enter " + match + "enter");
+    REQUIRE(made.size() == 1);
+    TopExp_Explorer f(d.get(made[0])->shape, TopAbs_FACE);
+    BRepAdaptor_Surface s(TopoDS::Face(f.Current()));
+    // The normal of the loft where it starts, against that of the slope.
+    double best = 1e300;
+    gp_Vec normal;
+    for (int i = 0; i <= 1; ++i)
+      for (int j = 0; j <= 1; ++j) {
+        const double u = i ? s.LastUParameter() : s.FirstUParameter(), v = j ? s.LastVParameter() : s.FirstVParameter();
+        gp_Pnt p;
+        gp_Vec du, dv;
+        s.D1(u, v, p, du, dv);
+        if (const double away = std::abs(p.Y() - 10); away < best) best = away, normal = du.Crossed(dv);
+      }
+    const double c = std::abs(normal.Dot(gp_Vec(0, -5, 10))) / (normal.Magnitude() * std::sqrt(125.0));
+    angle[k++] = std::acos(std::min(1.0, c)) * 180 / M_PI;
+  }
+  CHECK(angle[0] > 20);    // position only: a crease
+  CHECK(angle[1] < 0.1);   // tangent
+}
+
+TEST_CASE("Sweep2 and NetworkSrf can blend into a surface at their edge") {
+  for (const std::string cmd : {"Sweep2", "NetworkSrf"}) {
+    CAPTURE(cmd);
+    Document d;
+    auto slope = run(d, "SrfPt 0,0,0 10,0,0 10,10,5 0,10,5")[0];
+    auto far = run(d, "Line 0,20,5 10,20,5")[0];
+    auto left = run(d, "Line 0,10,5 0,20,5")[0];
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(d.get(slope)->shape, TopAbs_EDGE, edges);
+    int top = 0;
+    for (int i = 1; i <= edges.Extent(); ++i)
+      if (const BBox b = geom::boundingBox(edges(i), true); b.min.y > 9.9) top = i;
+    REQUIRE(top > 0);
+    const std::string edge = ref(slope) + ".e" + std::to_string(top);
+    std::vector<ObjectId> made;
+    d.clearSelection();
+    if (cmd == "Sweep2") {
+      made = run(d, "Sweep2 " + edge + " " + ref(far) + " " + ref(left) + " enter Match=Tangency enter");
+    } else {
+      auto right = run(d, "Line 10,10,5 10,20,5")[0];
+      d.clearSelection();
+      made = run(d, "NetworkSrf " + edge + " " + ref(far) + " " + ref(left) + " " + ref(right) + " Match=Tangency enter");
+    }
+    REQUIRE(made.size() == 1);
+    TopExp_Explorer f(d.get(made[0])->shape, TopAbs_FACE);
+    int checked = 0;
+    for (TopExp_Explorer e(f.Current(), TopAbs_EDGE); e.More(); e.Next())
+      if (const BBox b = geom::boundingBox(e.Current(), true); b.max.y < 10.01) {
+        const auto k = nurbs::edgeContinuity(e.Current(), f.Current(), edges(top), TopExp_Explorer(d.get(slope)->shape, TopAbs_FACE).Current());
+        CHECK(k.distance < 0.001);
+        CHECK(k.angle < 0.1);
+        ++checked;
+      }
+    CHECK(checked == 1);
+  }
+}
+
+TEST_CASE("UnrollSrf lays curves and points on the surface flat with it") {
+  Document d;
+  CommandSession::runLine(d, "Circle 0,0,0 10");
+  CommandSession::runLine(d, "ExtrudeCrv #1 enter 20 Solid=No");
+  const ObjectId wall = d.objectIds().back();
+  CommandSession::runLine(d, "Circle 0,0,10 10");
+  const ObjectId ring = d.objectIds().back();
+  CommandSession::runLine(d, "Point 0,10,5");
+  const ObjectId dot = d.objectIds().back();
+  CommandSession::runLine(d, "Line 100,0,0 110,0,0");
+  const ObjectId away = d.objectIds().back();
+  const auto n = "#" + std::to_string(wall);
+  std::string said;
+  const auto made = CommandSession::runLine(d, "UnrollSrf Curves=Yes " + n + " enter #" + std::to_string(ring) + " #" + std::to_string(dot) + " #" + std::to_string(away) + " enter",
+                                            Plane::worldXY(), [&](const std::string& s) { said += s + "\n"; });
+  double length = 0;
+  int points = 0;
+  for (auto id : made) {
+    const auto o = d.get(id);
+    if (o->kind() == GeomKind::Curve) {
+      length += geom::length(o->shape);
+      CHECK(geom::boundingBox(o->shape).size().z < 1e-6);
+    }
+    points += o->kind() == GeomKind::Point;
+  }
+  CHECK(length == doctest::Approx(2 * 3.14159265358979323846 * 10).epsilon(1e-3));
+  CHECK(points == 1);
+  CHECK(said.find("stayed behind") != std::string::npos);
+}
+
+TEST_CASE("Patch starts from a surface and takes more samples") {
+  Document d;
+  CommandSession::runLine(d, "Circle 0,0,0 10");
+  CommandSession::runLine(d, "SrfPt -10,-10,2 10,-10,2 10,10,2 -10,10,2");
+  const auto made = CommandSession::runLine(d, "Patch #1 enter 10 Yes StartingSurface=Yes Samples=30 #2");
+  REQUIRE(made.size() == 1);
+  CHECK(geom::area(d.get(made.at(0))->shape) == doctest::Approx(3.14159265358979 * 100).epsilon(1e-2));
 }

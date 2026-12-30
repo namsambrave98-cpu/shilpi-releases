@@ -30,6 +30,7 @@
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
 #include "reverse_panel.hpp"
+#include "scenes_panel.hpp"
 #include "materials_panel.hpp"
 #include "properties_panel.hpp"
 #include "render_tools.hpp"
@@ -88,12 +89,12 @@ std::vector<Tool> radialFor(Persona p) {
 
 std::vector<FileFilter> openFilters() {
   std::vector<std::string> all = io::importExtensions();
-  for (const char* e : {"dwg", "dxf", "akd", "rvt", "rte"})
+  for (const char* e : {"dwg", "dxf", "akd", "rvt", "rte", "rfa"})
     if (std::find(all.begin(), all.end(), e) == all.end()) all.push_back(e);
   std::vector<FileFilter> f{{"All supported", all},
                             {AK_APP_NAME, {"ish", "akr"}},
                             {"Drawings", {"dwg", "dxf", "akd"}},
-                            {"Revit project (into BIM)", {"rvt", "rte"}},
+                            {"Revit project or family (into BIM)", {"rvt", "rte", "rfa"}},
                             {"STEP", {"step", "stp"}},
                             {"IGES", {"iges", "igs"}},
                             {"AutoCAD DXF or DWG", {"dxf", "dwg"}}};
@@ -105,9 +106,13 @@ bool isRevitFile(const std::string& p) {
   if (p.size() < 4) return false;
   std::string e = p.substr(p.size() - 4);
   for (char& ch : e) ch = char(std::tolower(static_cast<unsigned char>(ch)));
-  return e == ".rvt" || e == ".rte";
+  return e == ".rvt" || e == ".rte" || e == ".rfa";
 }
 
+bool endsWithSkp(const std::string& p) {
+  return p.size() > 4 && p[p.size() - 4] == '.' && std::tolower((unsigned char)p[p.size() - 3]) == 's' &&
+         std::tolower((unsigned char)p[p.size() - 2]) == 'k' && std::tolower((unsigned char)p[p.size() - 1]) == 'p';
+}
 std::string fileName(const std::string& p) {
   auto s = p.find_last_of("/\\");
   return s == std::string::npos ? p : p.substr(s + 1);
@@ -133,6 +138,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   at("layers and materials");
   layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
   render_ = std::make_unique<RenderTools>();
+  scenes_ = std::make_unique<ScenesState>();
   materialsUi_ = std::make_unique<MaterialsPanel>(doc_, gpu_, cache_, MaterialsPanel::Host{[this](const std::string& m) { print(m); },
                                                                                             [this](const std::string& c) { runCommandLine(c); },
                                                                                             [this] { views_[activeView_].opt.rendered = true, views_[activeView_].opt.shaded = true; },
@@ -307,8 +313,9 @@ void App::noticeActivity() {
   bool on = io.MouseDelta.x != 0 || io.MouseDelta.y != 0 || io.MouseWheel != 0 || io.MouseWheelH != 0 || io.InputQueueCharacters.Size > 0 ||
             ImGui::IsAnyMouseDown() || io.KeyCtrl || io.KeyShift || io.KeyAlt;
   for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !on; ++k) on = ImGui::IsKeyDown(ImGuiKey(k)) || ImGui::IsKeyReleased(ImGuiKey(k));
+  if (on) lastInput_ = ImGui::GetTime();
   const std::uint64_t seen = doc_.changeCounter() + log_.size();
-  on = on || seen != lastSeen_ || cache_.materials().busy() || reverse_->moving();
+  on = on || seen != lastSeen_ || cache_.materials().busy() || reverse_->moving() || scenes_->moving() || ImGui::GetFrameCount() - refiningAt_ <= 1;
   for (auto& v : views_) on = on || (v.vr && v.vr->warming());
   if (on) lastActive_ = ImGui::GetTime(), lastSeen_ = seen;
 }
@@ -325,7 +332,16 @@ void App::warmUp() {
 
 bool App::warming() const { return views_[0].vr && views_[0].vr->warming(); }
 
-void App::pumpAi() { ai_->pump(); }
+void App::pumpAi() {
+  {
+    struct During {
+      bool& on;
+      ~During() { on = false; }
+    } during{inAi_ = true};
+    ai_->pump();
+  }
+  if (std::exchange(quitLater_, false)) requestQuit();
+}
 
 void App::print(const std::string& line) {
   if (noEcho_ && scripted_) return;
@@ -444,7 +460,7 @@ bool App::commandWantsObjects() const {
 
 void App::startCommand(const std::string& given) {
   // Delete with parts of a mesh picked takes the faces there, not the whole object.
-  if (given == "Delete" && session_.status() != CommandSession::Status::Collecting && deleteSoftParts()) return;
+  if (given == "Delete" && session_.status() != CommandSession::Status::Collecting && (ppDeleteParts() || deleteSoftParts())) return;
   bool faces = given == "Delete" && doc_.selection().empty() && !subSel_.empty();
   if (faces) {
     std::vector<ObjectId> refs;
@@ -484,6 +500,7 @@ void App::startCommand(const std::string& given) {
   tellView(views_[activeView_]);
   session_.setKeepResult(scripted_);
   session_.start(name);
+  filterSelAll();
   feedSubObjects();
   focusInput_ = true;
 }
@@ -495,6 +512,14 @@ void App::remember(const std::string& line) {
   const bool known = CommandRegistry::instance().find(name) || findAppCommand(name);
   static const std::set<std::string> never{"Undo", "Redo", "Delete", "Repeat", "UndoView", "RedoView"};
   if (known && !never.count(name) && !listed(prefs_.neverRepeat, name)) lastRun_ = name;
+}
+
+// SelAll takes only what the selection filter lets through, as clicking and box selection do.
+void App::filterSelAll() {
+  if (!selFilter_.on || session_.lastCommandName() != "SelAll") return;
+  const auto picked = doc_.selection();
+  for (ObjectId id : picked)
+    if (auto o = doc_.get(id); o && !selectable(*o)) doc_.select(id, false);
 }
 
 void App::repeatLast() {
@@ -538,6 +563,7 @@ void App::runCommandLine(const std::string& typed) {
     tellView(views_[activeView_]);
     session_.setKeepResult(scripted_);
     session_.start(line);
+    filterSelAll();
     feedSubObjects();
   }
 }
@@ -643,11 +669,60 @@ void App::loadFile(const std::string& path, bool own) {
     return;
   }
   if (isRevitFile(path)) return openRevit(path);
+  if (!scripted_ && endsWithSkp(path)) {  // ask what to take first
+    skpAsking_ = path;
+    return;
+  }
+  importNow(path);
+}
+
+namespace {
+io::SkpOptions skpOptions(int bits) {
+  io::SkpOptions o;
+  bool* at[] = {&o.joinFlatFaces, &o.joinTriangles, &o.looseLines, &o.notes, &o.guides, &o.sectionPlanes, &o.hidden};
+  for (int i = 0; i < 7; ++i) *at[i] = (bits >> i) & 1;
+  return o;
+}
+}  // namespace
+
+void App::skpFrame() {
+  if (skpAsking_.empty()) return;
+  const char* title = "Bring in a SketchUp file";
+  if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2}, ImGuiCond_Appearing, {0.5f, 0.5f});
+  if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) return;
+  static const char* boxes[][2] = {
+      {"Make flat faces whole", "Faces that SketchUp shows as one, split by hidden or softened lines, come in as one face."},
+      {"Also join triangles", "For models made from meshes: flat faces cut into triangles by lines come in as one face."},
+      {"Lines that are not on a face", "Such as a plan drawn in the model."},
+      {"Text and dimensions", nullptr},
+      {"Guides", nullptr},
+      {"Section planes", "On a layer of their own, switched off."},
+      {"Hidden things", "They stay hidden."}};
+  ImGui::TextUnformatted(fileName(skpAsking_).c_str());
+  ImGui::Separator();
+  for (int i = 0; i < 7; ++i) {
+    bool on = (skpBits_ >> i) & 1;
+    if (ImGui::Checkbox(boxes[i][0], &on)) skpBits_ ^= 1 << i;
+    if (boxes[i][1] && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", boxes[i][1]);
+  }
+  ImGui::Separator();
+  const bool go = ImGui::Button("Import") || ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+  ImGui::SameLine();
+  const bool stop = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+  const std::string path = skpAsking_;
+  if (go || stop) skpAsking_.clear(), ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+  if (go) importNow(path);
+}
+
+void App::importNow(const std::string& path) {
   try {
     io::ImportReport r;
     doc_.begin("Import");  // one step, so that Esc takes all of it back
     try {
-      work::run("Importing " + fileName(path), [&] { r = io::importFile(doc_, path); });
+      work::run("Importing " + fileName(path), [&] { r = io::importFile(doc_, path, skpOptions(skpBits_)); });
     } catch (...) {
       doc_.rollback();
       throw;
@@ -797,7 +872,9 @@ void App::frame() {
   at("keys");
   sculptFrame();
   ppFrame();
+  skpFrame();
   materialsUi_->newFrame();
+  sceneFrame();
   noticeActivity();
   if (session_.status() == CommandSession::Status::Done && !matchPairs().empty()) matchPerspective();
   // A new control shows its points straight away.
@@ -1364,7 +1441,10 @@ void App::viewport(ViewPanel& v, int index) {
               subSel_.clear();
               // A grouped object brings the rest of its group with it.
               auto ids = withGroups({hit.id});
-              if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
+              if (pushPulling() && io.KeyShift)  // SketchUp: Shift takes in or lets go, Ctrl takes in
+                for (auto id : ids) doc_.select(id, !doc_.selection().count(id));
+              else if (pushPulling() && io.KeyCtrl) for (auto id : ids) doc_.select(id);
+              else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
               else if (ImGui::IsKeyDown(ImGuiMod_Shift)) for (auto id : ids) doc_.select(id, true);
               else doc_.selectOnly(ids);
             } else if (!ImGui::IsKeyDown(ImGuiMod_Shift)) {
@@ -1450,7 +1530,17 @@ void App::viewport(ViewPanel& v, int index) {
   const bool laid = overlay.size() <= kMostLaidOver;
   v.opt.sharpness = smooth_.sharpness(v, ImGui::GetTime());
   sculptShow(v, index);
-  if (!redrawOff_ && v.vr->render(shownDoc(), v.cam, styled(v), laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
+  render::DisplayOptions shown = styled(v);
+  // A still view is evened out while nothing is asked of the program: on a slow graphics card typing would drag.
+  if (ImGui::GetFrameCount() - evenedAt_ == 1 && ImGui::GetIO().DeltaTime > 0.1f) slowToEven_ = true;
+  if (smooth_.level || slowToEven_) shown.refine = std::min(shown.refine, 4);
+  const int evened = shown.refine;
+  const bool asked = ImGui::GetTime() - lastInput_ < 0.25;
+  if (asked) shown.refine = 0;
+  if (shown.sharpness < 1) shown.fine = 0;                       // and it moves
+  if (!redrawOff_ && v.vr->render(shownDoc(), v.cam, shown, laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
+  if (v.vr->refining() || (asked && shown.rendered && v.vr->samples() < evened)) refiningAt_ = ImGui::GetFrameCount();
+  if (v.vr->refining() && v.vr->samples() > 0) evenedAt_ = ImGui::GetFrameCount();
   v.opt.sharpness = 1;
   t1.emplace("view: drawing over it");
   ImDrawList* dl = ImGui::GetWindowDrawList();

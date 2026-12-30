@@ -79,6 +79,14 @@ std::string unpack(const std::string& s) {
 Headless::Headless() { fresh(); }
 Headless::~Headless() = default;
 
+std::string Headless::onDisk(const std::string& path) {
+  std::error_code ec;
+  const auto size = fs::file_size(u8(path), ec);
+  if (ec) return {};
+  const auto at = fs::last_write_time(u8(path), ec);
+  return ec ? std::string() : std::to_string(size) + "/" + std::to_string(at.time_since_epoch().count());
+}
+
 void Headless::fresh() {
   doc_ = Document();
   graph_.fromJson("");
@@ -87,7 +95,7 @@ void Headless::fresh() {
   db_.clearUndo();
   session_ = std::make_unique<draft::Session>(db_, [](const std::string&) {});
   links_ = {};
-  path_.clear();
+  path_.clear(), disk_.clear();
   original_.clear();
   extras_.clear();
   seen_ = saved_ = {doc_.contentCounter(), db_.change()};
@@ -128,7 +136,7 @@ void Headless::open(const std::string& path) {
   }
   extras_.erase("drawing");
   extras_.erase("links");
-  path_ = path;
+  path_ = path, disk_ = onDisk(path);
   db_.file = path;
   session_->str["folder"] = str(u8(path).parent_path());
   annotation::setFileName(path);
@@ -149,7 +157,7 @@ void Headless::openDrawing(const std::string& path) {
   db_ = std::move(db);
   session_ = std::make_unique<draft::Session>(db_, [](const std::string&) {});
   original_ = copy;
-  path_ = path;
+  path_ = path, disk_ = onDisk(path);
   db_.file = path;
   session_->str["folder"] = str(u8(path).parent_path());
   annotation::setFileName(path);
@@ -167,12 +175,16 @@ void Headless::import(const std::string& path) {
 
 void Headless::write(const std::string& path) {
   const std::string e = extensionOf(path);
+  if (!trusted() && !disk_.empty() && draft::sameName(path, path_))
+    if (const std::string now = onDisk(path); !now.empty() && now != disk_)
+      throw ToolError(path + " was changed by another program or AI session since it was opened here, so it was not saved over. Save under another name, or open it again");
   prepare();
   if (e != "akr" && e != "ish") {
     // Without the converter a DXF still holds the model's curves.
     if (draft::isDrawingFile(path) && (e != "dxf" || (draft::dwgReady() && !db_.order().empty()))) {
       const auto left = onefile::modelOnly(doc_, links_).size();
       exportDrawing(path);
+      if (draft::sameName(path, path_)) disk_ = onDisk(path);
       if (left) remark("This format holds only the 2D drawing: " + std::to_string(left) + " 3D objects are not in it. An .ish file keeps both");
     } else exportTo(path, false);
     return;
@@ -188,7 +200,7 @@ void Headless::write(const std::string& path) {
     if (bytes.size() < 64u * 1024 * 1024) extras["source"] = pack(bytes), extras["sourceKind"] = "." + extensionOf(original_);
   }
   spill(path, io::toAkrString(doc_, extras));
-  path_ = path;
+  path_ = path, disk_ = onDisk(path);
   annotation::setFileName(path);
   saved_ = seen_ = {doc_.contentCounter(), db_.change()};
 }

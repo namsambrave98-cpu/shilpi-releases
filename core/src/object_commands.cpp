@@ -215,7 +215,7 @@ void registerObjectCommands(CommandRegistry& r) {
     const std::string f = c.text(0);
     selectIf(c, [&](const Object& o) { return o.annotation && layers::matches(annotation::value(*o.annotation, "Font"), f); });
   });
-  sel("SelVolumePipe", "Select objects inside a pipe round a curve, or touching it", {obj1("Curve", isCurve), num("Radius"), choice("Select", {"Inside", "Crossing", "Outside"}, "Inside")}, [](CommandContext& c) {
+  sel("SelVolumePipe", "Select objects inside a pipe round a curve, or touching it", {obj1("Curve", isCurve), num("Radius"), choice("Select", {"Inside", "Crossing", "Outside", "InvertInside"}, "Inside")}, [](CommandContext& c) {
     const TopoDS_Shape rail = shapeOfRef(c.doc(), c.object(0));
     const ObjectId self = refObject(c.object(0));
     const double rad = c.number(1);
@@ -225,14 +225,15 @@ void registerObjectCommands(CommandRegistry& r) {
       const bool touches = geom::distance(o.shape, rail) <= rad + 1e-9;
       if (how == "Crossing") return touches;
       if (how == "Outside") return !touches;
-      if (!touches) return false;
+      const bool other = how == "InvertInside";   // everything that is not wholly inside
+      if (!touches) return other;
       const DisplayMesh m = tessellate(o.shape);
       for (std::size_t i = 0; i + 2 < m.positions.size(); i += 3)
-        if (geom::distance(geom::point(m.origin + Vec3{m.positions[i], m.positions[i + 1], m.positions[i + 2]}).shape, rail) > rad + 1e-6) return false;
+        if (geom::distance(geom::point(m.origin + Vec3{m.positions[i], m.positions[i + 1], m.positions[i + 2]}).shape, rail) > rad + 1e-6) return other;
       for (auto& l : m.edgePolylines)
         for (auto& p : l)
-          if (geom::distance(geom::point(p).shape, rail) > rad + 1e-6) return false;
-      return true;
+          if (geom::distance(geom::point(p).shape, rail) > rad + 1e-6) return other;
+      return !other;
     });
   });
 
@@ -355,6 +356,7 @@ void registerObjectCommands(CommandRegistry& r) {
   {
     InputSpec piece = objs("Piece of a polyline or joined curve", isCurve, 1, false);
     piece.acceptEdges = piece.acceptSegments = true, piece.fresh = true;
+    piece.options = {OptionSpec::toggle("Copy", false, false)};
     add(r, {"MoveCrv", {}, "Move one piece of a polyline or joined curve; its neighbours follow", "Curves", Persona::All, {piece, pt("Point to move from"), pt("Point to move to")}, [](CommandContext& c) {
               const ObjectId ref = c.object(0), id = refObject(ref);
               Chain k(c.doc().get(id)->shape);
@@ -392,6 +394,12 @@ void registerObjectCommands(CommandRegistry& r) {
               if (n > 1 && (i > 0 || ring)) follow((i + n - 1) % n, true);
               if (n > 1 && (i + 1 < n || ring)) follow((i + 1) % n, false);
               k.segs[i].c = Handle(Geom_Curve)::DownCast(k.segs[i].c->Transformed(t));
+              if (c.a().on("Copy")) {   // the curve with its piece moved, beside the one it was
+                Object o = *c.doc().get(id);
+                o.id = kNoObject, o.shape = k.shape(), o.names = nameFresh(o.shape, nextTag("movecrv")), o.history.reset();
+                c.created.push_back(c.doc().add(std::move(o)));
+                return;
+              }
               c.doc().replaceShape(id, k.shape(), {});
               c.created.push_back(id);
             }});

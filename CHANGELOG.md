@@ -1,5 +1,182 @@
 # Changes
 
+## Next
+- AI apps work in every mode through the one connection: also on the Sketch screen (draw, read, take a picture, turn a sketch into
+  an exact 2D drawing, draw over a view) and with the sculpt brushes (SculptStroke).
+- Full access for AI apps from the start also covers work without a window and plain text files (csv, txt and the like), and Connect
+  turns off the AI app's own question at each step where the app has a setting for it.
+- Several AI chats and files at once: a command you are half way through no longer holds up a chat in another file, the list of
+  open files answers during a long script, eight files can be open without a window (was four), and a file that was changed
+  meanwhile is not saved over.
+- Fixed: a change made by an AI while the BIM screen was up loaded the whole model there again, and the AI's undo did not reach it.
+- Fixed: an .ish file opened by an AI took the place of the model on the screen instead of getting a tab of its own.
+- BIM, Revit libraries: a folder of Revit families, such as Revit's own library for India or the US, is added once in Library… and is then in
+  BIM's type lists and under Studio > Revit library…. Templates give their wall types. Command `RevitLibrary`.
+- Parabola3Pt has PickOrder; Convert to lines has MinLength.
+- Pipe can take sizes part way along the rail (Radii=0.5:3).
+- Offset can take only a piece of a curve (SubCrv); SoftEditSrf can be held to the normal or the vertical (Direction).
+- TweenCurves has Refit; FitCrv keeps sharp corners with AngleTolerance.
+- Pyramid and Ellipsoid can stand upright (Vertical) or go around a curve (AroundCurve).
+- Section and CSec can take several section lines in one run (Several).
+- Hide and Lock can keep a set under a name (Name=), brought back with ShowNamed and UnlockNamed.
+- Changed: mesh to STEP (Wrap) keeps far more of small shapes such as eyes and eyelids, without ripples on the smooth
+  parts round them. It looks for surfaces that fold over or run through each other and mends them, and no surface
+  comes back to itself at a corner any more, so that the solids can be split, trimmed and edited.
+- CurveBoolean has SimplifyCurves; Convert has SimplifyInput; OffsetCrvOnSrf has ThroughPoint.
+- MeshSphere and SubDSphere can be drawn by 2Point or 3Point.
+- SubCrv and ExtractSubCrv have FromMidpoint and MarkEnds; CurveThroughPolyline has CurveType and Degree.
+- Helix and Spiral can wind round a curve (AroundCurve).
+- ArraySrf can spread copies over any one face of a solid or polysurface.
+- MeshBox and SubDBox can make a cube (Cube).
+- InsertEdge puts a row in for each edge picked; PlaceHole can mirror the curve (Flip).
+- Rib can make ribs from several curves in one run.
+- While editing a block in place, RemoveFromBlock takes objects out of it and leaves them in the model.
+- LayerState can take the layer states of another file (Import).
+- ExtractIsocurve can take several places in one run (Several).
+- Split can cut curves where they only seem to cross (ApparentIntersections).
+- MoveEdge can move several edges and keep to one axis (Along).
+- Project can go along two points (Direction); HandleCurve shows the curve while drawn and can close it; Spiral takes diameters.
+- A block can be copied under a new name (DuplicateBlock) and written to a file of its own (ExportBlock), from the block manager too.
+- OrientCrvToEdge keeps the angle of a curve that already stands on the edge.
+- ExtrudeCrv and ExtrudeSrf can go up to a surface (ToBoundary).
+- Nudge steps are in the file's own units (1 inch in an inch file, no longer 1 mm), and each nudge says how far it went.
+- UntrimHoles can fill only small holes (MaximumEdgeLength); CurveThroughPt can take the points as control points; MoveFace can move several faces.
+- The Point snap takes shown control and edit points, and the places blocks were inserted.
+- The Circle, Ellipse, Rectangle and Polygon tools and menu entries list the ways to draw them; What gives each object's size.
+- CutPlane can go through three points, or lie level with the construction plane.
+- Rectangle and Plane can start from the middle of an edge; Catenary can go by chain length or through a point; Hyperbola can show its asymptotes.
+- Untrim AllSimilar takes every hole of the picked size; RoundHole can drill along two points; ArrayHole can slant its grid.
+- DraftCurve: curves where surfaces turn through a draft angle (0 is the parting line).
+- AddToGroup can name the group; RemoveFromGroup has Copy.
+- Stretch has Length, to type the new length.
+- Ribbon takes a point to go through, on whichever side you click.
+- RemoveKnot, InsertControlPoint and RemoveControlPoint take several places in one go (Several).
+- A star's inner radius has a default on Enter; a polygon by its Edge has Flip.
+- SplitFace can pull the cutting curves onto the face first (Pull).
+- Copy takes picked faces, edges and vertices. OffsetMultiple has Corner. Intersect joins pieces within the file's tolerance.
+- BIM, services: Connect fixtures joins a floor's fixtures, lights, sockets and machines to their sources round the walls, with falling
+  drains, circuits and a proposal shown first; Apply sizes, Boards and phases (R, Y, B), a board schedule and a single-line diagram; pumps,
+  tanks, geysers, air conditioners, DG sets and other equipment that connects; Indian starting values (docs/BIM_MEP.md).
+- BIM, families: families made in 3D have a width, depth and height to change, with formulas, named sizes and materials; doors and windows
+  have handles in 3D, and buttons to edit their type or make one of their size; a door or window family goes into the wall clicked.
+- BIM opens Revit families (.rfa, saved by Revit 2020 or later) with their materials, types and sizes.
+- AI apps: a box in the connection's settings, not ticked, lets the app work in Design Studio without asking at each step; pictures of
+  BIM plans; the time BIM takes to start no longer counts against a script. Coming back from BIM to 3D is quicker.
+- AreaMoments and VolumeMoments give a total for several objects and the figures about the world axes.
+- Section and SectionZ take curves too and give the points where they are crossed.
+- SimplifyCrv takes a curve made of lines and arcs (as imported drawings often are) apart into real lines and arcs.
+- BooleanUnion leaves solids that meet none of the others as their own objects.
+- SelLast takes what the last command changed, not only what it made.
+- ExtrudeMesh and MakeHole can go the way two points do (Direction=Points).
+- Convert has MaxLength, OffsetCrvOnSrf has Number, Match has Merge.
+- Typing Midpoint, Center, Intersection and the other long snap names works too.
+- Drape has Spacing, SamplesV and Objects=Selected.
+- BlockBasePoint sets a block's base point without moving its uses. Curvature has MarkCurvature.
+- InsertKnot and InsertEditPoint take several places in one go (Several).
+- SubCrv and ExtractSubCrv take a length instead of the end point. Cylinders, cones, tubes and tori can fit their base to points.
+- ToSubD, SubDLoft, the SubD sweeps and Stitch show the result and wait for Enter.
+- Contour gives points on curves, and Range=Yes stops at the two points given.
+- The selection filter has blocks, hatches, SubD, point clouds and lights too, and SelAll follows it.
+- UntrimHoles takes a single hole when you pick its edge. ProjectToCPlane flattens blocks into lines.
+- A misspelt command is answered with the nearest one. A command's choices are offered again next time.
+- Pull goes onto meshes. OffsetCrvOnSrf has Flip. EndBulge takes factors outside 0 to 1.
+- MeshSplit and MeshTrim can cut with curves. SetAnnotationStyle can copy another style (CopyFrom) and scale all sizes (ScaleSizes).
+- Paraboloid has MarkFocus. New materials: more metals and a few cut stones.
+- Push Pull mode: Scale has grips that stretch one side or two; Follow Me runs a shape round a face; a double-click
+  takes a face with its edges and a third click all that is joined; Delete and Move (with Ctrl, a copy) work on what
+  was picked; Shift and Ctrl with the Eraser hide and soften edges (`UnhideEdges` brings them back).
+- Push Pull mode, closer to SketchUp: Ctrl works when held through the click; Move stretches a face, edge or corner;
+  Offset repeats on double-click; Rotate makes arrays; Ctrl draws rectangles and scales from the middle; the arrow
+  keys no longer turn the view while they lock a direction.
+- SketchUp files: flat faces come in whole (no more lines across them from hidden edges or triangles), section planes
+  go on a layer that is off, faces that reach a hole along a slit are rebuilt, and a window asks what to bring in.
+- Sculpt brushes follow a pen's pressure on every tablet: with Windows Ink, and now without it (Wintab), as many tablets
+  are set. Move, Elastic Move, Move Topological and Twist follow it too, and Snake Hook pulls a thinner horn with a lighter
+  press. Pressure changes evenly along a fast stroke. New under Brush: *Pen softness*, and a bar that shows the pressure.
+- An alpha picked in Sculpt is used by every brush. *One alpha for every brush* off gives each brush its own again.
+- SelBoundary and SelVolumePipe can select what is not inside.
+- SimplifyCrv joins pieces that carry straight on or follow one circle; UntrimAll keeps meeting faces joined.
+- OffsetMultiple takes several curves; Rebuild, RebuildUV and FitSrf have OutputLayer.
+- Bending commands (Twist, Bend, Taper, Flow ...) carry blocks along instead of stopping.
+- Dimensions can be in yards or miles; degrees-minutes-seconds shows decimals of a second.
+- QuadRemesh runs its faces along the form (Method=Even gives the old even ones).
+- ZRemesher is new: only four-sided faces, in rows that run along the form, with sharp edges, creases and open rims
+  kept. It is quicker on large meshes. New on its panel: Half, Same and Double, adaptive size, more or fewer faces
+  where masked, polygroup borders, both sides alike, and guide lines drawn on the form.
+- The DynaMesh and ZRemesher buttons on the right sculpt panel work again; they clashed with their headings.
+- Rendered shows edges, black or in any colour and width, or each object's own. Smooth edges, seams, isocurves, mesh wires
+  and naked (open) edges can each be shown or hidden, naked ones in a colour of their own, and round forms can have an
+  outline. The controls are in the Display panel and under Options > Display modes, for every display mode.
+- Rendered draws round forms smoothly: finer meshes made while you work, finer the closer you look, with the true
+  shading of the surface. A view that stands still is evened out, so lines, highlights and shadow edges lose their steps.
+  Shaded looks as it did.
+- Scenes: a panel on the right, beside Layers and Materials, that keeps how the model looks under a name (the camera, hidden objects,
+  layers, clipping planes, display mode, sun and construction plane), with a picture of each. Click one to go to it, put
+  them in order, play them one after another. Named views and the scenes of SketchUp files are listed there too.
+  Typed: `Scene Save`, `Restore`, `Update`, `Next`, `Previous`, `Play`, `Rename`, `Delete`.
+- `ToolbarReset` and `Reset` put the panels on the right back as they were too, as they said they did.
+- Cylinder and Cone can point any way (Direction); Divide by equal straight distances (Chord); FitSrf can keep the old surface.
+- Length measures the part between two points (Part); MergeSrf says how far smoothing moved; OffsetSubD has FlipAll.
+- About forty more commands show what they would make.
+- CopyToLayer can take the layer of a clicked object; SubCrv has Copy; CurveBoolean can make surfaces.
+- FitCrv with tolerance 0 uses the file's; MakeHole has Direction=CPlane; Smooth can go by the construction plane's axes.
+- FindText takes a regular expression (Regex); curves through points pass over repeated points.
+- ExtrudeSrf has Direction, SetBasePoint and Solid=No; ArrayHole can turn its grid (Angle).
+- OneLayerOn, OneLayerOff and ChangeLayer can take the layer of a clicked object (FromObject).
+- UntrimAll, UntrimHoles and UntrimBorder can keep the trim curves (KeepTrimObjects).
+- Round solids take a Circumference or an Area for their base; Torus takes TubeDiameter and FixInnerDimension.
+- Ellipse and Ellipsoid can mark their foci (MarkFoci); Parabola has Half and MarkFocus.
+- Hyperbola has BothBranches and MarkFoci; Spiral has Pitch and ReverseTwist.
+- SplitFace takes a cut drawn on a face (Draw), and side walls can be split.
+- Patch can start from a surface (StartingSurface) and take more samples; Sweep2 says how far section ends were moved.
+- Inset works on flat faces of solids and surfaces.
+- The reason a size does not work is shown beside the cursor while you try it.
+- Tapered extrusions: the distance can be dragged, with the result shown.
+- Bevel, Inset, Slide, ExtrudeSubD, OffsetSubD and Bridge show the result and wait for Enter; Bridge has Straightness.
+- FilletSrf and ChamferSrf work on a face of a polysurface or solid, which comes away as its own surface.
+- Variable fillets take sizes part way along (Handles=0.5:3) and name the start and end before Enter.
+- FlowAlongSrf goes by the corners clicked on the base and the target.
+- Faces and edges of solids can be scaled one way more than another with the gumball.
+- Sweep1 takes a rail of several pieces (ChainEdges) and can keep the angle to the rail's surface (AlignWithSurface).
+- BooleanSplit says where a cut stops short.
+- Insert with LayerStyle=Reference keeps an inserted file's layers locked under a layer of its own.
+- Flow has Up, to choose which way stays up.
+- QuadRemesh takes an edge length (EdgeLength) and shows the result before Enter.
+- Divide by length can measure from the other end (Reverse); CloseCrv has Tolerance.
+- Divide, Parabola, Hyperbola, Conic, Spiral and Catenary show their result before the last answer.
+- Stretch, Maelstrom and Taper have Rigid. BooleanUnion has DeleteInput, ExtractSrf and MoveCrv have Copy,
+  BoundingBox has CoordinateSystem and Cumulative, DupLayer takes sublayers along, ExtractControlPolygon
+  gives the cage of a SubD.
+- Polygon and Ellipse can stand up (Vertical) or face along a curve (AroundCurve); Rectangle and Plane have
+  AroundCurve. Offset takes a surface edge and Trim cuts with surface edges. More commands have DeleteInput
+  and OutputLayer.
+- Ribbon has BothSides, Length has Units, Contour, Section and Intersect can group their output, Squish and
+  Smash lay results side by side, Stitch can keep one side in place, and removing a knot or control point
+  says how far the shape moved.
+- Angle can take two lines or edges (TwoObjects), Boolean2Objects has InverseIntersection, and the centroid
+  commands give a combined value.
+- BooleanUnion has MergeCoplanarFaces, BoundingBox has Output, Shell has DeleteInput, and InsertEdge says
+  when its row stops short.
+- RoundHole can drill straight down the construction plane (Direction=CPlane) into a slanted face.
+- SelSrf now selects balls and rings (one surface), and SelClosedPolysrf no longer does, as in Rhino.
+- Added: `ExtractAnalysisMesh` with `Colours=Gaussian`, `Mean`, `MaxRadius` or `MinRadius` makes a copy painted by curvature.
+- Added: `Mesh` has `Density` (0 coarse to 1 fine); Properties has a Hyperlink field.
+- Added: with control points picked, `Move`, `Rotate`, `Scale`, `SetPt` and the other transforms act on those points.
+- Added: `MatchSrf` shows the matched surface before it is made.
+- Added: `PushPull` shows the result while you drag or type the distance. `WireCut` has `Depth` for a pocket.
+- Added: `UnrollSrf` with `Curves=Yes` lays curves and points on the surfaces flat with them.
+- Added: `FilletEdge` and `ChamferEdge` have `EachEdge` (a size for each pick) and `FaceEdges` (click a face for the edges
+  round it).
+- Added: `Trim` shows what each click will take away, and has `ApparentIntersections` for curves that only look as if they
+  cross. `Extend` has `Several` (one length, many ends) and `Center` (grow an arc about a centre). `Fillet` and `Chamfer`
+  have `ExtendOtherCurvesBy`.
+- Added: soft creases on SubD objects: `Crease` has **Sharpness** (100 is a full crease, less is softer). A `.3dm` with
+  soft creases is written as a Rhino 8 file, so older Rhino cannot open it.
+- Added: `Loft`, `Sweep1`, `Sweep2` and `NetworkSrf` have **Match** (Tangency or Curvature): where a curve picked is the
+  edge of a surface, the new surface blends into that surface.
+- Added: display quality for curved surfaces: **Jagged**, **Normal**, **Smooth** or your own numbers, for the whole file
+  (View, Display quality, or `DisplayQuality`) or one object (Properties, or `ObjectDisplayQuality`).
+
 ## 0.6.2 (28 Dec 2026)
 - Sculpt: has its own tab and screen: brush families with new icons down the left, the brush and mesh tools along the
   top, and the sculpt panel on the whole right side. F and Shift+F drag the size and strength; Shift+W shows the faces.

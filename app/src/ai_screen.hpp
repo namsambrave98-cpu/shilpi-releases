@@ -47,7 +47,7 @@ class AiScreen : public ai::Host {
   void graphChanged() override;
   void zoomTo(const std::vector<ObjectId>& ids) override;
   void open(const std::string& path) override;
-  bool ownsModel(const std::string& ending) const override { return ending == "akr" || ending == "3dm"; }
+  bool ownsModel(const std::string& ending) const override { return ending == "ish" || ending == "akr" || ending == "3dm"; }
   void import(const std::string& path) override;
   void save(const std::string& path) override;
   onefile::Links* links() override;
@@ -59,6 +59,8 @@ class AiScreen : public ai::Host {
   void exportDrawing(const std::string& path) override;
   void drawingChanged() override;
   void takenBack(bool wasUnsaved) override;
+  ai::json sketch(const std::string& op, const ai::json& args) override;
+  void showScreen(const std::string& name) override { screenWanted_ = name; }
 
  private:
   std::string busy() const;
@@ -72,6 +74,7 @@ class AiScreen : public ai::Host {
   void saveSettings();
   void shareAnswers();
   void offer();
+  void offerQuiet(const std::vector<std::string>& ids);
   void lookForApps();
   void connect(const std::string& id);
   void listen(bool on);
@@ -97,6 +100,8 @@ class AiScreen : public ai::Host {
   std::map<std::string, std::string> told_; // under an app in the window: what to do next, or what went wrong
   std::string offerSays_;                   // after Connect in the offer
   bool offered_ = false;                    // the person has answered the offer once
+  bool quietOffered_ = false;               // and the one to end the AI apps' own questions
+  std::string screenWanted_;                // a script's screen(), once it has ended
   std::filesystem::file_time_type settingsAt_{};
   double sharedAt_ = 0;
   std::uint64_t asking_ = 0;     // the question on screen

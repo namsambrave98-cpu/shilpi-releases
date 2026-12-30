@@ -1,4 +1,5 @@
 // Everyday commands: measuring, extra solids, curves through points, curve pieces, Shear.
+#include <TopExp_Explorer.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 
@@ -96,4 +97,65 @@ TEST_CASE("Curves through points, point grid, curve pieces, ExtractPt, Shear") {
   BBox bb = geom::boundingBox(h.get(b[0])->shape, true);
   CHECK(geom::volume(h.get(b[0])->shape) == doctest::Approx(1000).epsilon(1e-6));
   CHECK(bb.size().x == doctest::Approx(20).epsilon(1e-6));
+}
+
+TEST_CASE("A curve through points passes over repeated ones, and FindText takes a regular expression") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  run("Point 0,0");
+  run("Point 0,0");
+  run("Point 10,0");
+  run("Point 10,10");
+  CHECK(run("CurveThroughPt #1 #2 #3 #4 enter No").size() == 1);
+  run("Text 0,0 \"Room 101\"");
+  run("Text 0,20 \"Room A\"");
+  run("FindText Regex=Yes Room.[0-9]+");
+  CHECK(d.selection().size() == 1);
+}
+
+TEST_CASE("Copy onto an object's layer, keep the whole curve, regions as surfaces, smooth in the plane's axes") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  const ObjectId a = run("Line 0,0 10,0").at(0), b = run("Line 0,5 10,5").at(0);
+  run("ChangeLayer #" + std::to_string(a) + " enter Walls");
+  const auto copy = run("CopyToLayer #" + std::to_string(b) + " enter FromObject=Yes #" + std::to_string(a));
+  CHECK(d.get(copy.at(0))->layer == d.get(a)->layer);
+  CHECK(d.get(b)->layer != d.get(a)->layer);
+  const auto part = run("SubCrv #" + std::to_string(a) + " Copy=Yes 2,0 6,0");
+  CHECK(geom::length(d.get(part.at(0))->shape) == doctest::Approx(4));
+  CHECK(geom::length(d.get(a)->shape) == doctest::Approx(10));
+  const ObjectId loop = run("Rectangle 20,0 30,10").at(0);
+  const auto face = run("CurveBoolean #" + std::to_string(loop) + " enter Output=Surfaces AllRegions");
+  CHECK(geom::area(d.get(face.at(0))->shape) == doctest::Approx(100));
+  const ObjectId bent = run("Polyline 40,0 45,5 50,0 enter").at(0);
+  run("Smooth #" + std::to_string(bent) + " enter Axes=CPlane 1 1");
+  CHECK(geom::boundingBox(d.get(bent)->shape).max.z == doctest::Approx(0));
+}
+
+TEST_CASE("SimplifyCrv joins pieces that carry straight on; OffsetMultiple takes several curves") {
+  Document d;
+  auto run = [&](const std::string& l) {
+    d.clearSelection();
+    return CommandSession::runLine(d, l);
+  };
+  auto edges = [&](ObjectId id) {
+    int n = 0;
+    for (TopExp_Explorer e(d.get(id)->shape, TopAbs_EDGE); e.More(); e.Next()) ++n;
+    return n;
+  };
+  const ObjectId line = run("Polyline 0,0 5,0 10,0 10,10 enter").at(0);
+  CHECK(edges(line) == 3);
+  run("SimplifyCrv #" + std::to_string(line) + " enter 0.001");
+  CHECK(edges(line) == 2);
+  CHECK(geom::length(d.get(line)->shape) == doctest::Approx(20));
+  const ObjectId a = run("Line 0,20 10,20").at(0), b = run("Line 0,40 10,40").at(0);
+  CHECK(run("OffsetMultiple #" + std::to_string(a) + " #" + std::to_string(b) + " enter 2 3").size() == 6);
+  d.clearSelection();
+  CHECK(run("OffsetMultiple #" + std::to_string(a) + " 2 2").size() == 2);
 }

@@ -6,6 +6,7 @@
 #include <akriti/subd.hpp>
 #include <akriti/corners.hpp>
 #include <akriti/surfaces.hpp>
+#include <akriti/nurbs.hpp>
 
 #include <BRepBuilderAPI_GTransform.hxx>
 #include <ShapeFix_Shape.hxx>
@@ -256,6 +257,18 @@ Object withParts(const Document& doc, ObjectId id, const std::vector<ObjectId>& 
       if (at.count(top->at[i])) made.v[i] = f(made.v[i]);
     made.n.clear();
     o.shape = mesh::toShape(std::move(made));
+  } else if (!corners::holds(o) && std::all_of(refs.begin(), refs.end(), [](ObjectId r) { return isVertexRef(r); }) && srf::hasControlPoints(o.shape)) {
+    // Control points of a curve or a single surface, by their place in the net.
+    const auto net = nurbs::controlPoints(o.shape);
+    std::vector<int> which;
+    std::vector<Vec3> to;
+    for (auto r : refs) {
+      const std::size_t i = std::size_t(refEdge(r) - 1);
+      if (i < net.at.size()) which.push_back(int(i)), to.push_back(f(net.at[i]));
+    }
+    if (which.empty()) throw GeometryError("those points are not there");
+    o.shape = nurbs::setControlPoints(o.shape, which, to);
+    o.names = nameFresh(o.shape, nextTag("points"));
   } else {
     if (!corners::holds(o)) throw GeometryError("faces and edges can be moved on solids, joined surfaces, meshes and SubD");
     const auto rigid = f.similarity();
@@ -287,8 +300,22 @@ std::pair<std::vector<ObjectId>, std::map<ObjectId, std::vector<ObjectId>>> whol
 void run(CommandContext& c, const std::vector<ObjectId>& given, const std::vector<Placement>& at, bool copy, const char* tag) {
   if (at.empty()) return;
   const auto [ids, parts] = wholeAndParts(given);
-  if (!parts.empty()) {
-    if (copy || at.size() > 1) throw GeometryError("faces, edges and vertices can be moved, not copied; pick whole objects to copy");
+  if (!parts.empty() && copy) {
+    // A copy of a picked face, edge or vertex is a surface, curve or point of its own, on the same layer.
+    const BBox all = boxOf(c.doc(), given);
+    for (auto& [id, refs] : parts)
+      for (const ObjectId ref : refs) {
+        const TopoDS_Shape piece = shapeOfRef(c.doc(), ref);
+        for (auto& p : at) {
+          const Map m = p.rigid ? rigidOf(p.map, all.center()) : p.map;
+          Object o = *c.doc().get(id);
+          o.id = kNoObject, o.shape = apply(piece, m), o.names = {}, o.history.reset(), o.mapping.reset(), o.faceMaterials.clear();
+          o.subd.reset();
+          c.created.push_back(c.doc().add(std::move(o)));
+        }
+      }
+  } else if (!parts.empty()) {
+    if (at.size() > 1) throw GeometryError("faces, edges and vertices can be moved to one place only");
     const BBox all = boxOf(c.doc(), given);
     for (auto& [id, refs] : parts) {
       const Map m = at[0].rigid ? rigidOf(at[0].map, all.center()) : at[0].map;
@@ -309,9 +336,13 @@ void run(CommandContext& c, const std::vector<ObjectId>& given, const std::vecto
   }
 }
 
-void show(CommandContext& c, CommandPreview& out, const std::vector<ObjectId>& given, const std::vector<Placement>& at) {
+void show(CommandContext& c, CommandPreview& out, const std::vector<ObjectId>& given, const std::vector<Placement>& at, bool copy) {
   const auto [ids, parts] = wholeAndParts(given);
-  if (!at.empty())
+  if (copy) {
+    for (auto& [id, refs] : parts)
+      for (const ObjectId ref : refs)
+        for (auto& p : at) out.shapes.push_back(apply(shapeOfRef(c.doc(), ref), p.map));
+  } else if (!at.empty())
     for (auto& [id, refs] : parts) try {
         out.shapes.push_back(withParts(c.doc(), id, refs, at[0].map).shape);
       } catch (const std::exception&) {  // the command says why when it runs

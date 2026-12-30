@@ -68,6 +68,8 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/extra_commands.cpp src/render_tools.cpp
   src/settings.cpp
   src/gumball.cpp
+  src/scene_path.cpp
+  src/scenes_panel.cpp
   src/select_tools.cpp
   src/view_commands.cpp
   src/node_editor.cpp

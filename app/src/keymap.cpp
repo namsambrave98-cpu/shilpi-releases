@@ -3,10 +3,12 @@
 // file). Commands that belong to the window rather than the model (New, Zoom, Paste ...)
 // are listed here with the options they offer on the command line.
 #include "app.hpp"
+#include "scenes_panel.hpp"
 #include "chord.hpp"
 #include "materials_panel.hpp"
 #include "layers_panel.hpp"
 #include "layout_view.hpp"
+#include "pushpull_ui.hpp"
 
 #include <akriti/geometry.hpp>
 
@@ -247,6 +249,8 @@ const std::vector<AppCommand>& App::appCommands() {
       {"RotateView", "Turn the view", "Turn the view", sides, ""},
       {"RotateCamera", "Turn the camera", "Turn the camera", sides, ""},
       {"SetView", "Look from a standard side", "View", views, ""},
+      {"Scene", "Keep how the model looks now, and go back to it", "Scene", {"Save", "Update", "Restore", "Next", "Previous", "Play", "Stop", "Rename", "Delete", "List"}, "Save"},
+      {"Scenes", "Show the Scenes panel", "", {}, ""},
       {"NamedView", "Save and bring back views", "Named view", {"List", "Save", "Restore", "Delete"}, "List"},
       {"SetDisplayMode", "How the active view is drawn", "Display mode", {"Wireframe", "Shaded", "Rendered", "Ghosted", "XRay"}, "Shaded"},
       {"SetActiveViewport", "Make a view active", "View", {"Top", "Front", "Right", "Perspective"}, ""},
@@ -604,6 +608,10 @@ void App::answerAsking(const std::string& text) {
       asking_ = AppCommand{"Zoom Factor", "", "Zoom factor", {}, "2"};
       return;
     }
+    if (c.name == "Scene" && t.find(' ') == std::string::npos && (l == "save" || l == "restore" || l == "rename" || l == "delete" || l == "update")) {
+      asking_ = AppCommand{"Scene " + t, "", l == "rename" ? "Its new name" : "Name of the scene", {}, l == "save" ? scenes::freeName(doc_) : l == "rename" ? "" : scenes_->current};
+      return;
+    }
     if ((c.name == "NamedCPlane" || c.name == "NamedView") && t.find(' ') == std::string::npos && l != "list") {
       asking_ = AppCommand{c.name + " " + t, "", c.name == "NamedView" ? "Name of the view" : "Name of the construction plane", {}, ""};
       return;
@@ -698,6 +706,7 @@ void App::handleKeys() {
     if (!s.command.empty() && pressed(s)) {
       took = true;
       shortcutTaken_ = io.KeyCtrl;  // else Ctrl+V pastes text into the command line as well as objects
+      if (pp_ && pp_->switched) ppSwitch(), pp_->switched = false;  // that Ctrl was for the shortcut
       runMacro(s.command);
       // Nothing selected: all of them, without asking, so that a stray Tab leaves no command waiting.
       if (lower(s.command) == "subddisplaytoggle" && session_.status() == CommandSession::Status::Collecting) session_.enter();
@@ -716,6 +725,7 @@ void App::handleKeys() {
     if (!took && ImGui::IsKeyPressed(ImGuiKey_PageUp)) z = 1;
     if (!took && ImGui::IsKeyPressed(ImGuiKey_PageDown)) z = -1;
     if (walking_ && !io.KeyAlt) x = y = z = 0;  // WalkAbout has the arrows (extra_commands.cpp)
+    if (pushPulling() && !io.KeyAlt && !io.KeyCtrl) x = y = 0;  // Push Pull locks a direction with them
     if (x != 0 || y != 0 || z != 0) {
       ViewPanel& v = views_[activeView_];
       // Arrows alone nudge where that is chosen and something is there to move; Alt then turns the view.
@@ -795,7 +805,7 @@ void App::feedTyped(const std::string& text) {
 // Does Space end what is typed, as Enter does? Not inside free text, and not after a window
 // command that takes words of its own ("NamedView Save front elevation").
 bool App::spaceSubmits() const {
-  if (asking_) return asking_->options.empty() ? asking_->name.rfind("NamedView", 0) != 0 : input_.find(' ') == std::string::npos;
+  if (asking_) return asking_->options.empty() ? asking_->name.rfind("NamedView", 0) != 0 && asking_->name.rfind("Scene ", 0) != 0 : input_.find(' ') == std::string::npos;
   if (session_.status() == CommandSession::Status::Collecting) {
     auto* in = session_.currentInput();
     return !in || in->kind != InputKind::Text;

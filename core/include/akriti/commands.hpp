@@ -119,6 +119,8 @@ inline int refFace(ObjectId id) { return refEdge(id); }
 inline int refVertex(ObjectId id) { return refEdge(id); }
 // The shape an id stands for: the object's shape, or one of its edges or faces.
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id);
+// Which of these are edges of surfaces, each with its face, as {edge, face}.
+std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> surfaceEdgesOf(const Document& doc, const std::vector<ObjectId>& ids);
 
 inline bool operator==(const InputSpec& a, const InputSpec& b) {
   return a.kind == b.kind && a.key == b.key && a.prompt == b.prompt;
@@ -229,6 +231,7 @@ struct CommandDef {
   std::function<std::optional<InputSpec>(const Answers&)> next;
   std::function<void(CommandContext&, CommandPreview&)> preview;
   std::string trailingToggle;            // a Yes or No typed after the last answer sets this option
+  bool previewFillsRest = false;         // a stepped command previews with Enter's answer to the prompts still to come
   std::vector<OptionSpec> trailing{};   // values typed after the last answer set these: Polygon 0,0 5 8
   bool keepsOnCancel = false;            // what is drawn point by point stays when the command is cancelled
 };

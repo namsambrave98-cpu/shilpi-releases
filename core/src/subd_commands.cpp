@@ -1,6 +1,13 @@
 // Commands for SubD objects; those that change faces and edges work on meshes too.
 #include "mesh_cmd.hpp"
+#include "xform.hpp"
 
+#include <gp_Pln.hxx>
+#include <BRepOffsetAPI_MakeOffset.hxx>
+#include <BRepFeat_SplitShape.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <akriti/sculpt/bridge.hpp>
+#include <akriti/sculpt/trimesh.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/modelling.hpp>
 #include <akriti/subd.hpp>
@@ -201,6 +208,23 @@ CommandDef change(const std::string& name, const std::string& help, std::vector<
   };
   return d;
 }
+// A last look before it runs: the result is shown, the options can still be changed, Enter accepts.
+CommandDef lookFirst(CommandDef d) {
+  InputSpec look = xf::review(d.inputs.back().options, {}, "Press Enter to accept");
+  d.next = [next = d.next, look](const Answers& a) -> std::optional<InputSpec> {
+    if (next)
+      if (auto in = next(a)) return in;
+    if (!a.has("accept")) return look;
+    return std::nullopt;
+  };
+  if (!d.preview)
+    d.preview = [run = d.run, inputs = d.inputs](CommandContext& c, CommandPreview& out) {
+      for (auto& in : inputs)
+        if (!c.a().has(in.key)) return;
+      c.tryOut(run, out);
+    };
+  return d;
+}
 int whole(const Answers& a, const char* name, int least) { return std::max(least, int(std::lround(a.num(name, least)))); }
 
 ObjectId addSubD(CommandContext& c, SubD s, const char* tag) {
@@ -318,7 +342,7 @@ void creaseUnwelded(SubD& s, const Mesh& m) {
   auto same = [](const Vec3& a, const Vec3& b) { return (a - b).length() < 1e-7; };
   for (auto& e : n.edges)
     for (auto& [a, b] : apart)
-      if ((same(s.v[S(e[0])], a) && same(s.v[S(e[1])], b)) || (same(s.v[S(e[0])], b) && same(s.v[S(e[1])], a))) s.crease.insert({e[0], e[1]});
+      if ((same(s.v[S(e[0])], a) && same(s.v[S(e[1])], b)) || (same(s.v[S(e[0])], b) && same(s.v[S(e[1])], a))) s.crease[{e[0], e[1]}] = kSharp;
 }
 
 SubD anySubD(const Object& o, bool creases, bool corners, int faces) {
@@ -425,7 +449,7 @@ SubD softShape(const std::string& name, const Mesh& m, const Answers& a) {
     if (a.on("Cap"))
       for (auto& l : loops) {
         s = subd::filled(s, l);
-        for (size_t k = 0; k < l.size(); ++k) s.crease.insert(subd::key(l[k], l[(k + 1) % l.size()]));
+        for (size_t k = 0; k < l.size(); ++k) s.crease[subd::key(l[k], l[(k + 1) % l.size()])] = kSharp;
       }
     if (name == "SubDCone")
       for (size_t i = 0; i < s.v.size(); ++i)
@@ -470,7 +494,7 @@ void registerSubDCommands(CommandRegistry& r) {
       }
       if (rough) c.resultMessage = "Solids and trimmed surfaces become even four-sided faces over the same form, close to it but not exactly it";
     };
-    add(r, std::move(d));
+    add(r, lookFirst(std::move(d)));
   }
   add(r, flow({"ToNURBS", {}, "Turn SubD objects and meshes into surfaces and solids that no cage holds any more", "SubD", Persona::Model, {objs("Objects", netted)}, [](CommandContext& c) {
                  const Answers a = c.a();
@@ -492,9 +516,22 @@ void registerSubDCommands(CommandRegistry& r) {
     const BBox b = geom::boundingBox(form);
     mesh::QuadOptions q;
     q.faces = whole(a, "Faces", 6), q.keepAngle = a.on("KeepEdges") ? 35 : 180;
-    return mesh::quads(given ? *given : mesh::fromShape(form, b.diagonal() * 0.0005, 10, 0, false), q);
+    const Mesh over = given ? *given : mesh::fromShape(form, b.diagonal() * 0.0005, 10, 0, false);
+    // By the length of an edge instead: a face covers that length squared.
+    if (const double edge = a.num("EdgeLength", 0); edge > 0) q.faces = int(std::clamp(mesh::area(over) / (edge * edge), 6.0, 2000000.0));
+    // AlongForm: the faces run with the way the form bends (the sculpting remesher); Even: all one size.
+    if (a.opt("Method") == "AlongForm") {
+      sculpt::RemeshOptions flowing;
+      flowing.quads = true, flowing.target = std::size_t(q.faces) * 2, flowing.sharpAngle = float(q.keepAngle);
+      try {
+        const sculpt::TriMesh out = sculpt::quadFlow(sculpt::fromMesh(over, b.center()), flowing);
+        if (!out.t.empty()) return sculpt::toMesh(out, b.center());
+      } catch (const std::exception&) {   // a mesh it cannot read: the even way still works
+      }
+    }
+    return mesh::quads(over, q);
   };
-  add(r, flow({"QuadRemesh", {}, "Even four-sided faces over a mesh, a surface or a solid", "Mesh", Persona::All, {objs("Meshes, surfaces or solids", [](const Object& o) { return isMesh(o) || hasFaces(o); })}, [remesh](CommandContext& c) {
+  add(r, lookFirst(flow({"QuadRemesh", {}, "Even four-sided faces over a mesh, a surface or a solid", "Mesh", Persona::All, {objs("Meshes, surfaces or solids", [](const Object& o) { return isMesh(o) || hasFaces(o); })}, [remesh](CommandContext& c) {
                  const Answers a = c.a();
                  for (auto ref : a.objects("a0")) {
                    const Object o = *c.doc().get(refObject(ref));
@@ -511,7 +548,9 @@ void registerSubDCommands(CommandRegistry& r) {
                    c.resultMessage = made;
                  }
                }},
-              {n("Faces", 1000), Opt::toggle("KeepEdges", true).as("Folded and open edges stay"), Opt::toggle("SubD", false).as("Make a SubD of it"), Opt::toggle("DeleteInput", false)}));
+              {n("Faces", 1000), Opt::toggle("KeepEdges", true).as("Folded and open edges stay"), Opt::toggle("SubD", false).as("Make a SubD of it"), Opt::toggle("DeleteInput", false),
+               Opt::number("EdgeLength", "0", false).as("Or an edge length (0: by the number of faces)"),
+               Opt::list("Method", {"AlongForm", "Even"}, "AlongForm")})));
   add(r, flow({"AutomaticSubDFromMesh", {"AutoSubDFromMesh"}, "A smooth SubD of few faces over a mesh", "SubD", Persona::Model, {objs("Meshes", meshable)}, [remesh](CommandContext& c) {
                  const Answers a = c.a();
                  for (auto ref : a.objects("a0")) {
@@ -542,7 +581,7 @@ void registerSubDCommands(CommandRegistry& r) {
     for (auto ref : refs) r.push_back(shapeOfRef(c.doc(), ref));
     return r;
   };
-  add(r, flow({"SubDLoft", {}, "A SubD through a row of curves", "SubD", Persona::Model, {objs("Curves in order", isCurve, 2)}, [rows, shapes](CommandContext& c) {
+  add(r, lookFirst(flow({"SubDLoft", {}, "A SubD through a row of curves", "SubD", Persona::Model, {objs("Curves in order", isCurve, 2)}, [rows, shapes](CommandContext& c) {
                  const Answers a = c.a();
                  bool ring = false;
                  auto l = rows(shapes(c, a.objects("a0")), whole(a, "Across", 0), ring);
@@ -568,9 +607,9 @@ void registerSubDCommands(CommandRegistry& r) {
                  if (!round) all.push_back(l.back());
                  addSubD(c, unfolded(subd::sweepRings(all, ring, round, a.on("Cap")), true), "loft");
                }},
-              {Opt::number("Across", "0").as("Faces along each curve, 0 as needed"), Opt::number("Between", "0").as("Rows between the curves"), Opt::toggle("Closed", false), Opt::toggle("Cap", false)}));
+              {Opt::number("Across", "0").as("Faces along each curve, 0 as needed"), Opt::number("Between", "0").as("Rows between the curves"), Opt::toggle("Closed", false), Opt::toggle("Cap", false)})));
   auto along = [](const TopoDS_Shape& rail, int k) { return mdl::curveFrames(rail, k, mdl::FrameMode::Freeform, {0, 0, 1}); };
-  add(r, flow({"SubDSweep1", {}, "A SubD that carries a section along a rail", "SubD", Persona::Model, {obj1("Rail", isCurve), objs("Sections", isCurve)}, [rows, shapes, along](CommandContext& c) {
+  add(r, lookFirst(flow({"SubDSweep1", {}, "A SubD that carries a section along a rail", "SubD", Persona::Model, {obj1("Rail", isCurve), objs("Sections", isCurve)}, [rows, shapes, along](CommandContext& c) {
                  const Answers a = c.a();
                  const auto rail = shapes(c, a.objects("a0"))[0];
                  bool ring = false;
@@ -618,8 +657,8 @@ void registerSubDCommands(CommandRegistry& r) {
                  }
                  addSubD(c, unfolded(subd::sweepRings(all, ring, round, a.on("Cap")), true), "sweep");
                }},
-              {Opt::number("Across", "0").as("Faces along the section, 0 as needed"), Opt::number("Along", "0").as("Faces along the rail, 0 as needed"), Opt::toggle("Cap", false)}));
-  add(r, flow({"SubDSweep2", {}, "A SubD that carries a section along two rails", "SubD", Persona::Model, {objs("Two rails", isCurve, 2), objs("Sections", isCurve)}, [rows, shapes](CommandContext& c) {
+              {Opt::number("Across", "0").as("Faces along the section, 0 as needed"), Opt::number("Along", "0").as("Faces along the rail, 0 as needed"), Opt::toggle("Cap", false)})));
+  add(r, lookFirst(flow({"SubDSweep2", {}, "A SubD that carries a section along two rails", "SubD", Persona::Model, {objs("Two rails", isCurve, 2), objs("Sections", isCurve)}, [rows, shapes](CommandContext& c) {
                  const Answers a = c.a();
                  auto rails = shapes(c, a.objects("a0"));
                  if (rails.size() != 2) throw GeometryError("pick two rails");
@@ -675,7 +714,7 @@ void registerSubDCommands(CommandRegistry& r) {
                  }
                  addSubD(c, unfolded(subd::sweepRings(all, ring, round, a.on("Cap")), true), "sweep");
                }},
-              {Opt::number("Across", "0").as("Faces along the section, 0 as needed"), Opt::number("Along", "0").as("Faces along the rails, 0 as needed"), Opt::toggle("Cap", false)}));
+              {Opt::number("Across", "0").as("Faces along the section, 0 as needed"), Opt::number("Along", "0").as("Faces along the rails, 0 as needed"), Opt::toggle("Cap", false)})));
   add(r, flow({"MultiPipe", {}, "One smooth SubD pipe round a network of curves", "SubD", Persona::Model, {objs("Curves", isCurve), num("Radius", "10")}, [shapes](CommandContext& c) {
                  const Answers a = c.a();
                  const double rad = a.number("a1");
@@ -698,7 +737,7 @@ void registerSubDCommands(CommandRegistry& r) {
               {Opt::toggle("Cap", true), Opt::number("Step", "0").as("Length of each face along the pipe, 0 as needed")}));
 
   // ---- faces
-  add(r, change("ExtrudeSubD", "Push faces or open edges of a SubD or mesh out by a distance", {[&] {
+  add(r, lookFirst(change("ExtrudeSubD", "Push faces or open edges of a SubD or mesh out by a distance", {[&] {
                        auto s = facesIn("Faces or open edges to extrude");
                        s.acceptEdges = true;
                        return s;
@@ -732,13 +771,90 @@ void registerSubDCommands(CommandRegistry& r) {
                   if (h.faces.empty() && open.empty()) throw GeometryError("pick faces, or edges at an opening");
                   const Vec3 fixed = way == "X" ? a.cplane.xAxis : way == "Y" ? a.cplane.yAxis : a.cplane.normal();
                   return subd::extruded(h.cage, h.faces, open, [&](int k, const Vec3& p) { return p + (way == "Normal" ? (nrm[S(k)].length() > 0 ? nrm[S(k)].normalized() : Vec3{}) : fixed) * d; });
-                }));
-  add(r, change("Inset", "A smaller copy of faces inside them, joined to their sides", {facesIn("Faces to inset"), num("Distance", "5")}, {Opt::list("Faces", {"Together", "Each"}, "Together")}, [](const Host& h, const Answers& a) {
+                })));
+  CommandDef inset = change("Inset", "A smaller copy of faces inside them, joined to their sides", {facesIn("Faces to inset"), num("Distance", "5")}, {Opt::list("Faces", {"Together", "Each"}, "Together")}, [](const Host& h, const Answers& a) {
         const double d = a.has("a1") ? a.number("a1") : 0;
         if (h.faces.empty()) throw GeometryError("pick faces");
         if (h.faces.size() == h.cage.f.size() && a.opt("Faces") == "Together" && subd::closed(h.cage)) throw GeometryError("all faces of a closed object have no rim; use Faces=Each");
         return subd::inset(h.cage, h.faces, d, a.opt("Faces") == "Each");
-      }));
+      });
+  // A flat face of a solid or a surface is inset too: a copy of its outline that far inside splits it, ready for PushPull.
+  inset.inputs[0] = [] {
+    InputSpec s = facesIn("Faces to inset");
+    s.filter = [](const Object& o) { return partOrWhole(o) || o.kind() == GeomKind::PolySurface || o.kind() == GeomKind::Solid; };
+    return s;
+  }();
+  inset.next = [first = inset.inputs[0], second = inset.inputs[1], options = std::vector<Opt>{Opt::list("Faces", {"Together", "Each"}, "Together")}](const Answers& a) -> std::optional<InputSpec> {
+    InputSpec s;
+    if (!a.has("a0")) s = first, s.key = "a0";
+    else if (!a.has("a1")) s = second, s.key = "a1";
+    else return std::nullopt;
+    s.options = options;
+    return s;
+  };
+  // The faces of solids among the picks, inset; `made` takes what each object becomes and the new faces inside.
+  auto insetSolid = [](const Document& doc, const std::vector<ObjectId>& refs, double d) {
+    std::map<ObjectId, std::pair<TopoDS_Shape, std::vector<TopoDS_Shape>>> made;
+    for (auto ref : refs) {
+      const ObjectId id = refObject(ref);
+      const auto o = doc.get(id);
+      if (!o || netted(*o)) continue;
+      if (!isFaceRef(ref)) throw GeometryError("on a solid or a surface pick the flat faces to inset");
+      if (!(d > 0)) throw GeometryError("the distance must be more than zero");
+      auto& [shape, inner] = made[id];
+      if (shape.IsNull()) shape = o->shape;
+      const TopoDS_Face face = TopoDS::Face(shapeOfRef(doc, ref));
+      if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane) throw GeometryError("only flat faces of solids and surfaces can be inset");
+      BRepOffsetAPI_MakeOffset off(BRepBuilderAPI_MakeFace(BRepAdaptor_Surface(face).Plane(), BRepTools::OuterWire(face), Standard_True).Face(), GeomAbs_Intersection);
+      off.Perform(-d);
+      if (!off.IsDone() || off.Shape().IsNull() || !TopExp_Explorer(off.Shape(), TopAbs_WIRE).More()) throw GeometryError("the face is too small for that distance");
+      BRepFeat_SplitShape split(shape);
+      for (TopExp_Explorer w(off.Shape(), TopAbs_WIRE); w.More(); w.Next()) {
+        double area = 0;
+        const BRepBuilderAPI_MakeFace inside(BRepAdaptor_Surface(face).Plane(), TopoDS::Wire(w.Current()), Standard_True);
+        if (inside.IsDone()) area = std::abs(geom::area(inside.Face()));
+        if (area < 1e-9 || area >= std::abs(geom::area(face))) throw GeometryError("the face is too small for that distance");
+        split.Add(TopoDS::Wire(w.Current()), face);
+        inner.push_back(inside.Face());
+      }
+      split.Build();
+      if (!split.IsDone()) throw GeometryError("that face could not be inset");
+      shape = split.Shape();
+    }
+    return made;
+  };
+  inset.run = [insetSolid, cages = inset.run](CommandContext& c) {
+    const Answers a = c.a();
+    const auto refs = a.objects("a0");
+    const auto made = insetSolid(c.doc(), refs, a.has("a1") ? a.number("a1") : 0);
+    if (made.empty()) return cages(c);
+    for (auto ref : refs)
+      if (const auto o = c.doc().get(refObject(ref)); o && netted(*o)) throw GeometryError("inset SubD and mesh faces by themselves, not along with solids");
+    for (auto& [id, what] : made) {
+      Object o = *c.doc().get(id);
+      o.shape = what.first;
+      o.names = nameFresh(o.shape, nextTag("inset"));
+      c.doc().replace(id, o);
+      c.created.push_back(id);
+      // The faces inside are left picked, for PushPull or Delete next.
+      TopTools_IndexedMapOfShape faces;
+      TopExp::MapShapes(o.shape, TopAbs_FACE, faces);
+      for (auto& in : what.second) {
+        const Vec3 at = geom::centroid(in);
+        const double size = geom::area(in);
+        for (int i = 1; i <= faces.Extent(); ++i)
+          if ((geom::centroid(faces(i)) - at).length() < 1e-6 && std::abs(geom::area(faces(i)) - size) < 1e-6 * size) c.parts.push_back(faceRef(id, i));
+      }
+    }
+  };
+  inset.preview = [insetSolid, cages = inset.preview](CommandContext& c, CommandPreview& out) {
+    const Answers a = c.a();
+    const auto made = insetSolid(c.doc(), a.objects("a0"), a.has("a1") ? a.number("a1") : 0);
+    if (made.empty()) return cages(c, out);
+    for (auto& [id, what] : made)
+      for (auto& in : what.second) out.shapes.push_back(in);
+  };
+  add(r, lookFirst(std::move(inset)));
   add(r, change("DeleteFaces", "Take faces out of SubD objects and meshes", {facesIn("Faces to delete")}, {}, [](const Host& h, const Answers&) { return subd::withoutFaces(h.cage, h.faces); }));
   add(r, change("SubDivide", "Split every face, or the picked ones, into four", {facesIn("Faces, or whole objects")}, {}, [](const Host& h, const Answers&) {
         if (h.mesh && h.faces.size() == h.cage.f.size()) {   // a mesh keeps its form
@@ -750,7 +866,7 @@ void registerSubDCommands(CommandRegistry& r) {
         }
         return subd::splitFaces(h.cage, h.faces);
       }));
-  add(r, flow({"Bridge", {}, "Join two sets of faces, or two openings, by a tunnel", "SubD", Persona::Model, {[&] {
+  add(r, lookFirst(flow({"Bridge", {}, "Join two sets of faces, or two openings, by a tunnel", "SubD", Persona::Model, {[&] {
                  auto s = facesIn("Faces or open edges on one side");
                  s.acceptEdges = true;
                  return s;
@@ -807,7 +923,7 @@ void registerSubDCommands(CommandRegistry& r) {
                      for (int& k : f) k += off;
                      h.cage.f.push_back(f);
                    }
-                   for (auto [x, y] : two[0].cage.crease) h.cage.crease.insert({x + off, y + off});
+                   for (auto& [k, v] : two[0].cage.crease) h.cage.crease[{k.first + off, k.second + off}] = v;
                    for (int k : two[0].cage.corner) h.cage.corner.insert(k + off);
                    for (int& k : B) k += off;
                    h.cage.mirror.reset(), h.cage.around.reset(), h.cage.turns = 0;
@@ -827,11 +943,11 @@ void registerSubDCommands(CommandRegistry& r) {
                    if (back < there * (1 - 1e-9)) std::reverse(B.begin(), B.end()), turned = true;
                  }
                  const Net was(h.cage);
-                 SubD s = subd::bridged(h.cage, A, B, whole(a, "Segments", 1), ringA, whole(a, "Seam", 0));
+                 SubD s = subd::bridged(h.cage, A, B, whole(a, "Segments", 1), ringA, whole(a, "Seam", 0), a.num("Straightness", 0));
                  for (auto* l : {&A, &B})
                    for (size_t k = 0; k + (ringA ? 0 : 1) < l->size(); ++k) {
                      const auto e = subd::key((*l)[k], (*l)[(k + 1) % l->size()]);
-                     if (a.on("Crease")) s.crease.insert(e);
+                     if (a.on("Crease")) s.crease[e] = kSharp;
                      else if (!ringA) s.crease.erase(e);
                    }
                  if (!ringA && !a.on("Crease"))   // what was a corner of a side is in the middle of one now
@@ -854,7 +970,8 @@ void registerSubDCommands(CommandRegistry& r) {
                  put(c, h, subd::compact(std::move(s)));
                  if (!same) c.doc().remove(two[0].id);
                }},
-              {n("Segments", 1), Opt::toggle("Crease", false).as("Sharp where the tunnel begins"), Opt::number("Seam", "0", false), Opt::toggle("Join", true, false)}));
+              {n("Segments", 1), Opt::toggle("Crease", false).as("Sharp where the tunnel begins"), Opt::number("Seam", "0", false), Opt::toggle("Join", true, false),
+               Opt::number("Straightness", "0").as("Straightness, 0 to 1 (seen with two segments or more)")})));
   add(r, change("Fill", "Close openings of SubD objects and meshes with a face", {edgesIn("Edges of the openings, or whole objects")}, {}, [](const Host& h, const Answers&) {
         SubD s = h.cage;
         const auto rs = rims(s, h.edges);
@@ -869,11 +986,13 @@ void registerSubDCommands(CommandRegistry& r) {
       if (h.mesh) throw GeometryError("creases are for SubD objects; Unweld makes a mesh look sharp");
       SubD s = h.cage;
       const Net n(s);
+      const double percent = on ? std::clamp(a.num("Sharpness", 100), 0.0, 100.0) : 0;
       for (int e : h.edges) {
         const subd::Key k{n.edges[S(e)][0], n.edges[S(e)][1]};
-        if (on) s.crease.insert(k);
+        if (percent >= 100) s.crease[k] = kSharp;
+        else if (percent > 0) s.crease[k] = percent / 100 * kSoftest;
         else s.crease.erase(k);
-        if (!on)
+        if (percent < 100)
           for (int v : {k.first, k.second}) s.corner.erase(v);
         else if (n.open(e) && a.on("Corners"))   // the ends of an open side become corners
           for (int v : {k.first, k.second})
@@ -885,6 +1004,7 @@ void registerSubDCommands(CommandRegistry& r) {
   // On a mesh a crease is an edge that is not welded, so the faces either side are shaded apart.
   auto creaseBoth = [](CommandDef d, bool on) {
     d.run = [on, subd = d.run](CommandContext& c) {
+      const bool softly = on && c.a().num("Sharpness", 100) < 100;
       std::map<ObjectId, std::vector<int>> meshes;
       std::vector<ObjectId> others;
       for (auto ref : c.a().objects("a0")) {
@@ -902,6 +1022,7 @@ void registerSubDCommands(CommandRegistry& r) {
         }
       }
       if (!meshes.empty() && !others.empty()) throw GeometryError("pick edges of SubD objects or of meshes, not both at once");
+      if (softly && !meshes.empty()) throw GeometryError("an edge of a mesh is sharp or smooth; soft creases are for SubD objects");
       for (auto& [id, edges] : meshes) {
         const auto m = mesh::of(c.doc().get(id)->shape);
         replaceMesh(c, id, on ? mesh::unweldEdges(*m, edges) : mesh::weldEdges(*m, edges));
@@ -917,7 +1038,7 @@ void registerSubDCommands(CommandRegistry& r) {
     return d;
   };
   {
-    CommandDef sharp = change("Crease", "Make edges of a SubD or a mesh sharp", {edgesIn("Edges to make sharp")}, {Opt::toggle("Corners", true).as("Open corners too")}, creases(true));
+    CommandDef sharp = change("Crease", "Make edges of a SubD or a mesh sharp", {edgesIn("Edges to make sharp")}, {Opt::toggle("Corners", true).as("Open corners too"), Opt::number("Sharpness", "100", false).as("Per cent: 100 is a full crease, less is softer")}, creases(true));
     CommandDef smooth = change("RemoveCrease", "Make sharp edges of a SubD or a mesh smooth again", {edgesIn("Edges to make smooth")}, {}, creases(false));
     add(r, creaseBoth(std::move(sharp), true));
     add(r, creaseBoth(std::move(smooth), false));
@@ -927,28 +1048,58 @@ void registerSubDCommands(CommandRegistry& r) {
         SubD s = h.cage;
         const Net n(s);
         for (int e : h.edges)
-          if (const subd::Key k{n.edges[S(e)][0], n.edges[S(e)][1]}; !s.crease.erase(k)) s.crease.insert(k);
+          if (const subd::Key k{n.edges[S(e)][0], n.edges[S(e)][1]}; !s.crease.erase(k)) s.crease[k] = kSharp;
         return s;
       }));
-  add(r, change("Bevel", "Cut edges off by a strip of faces", {edgesIn("Edges to bevel"), num("Distance", "5")}, {n("Segments", 1)}, [](const Host& h, const Answers& a) {
+  CommandDef bevel = change("Bevel", "Cut edges off by a strip of faces", {edgesIn("Edges to bevel"), num("Distance", "5")}, {n("Segments", 1)}, [](const Host& h, const Answers& a) {
         const double d = a.has("a1") ? a.number("a1") : 0;
         return d > 0 ? subd::beveled(h.cage, h.edges, d, whole(a, "Segments", 1), false) : h.cage;
-      }));
-  add(r, change("SubDExpandEdges", "New edges on both sides of the picked ones", {edgesIn("Edges"), num("Distance", "5")}, {}, [](const Host& h, const Answers& a) {
+      });
+  bevel.run = [run = bevel.run](CommandContext& c) {
+    const Answers a = c.a();
+    const double d = a.has("a1") ? a.number("a1") : 0;
+    bool cut = false;
+    for (auto& h : hosts(c.doc(), a.objects("a0")))
+      if (d > 0) subd::beveled(h.cage, h.edges, d, whole(a, "Segments", 1), false, &cut);
+    run(c);
+    if (cut) c.print("The distance was cut down where the edges beside are short");
+  };
+  add(r, lookFirst(std::move(bevel)));
+  add(r, lookFirst(change("SubDExpandEdges", "New edges on both sides of the picked ones", {edgesIn("Edges"), num("Distance", "5")}, {}, [](const Host& h, const Answers& a) {
         const double d = a.has("a1") ? a.number("a1") : 0;
         return d > 0 ? subd::beveled(h.cage, h.edges, d, 2, true) : h.cage;
-      }));
-  add(r, change("InsertEdge", "Put a row of edges into a SubD or mesh", {edgesIn("Edge beside which it goes, or which it crosses", false), num("Place, 0 to 1 along the faces", "0.5")},
+      })));
+  CommandDef insert = change("InsertEdge", "Put rows of edges into a SubD or mesh", {edgesIn("Edges beside which they go, or which they cross"), num("Place, 0 to 1 along the faces", "0.5")},
                 {Opt::list("Way", {"Loop", "Ring"}, "Ring").as("Along the edge, or across it"), Opt::toggle("BothSides", false),
                  Opt::number("Distance", "0").as("Distance, 0 to go by the place")},
                 [](const Host& h, const Answers& a) {
                   if (h.order.empty()) throw GeometryError("pick an edge");
-                  return subd::withLoop(h.cage, h.order[0], a.has("a1") ? a.number("a1") : 0.5, a.opt("Way") == "Ring", a.on("BothSides"),
-                                        a.num("Distance", 0));
-                }));
-  add(r, change("Slide", "Slide edges over the faces beside them", {edgesIn("Edges to slide"), num("How far, -1 to 1 towards the next edges", "0.25")},
+                  // One row for each edge picked. Edges are found again by their ends: numbers change as rows go in.
+                  const Net first(h.cage);
+                  SubD s = h.cage;
+                  for (std::size_t i = 0; i < h.order.size(); ++i) {
+                    int edge = h.order[i];
+                    if (i) edge = Net(s).edge(first.edges[S(h.order[i])][0], first.edges[S(h.order[i])][1]);
+                    if (edge < 0) continue;   // a row put in before went across this one
+                    s = subd::withLoop(s, edge, a.has("a1") ? a.number("a1") : 0.5, a.opt("Way") == "Ring", a.on("BothSides"), a.num("Distance", 0));
+                  }
+                  return s;
+                });
+  insert.run = [run = insert.run](CommandContext& c) {
+    // A loop ends at a face without four sides, which is left with a point more on its side: say so.
+    auto many = [](const SubD& s) { return std::count_if(s.f.begin(), s.f.end(), [](const auto& f) { return f.size() > 4; }); };
+    const Answers a = c.a();
+    bool short_ = false;
+    for (auto& h : hosts(c.doc(), a.objects("a0")))
+      if (!h.order.empty())
+        short_ = short_ || many(subd::withLoop(h.cage, h.order[0], a.has("a1") ? a.number("a1") : 0.5, a.opt("Way") == "Ring", a.on("BothSides"), a.num("Distance", 0))) > many(h.cage);
+    run(c);
+    if (short_) c.print("The new row stops at a face that does not have four sides");
+  };
+  add(r, std::move(insert));
+  add(r, lookFirst(change("Slide", "Slide edges over the faces beside them", {edgesIn("Edges to slide"), num("How far, -1 to 1 towards the next edges", "0.25")},
                 {Opt::number("Distance", "0").as("Or a distance (0: by the share above)")},
-                [](const Host& h, const Answers& a) { return subd::slid(h.cage, h.edges, a.has("a1") ? a.number("a1") : 0, std::max(0.0, a.num("Distance", 0))); }));
+                [](const Host& h, const Answers& a) { return subd::slid(h.cage, h.edges, a.has("a1") ? a.number("a1") : 0, std::max(0.0, a.num("Distance", 0))); })));
   add(r, change("SubDSpinEdge", {"Turn an edge between two faces on by one corner"}, {edgesIn("Edges to turn")}, {}, [](const Host& h, const Answers&) {
         SubD s = h.cage;
         // By their ends: numbers change as edges turn.
@@ -957,7 +1108,7 @@ void registerSubDCommands(CommandRegistry& r) {
           if (const int k = Net(s).edge(n.edges[S(e)][0], n.edges[S(e)][1]); k >= 0) s = subd::spun(s, k);
         return s;
       }));
-  add(r, flow({"Stitch", {}, "Join two rows of open edges, meeting half way", "SubD", Persona::Model, {edgesIn("Edges of one side"), edgesIn("Edges of the other side")}, [](CommandContext& c) {
+  add(r, lookFirst(flow({"Stitch", {}, "Join two rows of open edges, meeting half way", "SubD", Persona::Model, {edgesIn("Edges of one side"), edgesIn("Edges of the other side")}, [](CommandContext& c) {
                  const Answers a = c.a();
                  auto one = hosts(c.doc(), a.objects("a0")), two = hosts(c.doc(), a.objects("a1"));
                  if (one.size() != 1 || two.size() != 1) throw GeometryError("pick edges of one object for each side");
@@ -998,7 +1149,7 @@ void registerSubDCommands(CommandRegistry& r) {
                      for (int& k : f) k += off;
                      h.cage.f.push_back(f);
                    }
-                   for (auto [p, q] : two[0].cage.crease) h.cage.crease.insert({p + off, q + off});
+                   for (auto& [k, v] : two[0].cage.crease) h.cage.crease[{k.first + off, k.second + off}] = v;
                    for (int k : two[0].cage.corner) h.cage.corner.insert(k + off);
                    for (int& k : y) k += off;
                    h.cage.mirror.reset(), h.cage.around.reset(), h.cage.turns = 0;
@@ -1014,10 +1165,17 @@ void registerSubDCommands(CommandRegistry& r) {
                      for (int i = 0; i < m; ++i) d += (h.cage.v[S(q[S(i)])] - h.cage.v[S(x[S(i)])]).length();
                      if (d < best) best = d, to = q;
                    }
+                 // Stitching meets half way; with one side staying, the other is brought onto it first.
+                 const std::string keep = a.opt("Stays");
+                 for (int i = 0; i < m && keep != "Neither"; ++i) {
+                   if (keep == "First") h.cage.v[S(to[S(i)])] = h.cage.v[S(x[S(i)])];
+                   else h.cage.v[S(x[S(i)])] = h.cage.v[S(to[S(i)])];
+                 }
                  SubD s = subd::repaired(subd::stitched(h.cage, x, to), 0);
                  put(c, h, s);
                  if (one[0].id != two[0].id) c.doc().remove(two[0].id);
-               }}));
+               }},
+              {Opt::list("Stays", {"Neither", "First", "Second"}, "Neither").as("Which side stays where it is")})));
   add(r, {"InsertPoint", {}, "New points and edges where you click on a SubD or mesh", "SubD", Persona::Model, {obj1("SubD or mesh", netted), [] {
                                                                                                                  InputSpec s = pts("Places on edges, one after another; Enter when done", 1);
                                                                                                                  s.onObject = 0;
@@ -1030,14 +1188,15 @@ void registerSubDCommands(CommandRegistry& r) {
   // ---- the whole
   {
     CommandDef d = change("OffsetSubD", "A second skin at a distance; closed at the rims when solid", {objs("SubD objects", isSubD), num("Distance", "5")},
-                          {Opt::toggle("Solid", true), Opt::toggle("BothSides", false), Opt::toggle("DeleteInput", false)}, [](const Host& h, const Answers& a) {
-      const double d = a.has("a1") ? a.number("a1") : 0;
+                          {Opt::toggle("Solid", true), Opt::toggle("BothSides", false), Opt::toggle("DeleteInput", false),
+                           Opt::toggle("FlipAll", false)}, [](const Host& h, const Answers& a) {
+      const double d = (a.has("a1") ? a.number("a1") : 0) * (a.on("FlipAll") ? -1 : 1);
       if (std::abs(d) < 1e-9) return h.cage;
       return subd::offset(h.cage, d, a.on("Solid"));
     });
     d.run = [](CommandContext& c) {
       const Answers a = c.a();
-      const double d = a.number("a1");
+      const double d = a.number("a1") * (a.on("FlipAll") ? -1 : 1);
       if (std::abs(d) < 1e-9) throw GeometryError("the distance must not be zero");
       const bool solid = a.on("Solid"), both = a.on("BothSides"), drop = a.on("DeleteInput");
       for (auto& h : hosts(c.doc(), a.objects("a0"))) {
@@ -1056,7 +1215,7 @@ void registerSubDCommands(CommandRegistry& r) {
         }
       }
     };
-    add(r, std::move(d));
+    add(r, lookFirst(std::move(d)));
   }
   {
     CommandDef d{"Reflect", {}, "Make a SubD the same on both sides of a plane", "SubD", Persona::Model, {objs("SubD objects", isSubD), pt("Point on the plane"), pt("Second point on the plane"), pt("Side to keep")}, nullptr};

@@ -1,8 +1,10 @@
 // The Push Pull mode's modelling: sticky drawing, pushing and pulling, offsets and erasing.
 #include <doctest.h>
 
+#include <akriti/edge_looks.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/pushpull.hpp>
+#include <akriti/commands.hpp>
 
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
@@ -191,4 +193,87 @@ TEST_CASE("push pull: a face follows a path") {
   const ObjectId tube = pp::followMe(d, disc, path);
   CHECK(volume(d.get(tube)->shape) == doctest::Approx(3.14159265358979 * 25 * 50));
   CHECK(!d.get(disc));
+}
+
+TEST_CASE("push pull: a small face follows the border of a face") {
+  Document d;
+  rectangle(d, {0, 0, 0}, {100, 60, 0});
+  pp::pushPull(d, d.objectIds()[0], 40);
+  const ObjectId box = ofKind(d, GeomKind::Solid).at(0);
+  const Plane front = Plane::worldXZ();
+  pp::draw(d, pp::rectangleEdges(front, {0, 0, 35}, {5, 0, 40}), front);
+  REQUIRE(count(d.get(box)->shape, TopAbs_FACE) == 7);
+  const ObjectId made = pp::followMeRound(d, faceNear(d, box, {2.5, 0, 37.5}), faceNear(d, box, {50, 30, 40}));
+  CHECK(made == box);
+  CHECK(BRepCheck_Analyzer(d.get(box)->shape).IsValid());
+  CHECK(volume(d.get(box)->shape) == doctest::Approx(100 * 60 * 40 - (100 * 60 - 90 * 50) * 5));
+  CHECK(count(d.get(box)->shape, TopAbs_FACE) == 11);  // flat faces come out whole, with no seam across them
+}
+
+TEST_CASE("push pull: a face turns about a circle's axis") {
+  Document d;
+  pp::draw(d, pp::circleEdges({0, 0, 0}, {0, 0, 1}, 20), Plane::worldXY());
+  const ObjectId disc = d.objectIds()[0];
+  const Plane side = Plane::worldXZ();
+  pp::draw(d, pp::rectangleEdges(side, {20, 0, 0}, {25, 0, 5}), side);
+  ObjectId profile = kNoObject;
+  for (ObjectId id : ofKind(d, GeomKind::Surface))
+    if (id != disc) profile = id;
+  REQUIRE(profile != kNoObject);
+  const ObjectId ring = pp::followMeRound(d, profile, disc);
+  CHECK(volume(d.get(ring)->shape) == doctest::Approx(3.14159265358979 * (25 * 25 - 20 * 20) * 5));
+}
+
+TEST_CASE("push pull: a hidden edge is not drawn and comes back") {
+  Document d;
+  rectangle(d, {0, 0, 0}, {100, 60, 0});
+  pp::pushPull(d, d.objectIds()[0], 40);
+  const ObjectId box = ofKind(d, GeomKind::Solid).at(0);
+  auto drawn = [&](int edge) {
+    DisplayMesh m = tessellate(d.get(box)->shape);
+    edgelooks::apply(m, *d.get(box));
+    for (auto e : m.segmentEdge)
+      if (int(e & 0x0fffffffu) == edge) return true;
+    return false;
+  };
+  Object looks = *d.get(box);
+  REQUIRE(edgelooks::hide(looks, 3, false));
+  d.replace(box, looks);
+  CHECK(!drawn(3));
+  CHECK(drawn(4));
+  CHECK(edgelooks::hidden(*d.get(box), true).empty());
+  CHECK(count(d.get(box)->shape, TopAbs_EDGE) == 12);
+  CommandSession::runLine(d, "UnhideEdges");
+  CHECK(drawn(3));
+}
+
+TEST_CASE("push pull: taking a face out leaves the rest") {
+  Document d;
+  rectangle(d, {0, 0, 0}, {100, 60, 0});
+  pp::pushPull(d, d.objectIds()[0], 40);
+  const ObjectId box = ofKind(d, GeomKind::Solid).at(0);
+  pp::removeFaces(d, {faceNear(d, box, {50, 30, 40})});
+  CHECK(count(d.get(box)->shape, TopAbs_FACE) == 5);
+  CHECK(d.objectCount() == 1);
+  Document e;
+  rectangle(e, {0, 0, 0}, {10, 10, 0});
+  pp::removeFaces(e, {faceRef(e.objectIds()[0], 1)});
+  CHECK(ofKind(e, GeomKind::Surface).empty());
+  CHECK(ofKind(e, GeomKind::Curve).size() == 4);
+}
+
+TEST_CASE("push pull: a picked face is copied on its own") {
+  Document d;
+  rectangle(d, {0, 0, 0}, {100, 60, 0});
+  pp::pushPull(d, d.objectIds()[0], 40);
+  const ObjectId box = ofKind(d, GeomKind::Solid).at(0);
+  const auto made = pp::copyParts(d, {faceNear(d, box, {50, 30, 40})}, {0, 0, 10});
+  REQUIRE(made.size() == 1);
+  CHECK(d.get(made[0])->kind() == GeomKind::Surface);
+  const auto at = pp::facePlane(d, made[0]);
+  REQUIRE(at);
+  CHECK(at->origin.z == doctest::Approx(50));
+  CHECK(count(d.get(box)->shape, TopAbs_FACE) == 6);
+  CHECK(pp::copyParts(d, {edgeRef(box, 1)}, {0, 0, 100}).size() == 1);
+  CHECK(ofKind(d, GeomKind::Curve).size() == 1);
 }

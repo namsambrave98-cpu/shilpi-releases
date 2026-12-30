@@ -23,6 +23,7 @@
 #include <akriti/onefile.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/subd.hpp>
+#include <akriti/scenes.hpp>
 #include <akriti/render/viewport.hpp>
 
 #include <TopoDS_Edge.hxx>
@@ -156,6 +157,7 @@ struct GumballHandles {
 struct SelectionFilter {
   bool on = true;  // off: everything can be picked
   bool points = true, curves = true, surfaces = true, polysurfaces = true, meshes = true, annotations = true;
+  bool blocks = true, hatches = true, lights = true, subds = true, clouds = true;
   bool edges = true, faces = true, vertices = true;  // sub-objects for commands that take them
 };
 
@@ -165,6 +167,7 @@ class LayersPanel;
 class ReversePanel;
 class MaterialsPanel;
 struct RenderTools;  // render_tools.hpp
+struct ScenesState;  // scenes_panel.hpp
 struct SculptState;  // sculpt_state.hpp
 class ScreenPicture;
 struct PushPullState;  // pushpull_ui.hpp
@@ -326,7 +329,9 @@ class App {
   void drawAxisIcon(const ViewPanel& v, ImDrawList* dl, ImVec2 corner) const;
   void snapBar(const ImVec2& pos, const ImVec2& size);
   void displayPanel();
-  void viewsPanel();
+  void edgeControls(ModeStyle& style);
+  void scenesPanel();                        // scenes_panel.cpp
+  void scenesMenu();
   void applyTheme(bool light);
   void changeTheme(bool light);
   void baseTheme(bool light);
@@ -344,6 +349,8 @@ class App {
   double panelSplit_ = 0.45;                          // height of the upper one
   std::string panelDrag_;
   int dxfScheme_ = 0;                                 // 0 default, 1 fine, 2 coarse
+  int skpBits_ = 127;                                 // what a SketchUp import takes, one bit per box of its window
+  std::string skpAsking_;                             // the file that window is about
   bool viewWidgets_ = false;                          // the cameras of the named views are drawn
   std::string viewWidgetHot_;                         // the one under the mouse
   int viewWidgetIn_ = -1;
@@ -527,6 +534,7 @@ class App {
   void runShortcut(const std::string& command);
   bool spaceSubmits() const;
   void remember(const std::string& line);
+  void filterSelAll();
   void repeatLast();
   std::string lastRun_;                     // the command Space and Enter repeat
   void feedTyped(const std::string& text);
@@ -606,6 +614,8 @@ class App {
   void ppPanel(const ImVec2& pos, const ImVec2& size);
   bool ppTry(const std::function<void()>& step);
   bool ppLength(const std::string& text, double& out) const;
+  void ppCopyParts(const std::vector<ObjectId>& parts, const Vec3& delta);  // Move with Ctrl and picked faces
+  void ppStretchScale(const std::vector<ObjectId>& ids, const Vec3& base, const Vec3& factors, const int axes[3]);
   std::vector<ObjectId> ppTransform(const std::string& command, const std::vector<ObjectId>& ids, const Plane& plane, const Vec3& from,
                                     const std::string& amount, const std::optional<Vec3>& to, bool copy);
   void ppRemember(std::function<bool(const std::string&)> again);
@@ -618,6 +628,15 @@ class App {
   void ppRotate(const std::vector<ObjectId>& ids, const Plane& at, double degrees, bool copy);
   void ppScale(const std::vector<ObjectId>& ids, const Vec3& base, double factor);
   void ppGuide(const Vec3& at, const Vec3& direction);
+  ObjectId ppPartAt(const PpInference& h, const render::PickHit& near) const;
+  void ppStretch(const Vec3& delta);        // moves the picked face, edge or corner
+  // A double-click takes a face with its edges (or an edge with its faces); a third click takes all
+  // that is joined to the shape.
+  bool ppPickMore(const render::PickHit& hit, int clicks, bool add);
+ public:
+  bool ppDeleteParts();                     // Delete with picked faces or an edge takes only those
+ private:
+  void ppSwitch();                          // Ctrl: the running tool's other way
   void ppPaint(ObjectId face);
 
   // ---- sculpt_app.cpp: ZBrush-style sculpting of a mesh in the 3D screen
@@ -686,6 +705,8 @@ class App {
   void loadBimLibrary();                  // the BIM library's items into the tools' own lists
   // A Revit file is read in the BIM screen, once Lapin is up there; what came in is said in a box.
   void openRevit(const std::string& path);
+  void skpFrame();                          // the window that asks how to bring a .skp in
+  void importNow(const std::string& path);  // another file's contents, into the model
   void readRevit();
   std::string revitWaiting_, revitReport_;
   bool bimPull();                         // takes Lapin's model into this file; true when it changed
@@ -693,6 +714,7 @@ class App {
   std::unique_ptr<link::BimSync> bim_;
   std::unique_ptr<BimAddon> addon_;
   std::unique_ptr<BimLibrary> library_;
+  std::string revitTold_;                 // what was last said of the Revit libraries
   std::string libraryLoaded_;             // the folder whose items Lapin was last given
   std::uint64_t bimProject_ = 0;          // the drawing whose model Lapin holds
   std::shared_ptr<const std::string> bimLoaded_;
@@ -839,6 +861,9 @@ class App {
   std::vector<render::OverlayLine> directionOverlay(const ViewPanel& v);  // ShowDir, ShowEnds
   std::set<ObjectId> showDir_, showEnds_;
   bool leftBar_ = true, rightBar_ = true;
+  int refiningAt_ = -10, evenedAt_ = -10;    // the frames in which a view on screen last got better, and was evened out
+  bool slowToEven_ = false;                  // that took long
+  double lastInput_ = -10;                   // the last key, click or move of the mouse
   bool snapBar_ = true;                               // Osnap and selection filter strip
   bool snapBarFilter_ = false;                        // it shows the filter instead of the snaps
   bool lightTheme_ = true;
@@ -917,6 +942,17 @@ class App {
     std::string title, saveTo;
   };
   std::unique_ptr<RenderTools> render_;
+  // scenes_panel.cpp
+  std::unique_ptr<ScenesState> scenes_;
+  scenes::Look sceneLook(const ViewPanel& v) const;
+  void sceneTake(const ViewPanel& v, scenes::Scene& s);
+  std::string scenePicture(const render::Camera& cam, render::DisplayOptions o);
+  int sceneView(bool perspective) const;
+  bool sceneSave(const std::string& name);
+  bool sceneGo(const std::string& name, bool quiet = false);
+  void sceneFrame();
+  bool sceneCommand(const std::string& line);        // Scene, Scenes
+  WGPUTextureView sceneShown(const scenes::Scene& s);
   void startPicture(ViewPanel& v, const PictureAsk& ask);
   std::vector<std::uint8_t> renderedPicture() const;
   void showFrame(int index);
@@ -1082,6 +1118,7 @@ class App {
   std::function<void()> asked_;  // waits for the answer to "Save changes?"
   std::deque<std::uint64_t> unsavedAsk_;  // the drawings still to be asked about
   bool quit_ = false;
+  bool inAi_ = false, quitLater_ = false;
   Updates updates_;
 
   // ---- one file (onefile_app.cpp): each drawing tab has its model, and they are one file
@@ -1125,6 +1162,7 @@ class App {
   bool modelChanged(std::uint64_t drawing) const;
   bool projectDirty(std::uint64_t drawing) const;
   std::string akrText(Document& doc);         // a model with its drawing, as kept in a .akr
+  bool changedOnDisk(const std::string& path) const;   // the open file, saved by somebody else since
   bool writeProject(const std::string& path);   // save under this name, and bring the other file along
   bool writeDrawingFile(const std::string& path);
   bool writeModelFile(const std::string& path);

@@ -31,11 +31,15 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves, std::string* no
 // `tangentTo`: surface edges among the curves, each with its face; a patch filled inside them leaves them tangent.
 // Meshes count by their points.
 TopoDS_Shape patch(const std::vector<TopoDS_Shape>& curvesAndPoints, int spans = 10, bool trim = true, std::string* note = nullptr,
-                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo = {});
+                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo = {},
+                   const TopoDS_Shape& start = {}, int samples = 12);   // a surface to begin from; points taken along each curve
 // Surface from 3 or 4 corner points.
 TopoDS_Shape srfPt(const std::vector<Vec3>& corners);
 // Extrude surfaces into solids (or open polysurfaces when the surface is open on its own).
 TopoDS_Shape extrudeSrf(const TopoDS_Shape& surface, const Vec3& direction);
+// The profile (curve or surface) extruded until it meets the boundary surface; `cap` closes what closed
+// curves make into a solid. The direction is turned round when the boundary is the other way.
+TopoDS_Shape extrudeToBoundary(const TopoDS_Shape& profile, const Vec3& direction, const TopoDS_Shape& boundary, bool cap);
 // With cap a closed curve gives a solid; the apex must then lie outside the curve's plane.
 TopoDS_Shape extrudeCrvToPoint(const TopoDS_Shape& curve, const Vec3& apex, bool cap = true);
 // The way a curve is extruded, as a unit vector: square to its own plane when it is flat, on the side the
@@ -95,8 +99,9 @@ TopoDS_Shape extrudeSrfTapered(const TopoDS_Shape& surface, const Vec3& normal, 
 // ExtrudeSrfAlongCrv / ExtrudeCrvAlongCrv along a path curve (the profile is moved, not rotated).
 TopoDS_Shape extrudeAlongCurve(const TopoDS_Shape& profile, const TopoDS_Shape& path);
 // Intersect: curves and points where shapes meet.
-std::vector<TopoDS_Shape> intersect(const std::vector<TopoDS_Shape>& shapes);
-std::vector<TopoDS_Shape> intersectTwoSets(const std::vector<TopoDS_Shape>& a, const std::vector<TopoDS_Shape>& b);
+// `tolerance`: how far apart the ends of two pieces may be and still make one curve.
+std::vector<TopoDS_Shape> intersect(const std::vector<TopoDS_Shape>& shapes, double tolerance = 1e-6);
+std::vector<TopoDS_Shape> intersectTwoSets(const std::vector<TopoDS_Shape>& a, const std::vector<TopoDS_Shape>& b, double tolerance = 1e-6);
 // Project: curves projected along a direction onto surfaces (Rhino projects along the CPlane normal).
 std::vector<TopoDS_Shape> project(const std::vector<TopoDS_Shape>& curves, const std::vector<TopoDS_Shape>& targets,
                                   const Vec3& direction);
@@ -137,7 +142,14 @@ struct UnrollLabel {
   Vec3 model, flat;
   int piece = 0;
 };
-std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped = nullptr, std::vector<UnrollLabel>* labels = nullptr);
+// Curves and points lying on the surfaces that go flat with them. `along` is the sampled curve (one point for a point);
+// `flat` gets the runs of it that lie on faces that unroll, each with the piece it lies on.
+struct UnrollCarry {
+  std::vector<Vec3> along;
+  std::vector<std::pair<int, std::vector<Vec3>>> flat;
+};
+std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped = nullptr, std::vector<UnrollLabel>* labels = nullptr,
+                                       std::vector<UnrollCarry>* carry = nullptr);
 // CurvatureGraph: comb lines (point, tip) along a curve; scale is in mm per unit of curvature x 1000.
 std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int samples, double scale);
 
@@ -182,6 +194,8 @@ std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int
 
 // ---- sixth set
 std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& s, const Vec3& viewDirection);  // outline curves on the object
+// Curves across faces where the draft angle to the pull direction is `degrees` (0: where faces turn side-on).
+std::vector<TopoDS_Shape> draftCurves(const TopoDS_Shape& s, const Vec3& pull, double degrees);
 TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const TopoDS_Shape& b, const Vec3& nearEdgeB,
                         TopoDS_Shape& bOut);  // both extended and trimmed to meet; returns a, sets b
 TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int rulings, std::string* note = nullptr);
@@ -218,6 +232,8 @@ struct SrfFlowOptions {
 };
 // Past the border of the base, places go on past the border of the target.
 Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target, const SrfFlowOptions& o = {});
+// Which corner of a surface a picked point is nearest, as 0 or 1 along U and along V.
+std::pair<int, int> cornerNear(const TopoDS_Shape& surface, const Vec3& at);
 Warp twistWarp(const Vec3& a, const Vec3& b, double degrees, bool infinite = false);  // infinite: on past both ends of the axis
 // flat: only across this direction's perpendicular (the plane stays as thick as it was); infinite: the
 // taper goes on past both ends of the axis.
