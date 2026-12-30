@@ -111,7 +111,6 @@ struct SculptState {
   std::uint64_t project = 0;                 // the open file it belongs to
   std::vector<SculptRest> resting;           // sculpts that were left, the last one last
   bool trying = false;                       // a command runs that may or may not need the mouse
-  bool gone = false;                         // it has been said that the mesh went away
   double keptAt = 0, keepTook = 0;           // when the model was last brought up to date, and the seconds it took
   std::unique_ptr<render::SculptLayer> layer;
   std::deque<sculpt::Alpha> loaded;  // the user's own alphas (a deque keeps them where they are)
