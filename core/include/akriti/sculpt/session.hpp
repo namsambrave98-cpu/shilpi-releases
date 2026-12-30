@@ -8,6 +8,7 @@
 
 #include <functional>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -92,6 +93,10 @@ struct BrushSettings {
   const Alpha* alpha = nullptr;
   int group = 0;               // PaintGroup: the group to paint; 0: a new one for each stroke
   BrushFeel feel;
+  // The stroke works on the polygroup it began on, and what it moves cannot pass through the others: it
+  // stops a little before them (`gap`, model units; 0: a fifth of a face) and goes on along them.
+  bool wrap = false;
+  float gap = 0;
 };
 
 // What a box or a lasso drawn on the screen takes. `project` gives a point's place on the screen in the
@@ -148,6 +153,14 @@ struct FormChange {
 
 const char* formName(Form f);
 
+struct GroupInfo {
+  int group = 0;               // 0: the faces in no polygroup
+  std::string name;            // as given; empty: none
+  std::size_t faces = 0, shown = 0;
+};
+// The soft colour a polygroup has in the view, 0..1 each.
+std::array<float, 3> groupColour(int group);
+
 struct LayerInfo {
   std::string name;
   float strength = 1;
@@ -173,6 +186,13 @@ class Session {
   bool redo();
   std::size_t undoDepth() const;
   std::size_t redoDepth() const;
+  std::size_t steps() const;                   // that lie behind, with those undo has let go for want of memory
+  std::uint64_t edits() const;                 // goes up with every step, undo and redo
+  std::uint64_t made() const;                  // only with new steps
+  // The points of the finest mesh placed anew, by somebody else: the mask holds nothing back, and levels,
+  // groups and layers stay. One undo step, or three when a coarser level is being worked on. False: not as
+  // many points as there are (then replace() has to do).
+  bool movePoints(const std::vector<V3>& finest);
 
   TriMesh mesh() const;                        // without gaps
   void replace(const TriMesh& m);              // a whole-mesh tool's result, as one undo step
@@ -231,6 +251,19 @@ class Session {
   int autoGroups();                                      // one for each loose part; how many
   int groupsByNormals(float angle);                      // faces that run on within `angle` degrees
   int groupsByCreases();                                 // the areas that creases and open edges bound
+  std::vector<GroupInfo> groups() const;                 // in order, those made but still without faces too
+  int newGroup(const std::string& name = {});            // one without faces yet, to be painted
+  void nameGroup(int group, const std::string& name);    // no undo step by itself
+  // Every polygroup anew, by somebody else: one for each triangle of finest(), and the names. One undo step,
+  // or three when a coarser level is being worked on. False: not as many triangles as there are.
+  bool setGroups(const std::vector<std::uint16_t>& ofFinest, const std::map<int, std::string>& names);
+  std::size_t mergeGroups(const std::vector<int>& from, int into);  // hidden faces too; how many changed
+  bool showGroup(int group, bool on);
+  int looseParts() const;
+  // A group's points that lie inside the closed parts of others come out to `gap` above them, so that it
+  // rests on them. How many points moved. Where that does not get it clear nothing is changed, and `left`
+  // says how many faces would still cut through something.
+  std::size_t liftClear(int group, float gap = 0, std::size_t* left = nullptr);
 
   // ---- creases, on the visible faces; how many sides of faces changed
   std::size_t creaseByAngle(float angle);

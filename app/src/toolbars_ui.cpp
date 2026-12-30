@@ -369,7 +369,7 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
     placed = true;
     const ImVec2 ts = ImGui::CalcTextSize("Sculpt"), p{x, pos.y}, box{ts.x + 14 * u, h};
     ImGui::SetCursorScreenPos(p);
-    if (ImGui::InvisibleButton("##sculpttab", box)) sculptTab_ = true;
+    if (ImGui::InvisibleButton("##sculpttab", box)) sculptTab_ = true, sculptStart(true);   // straight in, when it is clear with which mesh
     const bool hot = ImGui::IsItemHovered();
     if (sculptTab_ || hot) dl->AddRectFilled(p, {p.x + box.x, p.y + box.y}, col(sculptTab_ ? ImGuiCol_TabSelected : ImGuiCol_TabHovered), 4 * u, ImDrawFlags_RoundCornersTop);
     if (sculptTab_) mark = {p.x, p.x + box.x};

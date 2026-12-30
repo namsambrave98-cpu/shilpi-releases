@@ -962,7 +962,57 @@ void sortParts(const TriMesh& m, TriMesh& closed, TriMesh& open) {
 
 }  // namespace
 
+namespace {
+// The pieces that hang together, by their points or by belonging to the same polygroup, one after another.
+std::vector<TriMesh> byGroup(const TriMesh& m) {
+  constexpr std::size_t kGroups = 65536;
+  std::vector<int> to(m.v.size() + kGroups);  // the points, then the groups
+  for (std::size_t i = 0; i < to.size(); ++i) to[i] = int(i);
+  auto root = [&](int p) {
+    while (to[std::size_t(p)] != p) p = to[std::size_t(p)] = to[std::size_t(to[std::size_t(p)])];
+    return p;
+  };
+  for (std::size_t f = 0; f < m.t.size(); ++f) {
+    const int r = root(int(m.v.size()) + m.groupAt(f));
+    for (int p : m.t[f]) to[std::size_t(root(p))] = r;
+  }
+  std::vector<int> part(to.size(), -1), of(m.t.size());
+  int parts = 0;
+  for (std::size_t f = 0; f < m.t.size(); ++f) {
+    int& at = part[std::size_t(root(m.t[f][0]))];
+    if (at < 0) at = parts++;
+    of[f] = at;
+  }
+  std::vector<TriMesh> out;
+  if (parts < 2) return out;
+  std::vector<char> keep(m.t.size());
+  for (int k = 0; k < parts; ++k) {
+    for (std::size_t f = 0; f < m.t.size(); ++f) keep[f] = of[f] == k;
+    out.push_back(m);
+    keepTriangles(out.back(), keep);
+  }
+  return out;
+}
+}  // namespace
+
 TriMesh dynamesh(const TriMesh& source, const DynaMeshOptions& opt, const Progress& progress) {
+  if (opt.apart) {
+    DynaMeshOptions each = opt;
+    each.apart = false;
+    const std::vector<TriMesh> pieces = byGroup(source);
+    if (pieces.empty()) return dynamesh(source, each, progress);
+    const V3 whole = bounds(source).size();
+    std::vector<TriMesh> made;
+    for (std::size_t i = 0; i < pieces.size(); ++i) {  // cells of one size for all of them
+      const V3 z = bounds(pieces[i]).size();
+      each.resolution = std::clamp(int(std::lround(float(opt.resolution) * std::max({z.x, z.y, z.z}) / std::max({whole.x, whole.y, whole.z, 1e-30f}))), 16, kMaxResolution);
+      made.push_back(dynamesh(pieces[i], each));
+      if (progress && !progress(float(i + 1) / float(pieces.size()))) return source;
+    }
+    std::vector<const TriMesh*> all;
+    for (auto& p : made) all.push_back(&p);
+    return join(all);
+  }
   auto step = [&](float f) { return !progress || progress(f); };
   TriMesh m = source;
   m.mate.clear();

@@ -1,6 +1,20 @@
 # Changes
 
 ## Next
+- Sculpt: strokes can wrap round the other polygroups instead of passing through them (Wrap, on the Sculpt tab), with a
+  gap you can set. It works between separate pieces, groups of one surface, thin sheets and mirrored halves.
+- Sculpt: the polygroups are in a list on the panel, to name, add and paint, hide, tick in the view and merge. Several
+  meshes opened together are a group each. DynaMesh can keep polygroups apart. They are kept with the mesh in the file.
+- Sculpt: a piece that already sinks into another a little can be lifted clear of it.
+- Changed: Sculpt is no longer a mode to be accepted or discarded. Esc, *Leave* or simply another tool goes out and
+  the work stays; a brush, the Sculpt tab or `Sculpt` goes back in, with the undo steps, levels, mask, polygroups and
+  layers as they were (until the file is closed). A click on another mesh goes on with that one. *Discard* puts the
+  mesh back as it was on coming in, and Undo brings even that work back.
+- AI apps (MCP) and the AI tab work while a mesh is being sculpted. They see the sculpt as it is and may change it, or
+  anything else; Undo in the sculpt goes back through strokes and their steps in turn. The AI tab stands beside the
+  sculpt tools on the right.
+- Saving, exporting and commands that ask for nothing no longer end a sculpt, and the copy autosave keeps holds the
+  sculpting under way.
 - AI apps work in every mode through the one connection: also on the Sketch screen (draw, read, take a picture, turn a sketch into
   an exact 2D drawing, draw over a view) and with the sculpt brushes (SculptStroke).
 - Full access for AI apps from the start also covers work without a window and plain text files (csv, txt and the like), and Connect

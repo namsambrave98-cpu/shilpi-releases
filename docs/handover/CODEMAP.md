@@ -27,7 +27,7 @@ packaging/windows/  NSIS setup, its tests, zip notes, licences
 | Layers, blocks, layouts, print | `layers.cpp`, `blocks.cpp`, `layouts.cpp`, `page_files.cpp` (SVG, pictures, print settings), `plotting.cpp`, `pdf_writer.cpp` | `layers_panel.cpp`, `layout_*.cpp`, `printer.cpp`, `print_window.cpp` |
 | Materials, mapping, rendering | `materials.cpp`, `material_library.cpp`, `mapping.cpp`, `procedural.cpp`, `lighting.cpp` | `materials_panel.cpp`, `mapping_tools.cpp`, `render_tools.cpp` |
 | `.3dm`, STEP, mesh files | `io*.cpp`, `on_convert_*.cpp`, `mesh_io.cpp` | |
-| Sculpt | `core/src/sculpt/`, `sculpt_commands.cpp` | `sculpt_app.cpp`, `sculpt_ui.cpp` |
+| Sculpt | `core/src/sculpt/`, `sculpt_commands.cpp` | `sculpt_app.cpp`, `sculpt_ui.cpp`, `sculpt_visit.cpp` (in and out) |
 | Mesh to STEP (Reverse) | `reverse_*.cpp` | `reverse_panel.cpp` |
 | Nesting | `nesting.cpp` (General), `nesting_curves.cpp` (Ribbons, Surfaces), `draft/nest_job.cpp`, `draft/commands_nest.cpp` | `draft/nesting_screen.cpp` |
 | Sketch | | `app/sketch/` (web page), `sketch_screen*.cpp`, `sketch_workspace.cpp` |

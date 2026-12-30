@@ -3,12 +3,14 @@
 
 #include <akriti/sculpt/session.hpp>
 
+#include "contact.hpp"
 #include "levels.hpp"
 #include "topo.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <map>
 #include <numeric>
 #include <queue>
 #include <numeric>
@@ -61,6 +63,7 @@ struct Step {
   std::vector<VertSave> verts;
   std::vector<FaceSave> faces;
   std::unique_ptr<Raw> whole;
+  std::shared_ptr<std::map<int, std::string>> names;  // of the polygroups as they were, if this changed them
   std::shared_ptr<Kept> kept;                    // layers and morph target as they were, if this changed them
   bool topology = false;
   Levels levels;                                 // Whole and Cut: those to put back
@@ -154,7 +157,49 @@ struct Session::Impl : Topo::Hooks {
   void fold();
   void addOffsets(const Layer& l, float times);
   bool dropLayer(Session& s, int i, bool keepShape);
-  std::size_t edits = 0;
+  std::size_t edits = 0, made = 0, letGo = 0;    // steps made, undone and redone; only those made; those trim() dropped
+  std::map<int, std::string> groupNames;         // also groups made without faces yet
+  void renamed(std::map<int, std::string> before, std::size_t editsBefore);
+
+  // ---- contact.cpp: strokes that keep clear of the other polygroups
+  std::uint64_t joins = 1, piecesAt = 0;         // joins: goes up when faces are made, taken away or replaced
+  std::vector<int> pieceOf;                      // the loose part each point is in
+  int pieceCount = 0;
+  struct Contact {
+    bool any = false;                            // something stands still at all
+    float gap = 0;
+    std::vector<std::unique_ptr<StillTree>> trees;  // of each leaf, once looked at
+    std::vector<char> looked;
+    std::vector<const StillTree*> near;          // those by the stamp
+    std::vector<std::uint8_t> closed;            // of each loose part
+    std::vector<Box3> inBox;                     // of the closed ones, the box
+    std::vector<int> closedOnes;
+    std::vector<std::uint32_t> begun;            // of each point: the stroke, and whether it was inside something
+    std::vector<int> place;                      // of each point: where in `moved` it is
+    std::vector<std::uint32_t> faceMark;
+    std::uint32_t facePass = 0;
+    std::vector<V3> goal;
+  } contact;
+  struct Barrier {
+    int axis;
+    float at;
+  };
+  std::vector<Barrier> barriers;                 // mirrors that two worked groups stand on either side of
+  V3 lastPull;                                   // Move and its kind: the pull of the stamp before
+  float pulledBy = 0;                            // and how far this one goes on from it
+  std::vector<V3> was;                           // where the points of `moved` stood before the stamp
+  void findPieces();
+  bool still(int f) const;
+  void startContact();
+  bool readyStill(const Box3& box, bool near = true);
+  bool insideStill(int p, const V3& q) const;
+  V3 slide(const V3& from, const V3& to) const;
+  V3 apart(const V3& from, V3 to) const;
+  static bool passed(const V3 old[3], const V3 now[3], const V3& w);
+  template <class Free>
+  void push(const std::vector<int>& faces, const std::vector<V3>& from, const Free& free, int rounds);
+  void keepClear();
+  bool besideStill(const V3& p, float reach);
 
   // the stroke under way
   bool stroking = false;
@@ -436,7 +481,7 @@ struct Session::Impl : Topo::Hooks {
   }
   void born(int f, int from) override {
     grow();
-    step.topology = true;
+    step.topology = true, ++joins;
     if (stroking && savedF[std::size_t(f)] != stroke) {  // a slot that did not exist before
       savedF[std::size_t(f)] = stroke;
       step.faces.push_back({f, {-1, -1, -1}, -1, -1});
@@ -452,7 +497,7 @@ struct Session::Impl : Topo::Hooks {
     n[std::size_t(p)] = {};
   }
   void died(int f) override {
-    step.topology = true;
+    step.topology = true, ++joins;
     removeFromLeaf(f);
   }
 
@@ -486,6 +531,8 @@ struct Session::Impl : Topo::Hooks {
 
   void startStroke() {
     seeded = false;
+    barriers.clear(), lastPull = {};
+    contact.any = false;
     lastCentre.assign(turn.size(), {}), hasLast.assign(turn.size(), 0);
     groupsTaken.clear();
     part.clear();
@@ -518,8 +565,9 @@ struct Session::Impl : Topo::Hooks {
   // The part and the group under the first stamp, mirrors included.
   void seed(const Dab& d, float r) {
     seeded = true;
-    for (const Turn& T : turn) {
-      const V3 c = T.point(d.centre, sym.centre);
+    std::vector<int> each(turn.size(), -1);
+    for (std::size_t ti = 0; ti < turn.size(); ++ti) {
+      const V3 c = turn[ti].point(d.centre, sym.centre);
       const int p = nearestPoint(c, r);
       if (p < 0) continue;
       if (!part.empty()) partTaken[std::size_t(part[std::size_t(p)])] = 1;
@@ -528,8 +576,16 @@ struct Session::Impl : Topo::Hooks {
       float best = 1e30f;
       for (int f : tp.fan(p))
         if (const float dd = (centreOf(f) - c).length2(); dd < best && !hidden[std::size_t(f)]) best = dd, face = f;
-      if (face >= 0) groupsTaken.push_back(tp.group[std::size_t(face)]);
+      if (face >= 0) groupsTaken.push_back(tp.group[std::size_t(face)]), each[ti] = tp.group[std::size_t(face)];
     }
+    if (!brush.wrap) return;
+    for (std::size_t ti = 1; ti < turn.size(); ++ti) {  // a plain mirror whose two sides are different groups
+      const float* m = turn[ti].m;
+      if (each[0] < 0 || each[ti] < 0 || each[ti] == each[0] || std::abs(m[0]) + std::abs(m[4]) + std::abs(m[8]) < 2.999f || m[0] + m[4] + m[8] < 0.999f) continue;
+      const int axis = m[0] < 0 ? 0 : m[4] < 0 ? 1 : 2;
+      barriers.push_back({axis, sym.centre[axis]});
+    }
+    startContact();
   }
   // Distances along the surface from the point nearest c, as far as `limit`.
   void flood(const V3& c, float limit) {
@@ -591,6 +647,7 @@ struct Session::Impl : Topo::Hooks {
         if (leaves[li].faces.empty() || leaves[li].box.distance2(c) > R2) continue;
         for (int f : leaves[li].faces) {
           const Tri& t = tp.t[std::size_t(f)];
+          if (brush.wrap && still(f)) continue;
           float u, v, w;
           if ((nearestOnTriangle(c, tp.v[std::size_t(t[0])], tp.v[std::size_t(t[1])], tp.v[std::size_t(t[2])], u, v, w) - c).length2() < R2) fn(t);
         }
@@ -617,7 +674,7 @@ struct Session::Impl : Topo::Hooks {
         // The new point stands a little out on curved ground, so that the form stays round.
         V3 mid = (tp.v[std::size_t(a)] + tp.v[std::size_t(b)]) * 0.5f;
         const V3 na = n[std::size_t(a)], nb = n[std::size_t(b)], e = tp.v[std::size_t(b)] - tp.v[std::size_t(a)];
-        if (na.dot(nb) > 0.5f) mid += (na + nb).normalized() * ((nb - na).dot(e) * 0.125f);
+        if (na.dot(nb) > 0.5f && !brush.wrap) mid += (na + nb).normalized() * ((nb - na).dot(e) * 0.125f);
         const int p = tp.split(a, b, mid);
         if (p >= 0) {
           ++did, --budget;
@@ -643,6 +700,7 @@ struct Session::Impl : Topo::Hooks {
       if ((tp.v[std::size_t(a)] - tp.v[std::size_t(b)]).length2() >= shortest2) continue;
       if (tp.mask[std::size_t(a)] > 0.5f || tp.mask[std::size_t(b)] > 0.5f) continue;
       if (tp.onBorder(a) || tp.onBorder(b)) continue;
+      if (brush.wrap && (allowed(a) == 0 || allowed(b) == 0 || (contact.any && besideStill(tp.v[std::size_t(a)], L)))) continue;
       const V3 to = (tp.v[std::size_t(a)] + tp.v[std::size_t(b)]) * 0.5f;
       if (tp.mayCollapse(a, b, to, longest2)) {
         tp.collapse(a, b, to);
@@ -756,14 +814,16 @@ struct Session::Impl : Topo::Hooks {
           if (brush.brush == Brush::Relax) m -= n[std::size_t(p)] * m.dot(n[std::size_t(p)]);
           to[i] = tp.v[std::size_t(p)] + m;
         }
-        moved.clear();
+        moved.clear(), was.clear();
         for (std::size_t i = 0; i < samples.size(); ++i) {
           const int p = samples[i].p;
           if (to[i] == tp.v[std::size_t(p)]) continue;
           saveVert(p);
+          if (brush.wrap) was.push_back(tp.v[std::size_t(p)]);
           tp.v[std::size_t(p)] = to[i];
           moved.push_back(p);
         }
+        if (brush.wrap) keepClear();
         renormal(moved);
         moved.clear();
         refit();
@@ -805,6 +865,7 @@ struct Session::Impl : Topo::Hooks {
     std::uint16_t top = 0;
     for (std::size_t f = 0; f < tp.t.size(); ++f)
       if (tp.alive(int(f))) top = std::max(top, tp.group[f]);
+    if (!groupNames.empty()) top = std::max(top, std::uint16_t(std::clamp(groupNames.rbegin()->first, 0, 65535)));
     return std::min(int(top) + 1, 65535);
   }
 
@@ -882,7 +943,8 @@ struct Session::Impl : Topo::Hooks {
   void pull(const V3& drag) {
     const bool twist = brush.brush == Brush::Twist;
     const float turnBy = twist ? drag.dot(twistRight) / twistRadius * 1.5f * (brush.subtract ? -1.0f : 1.0f) : 0;
-    moved.clear();
+    pulledBy = (drag - lastPull).length(), lastPull = drag;
+    moved.clear(), was.clear();
     for (const Grab& g : grabbed) {
       if (std::size_t(g.i) >= tp.v.size() || !tp.fan(g.i).size()) continue;
       V3 to;
@@ -899,9 +961,11 @@ struct Session::Impl : Topo::Hooks {
                            g.a[6] * drag.x + g.a[7] * drag.y + g.a[8] * drag.z};
       }
       saveVert(g.i);
+      if (brush.wrap) was.push_back(tp.v[std::size_t(g.i)]);
       tp.v[std::size_t(g.i)] = to;
       moved.push_back(g.i);
     }
+    if (brush.wrap) keepClear();
     renormal(moved);
     moved.clear();
     refit();
@@ -1027,11 +1091,12 @@ struct Session::Impl : Topo::Hooks {
         if (m.x != 0 || m.y != 0 || m.z != 0) add(p, m, w);
       }
     }
-    moved.clear();
+    moved.clear(), was.clear();
     for (int p : accList) {
       // Where stamps of a mirror meet they count as one, not two.
       const float k = wsum[std::size_t(p)] > 0 ? wmax[std::size_t(p)] / wsum[std::size_t(p)] : 0;
       saveVert(p);
+      if (brush.wrap) was.push_back(tp.v[std::size_t(p)]);
       const V3 by = acc[std::size_t(p)] * k;
       if (limited) {
         // Held within the longest single stamp of this stroke, measured from where the point began it.
@@ -1047,6 +1112,7 @@ struct Session::Impl : Topo::Hooks {
       }
       moved.push_back(p);
     }
+    if (brush.wrap) keepClear();
     renormal(moved);
     moved.clear();
     refit();
@@ -1059,7 +1125,7 @@ struct Session::Impl : Topo::Hooks {
     while (undo.size() > 1 && total > kUndoBytes) {
       total -= undo.front().bytes();
       if (undo.front().topology) ++lostTopology;
-      undo.pop_front();
+      undo.pop_front(), ++letGo;
     }
   }
   int lostTopology = 0;
@@ -1067,6 +1133,7 @@ struct Session::Impl : Topo::Hooks {
     return std::make_unique<Raw>(Raw{tp.v, tp.mask, tp.t, tp.mate, tp.group, tp.crease});
   }
   void load(Raw&& r) {
+    ++joins;
     tp.v = std::move(r.v), tp.mask = std::move(r.mask), tp.t = std::move(r.t), tp.mate = std::move(r.mate);
     tp.group = std::move(r.group), tp.crease = std::move(r.crease);
     tp.rebuildFans();
@@ -1139,13 +1206,14 @@ struct Session::Impl : Topo::Hooks {
   void done(Step&& s) {
     s.topology = true;
     tie(s);
-    ++topologySteps, ++edits;
+    ++topologySteps, ++edits, ++made;
     undo.push_back(std::move(s));
     redo.clear();
     trim();
   }
   void swapWith(Step& s) {
     if (s.kept) std::swap(*s.kept, kept);
+    if (s.names) std::swap(*s.names, groupNames);
     if (s.kind == Step::Whole || s.kind == Step::Go || s.kind == Step::Divide) {
       std::vector<std::uint8_t> now = hiddenNow();
       if (s.kind == Step::Whole) {
@@ -1206,6 +1274,7 @@ struct Session::Impl : Topo::Hooks {
         if (p >= 0) points.push_back(p);
       removeFromLeaf(f.f);
       tp.put(f.f, f.t, f.mate, f.group, f.crease);
+      ++joins;
       grow();
       hidden[std::size_t(f.f)] = f.hidden;
       if (f.t[0] >= 0) addToLeaf(f.f, f.leaf >= 0 ? f.leaf : std::max(now.leaf, 0));
@@ -1246,7 +1315,7 @@ struct Session::Impl : Topo::Hooks {
     tie(s);
     undo.push_back(std::move(s));
     redo.clear();
-    ++edits;
+    ++edits, ++made;
     trim();
   }
 

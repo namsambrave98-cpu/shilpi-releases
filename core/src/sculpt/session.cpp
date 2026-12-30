@@ -173,6 +173,8 @@ V3 Session::normalAt(const V3& p, float radius, const V3& view) const {
 void Session::beginStroke(const BrushSettings& s, const Symmetry& sym, const Detail& detail) {
   if (d_->stroking) endStroke();
   d_->brush = s, d_->sym = sym, d_->detail = detail;
+  if (s.brush == Brush::Mask || s.brush == Brush::PaintGroup) d_->brush.wrap = false;  // they move nothing
+  if (d_->brush.wrap) d_->brush.feel.byGroup = true;
   if (d_->levels.count() > 1) d_->detail.on = false;  // the levels stand on these faces
   d_->turn = turns(sym);
   d_->begin();
@@ -237,6 +239,9 @@ bool Session::redo() {
 }
 std::size_t Session::undoDepth() const { return d_->undo.size(); }
 std::size_t Session::redoDepth() const { return d_->redo.size(); }
+std::size_t Session::steps() const { return d_->letGo + d_->undo.size(); }
+std::uint64_t Session::edits() const { return d_->edits; }
+std::uint64_t Session::made() const { return d_->made; }
 
 TriMesh Session::mesh() const { return d_->tp.store(); }
 

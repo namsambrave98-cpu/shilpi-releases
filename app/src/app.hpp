@@ -644,14 +644,28 @@ class App {
   SculptState& sculptState();
   bool sculpting() const;
   bool sculptIntercept(const std::string& line);   // true: the sculpt tools took the command
-  bool sculptStart();
-  void sculptFinish(bool keep);
+  // sculpt_visit.cpp: going in and out, and the model beside the sculpt
+  bool sculptStart(bool quiet = false);            // the selected mesh, the one left last, or the only one
+  bool sculptLeave(bool select, const char* why = nullptr);   // the work stays, in the model and to go on with
+  bool sculptKeep(bool endStroke = false);         // the model gets the work so far; the sculpt goes on
+  void sculptFollow();                             // what others did to the model comes into the sculpt
+  void sculptDiscard();                            // back to how the mesh was on entering, as an undo step
+  void sculptSplit();
+  void sculptOther(ViewPanel& v, ImVec2 at, std::uint32_t pw, std::uint32_t ph);  // the mesh there, if there is one
+  void sculptUndo(bool redo);
+  void sculptTried();                              // after a command has started
+  void sculptRest();                               // the one autosave needs: now and then, when the hands rest
+  bool sculptHolds() const;                        // a stroke, a drag of the size or the picking of a hole is under way
+  bool sculptEsc_ = false;
+  bool sculptSideAi_ = false;                      // the side shows the AI in place of the sculpt tools
+  void sculptDrop();                               // the state of the tools, once nothing is sculpted any more
   bool sculptInput(ViewPanel& v, int index, bool hovered, double mx, double my, std::uint32_t pw, std::uint32_t ph, float scale);
   void sculptStamp(ViewPanel& v, ImVec2 at, std::uint32_t pw, std::uint32_t ph);
   void sculptShow(ViewPanel& v, int index);        // before a view is drawn
   void sculptOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVec2 size, float scale);
   void sculptMenu();                               // the popups: quick menu, brush palette, S U O
   void sculptPanel();
+  void sculptGroupList(float width);
   void brushesPanel();                             // the brush wall
   void sculptTray(ViewPanel& v, ImVec2 p0, ImVec2 size);   // brush, stroke, alpha and material, and the top shelf
   void sculptKeys(bool cmdFree);                           // takes the sculpt keys out of what is being typed

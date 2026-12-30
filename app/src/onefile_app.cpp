@@ -1,6 +1,7 @@
 // One program, one file. Every drawing tab has its own model; the drafting screen and the 3D screen are two
 // looks at them. Saving, opening, closing and the change from one screen to the other are here.
 #include "app.hpp"
+#include "sculpt_state.hpp"
 #include "materials_panel.hpp"
 #include "file_dialog.hpp"
 #include "reverse_panel.hpp"
@@ -123,6 +124,7 @@ std::string freeName(const std::string& wanted) {
 
 void App::switchProject(std::uint64_t key) {
   if (key == project_) return;
+  sculptLeave(false);
   if (persona_ == Persona::Bim) bimPull();
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   analysisDoc_.reset();
@@ -168,7 +170,7 @@ void App::switchProject(std::uint64_t key) {
 }
 
 void App::showProject(std::uint64_t key) {
-  sculptFinish(true);
+  sculptLeave(false);
   if (persona_ == Persona::Draft) return draft_->select(key);
   joinSides(Side::Model);
   draft_->select(key);
@@ -470,7 +472,7 @@ bool App::writeProject(const std::string& path) {
 }
 
 bool App::saveDocument(bool saveAs) {
-  sculptFinish(true);
+  sculptKeep(true);
   if (persona_ == Persona::Bim) bimPull();
   joinSides(persona_ == Persona::Draft ? Side::Drawing : Side::Model);
   Drawing* k = draft_->find(project_);
@@ -503,7 +505,7 @@ bool App::saveDocument(bool saveAs) {
 }
 
 void App::openFile(const std::string& path, bool importing) {
-  sculptFinish(true);
+  sculptLeave(false);
   if (!importing && persona_ != Persona::Draft && materialsUi_->dropPicture(path)) return;
   const std::string ending = endingOf(path);
   // Import on the 3D side brings a .3dm or a drawing into the open file; everything else here opens as its own.
@@ -657,6 +659,7 @@ void App::dropProject(std::uint64_t key) {
   if (key == project_) project_ = 0;
   draft_->remove(key);
   shelved_.erase(key);
+  if (sculpt_) std::erase_if(sculpt_->resting, [&](auto& r) { return r.project == key; });
   for (auto it = shelved_.begin(); it != shelved_.end();)
     it = draft_->find(it->first) ? std::next(it) : shelved_.erase(it);
   if (!project_) switchProject(draft_->current().key);
@@ -682,7 +685,7 @@ void App::closeTab(std::uint64_t key) {
 // ---- unsaved work -------------------------------------------------------------------------
 
 void App::askFor(std::vector<std::uint64_t> drawings, std::function<void()> then) {
-  sculptFinish(true);
+  sculptKeep(true);
   if (persona_ == Persona::Bim) bimPull();  // what Lapin holds counts as unsaved work too
   unsavedAsk_.clear();
   if (!scripted_)

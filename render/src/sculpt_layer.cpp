@@ -79,7 +79,7 @@ fn cut(rel : vec3<f32>) -> bool {
   if (v.z < 0.0) { v = -v; shade = 0.55; }   // the inside, seen through a hole
   var tint = vec3<f32>(1.0);
   var tinted = 0.0;
-  if (live.back.w > 0.5 && i.group > 0.5) {   // PolyFrame on: each polygroup in a soft colour of its own
+  if (live.back.w > 0.5 && i.group > 0.5) {   // PolyFrame or group colours on: each polygroup in a soft colour of its own
     let hue = fract(round(i.group) * 0.618034);
     tint = clamp(abs(fract(vec3<f32>(hue) + vec3<f32>(0.0, 0.333, 0.667)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
     tint = mix(vec3<f32>(0.75), tint, 0.65);
@@ -213,7 +213,7 @@ void SculptLayer::release() {
 bool SculptLayer::replaces(ObjectId id) const { return std::find(objects_.begin(), objects_.end(), id) != objects_.end(); }
 
 std::uint64_t SculptLayer::version() const {
-  std::uint64_t v = session_.layout() * 1000003u + std::uint64_t(clay) * 8 + (wire ? 4 : 0) + (flat ? 2 : 0);
+  std::uint64_t v = session_.layout() * 1000003u + std::uint64_t(clay) * 8 + (wire ? 4 : 0) + (flat ? 2 : 0) + (groups ? 1 : 0);
   for (std::size_t i = 0; i < session_.pieces(); ++i) v = v * 31 + session_.pieceVersion(i);
   return v;
 }
@@ -292,7 +292,7 @@ void SculptLayer::draw(Gpu& gpu, WGPURenderPassEncoder pass, WGPUBindGroupLayout
   const Vec3 off = origin_ - anchor, r = cam.right(), up = cam.up(), back = -cam.forward();
   auto put = [](float* to, const Vec3& v) { to[0] = float(v.x), to[1] = float(v.y), to[2] = float(v.z); };
   put(u.offset, off), put(u.right, r), put(u.up, up), put(u.back, back);
-  u.back[3] = wire ? 1.0f : 0.0f;
+  u.back[3] = wire || groups ? 1.0f : 0.0f;
   const ClayLook& look = clayLook(clay);
   std::copy_n(look.base, 3, u.base), std::copy_n(look.spec, 3, u.spec);
   u.spec[3] = look.sharp;
