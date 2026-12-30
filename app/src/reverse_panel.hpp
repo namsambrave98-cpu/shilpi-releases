@@ -106,7 +106,7 @@ class ReversePanel {
 
   // 0 or "auto" everywhere means: take it from the estimate.
   double tolerance_ = 0;
-  double foldAngle_ = 35, sensitivity_ = 0.5, tension_ = 1;
+  double foldAngle_ = 35, sensitivity_ = 0.5, tension_ = 0.3;
   bool autoTolerance_ = true, autoPatches_ = true, autoGrid_ = true, autoControl_ = true;
   int patches_ = 0, mostPatches_ = 0, grid_ = 0, control_ = 7, mostControl_ = 0;
   double outliers_ = 0.5;

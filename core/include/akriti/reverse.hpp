@@ -107,7 +107,7 @@ struct FitOptions {
   double outliers = 0.5;               // % of a patch's points that may lie farther than the tolerance (stray points)
   bool tangent = true;                 // neighbouring patches meet without a kink
   double foldAngle = 35;               // patch borders over folds sharper than this may kink
-  double fairness = 1.0;               // more = smoother, less = closer
+  double fairness = 0.3;               // more = smoother, less = closer
   double join = 2.5;                   // patches that run on into each other become one surface, as long as it takes no
                                        // more than this many times the control points; 0 = a surface for every patch
   double memory = 0;                   // bytes it may take; refining stops there. 0 = 4 GB
