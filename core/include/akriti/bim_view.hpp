@@ -13,6 +13,7 @@ namespace ak::bim {
 
 // User text on every object that only shows the BIM model. Never exported as IFC or sent back.
 inline constexpr const char* kViewKey = "bim.view";
+inline constexpr const char* kShowStep = "From BIM";   // the undo step of what came from the BIM screen by itself
 // What an element's solid says about it: its id in the model (the key SendToLapin's saved link uses
 // too), its IFC class and the floor it stands on. Its name and colour are the object's own.
 inline constexpr const char* kViewElementKey = "bim.element";

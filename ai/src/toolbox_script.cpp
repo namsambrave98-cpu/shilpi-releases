@@ -3,6 +3,7 @@
 
 #include <akriti/annotation.hpp>
 #include <akriti/ai/js.hpp>
+#include <akriti/bim_view.hpp>
 #include <akriti/draft/files.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
@@ -200,6 +201,11 @@ std::string textOf(const json& a, std::size_t i, const char* what) {
 
 }  // namespace
 
+// The newest step of the BIM screen's history, by its name and time; empty when there is none.
+std::string newestIn(const json& history) {
+  return history.contains("undo") && history["undo"].is_array() && !history["undo"].empty() ? history["undo"][0].dump() : std::string();
+}
+
 class Script {
  public:
   Script(ToolBox& b, const Caller& c, const std::vector<std::string>& approved, std::string label)
@@ -279,6 +285,11 @@ class Script {
     ToolBox::Step step{label_, d.contentCounter() != content_, h_.drawing() && h_.drawing()->change() != draftChange_, links_,
                        h_.fileKey(), caller_.session};
     if (d.bimModel() != bimBefore_) step.bim = true, step.bimBefore = bimBefore_, step.bimAfter = d.bimModel();
+    if (step.bim && bimSteps_ >= 0)
+      if (const auto screen = h_.bimScreen(); screen.sync) {
+        const json now = bimCall(screen.sync->engine(), "doc.history", {{"max", 1}});
+        step.bimCount = now.value("undoCount", 0) - bimSteps_, step.bimTop = newestIn(now);
+      }
     if (sketched_) {
       const std::string key = "ai" + std::to_string(++box_.sketchSteps_) + "-" + std::to_string(caller_.session);
       sketched_ = false;
@@ -1175,17 +1186,44 @@ json ToolBox::undoChange(const Caller& c) {
     steps_.erase(std::next(at).base());
     return {{"undone", plainText(s.label.substr(4)) + " (sketch)"}};
   }
+  // Matching the two sides, and the BIM screen saving its model again, leave steps of their own on top. They go with
+  // this one, and are put back when something of the person's lies between.
+  int threeOver = 0, twoOver = 0;
+  if (s.bim) {
+    static const std::set<std::string> own{"From drafting", "Match drafting", "From the model", "Match the model", bim::kShowStep};
+    while (d.undoLabel() != s.label && own.count(d.undoLabel()) && d.undo()) ++threeOver;
+    while (m && m->undoLabel() != s.label && own.count(m->undoLabel()) && m->undo()) ++twoOver;
+    if ((s.three && d.undoLabel() != s.label) || (s.two && m && m->undoLabel() != s.label)) {
+      for (; threeOver; --threeOver) d.redo();
+      for (; twoOver; --twoOver) m->redo();
+    }
+  }
+  auto refuse = [&](const char* why) {
+    for (; threeOver; --threeOver) d.redo();
+    for (; twoOver; --twoOver) m->redo();
+    throw ToolError(why);
+  };
   bool three = s.three && d.undoLabel() == s.label, two = s.two && m && m->undoLabel() == s.label;
-  if ((three || two) && s.session != c.session) throw ToolError("The last change here was made by another AI session, so it is not yours to undo");
+  if ((three || two) && s.session != c.session) refuse("The last change here was made by another AI session, so it is not yours to undo");
   // The person may have undone or drawn since; then only what still lies on top can go.
   if (!three && !two) three = ours(d.undoLabel()), two = !three && m && ours(m->undoLabel());
-  if (!three && !two) throw ToolError("The last change was not made by an AI, so it is the person's to undo");
-  const bool building = three && s.three && s.bim && d.undoLabel() == s.label;
-  if (building && d.bimModel() != s.bimAfter) throw ToolError("The BIM model was changed since, so take that back on the BIM screen");
+  if (!three && !two) refuse("The last change was not made by an AI, so it is the person's to undo");
+  const bool building = s.bim && (three || two) && (!s.three || three) && (!s.two || two);
+  if (s.bim && !building) refuse("The model was changed since, so the BIM part cannot be taken back from here. Take it back on the BIM screen");
+  // On the BIM screen it goes by the screen's own history, so that its views stay as they are.
+  const auto screen = building ? host_.bimScreen() : Host::BimScreen{};
+  const bool there = screen.sync && s.bimCount > 0 && !s.bimTop.empty() && newestIn(bimCall(screen.sync->engine(), "doc.history", {{"max", 1}})) == s.bimTop;
+  auto same = [](auto& a, auto& b) { return a == b || (a && b && *a == *b); };
+  if (building && !there && !same(d.bimModel(), s.bimAfter)) refuse("The BIM model was changed since, so take that back on the BIM screen");
+  if (there)
+    for (int i = 0; i < s.bimCount; ++i) bimCall(screen.sync->engine(), "doc.undo");
   if (!s.sketch.empty() && three == s.three && two == s.two) host_.sketch("undo", {{"key", s.sketch}});
   const std::string label = three ? d.undoLabel() : m->undoLabel();
   if (three) d.undo(), graphUndo_[host_.fileKey()].sync(d, host_.graph());
-  if (building) d.setBimModel(s.bimBefore ? *s.bimBefore : std::string());
+  if (there) {
+    if (const auto now = screen.sync->pull()) d.setBimModel(*now);
+    host_.bimTaken();
+  } else if (building) d.setBimModel(s.bimBefore ? *s.bimBefore : std::string());
   if (two) m->undo();
   // Both sides are as they were, and so is what ties them.
   if (auto* l = host_.links(); l && three == s.three && two == s.two && (three || two)) *l = s.links;

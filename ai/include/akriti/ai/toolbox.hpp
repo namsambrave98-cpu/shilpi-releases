@@ -196,7 +196,9 @@ class ToolBox {
   // What each script changed, so that taking it back undoes both sides or only the one.
   struct Step { std::string label; bool three = false, two = false; onefile::Links links; std::uint64_t file = 0, session = 0;
                 bool bim = false; std::shared_ptr<const std::string> bimBefore{}, bimAfter{};
-                std::string sketch{}; };   // what the Sketch page calls this step; empty: nothing changed there
+                std::string sketch{};      // what the Sketch page calls this step; empty: nothing changed there
+                // With the BIM screen up: its newest step when the script had ended, and how many the script made there.
+                std::string bimTop{}; int bimCount = 0; };
   std::vector<Step> steps_;
 };
 

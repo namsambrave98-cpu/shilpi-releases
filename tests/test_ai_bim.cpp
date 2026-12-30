@@ -159,3 +159,63 @@ TEST_CASE("BIM from a Revit file: a wall, and a pipe made an MEP run" * doctest:
   CHECK(r["result"]["pipes"][0]["props"].contains("systemId"));  // made a run of Lapin's MEP
   CHECK(shown(h.doc()) > 0);
 }
+
+// The app's window with the BIM screen up: Lapin there holds the file's model, and App::bimReady and bimPull keep the two together.
+struct OnScreen : Slot {
+  std::unique_ptr<BimEngine> lapin = BimEngine::start();
+  std::shared_ptr<const std::string> loaded;
+  bool up = false;
+  void frame() {
+    if (up && loaded == doc().bimModel()) return;
+    lapin->sync().load(doc().bimModel().get());
+    loaded = doc().bimModel(), up = true;
+  }
+  BimScreen bimScreen() override { return up && loaded == doc().bimModel() ? BimScreen{&lapin->sync(), lapin->port()} : BimScreen{}; }
+  void bimRefresh() override {
+    if (bimScreen().sync && bimTake(lapin->sync(), doc())) loaded = doc().bimModel();
+  }
+  void bimTaken() override { loaded = doc().bimModel(); }
+};
+
+TEST_CASE("BIM while its screen is up: changes, a failed script and undo reach both the screen and the file" * doctest::skip(noEngine())) {
+  OnScreen h;
+  ToolBox t(h);
+  const std::string count = "bim.objects({class:'IfcWall'}).length";
+  auto wall = [&](int y) { h.frame(); return run(t, "bim.architecture.addWall({x1:0,y1:" + std::to_string(y) + ",x2:5,y2:" + std::to_string(y) + "}); " + count)["result"].get<int>(); };
+  auto walls = [&] { return run(t, count)["result"].get<int>(); };
+  auto onScreen = [&] { return h.lapin->sync().engine().state().elements; };
+  CHECK(wall(0) == 1);
+  CHECK(wall(1) == 2);
+  CHECK(wall(2) == 3);
+  h.frame();
+  const auto three = onScreen();
+  CHECK_THROWS(run(t, "bim.architecture.addWall({x1:0,y1:7,x2:5,y2:7}); throw new Error('no')"));
+  h.frame();
+  CHECK(onScreen() == three);
+  run(t, "undo()");
+  CHECK(walls() == 2);   // at once, before the screen has caught up
+  h.frame();
+  CHECK(walls() == 2);
+  CHECK(onScreen() == three - 1);
+  run(t, "undo()");
+  h.frame();
+  CHECK(walls() == 1);
+  CHECK(wall(4) == 2);
+  // What the person did on the BIM screen since is not taken back with it.
+  h.frame();
+  bimCall(h.lapin->sync().engine(), "doc.execute", {{"command", "architecture.addWall"}, {"args", {{"x1", 0}, {"y1", 9}, {"x2", 5}, {"y2", 9}}}});
+  CHECK_THROWS(run(t, "undo()"));
+  CHECK(walls() == 3);
+  CHECK(shown(h.doc()) > 0);
+}
+
+TEST_CASE("BIM without a window: undo twice in a row" * doctest::skip(noEngine())) {
+  Slot h;
+  ToolBox t(h);
+  for (int y : {0, 1, 2}) run(t, "bim.architecture.addWall({x1:0,y1:" + std::to_string(y) + ",x2:5,y2:" + std::to_string(y) + "}); cad.Box([0,0,0],[1,1],1); 1");
+  for (int left : {2, 1, 0}) {
+    run(t, "undo()");
+    CHECK(run(t, "bim.objects({class:'IfcWall'}).length")["result"] == left);
+    CHECK(run(t, "objects({kind:'solid'}).length")["result"] == 4 * left);   // the box and the wall's three layers
+  }
+}

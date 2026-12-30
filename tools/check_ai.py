@@ -242,7 +242,16 @@ if check("the window is reached, and nobody was asked", reached):
         check("BIM: another file at the same time", lambda: b.run(wall % (9, 5, 9), file="B.ish") == 5)
         check("BIM: both at once with it on the screen", lambda: together(lambda: [a.run(wall % (i, 4, i), file="A.ish") for i in (11, 12, 13)], lambda: [b.run(wall % (i, 4, i), file="B.ish") for i in (11, 12, 13)])
               or (a.run("bim.objects({class:'IfcWall'}).length", file="A.ish"), b.run("bim.objects({class:'IfcWall'}).length", file="B.ish")) == (n + 4, 8))
-        check("BIM: undo there", lambda: a.run("undo()", file="A.ish") is None and a.run("bim.objects({class:'IfcWall'}).length", file="A.ish") == n + 3)
+
+        def back():
+            left = []
+            for _ in range(2):
+                a.run("undo()", file="A.ish")
+                left.append(a.run("bim.objects({class:'IfcWall'}).length", file="A.ish"))
+                time.sleep(1)
+                left.append(a.run("bim.objects({class:'IfcWall'}).length", file="A.ish"))
+            return left == [n + 3, n + 3, n + 2, n + 2] or (n, left)
+        check("BIM: two changes taken back there, one after the other", back)
         time.sleep(5)
     check("the 3D screen comes up", lambda: comes_up("3d", "Model"))
 
