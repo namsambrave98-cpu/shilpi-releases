@@ -1,6 +1,11 @@
 # Changes
 
 ## 0.6.3 (30 Dec 2026)
+- Sculpt: strokes can wrap round the other polygroups instead of passing through them (Wrap, on the Sculpt tab), with a
+  gap you can set. It works between separate pieces, groups of one surface, thin sheets and mirrored halves.
+- Sculpt: the polygroups are in a list on the panel, to name, add and paint, hide, tick in the view and merge. Several
+  meshes opened together are a group each. DynaMesh can keep polygroups apart. They are kept with the mesh in the file.
+- Sculpt: a piece that already sinks into another a little can be lifted clear of it.
 - Changed: Sculpt is no longer a mode to be accepted or discarded. Esc, *Leave* or simply another tool goes out and
   the work stays; a brush, the Sculpt tab or `Sculpt` goes back in, with the undo steps, levels, mask, polygroups and
   layers as they were (until the file is closed). A click on another mesh goes on with that one. *Discard* puts the

@@ -33,6 +33,7 @@ class SculptLayer final : public LiveLayer {
   Clay clay = Clay::RedWax;
   bool wire = false;    // polyframe
   bool flat = false;    // faceted shading
+  bool groups = false;  // the polygroups in their colours, also without the faces
 
  private:
   struct Buffers {

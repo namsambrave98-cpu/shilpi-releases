@@ -665,6 +665,7 @@ class App {
   void sculptOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVec2 size, float scale);
   void sculptMenu();                               // the popups: quick menu, brush palette, S U O
   void sculptPanel();
+  void sculptGroupList(float width);
   void brushesPanel();                             // the brush wall
   void sculptTray(ViewPanel& v, ImVec2 p0, ImVec2 size);   // brush, stroke, alpha and material, and the top shelf
   void sculptKeys(bool cmdFree);                           // takes the sculpt keys out of what is being typed

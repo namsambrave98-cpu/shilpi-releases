@@ -18,6 +18,15 @@ std::string count(std::size_t n) {
   if (n >= 10000) return std::to_string(n / 1000) + " k";
   return std::to_string(n);
 }
+// The mesh and its polygroups, as the shape and user text of an object.
+void put(const SculptState& s, Object& o, const sculpt::TriMesh& m) {
+  std::map<int, std::string> names;
+  for (auto& g : s.session->groups())
+    if (!g.name.empty()) names[g.group] = g.name;
+  std::string groups;
+  o.shape = mesh::toShape(sculpt::toMesh(m, s.origin, names, groups));
+  sculpt::keepGroups(o, groups);
+}
 }  // namespace
 
 bool App::sculptStart(bool quiet) {
@@ -64,7 +73,8 @@ bool App::sculptStart(bool quiet) {
   s.layer = std::make_unique<render::SculptLayer>(*s.session, s.origin, s.work->ids());
   penDriver(s.set.penDriver), penListen(true);
   s.stroke = {};
-  s.note = ids.size() > 1 ? std::to_string(ids.size()) + " meshes are sculpted as one. DynaMesh fuses them." : "";
+  s.groups.clear(), s.groupsOf = 0, s.ticked.clear(), s.paintGroup = 0, s.pickGroups = false, s.renaming = -1;
+  s.note = ids.size() > 1 ? std::to_string(ids.size()) + " meshes are sculpted together, a polygroup each. DynaMesh fuses them, unless polygroups are kept apart." : "";
   doc_.clearSelection();
   subSel_.clear();
   pointsOn_.clear();
@@ -106,6 +116,7 @@ void App::sculptDrop() {
   penListen(false);
   s.guides.clear(), s.drawGuides = false;
   s.holes.clear(), s.holesOf = 0, s.holePicked = -1, s.pickHole = false, s.weldOf = 0, s.weldAsked = -1;
+  s.groups.clear(), s.groupsOf = 0, s.ticked.clear(), s.pickGroups = false;
   s.areaOf = 0, s.pickedOf = 0, s.pickedFor = -1;
   s.layer.reset();
   s.session = nullptr;
@@ -127,7 +138,9 @@ bool App::sculptKeep(bool endStroke) {
     s.stroke = {};
   }
   try {
-    return s.work->keep(doc_);
+    const bool kept = s.work->keep(doc_);
+    if (const std::string note = s.work->takeNote(); !note.empty()) print(note);
+    return kept;
   } catch (const std::exception& e) {
     print(std::string("The sculpted mesh could not be put into the model: ") + e.what());
     return false;
@@ -135,7 +148,7 @@ bool App::sculptKeep(bool endStroke) {
 }
 
 void App::sculptRest() {
-  if (!sculpting() || !sculpt_->work->behind() || ImGui::IsAnyMouseDown() || doc_.inTransaction()) return;
+  if (!sculpting() || !(sculpt_->work->behind() || sculpt_->work->groupsDue()) || ImGui::IsAnyMouseDown() || doc_.inTransaction()) return;
   // For the copy that autosave keeps. A heavy mesh is written less often.
   const double now = ImGui::GetTime();
   SculptState& s = *sculpt_;
@@ -156,7 +169,7 @@ bool App::sculptLeave(bool select, const char* why) {
   } else if (!kept) {
     try {  // it went while there was sculpting the model had not seen
       Object made;
-      made.shape = mesh::toShape(sculpt::toMesh(s.session->finest(), s.origin));
+      put(s, made, s.session->finest());
       doc_.add(std::move(made));
       print("The mesh had changed while you sculpted, so the sculpted one was added as a new object");
     } catch (const std::exception&) {
@@ -239,11 +252,16 @@ void App::sculptSplit() {
     const auto o = doc_.get(id);
     {
       Transaction t(doc_, "Split sculpt");
-      doc_.replaceShape(id, mesh::toShape(sculpt::toMesh(parts.front(), s.origin)), o->names);
+      Object first = *o;
+      put(s, first, parts.front());
+      doc_.replaceShape(id, first.shape, o->names);
+      Object with = *doc_.get(id);
+      with.userText = first.userText;
+      doc_.replace(id, std::move(with));
       for (std::size_t i = 1; i < parts.size(); ++i) {  // each an object of its own on the same layer
         Object made;
         made.layer = o->layer, made.color = o->color, made.material = o->material;
-        made.shape = mesh::toShape(sculpt::toMesh(parts[i], s.origin));
+        put(s, made, parts[i]);
         doc_.add(std::move(made));
       }
     }

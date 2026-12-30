@@ -137,6 +137,7 @@ struct DynaMeshOptions {
   bool closeHoles = false;   // false: an open part stays open, its rim exactly where it was
   float detail = 0;          // more than 0: triangles are added where the new surface is farther than
                              // this part of a grid cell from the old one
+  bool apart = false;        // pieces of different polygroups that do not hang together stay separate
 };
 // `detail` from a slider that goes from 0 (none added) to 100: a tenth of a cell down to a hundredth.
 inline float extraDetail(float percent) { return percent > 0 ? 0.1f * std::pow(0.1f, percent / 100) : 0; }

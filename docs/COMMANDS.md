@@ -974,6 +974,10 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ShowAll, VisInvert, VisGrow, VisShrink` | Show everything; swap shown and hidden; one ring of faces more or less |
 | `DeleteHidden` | Take the hidden faces away |
 | `GroupVisible, GroupMasked, AutoGroups, GroupsByNormals [degrees], GroupsByCreases` | Make polygroups |
+| `WrapGroups [gap]` | Strokes stay on the polygroup they begin on and close round the others instead of passing through them; again to switch it off |
+| `GroupNew [name], GroupPaint n, GroupName n name` | Make a polygroup and paint it; paint more into one; name one |
+| `GroupMerge n m ..., GroupHide n, GroupShow n` | Put polygroups into the first one named; hide or show one |
+| `GroupLift n` | Raise a polygroup that sinks into others until it rests on them |
 | `BrushFalloff Smooth|Sphere|Root|Sharp|Linear|Constant|Own` | How the brush fades from its middle to its rim |
 | `Accumulate` | Whether a stroke piles up, or goes no farther than one stamp |
 | `AutoMask Part|Group|Rim|Reach` | Keep strokes to the part or polygroup they began on, off open edges, or to what the brush reaches along the surface |

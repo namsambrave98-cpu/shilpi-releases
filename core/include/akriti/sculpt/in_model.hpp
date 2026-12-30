@@ -10,9 +10,11 @@
 #include <akriti/sculpt/bridge.hpp>
 #include <akriti/sculpt/session.hpp>
 
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ak::sculpt {
@@ -34,7 +36,11 @@ class InModel {
 
   // Is there sculpting that the document does not hold yet?
   bool behind() const { return session_->edits() != keptEdits_; }
+  // Only the polygroups are not written yet: others gave the mesh new faces, and the sculpt found their groups.
+  bool groupsDue() const { return groupsDue_; }
   // Writes it. True when the document holds all of it; false while a stroke or a transaction is under way.
+  // The polygroups go into the object's user text (kGroupsKey); where nothing else changed that is no undo
+  // step of the document.
   bool keep(Document& doc);
 
   enum class Followed {
@@ -57,6 +63,9 @@ class InModel {
   // Nothing is lost by it: Undo in the document brings the sculpted mesh back. False: nothing was done.
   bool discard(Document& doc);
 
+  // Something to tell the person, once.
+  std::string takeNote() { return std::exchange(note_, {}); }
+
  private:
   struct Mark {                       // a change by others, among the strokes
     std::uint64_t from, to;           // the document's last undo step before it and after it
@@ -64,11 +73,13 @@ class InModel {
     bool clean = true;                // the document held all of the sculpt when it came
     std::uint64_t made = 0;           // once it was undone: Session::made() then
   };
-  Mesh written() const;               // the work so far, for the document
+  Mesh written(std::string& groups);  // the work so far, for the document
+  std::map<int, std::string> names() const;
+  bool takeGroups(const Document& doc);  // where the document has other ones than it had
   bool onlyMoved(const MeshPtr& now, std::vector<V3>* to) const;  // the same faces: where its points are then
   void rebase(const MeshPtr& now);    // their mesh is the one points are moved on from now on
   void agree(const Document& doc, bool alike = true);  // this is how the document has it now
-  void take(const MeshPtr& now);
+  void take(const Object& o);
   void shift(const std::vector<V3>& to);
 
   std::unique_ptr<Session> session_;
@@ -76,12 +87,14 @@ class InModel {
   std::vector<ObjectId> ids_;
   MeshPtr original_;                  // of the only mesh: where no faces changed, only its points move
   TriMesh before_;
-  std::vector<int> pointOf_;
+  std::vector<int> pointOf_, faceOf_;
 
   std::uint64_t keptEdits_ = 0;       // Session::edits() as the document has it
   std::vector<std::uint64_t> revisions_;
   TopoDS_Shape keptShape_;
   MeshPtr keptMesh_;
+  std::string keptGroups_, note_;
+  bool groupsDue_ = false, toldMixed_ = false;
   std::uint64_t content_ = 0, top_ = 0;  // the document's counter and last undo step as last seen
   std::uint64_t visit_ = 0;           // the last undo step when this visit began
   std::set<std::uint64_t> own_;       // the undo steps that hold nothing but sculpting
@@ -91,5 +104,9 @@ class InModel {
   std::vector<ObjectPtr> entry_;      // the objects as they were at `enter`
   bool discarded_ = false;
 };
+
+// The polygroups an object is kept with, as text; empty: none.
+std::string groupsText(const Object& o);
+void keepGroups(Object& o, const std::string& text);
 
 }  // namespace ak::sculpt

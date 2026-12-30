@@ -615,6 +615,13 @@ void App::sculptRibbon(ImVec2 pos, ImVec2 size) {
     x += 58 * u;
     group("Mask");
   }
+  if (fits(74)) {
+    if (small("Wrap", 0, 68 * u, "Strokes stay on the polygroup they begin on and close round the others instead of passing through them", set.wrap)) run("WrapGroups");
+    if (small("Colours", 1, 68 * u, "Show the polygroups in their colours", set.groupColours)) set.groupColours = !set.groupColours;
+    if (small("Paint", 2, 68 * u, "Paint polygroups. The list is in the panel on the right.", set.brush == Brush::PaintGroup)) set.brush = Brush::PaintGroup;
+    x += 68 * u;
+    group("Groups");
+  }
   if (fits(64)) {
     if (small("PolyF", 0, 58 * u, "Show the mesh's faces (Shift+W)", set.polyframe)) set.polyframe = !set.polyframe;
     if (small("Frame", 1, 58 * u, "Fit the piece in the view (the keypad's dot)") && activeView_ >= 0 && activeView_ < int(views_.size()))
