@@ -324,6 +324,8 @@ bool Session::Impl::insideStill(int p, const V3& q) const {
 // From a clear place towards another as far as the still faces let it: up to them, then on along them.
 V3 Session::Impl::slide(const V3& from, const V3& to) const {
   const float gap = contact.gap;
+  const Brush b_ = brush.brush;
+  const float hold = grabbing || b_ == Brush::SnakeHook ? kPullHold : b_ == Brush::Smooth || b_ == Brush::Relax ? 0 : kHold;
   auto first = [&](const V3& p, const V3& d, float& t, V3& normal) {
     const StillTree* in = nullptr;
     int face = -1;
@@ -370,7 +372,7 @@ V3 Session::Impl::slide(const V3& from, const V3& to) const {
     V3 along = to - p;
     const float into = -along.dot(normal);
     along += normal * into;
-    const float length = along.length(), slip = length - std::max(into, 0.0f) * (grabbing || brush.brush == Brush::SnakeHook ? kPullHold : kHold);
+    const float length = along.length(), slip = length - std::max(into, 0.0f) * hold;
     if (slip < 1e-2f * gap) break;
     along *= slip / length;
     V3 other;
@@ -483,8 +485,9 @@ void Session::Impl::keepClear() {
     const int i = contact.place[std::size_t(p)];
     return i >= 0 ? from[std::size_t(i)] : tp.v[std::size_t(p)];
   };
-  // What a face still cuts, or has passed over, sends its corners back: half way first, unless `whole`,
-  // then all the way.
+  // What a face still cuts, or has passed over, raises its corners a little; where that is not enough they
+  // go back, half way and then (at once when `whole`) all the way.
+  constexpr int kRaise = 6;
   auto sendBack = [&](const std::vector<int>& faces, bool whole) {
     badFace.assign(faces.size(), 1);
     for (int round = 0; round < (whole ? 1000 : 40); ++round) {
@@ -549,11 +552,26 @@ void Session::Impl::keepClear() {
           if (const int i = contact.place[std::size_t(p)]; i >= 0 && !(tp.v[std::size_t(p)] == from[std::size_t(i)])) bad[std::size_t(i)] = 1, any = true;
       }
       if (!any) break;
-      for (std::size_t i = 0; i < count; ++i) {
+      parallelFor(count, 2048, [&](std::size_t a, std::size_t b) {
+      for (std::size_t i = a; i < b; ++i) {
         if (!bad[i]) continue;
         V3& p = tp.v[std::size_t(moved[i])];
-        p = round < 3 && !whole ? slide(from[i], (from[i] + p) * 0.5f) : from[i];
+        if (whole || round >= kRaise + 2) {
+          p = from[i];
+        } else if (round >= kRaise) {
+          p = slide(from[i], (from[i] + p) * 0.5f);
+        } else {  // a little farther off what it lies on is mostly enough, and keeps the surface even
+          float d2 = 64 * gap * gap;
+          V3 at;
+          int face = -1;
+          bool any_ = false;
+          for (const StillTree* tree : contact.near)
+            if (tree->box().distance2(p) < d2) any_ = tree->nearest(p, d2, at, face) || any_;
+          const V3 off = p - at;
+          if (any_ && d2 > 1e-6f * gap * gap) p = slide(p, p + off * (gap * 0.6f / std::sqrt(d2)));
+        }
       }
+      });
     }
   };
   for (int s = 0; s < steps; ++s) {

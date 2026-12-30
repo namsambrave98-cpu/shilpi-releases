@@ -1360,7 +1360,7 @@ void App::sculptGroupList(float width) {
   ImGui::Checkbox("Show their colours", &set.groupColours);
 
   const float line = ImGui::GetFrameHeightWithSpacing();
-  const float high = line * float(std::clamp<std::size_t>(s.groups.size(), 1, 8)) + 4 * u;
+  const float high = line * float(std::clamp<std::size_t>(s.groups.size(), 1, 8)) + ImGui::GetStyle().WindowPadding.y * 2;
   if (ImGui::BeginChild("groups", {width, high}, ImGuiChildFlags_Borders)) {
     ImGuiListClipper clip;
     clip.Begin(int(s.groups.size()), line);
@@ -1412,7 +1412,7 @@ void App::sculptGroupList(float width) {
   ImGui::EndChild();
 
   ImGui::SetNextItemWidth(half);
-  const bool enter = ImGui::InputTextWithHint("##newgroup", "Name of a new one", s.newGroupName, sizeof s.newGroupName, ImGuiInputTextFlags_EnterReturnsTrue);
+  const bool enter = ImGui::InputTextWithHint("##newgroup", "New name", s.newGroupName, sizeof s.newGroupName, ImGuiInputTextFlags_EnterReturnsTrue);
   ImGui::SameLine();
   if (ImGui::Button("Add and paint", {half, 0}) || enter) run(std::string("GroupNew ") + s.newGroupName), s.newGroupName[0] = 0;
   tip("Makes a polygroup and paints it with the PaintGroup brush");

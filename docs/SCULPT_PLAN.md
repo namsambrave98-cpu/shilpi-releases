@@ -114,8 +114,8 @@ Not done, or different:
 - A whole-mesh tool (DynaMesh, ZRemesher, offset and the rest) shows everything again. So does SDiv when the faces
   have gaps. DeleteHidden waits until the other levels are deleted.
 - "Front only" takes what is turned towards the eye, also when something else stands in front of it.
-- Polygroups and creases are not saved with the mesh when the sculpt is finished (the model's meshes have no place
-  for them yet).
+- Creases are not saved with the mesh when the sculpt is finished (the model's meshes have no place for them yet).
+  Polygroups are, since the work under "Polygroups that keep clear of each other".
 - Not tried: the Ctrl and Ctrl+Shift drags with a real mouse or pen (the screen here has none), Windows.
 
 ## Stage 4. Mesh tools  (done)
@@ -240,6 +240,34 @@ Not done, or different:
 
 Left: keeping the points of a border exactly as they were (Freeze borders); fewer odd points still, as ZBrush's own has
 on large smooth forms.
+
+## Polygroups that keep clear of each other  (done)
+
+- `BrushSettings::wrap` (*Wrap round the other groups*, `WrapGroups [gap]`): a stroke works on the polygroup it began on;
+  the other shown groups stand still and nothing it moves can pass through them. ZBrush's own brushes only hold the
+  other groups (Mask By Polygroups); there, only the cloth simulation keeps pieces from passing through each other.
+- `contact.cpp`: the still faces near the brush are copied into a small tree for each leaf. A point that would cross
+  one stops a gap before it and slides on along it (it holds by friction, more so for Move and its kind, so that a pull
+  closes round what is in the way); points of a finer still surface push large faces off; a face that still cuts or
+  passes over something goes back towards where it was. So what did not overlap before a stroke does not after it.
+- Works between loose parts, between groups of one surface, on open sheets from both sides, and at a mirror when its two
+  sides are different groups. Points inside another closed part as the stroke begins move freely, so that they can be
+  brought out; `Session::liftClear` (`GroupLift n`) raises a group that sinks in a little until it rests on the others.
+- The list of polygroups on the panel: names, colours, sizes, hide, add and paint, merge the ticked ones, tick in the
+  view. Several meshes opened together are a group each, under their objects' names.
+- `DynaMeshOptions::apart` (*Keep polygroups apart*): pieces of different groups are not fused.
+- Polygroups and their names are kept with the object (user text `SculptGroups`) and in `.3dm` files. Whatever changes
+  the mesh's faces outside sculpting makes them invalid, and they are then left out.
+- Measured on four cores, two balls touching (without wrapping in brackets): 1.4 M triangles, ClayBuildup 22 ms a dab,
+  56 at most (2 and 4), Move 16 ms, 67 at most (5 and 5). The worst found: ClayBuildup at 80 % with a brush nearly as
+  large as the form, at 0.4 M: 140 ms, 500 at most.
+- Where a pull closes round something the lip is as thin as the faces allow, so on a coarse mesh it looks ragged.
+
+Not done, or different:
+- The gizmo, the Deformation sliders, layers, morph target and going up or down levels do not look out for other groups.
+- With radial symmetry, copies in different groups are not kept apart from each other.
+- The other groups never give way; only what is worked closes round them.
+- Windows and a pen not tried.
 
 ## Later
 

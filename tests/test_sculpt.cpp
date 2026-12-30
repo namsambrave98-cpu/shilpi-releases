@@ -5,11 +5,13 @@
 
 #include <akriti/commands.hpp>
 #include <akriti/document.hpp>
+#include <akriti/io.hpp>
 
 #include <doctest.h>
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <set>
@@ -1869,4 +1871,34 @@ TEST_CASE("sculpt: polygroups are kept with a mesh as text") {
   const ak::Mesh out = sc::toMesh(t, {}, &triOf);
   REQUIRE(triOf.size() == out.f.size());
   for (std::size_t f = 0; f < triOf.size(); ++f) CHECK(faceOf[std::size_t(triOf[f])] == int(f));
+}
+
+TEST_CASE("sculpt: polygroups come back with the mesh from a 3dm file") {
+  const sc::TriMesh a = ballAt(3, 40, {0, 0, 0}, 1), b = ballAt(2, 20, {80, 0, 0}, 2);
+  sc::DynaMeshOptions o;                         // quads and triangles, as sculpts come out
+  o.resolution = 48, o.apart = true;
+  for (const sc::TriMesh& t : {sc::join({&a, &b}), sc::dynamesh(sc::join({&a, &b}), o)}) {
+    std::vector<int> triOf;
+    const ak::Mesh m = sc::toMesh(t, {1000, 2000, 0}, &triOf);
+    std::vector<std::uint16_t> of;
+    for (int f : triOf) of.push_back(std::uint16_t(t.groupAt(std::size_t(f))));
+    Document doc;
+    Object obj;
+    obj.shape = mesh::toShape(m);
+    obj.userText[sc::kGroupsKey] = sc::writeGroups(m, of, {{2, "Moon"}});
+    doc.add(std::move(obj));
+    const auto file = std::filesystem::temp_directory_path() / "sculpt_groups.3dm";
+    Document back;
+    if (!io::has3dmSupport()) return;
+    io::save3dm(doc, file.string(), {});
+    io::importFile(back, file.string());
+    REQUIRE(back.objectIds().size() == 1);
+    const auto kept = back.get(back.objectIds().front());
+    std::vector<std::uint16_t> read;
+    std::map<int, std::string> names;
+    REQUIRE(sc::readGroups(kept->userText.at(sc::kGroupsKey), *mesh::of(kept->shape), read, names));
+    CHECK(read == of);
+    CHECK(names[2] == "Moon");
+    std::filesystem::remove(file);
+  }
 }

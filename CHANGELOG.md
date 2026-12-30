@@ -1,6 +1,11 @@
 # Changes
 
 ## Next
+- Sculpt: strokes can wrap round the other polygroups instead of passing through them (Wrap, on the Sculpt tab), with a
+  gap you can set. It works between separate pieces, groups of one surface, thin sheets and mirrored halves.
+- Sculpt: the polygroups are in a list on the panel, to name, add and paint, hide, tick in the view and merge. Several
+  meshes opened together are a group each. DynaMesh can keep polygroups apart. They are kept with the mesh in the file.
+- Sculpt: a piece that already sinks into another a little can be lifted clear of it.
 - Parabola3Pt has PickOrder; Convert to lines has MinLength.
 - Pipe can take sizes part way along the rail (Radii=0.5:3).
 - Offset can take only a piece of a curve (SubCrv); SoftEditSrf can be held to the normal or the vertical (Direction).
