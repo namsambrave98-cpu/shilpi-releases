@@ -84,7 +84,7 @@ std::string Headless::onDisk(const std::string& path) {
   const auto size = fs::file_size(u8(path), ec);
   if (ec) return {};
   const auto at = fs::last_write_time(u8(path), ec);
-  return ec ? std::string() : std::to_string(size) + "/" + std::to_string(at.time_since_epoch().count());
+  return ec ? std::string() : std::to_string(size) + "/" + std::to_string((long long)at.time_since_epoch().count());
 }
 
 void Headless::fresh() {
