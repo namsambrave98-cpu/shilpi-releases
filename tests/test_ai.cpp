@@ -5,6 +5,7 @@
 #include <akriti/ai/headless.hpp>
 #include <akriti/ai/js.hpp>
 #include <akriti/ai/mcp.hpp>
+#include <akriti/ai/windows.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
 
@@ -200,13 +201,32 @@ TEST_CASE("AI: every way to a file asks first") {
   auto open = asks(t, "open(" + q("a.akr") + ")");
   REQUIRE(open.size() == 1);
   CHECK(open[0].replacesModel);
+  // The app's own file too: it is another file, not something added to this one.
+  run(t, "save(" + q("own.ish") + ")", "", {asks(t, "save(" + q("own.ish") + ")").at(0).key()});
+  open = asks(t, "open(" + q("own.ish") + ")");
+  REQUIRE(open.size() == 1);
+  CHECK(open[0].replacesModel);
   // Commands that take a file, by their own name or in any text they ask for.
   CHECK(asks(t, "cad.ExportIFC(" + q("a.ifc") + ")").size() == 1);
   CHECK(asks(t, "cad.line(" + json("ExportIFC \"" + f.file("a.ifc") + "\"").dump() + ")").size() == 1);
   CHECK_FALSE(std::filesystem::exists(f.file("a.ifc")));
   CHECK(failure([&] { run(t, "exportTo(" + q("b.step") + ")", "", {}, false); }).find("only to look") != std::string::npos);
-  CHECK(failure([&] { run(t, "readText(" + q("a.step") + ")"); }).find("command line") != std::string::npos);
-  CHECK(failure([&] { run(t, "writeText(" + q("c.txt") + ",'x')"); }).find("command line") != std::string::npos);
+  // Plain text files too, each by its name; never a program or a script the computer would run.
+  CHECK(failure([&] { run(t, "readText(" + q("c.csv") + ")"); }).find("There is no file") != std::string::npos);   // not there: said before anyone is asked
+  auto text = asks(t, "writeText(" + q("c.csv") + ",'x,y')");
+  REQUIRE(text.size() == 1);
+  CHECK(text[0].write);
+  CHECK_FALSE(std::filesystem::exists(f.file("c.csv")));
+  run(t, "writeText(" + q("c.csv") + ",'x,y')", "", {text[0].key()});
+  auto back = asks(t, "readText(" + q("c.csv") + ")");
+  REQUIRE(back.size() == 1);
+  CHECK_FALSE(back[0].write);
+  CHECK(run(t, "readText(" + q("c.csv") + ")", "", {back[0].key()})["result"] == "x,y");
+  for (auto* bad : {"a.step", "a.bat", "a.js", "a.ps1", "a.py", "a.html"}) {
+    CAPTURE(bad);
+    CHECK(failure([&] { run(t, "writeText(" + q(bad) + ",'x')"); }).find("csv") != std::string::npos);
+    CHECK(failure([&] { run(t, "readText(" + q(bad) + ")"); }).find("csv") != std::string::npos);
+  }
   int n = 0;
   for (auto* c : CommandRegistry::instance().all())
     for (auto& in : c->inputs) {
@@ -739,6 +759,110 @@ TEST_CASE("AI: an outside program reaches the open document") {
   desk.stop();
   std::string l;
   CHECK(c->receive(l, 2000) == pipe::Client::Got::Closed);
+}
+
+TEST_CASE("AI: which files are open is told while the window is busy with a long script") {
+  struct Open : TestHost {
+    std::vector<OpenFile> files() const override { return {{1, "Kitchen.ish", "/a/Kitchen.ish", true}}; }
+    std::uint64_t fileKey() const override { return 1; }
+  } h;
+  Desk desk(h);
+  desk.gate().setFull(true);
+  const std::string channel = "akriti-list-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count() % 1000000);
+  REQUIRE(desk.start(channel));
+  desk.pump(0);   // one turn of the window; none after it, as during a long script
+  auto c = pipe::Client::connect(channel, 0);
+  REQUIRE(c);
+  auto files = [&] {
+    c->send(json{{"type", "call"}, {"id", 1}, {"client", {{"name", "tester"}}}, {"tool", kFilesCall}, {"args", json::object()}}.dump());
+    std::string l;
+    return c->receive(l, 700) == pipe::Client::Got::Line ? l : std::string();
+  };
+  CHECK(files().find("Kitchen.ish") != std::string::npos);
+  // Without full access an app nobody allowed is told nothing about the files.
+  desk.gate().setFull(false);
+  desk.pump(1);
+  CHECK(files().find("Kitchen.ish") == std::string::npos);
+}
+
+namespace {
+// The Sketch page, as the tools see it: a list, with a mark to go back to.
+struct Sketching : TestHost {
+  std::vector<std::string> page, before;
+  std::vector<std::pair<std::string, std::vector<std::string>>> steps;
+  bool open = false, away = false;
+  json sketch(const std::string& op, const json& a) override {
+    if (away) throw ToolError("The Sketch screen did not answer");
+    if (op == "objects") return page;
+    if (op == "commit") {
+      const bool changed = open && page != before;
+      if (changed) steps.push_back({a["key"].get<std::string>(), before});
+      open = false;
+      return {{"changed", changed}};
+    }
+    if (op == "rollback") {
+      if (open) page = before;
+      open = false;
+      return json::object();
+    }
+    if (op == "undo") {
+      REQUIRE_FALSE(steps.empty());
+      CHECK(steps.back().first == a["key"].get<std::string>());
+      page = steps.back().second, steps.pop_back();
+      return json::object();
+    }
+    if (!open) before = page, open = true;
+    json ids = json::array();
+    for (auto& o : a.at("list")) {
+      if (o.value("radius", 1.0) <= 0) throw ToolError("radius must be above 0");
+      page.push_back(o["type"].get<std::string>()), ids.push_back("s" + std::to_string(page.size()));
+    }
+    return ids;
+  }
+};
+}  // namespace
+
+TEST_CASE("AI: sketches in a script: one step, taken back whole, and only by who drew it") {
+  Sketching h;
+  ToolBox t(h);
+  auto r = run(t, "sketch.line([0,0],[5,0]); sketch.circle([0,0],3); cad.Box([0,0,0],[1,1],1); sketch.objects().length");
+  CHECK(r["result"] == 2);
+  CHECK(r["sketch"] == "changed");
+  CHECK(h.steps.size() == 1);
+  // A script that fails leaves neither the model nor the sketch changed.
+  CHECK(failure([&] { run(t, "cad.Box([0,0,0],[1,1],1); sketch.line([0,0],[1,1]); sketch.circle([0,0],0)"); }).find("Nothing was changed") != std::string::npos);
+  CHECK(h.page.size() == 2);
+  CHECK(h.d.objectCount() == 1);
+  CHECK_FALSE(h.open);
+  // One that may only look does not draw.
+  CHECK(failure([&] { run(t, "sketch.line([0,0],[1,1])", "", {}, false); }).find("only to look") != std::string::npos);
+  CHECK(run(t, "sketch.objects().length", "", {}, false)["result"] == 2);
+  // Taken back together with the solid it was made with, not by another session.
+  Caller other = claude;
+  other.session = 7;
+  CHECK(failure([&] { t.call("run_script", {{"code", "undo()"}}, other, {}, true); }).find("another AI session") != std::string::npos);
+  run(t, "undo()");
+  CHECK(h.page.empty());
+  CHECK(h.d.objectCount() == 0);
+  // A page that does not answer is an error, not a wait without end or half a script.
+  h.away = true;
+  const std::string silent = failure([&] { run(t, "cad.Box([0,0,0],[1,1],1); sketch.line([0,0],[1,1])"); });
+  CHECK(silent.find("did not answer") != std::string::npos);
+  CHECK(silent.find("take the change back") == std::string::npos);
+  CHECK(h.d.objectCount() == 0);
+  // Without a window there is no sketch, and it says so.
+  Headless none;
+  ToolBox u(none);
+  CHECK(failure([&] { run(u, "sketch.line([0,0],[1,1])"); }).find("window") != std::string::npos);
+}
+
+TEST_CASE("AI: a stroke of a sculpt brush") {
+  TestHost h;
+  ToolBox t(h);
+  const auto r = run(t, "const m=[].concat(cad.Mesh(cad.Sphere([0,0,0],100)))[0]; const b=m.box; [b, [].concat(cad.SculptStroke(m,[[0,0,100],[20,0,98]],{Brush:'Clay',Radius:40,Strength:80}))[0].box]")["result"];
+  CHECK(r[1][1][2].get<double>() > r[0][1][2].get<double>() + 1);   // clay went on at the top
+  CHECK(r[1][0][2].get<double>() == doctest::Approx(r[0][0][2].get<double>()));   // and nowhere else
+  CHECK(failure([&] { run(t, "cad.SculptStroke(cad.Box([0,0,0],[1,1],1),[[0,0,0]],{Brush:'Nothing'})"); }) != "");
 }
 
 TEST_CASE("AI scripts: typed 2D command lines, outlines and their faults, gaps and leftovers") {

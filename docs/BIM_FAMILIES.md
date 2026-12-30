@@ -71,9 +71,37 @@ Importing it again changes the one that is there.
 - Revit's other parameters, formulas and constraints do not come; the message after the import names them. Neither do connectors,
   symbols, 2D lines and shapes that could not be read.
 - Another type is the saved shape pulled to that type's sizes, not Revit's own calculation.
+- A type catalogue (the `.txt` file of the same name beside the family) gives its types too.
 - Tried on 67 public families (furniture, laboratory, plumbing, panels, a door) and Autodesk's sample family of 2024 and 2026.
 - The legal risk stated for `.rvt` files in LAPIN.md holds here too: the format has no public specification.
 
+## Revit libraries (whole packs)
+
+A folder of Revit families, such as the library Revit has for India or the US, is added once and is then there for every project:
+
+1. Get the pack. With Revit 2022 or later: in the Autodesk account, Revit > View details > Libraries, and run the file it downloads. Revit
+   2021's and 2020's packs are listed on Autodesk's own "Revit 2021 Content" and "Revit 2020 Content" pages, one for each country. The
+   setup puts them in `C:\ProgramData\Autodesk\RVT <year>`.
+2. In BIM, **Library…** on the top bar, **Revit libraries**: press **Add** beside the one found on this PC, or **Add a folder…** for any other.
+3. The families are then in BIM's own type lists (doors, windows, toilets, basins, sinks, furniture) and all of them under Studio >
+   **Revit library…**, by kind, with the search above. Picking one reads it and puts it in hand. Under **Walls, floors and roofs of a
+   template**, a click on a template (`.rte`) brings its types into the wall and floor tools.
+
+- The folders are only listed; no family is copied, and one is in a project only once it is picked. A list of the folders is in
+  `revit-libraries.txt` in the settings folder. `RevitLibrary "<folder>"`, `RevitLibrary List` and `RevitLibrary Remove "<folder>"` do the
+  same from the command line and for AI apps; `bim.query('revitfamily.library', {search})` finds a family, `bim.revitfamily.import({path,
+  storeyId, at})` places it, `bim.revitfamily.types({path})` brings a template's types.
+- **Walls, pipes, conduits and cable trays are not family files in Revit.** They are in its templates. Wall types come from there with
+  their layers, and floor and roof types where the reader gives their layers; pipe, conduit and tray types do not. BIM's own pipe,
+  conduit and tray tools and the BIM library's Indian sizes are for those, and BIM makes their elbows and tees itself.
+- A Revit fixture comes as a shape with its sizes, without its pipe and wire connections, so **Connect fixtures** does not see it. Use
+  BIM's own fixture where it has to be piped.
+- Some of a template's materials come under a general name (Steel, Insulation), as the reader gives no better one.
+- Autodesk's packs come under Autodesk's terms. They are for people with a right to use them; do not pass the files on with a project.
+- Tried with a folder laid out like Revit's, of 172 public families and one template from Revit 2026: 169 came in, the other three are flat
+  profiles with no solid, and the template gave 22 wall types. **Autodesk's own packs have not been
+  tried**: they could not be downloaded where this was built.
+
 ## Tests
 
-`tests/test_bim_families.cpp` and `tests/test_bim_openings.cpp`; with a real engine through the "BIM add-on" workflow. Not tried on a PC.
+`tests/test_bim_families.cpp`, `tests/test_bim_openings.cpp` and `tests/test_revit_libraries.cpp`; with a real engine through the "BIM add-on" workflow. Not tried on a PC.

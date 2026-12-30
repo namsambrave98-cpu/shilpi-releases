@@ -139,6 +139,28 @@ TEST_CASE("headless: a served file saves and opens inside its folder, and nowher
   CHECK(a["result"]["isError"] == false);
 }
 
+TEST_CASE("headless: with full access any folder will do, and nobody's newer work is saved over") {
+  Temp t;
+  Served one, two;
+  ToolBox a(one), b(two);
+  ServeOptions o;
+  o.everywhere = true;
+  const Caller c{"tester", "", false};
+  auto run = [&](ToolBox& box, const std::string& code) { return serveCall(box, o, "run_script", {{"code", code}}, c); };
+  const std::string file = json(t.at("b.ish")).dump();
+  auto r = run(a, "cad.Box([0,0,0],[10,10],5); save(" + file + ")");
+  CHECK_MESSAGE(r["isError"] == false, text(r));
+  CHECK_FALSE(run(a, "cad.Box([0,0,0],[1,1],1); save()")["isError"]);   // its own saves are no surprise
+  // Two at work on the same file: the one who saves last is told, and loses nothing.
+  CHECK_FALSE(run(b, "open(" + file + "); 1")["isError"]);
+  CHECK_FALSE(run(b, "cad.Sphere([0,0,0],5); cad.Sphere([9,0,0],5); save()")["isError"]);
+  r = run(a, "cad.Box([5,0,0],[1,1],1); save()");
+  CHECK(r["isError"] == true);
+  CHECK(text(r).find("changed by another") != std::string::npos);
+  CHECK_FALSE(run(a, "save(" + json(t.at("c.ish")).dump() + ")")["isError"]);
+  CHECK(text(run(b, "open(" + file + "); objects().length")).find("4") != std::string::npos);
+}
+
 TEST_CASE("headless: slots are opened, used and closed") {
   std::vector<std::shared_ptr<FakeLine>> lines;
   bool hold = false, fail = false;

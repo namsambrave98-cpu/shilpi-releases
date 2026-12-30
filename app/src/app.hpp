@@ -727,6 +727,7 @@ class App {
   std::unique_ptr<link::BimSync> bim_;
   std::unique_ptr<BimAddon> addon_;
   std::unique_ptr<BimLibrary> library_;
+  std::string revitTold_;                 // what was last said of the Revit libraries
   std::string libraryLoaded_;             // the folder whose items Lapin was last given
   std::uint64_t bimProject_ = 0;          // the drawing whose model Lapin holds
   std::shared_ptr<const std::string> bimLoaded_;
@@ -1130,6 +1131,7 @@ class App {
   std::function<void()> asked_;  // waits for the answer to "Save changes?"
   std::deque<std::uint64_t> unsavedAsk_;  // the drawings still to be asked about
   bool quit_ = false;
+  bool inAi_ = false, quitLater_ = false;
   Updates updates_;
 
   // ---- one file (onefile_app.cpp): each drawing tab has its model, and they are one file
@@ -1173,6 +1175,7 @@ class App {
   bool modelChanged(std::uint64_t drawing) const;
   bool projectDirty(std::uint64_t drawing) const;
   std::string akrText(Document& doc);         // a model with its drawing, as kept in a .akr
+  bool changedOnDisk(const std::string& path) const;   // the open file, saved by somebody else since
   bool writeProject(const std::string& path);   // save under this name, and bring the other file along
   bool writeDrawingFile(const std::string& path);
   bool writeModelFile(const std::string& path);

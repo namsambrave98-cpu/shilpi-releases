@@ -103,6 +103,14 @@ json Windows::list(const Seen& s) {
   return out;
 }
 
+std::string Windows::openHere(const std::string& path, const ClientInfo& client) {
+  refresh();
+  if (path.empty() || open_.empty()) return {};
+  for (auto& f : files(client).files)
+    if (!f.path.empty() && slashes(f.path) == slashes(path)) return f.label;
+  return {};
+}
+
 void Windows::cancel(const json& tag) {
   for (auto& [slot, c] : open_) c->cancel(tag);
 }

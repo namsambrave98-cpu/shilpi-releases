@@ -257,6 +257,22 @@ TEST_CASE("connect: folders for work without a window") {
   CHECK(workFolders(h.p).empty());
 }
 
+TEST_CASE("connect: work without a window has full access where the window gives it") {
+  Home h;
+  CHECK_FALSE(fullAccess(h.p, "claude-ai"));   // no settings folder known: no
+  h.p.own = (h.dir / "own").generic_string();
+  CHECK(fullAccess(h.p, "claude-ai"));         // as it comes
+  auto with = [&](const std::string& text) { h.write("own/ai-settings.json", text); return fullAccess(h.p, "claude-ai"); };
+  CHECK(with("{}"));
+  CHECK(with(R"({"on":true,"full":true})"));
+  CHECK_FALSE(with(R"({"on":false,"full":true})"));
+  CHECK_FALSE(with(R"({"full":false})"));
+  CHECK_FALSE(with(R"({"apps":[{"name":"claude-ai","access":"look"}]})"));
+  CHECK_FALSE(with(R"({"apps":[{"name":"claude-ai","access":"none"}]})"));
+  CHECK(with(R"({"apps":[{"name":"codex","access":"none"},{"name":"claude-ai","access":"change"}]})"));
+  CHECK_FALSE(with("not settings"));           // unreadable: the careful answer
+}
+
 TEST_CASE("connect: Claude from the Store keeps its settings in its package") {
   Home h;
   std::string why;

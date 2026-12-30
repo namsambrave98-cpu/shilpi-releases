@@ -66,7 +66,7 @@ json serveCall(ToolBox& box, const ServeOptions& o, const std::string& tool, con
           std::vector<std::string> paths{u.path};
           paths.insert(paths.end(), u.also.begin(), u.also.end());
           for (auto& p : paths)
-            if (!insideFolders(p, o.folders))
+            if (!o.everywhere && !insideFolders(p, o.folders))
               return errorResult(plainText(p, 260) +
                                  (o.folders.empty() ? " cannot be used: no folder is set for work without a window. The person adds one in " AK_APP_NAME ", Tools > Connect AI apps; then open a new slot"
                                                     : " is outside the folders the person allowed for files. They can add one in " AK_APP_NAME ", Tools > Connect AI apps; then open a new slot"));

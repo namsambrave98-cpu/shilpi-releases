@@ -22,6 +22,9 @@ class SketchScreen {
   void finish();                           // on leaving the program: lets the page keep the last strokes
   // A picture of a view, to draw over. Kept until the page is ready for it.
   void send(const std::string& name, const std::vector<std::uint8_t>& png);
+  // A question of an AI's to the page (app/sketch/js/ai.js), which starts it when it is not up yet. Waits for the
+  // answer, a JSON object; false when there is none, and `answer` says why. Not from inside a call of the web view.
+  bool ask(const std::string& op, const std::string& argsJson, std::string& answer);
   bool inWindow() const;                  // false: this computer cannot show it in the window
   const std::string& trouble() const { return trouble_; }
   const std::filesystem::path& page() const { return page_; }

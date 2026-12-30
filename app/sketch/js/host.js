@@ -12,5 +12,5 @@ async function hostView(m){try{
   $('hint').hidden=true;render();refreshPanels();await saveNow(true);say('The view is locked underneath. Draw on top of it.')}
   catch(e){say('That view could not be opened')}}
 if(window.chrome&&window.chrome.webview){
-  window.chrome.webview.addEventListener('message',e=>{if(e.data&&e.data.type==='view')hostView(e.data)});
+  window.chrome.webview.addEventListener('message',e=>{if(!e.data)return;if(e.data.type==='view')hostView(e.data);else if(e.data.type==='ai')aiAsked(e.data,t=>window.chrome.webview.postMessage(t))});
   const ready=()=>document.body.classList.contains('ready')?window.chrome.webview.postMessage('ready'):setTimeout(ready,50);ready()}

@@ -18,7 +18,7 @@
       "required": false,
       "default": [],
       "title": "Folders for work without a window",
-      "description": "Claude may read and write files here without @AK_APP_NAME@ asking each time, when it works on a file that is not on the screen. Leave empty to allow none."
+      "description": "To keep work on files that are not on the screen to these folders. Leave empty for any folder, unless full access is turned off in @AK_APP_NAME@."
     }
   },
   "tools": [

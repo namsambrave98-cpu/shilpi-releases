@@ -12,6 +12,7 @@
 #include <GeomAPI.hxx>
 #include <math_Jacobi.hxx>
 #include <TColStd_HArray1OfBoolean.hxx>
+#include <TColgp_Array1OfPnt2d.hxx>
 #include <TColgp_Array1OfVec.hxx>
 #include <math_Vector.hxx>
 #include <math_Matrix.hxx>

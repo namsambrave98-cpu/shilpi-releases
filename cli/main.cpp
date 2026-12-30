@@ -65,7 +65,7 @@ static int usage() {
                "  " AK_APP_SLUG "-cli batch <job.js> <files...> [--to <ending>]... [--out <folder>] [--jobs <n>]\n"
                "      [--keep-going] [--overwrite] [--dry-run] [--view <view>] [--json] [-- words]\n"
                "      one script over many files, each on its own; names may hold * and ?\n"
-               "  " AK_APP_SLUG "-cli serve [-i <file>] [--files <folder>...] [--read-only] [--seconds <n>]\n"
+               "  " AK_APP_SLUG "-cli serve [-i <file>] [--files <folder>... | --all-files] [--read-only] [--seconds <n>]\n"
                "      stay open and take tool calls as JSON lines (what a headless slot of " AK_APP_SLUG "-mcp runs)\n\n"
                "  " AK_APP_SLUG "-cli run <commands.txt> [-o <out>]\n"
                "  " AK_APP_SLUG "-cli exec \"<command line>\" [\"<command line>\" ...] [-o <out>]\n"
@@ -160,7 +160,8 @@ static int runServe(const std::vector<std::string>& a, const std::vector<std::st
   for (std::size_t i = 1; i < a.size(); ++i) {
     if (a[i] == "--files") {
       while (i + 1 < a.size() && a[i + 1].rfind("--", 0) != 0) o.folders.push_back(a[++i]);
-    } else if (a[i] == "--read-only") o.mayChange = false;
+    } else if (a[i] == "--all-files") o.everywhere = true;
+    else if (a[i] == "--read-only") o.mayChange = false;
     else if (a[i] == "--seconds" && i + 1 < a.size()) seconds = std::stod(a[++i]);
     else throw std::runtime_error("serve has no option " + a[i]);
   }

@@ -38,6 +38,8 @@ class Windows {
   // `done` is called once, now or later. "file" in the arguments names an open file.
   void call(const json& tag, const std::string& tool, const json& args, const ClientInfo&, Channel::Done done);
   void cancel(const json& tag);
+  // The name under which a window has this file open; empty when none has.
+  std::string openHere(const std::string& path, const ClientInfo&);
   void close() { open_.clear(); }
 
  private:

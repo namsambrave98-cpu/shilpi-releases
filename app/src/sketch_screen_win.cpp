@@ -8,7 +8,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstring>
+#include <map>
 #include <functional>
 #include <type_traits>
 
@@ -25,6 +27,13 @@ std::wstring wide(const std::string& s) {
   std::wstring w(std::size_t(n), L'\0');
   MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), n);
   return w;
+}
+
+std::string narrow(const wchar_t* w) {
+  const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+  std::string s(std::size_t(n > 0 ? n - 1 : 0), '\0');
+  if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
+  return s;
 }
 
 std::string base64(const std::vector<std::uint8_t>& in) {
@@ -91,6 +100,8 @@ struct SketchScreen::Web {
   RECT want{0, 0, 0, 0}, have{-1, -1, -1, -1};
   POINT origin{0, 0};
   std::vector<std::string> queued;
+  std::map<int, std::string> answers;
+  int asked = 0;
 
   Web(SketchScreen& o, HWND w) : owner(o), window(w) {}
 
@@ -171,6 +182,11 @@ struct SketchScreen::Web {
           LPWSTR text = nullptr;
           if (SUCCEEDED(args->TryGetWebMessageAsString(&text)) && text) {
             if (std::wstring(text) == L"ready") ready = true, flush();
+            else if (text[0] == L'{') {
+              const std::string m = narrow(text);
+              const auto j = nlohmann::json::parse(m, nullptr, false);
+              if (j.is_object() && j.value("type", "") == "ai" && j.contains("id") && j["id"].is_number_integer()) answers[j["id"].get<int>()] = m;
+            }
             CoTaskMemFree(text);
           }
           return S_OK;
@@ -196,6 +212,11 @@ struct SketchScreen::Web {
         [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT { return args->put_Handled(TRUE); },
         [&](auto* h) { view->add_NewWindowRequested(h, &token); });
     controller->put_IsVisible(FALSE);
+    if (!wanted) {   // asked for by an AI, or to take a picture: as large as it will be when it is shown
+      RECT all{};
+      GetClientRect(window, &all);
+      controller->put_Bounds(all), have = all;
+    }
     view->Navigate(kStart);
     focusDue = true;
     if (wanted) place();
@@ -268,6 +289,33 @@ void SketchScreen::send(const std::string& name, const std::vector<std::uint8_t>
   nlohmann::json m{{"type", "view"}, {"name", name}, {"png", "data:image/png;base64," + base64(png)}};
   web_->queued.push_back(m.dump());
   web_->flush();
+}
+
+bool SketchScreen::ask(const std::string& op, const std::string& argsJson, std::string& answer) {
+  if (!web_) {
+    web_ = std::make_unique<Web>(*this, static_cast<HWND>(window_));
+    web_->start();
+  }
+  Web& w = *web_;
+  // The web view answers through this thread's messages. Input meant for the window waits in its queue as usual.
+  auto until = [&](auto there, double seconds) {
+    const ULONGLONG end = GetTickCount64() + ULONGLONG(seconds * 1000);
+    while (!w.failed && !there()) {
+      const ULONGLONG now = GetTickCount64();
+      if (now >= end) return false;
+      MsgWaitForMultipleObjects(0, nullptr, FALSE, DWORD(std::min<ULONGLONG>(end - now, 50)), QS_ALLINPUT);
+      for (MSG m; !there() && PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) TranslateMessage(&m), DispatchMessageW(&m);
+    }
+    return !w.failed;
+  };
+  if (!until([&] { return w.ready; }, 30)) return answer = w.failed ? trouble_ : "the page did not start in time", false;
+  const int id = ++w.asked;
+  const std::string m = "{\"type\":\"ai\",\"id\":" + std::to_string(id) + ",\"op\":" + nlohmann::json(op).dump() + ",\"args\":" + argsJson + "}";
+  if (FAILED(w.view->PostWebMessageAsJson(wide(m).c_str()))) return answer = "the page could not be reached", false;
+  if (!until([&] { return w.answers.count(id) > 0; }, 25)) return answer = w.failed ? trouble_ : "the page did not answer in time", false;
+  answer = std::move(w.answers[id]);
+  w.answers.clear();
+  return true;
 }
 
 bool SketchScreen::inWindow() const { return !web_ || !web_->failed; }
