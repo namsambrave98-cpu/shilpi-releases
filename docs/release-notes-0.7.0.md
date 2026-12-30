@@ -7,6 +7,7 @@
 - **AI apps:** one connection for every screen, including Sketch and BIM, with several files and chats at once.
 - **Push Pull and SketchUp:** closer to SketchUp's own tools, and cleaner `.skp` import.
 - **BIM:** Revit families and whole family libraries, families with sizes you can change, and pipes, drains and circuits that connect themselves.
+- **Nesting:** when a job runs out of memory, a message says so and Design Studio stays open.
 - **3D commands:** many more of Rhino's options, results shown before you accept them, soft SubD creases, and Match for lofts and sweeps. The full list is in CHANGELOG.md.
 
 **Which file:** `Intel-AMD` is for most Windows PCs, `Surface` for PCs with an ARM processor such as the Surface Pro 11. Keep the BIM box ticked if you use BIM.
