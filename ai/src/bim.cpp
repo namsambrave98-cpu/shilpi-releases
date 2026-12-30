@@ -347,14 +347,7 @@ bool bimTake(link::BimSync& sync, Document& doc) {
       link::offerBimPlans(sync.engine());
     } catch (const std::exception&) {  // without them each floor is cut here
     }
-  doc.begin(bim::kShowStep);   // one step, or part of the script's
-  try {
-    bim::showModel(doc, solids ? step : std::string(), storeys);
-  } catch (...) {
-    doc.rollback();
-    throw;
-  }
-  doc.commit();
+  bim::showModel(doc, solids ? step : std::string(), storeys);
   fs::remove(u8(step), ec);
   return true;
 }

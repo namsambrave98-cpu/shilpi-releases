@@ -8,6 +8,7 @@
 - Several AI chats and files at once: a command you are half way through no longer holds up a chat in another file, the list of
   open files answers during a long script, eight files can be open without a window (was four), and a file that was changed
   meanwhile is not saved over.
+- Fixed: a change made by an AI while the BIM screen was up loaded the whole model there again, and the AI's undo did not reach it.
 - Fixed: an .ish file opened by an AI took the place of the model on the screen instead of getting a tab of its own.
 - Parabola3Pt has PickOrder; Convert to lines has MinLength.
 - Pipe can take sizes part way along the rail (Radii=0.5:3).

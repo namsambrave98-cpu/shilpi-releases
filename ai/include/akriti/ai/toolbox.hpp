@@ -198,7 +198,8 @@ class ToolBox {
                 bool bim = false; std::shared_ptr<const std::string> bimBefore{}, bimAfter{};
                 std::string sketch{};      // what the Sketch page calls this step; empty: nothing changed there
                 // With the BIM screen up: its newest step when the script had ended, and how many the script made there.
-                std::string bimTop{}; int bimCount = 0; };
+                std::string bimTop{}; int bimCount = 0;
+                bool onlyBim = false; };           // nothing else was made or changed, only what shows the BIM model
   std::vector<Step> steps_;
 };
 

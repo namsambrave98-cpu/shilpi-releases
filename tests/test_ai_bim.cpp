@@ -165,8 +165,10 @@ struct OnScreen : Slot {
   std::unique_ptr<BimEngine> lapin = BimEngine::start();
   std::shared_ptr<const std::string> loaded;
   bool up = false;
+  int loads = 0;
   void frame() {
     if (up && loaded == doc().bimModel()) return;
+    ++loads;
     lapin->sync().load(doc().bimModel().get());
     loaded = doc().bimModel(), up = true;
   }
@@ -188,6 +190,7 @@ TEST_CASE("BIM while its screen is up: changes, a failed script and undo reach b
   CHECK(wall(1) == 2);
   CHECK(wall(2) == 3);
   h.frame();
+  CHECK(h.loads == 1);   // the screen holds what was made there: it is not loaded again, with its views and history lost
   const auto three = onScreen();
   CHECK_THROWS(run(t, "bim.architecture.addWall({x1:0,y1:7,x2:5,y2:7}); throw new Error('no')"));
   h.frame();
@@ -197,10 +200,22 @@ TEST_CASE("BIM while its screen is up: changes, a failed script and undo reach b
   h.frame();
   CHECK(walls() == 2);
   CHECK(onScreen() == three - 1);
+  h.doc().setNote("anything", "1");   // a step of the window's or the person's on top, which has nothing to do with it
   run(t, "undo()");
+  CHECK(h.doc().state().notes.count("anything") == 1);
   h.frame();
   CHECK(walls() == 1);
   CHECK(wall(4) == 2);
+  // Together with an object of its own: both go.
+  h.frame();
+  const auto had = h.doc().objectCount();
+  run(t, "bim.architecture.addWall({x1:0,y1:5,x2:5,y2:5}); cad.Box([0,0,0],[1,1],1); draft.LINE([0,0],[1,1]); 1");
+  h.frame();
+  run(t, "undo()");
+  CHECK(h.doc().objectCount() == had);
+  h.frame();
+  CHECK(walls() == 2);
+  CHECK(h.loads == 1);
   // What the person did on the BIM screen since is not taken back with it.
   h.frame();
   bimCall(h.lapin->sync().engine(), "doc.execute", {{"command", "architecture.addWall"}, {"args", {{"x1", 0}, {"y1", 9}, {"x2", 5}, {"y2", 9}}}});

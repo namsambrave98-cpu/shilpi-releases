@@ -224,7 +224,7 @@ class Script {
     bimBefore_ = d.bimModel();
     bimTouched_ = bimDirty_ = false;
     bimSteps_ = -1;
-    sketched_ = false;
+    sketched_ = drew_ = false;
     d.begin(label_);
     d.clearSelection();
     model_ = true;
@@ -289,6 +289,10 @@ class Script {
       if (const auto screen = h_.bimScreen(); screen.sync) {
         const json now = bimCall(screen.sync->engine(), "doc.history", {{"max", 1}});
         step.bimCount = now.value("undoCount", 0) - bimSteps_, step.bimTop = newestIn(now);
+        step.onlyBim = !drew_ && note() == noteBefore_;
+        d.state().objects.differences(before_, [&](ObjectId, const ObjectPtr* is, const ObjectPtr* was) {
+          if (!(is ? *is : *was)->userText.count(bim::kViewKey)) step.onlyBim = false;
+        });
       }
     if (sketched_) {
       const std::string key = "ai" + std::to_string(++box_.sketchSteps_) + "-" + std::to_string(caller_.session);
@@ -346,10 +350,11 @@ class Script {
     Document& d = h_.doc();
     on(true);
     const auto use = box_.bim();
+    const bool onScreen = h_.bimScreen().sync == use.sync;   // asked before the file's model is another one
     if (bimTake(*use.sync, d)) {
       // So that the file's own history has a step for it, also when nothing shows.
       d.setNote("bim.model", std::to_string(std::hash<std::string>{}(*d.bimModel())));
-      if (h_.bimScreen().sync == use.sync) h_.bimTaken();
+      if (onScreen) h_.bimTaken();   // it holds this already: no need to load it again
       else box_.engineHas_ = d.bimModel();
     }
     bimDirty_ = false;
@@ -391,6 +396,7 @@ class Script {
     seen_ = {h_.doc().contentCounter(), m->change()};
   }
   void on(bool model) {
+    drew_ |= !model;
     if (model != model_) join();
     model_ = model;
   }
@@ -1090,6 +1096,7 @@ class Script {
   std::string graphBefore_, noteBefore_, spaceBefore_;
   std::shared_ptr<const std::string> bimBefore_;
   bool bimTouched_ = false, bimDirty_ = false;
+  bool drew_ = false;   // it worked in the 2D drawing
   bool sketched_ = false, sketchUp_ = false;   // the Sketch page holds changes of this script; it has answered once
   int bimSteps_ = -1;             // of the BIM screen's history, before the script
   std::uint64_t draftChange_ = 0, content_ = 0;
@@ -1186,11 +1193,25 @@ json ToolBox::undoChange(const Caller& c) {
     steps_.erase(std::next(at).base());
     return {{"undone", plainText(s.label.substr(4)) + " (sketch)"}};
   }
+  // On the BIM screen it goes by the screen's own history, so that its views stay as they are.
+  const auto screen = s.bim ? host_.bimScreen() : Host::BimScreen{};
+  const bool there = screen.sync && s.bimCount > 0 && !s.bimTop.empty() && newestIn(bimCall(screen.sync->engine(), "doc.history", {{"max", 1}})) == s.bimTop;
+  if (there && s.onlyBim) {
+    if (s.session != c.session) throw ToolError("The last change here was made by another AI session, so it is not yours to undo");
+    for (int i = 0; i < s.bimCount; ++i) bimCall(screen.sync->engine(), "doc.undo");
+    if (!s.sketch.empty()) host_.sketch("undo", {{"key", s.sketch}});
+    bimTake(*screen.sync, d);   // what shows it in 3D and 2D follows
+    host_.bimTaken();
+    steps_.erase(std::next(at).base());
+    host_.prepare();
+    host_.drawingChanged();
+    return {{"undone", plainText(s.label.substr(4))}};
+  }
   // Matching the two sides, and the BIM screen saving its model again, leave steps of their own on top. They go with
   // this one, and are put back when something of the person's lies between.
   int threeOver = 0, twoOver = 0;
   if (s.bim) {
-    static const std::set<std::string> own{"From drafting", "Match drafting", "From the model", "Match the model", bim::kShowStep};
+    static const std::set<std::string> own{"From drafting", "Match drafting", "From the model", "Match the model", "BIM view", "BIM plan", "BIM floors"};
     while (d.undoLabel() != s.label && own.count(d.undoLabel()) && d.undo()) ++threeOver;
     while (m && m->undoLabel() != s.label && own.count(m->undoLabel()) && m->undo()) ++twoOver;
     if ((s.three && d.undoLabel() != s.label) || (s.two && m && m->undoLabel() != s.label)) {
@@ -1210,9 +1231,6 @@ json ToolBox::undoChange(const Caller& c) {
   if (!three && !two) refuse("The last change was not made by an AI, so it is the person's to undo");
   const bool building = s.bim && (three || two) && (!s.three || three) && (!s.two || two);
   if (s.bim && !building) refuse("The model was changed since, so the BIM part cannot be taken back from here. Take it back on the BIM screen");
-  // On the BIM screen it goes by the screen's own history, so that its views stay as they are.
-  const auto screen = building ? host_.bimScreen() : Host::BimScreen{};
-  const bool there = screen.sync && s.bimCount > 0 && !s.bimTop.empty() && newestIn(bimCall(screen.sync->engine(), "doc.history", {{"max", 1}})) == s.bimTop;
   auto same = [](auto& a, auto& b) { return a == b || (a && b && *a == *b); };
   if (building && !there && !same(d.bimModel(), s.bimAfter)) refuse("The BIM model was changed since, so take that back on the BIM screen");
   if (there)
