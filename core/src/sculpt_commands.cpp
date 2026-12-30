@@ -22,15 +22,24 @@ Vec3 middle(const std::vector<MeshPtr>& parts) {
 
 void say(CommandContext& c, const sculpt::TriMesh& m) { c.resultMessage = sculpt::report(m).text(); }
 
+// Puts a sculpted mesh back. Where only points moved, it keeps its faces as they were, quads too, so that a
+// sculpt of it that is open keeps its levels.
+void putBack(CommandContext& c, ObjectId id, const Mesh& was, const sculpt::TriMesh& before, const std::vector<int>& pointOf, const sculpt::TriMesh& now, const Vec3& o) {
+  const bool same = now.t == before.t && now.v.size() == before.v.size();
+  replaceMesh(c, id, same ? sculpt::moved(was, before, now.v, pointOf, o) : sculpt::toMesh(now, o));
+}
+
 // Each picked mesh by itself.
 void each(CommandContext& c, const std::function<sculpt::TriMesh(const sculpt::TriMesh&)>& f) {
   std::string note;
   for (auto id : c.a().objects("obj")) {
     const auto m = meshOf(c.doc(), id);
     const Vec3 o = middle({m});
-    const auto out = f(sculpt::fromMesh(*m, o));
+    std::vector<int> pointOf;
+    const auto in = sculpt::fromMesh(*m, o, &pointOf);
+    const auto out = f(in);
     if (out.t.empty()) throw GeometryError("nothing would be left of the mesh");
-    replaceMesh(c, id, sculpt::toMesh(out, o));
+    putBack(c, id, *m, in, pointOf, out, o);
     note = sculpt::report(out).text();
   }
   c.resultMessage = note;
@@ -98,7 +107,9 @@ void registerSculptCommands(CommandRegistry& r) {
                  const ObjectId id = c.a().objects("obj").front();
                  const auto m = meshOf(c.doc(), id);
                  const Vec3 o = middle({m});
-                 sculpt::Session s(sculpt::fromMesh(*m, o));
+                 std::vector<int> pointOf;
+                 const auto in = sculpt::fromMesh(*m, o, &pointOf);
+                 sculpt::Session s(in);
                  const double radius = c.a().num("Radius", 0), strength = c.a().num("Strength", 25), detail = c.a().num("Detail", 0);
                  if (!(radius >= 0) || !(strength > 0 && strength <= 100) || !(detail >= 0)) throw GeometryError("Radius and Detail are lengths, Strength goes from 1 to 100");
                  b.radius = radius > 0 ? float(radius) : s.box().diagonal() / 12;
@@ -144,7 +155,7 @@ void registerSculptCommands(CommandRegistry& r) {
                  }
                  s.endStroke();
                  const auto done = s.mesh();
-                 replaceMesh(c, id, sculpt::toMesh(done, o));
+                 putBack(c, id, *m, in, pointOf, done, o);
                  say(c, done);
                }},
               {Opt::text("Brush", "Clay"), Opt::number("Radius", "0").as("Radius (0: a twelfth of the mesh)"), Opt::number("Strength", "25"), Opt::toggle("Subtract", false),

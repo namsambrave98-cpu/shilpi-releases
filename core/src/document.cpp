@@ -557,7 +557,7 @@ void Document::commit() {
     return;
   }
   if (!txDirty_) return;
-  undo_.push_back(Step{txLabel_, std::move(txStart_)});
+  undo_.push_back(Step{txLabel_, std::move(txStart_), {}, ++stamps_});
   if (txBim_ && !sameBim(*txBim_, bim_)) undo_.back().bim = BimSwap{*txBim_, bim_};
   txBim_.reset();
   if (undo_.size() > undoLimit_) undo_.erase(undo_.begin());
@@ -627,7 +627,7 @@ bool Document::undo() {
   if (undo_.empty() || inTransaction()) return false;
   Step s = std::move(undo_.back());
   undo_.pop_back();
-  redo_.push_back(Step{s.label, state_});
+  redo_.push_back(Step{s.label, state_, {}, s.stamp});
   swapBim(s, redo_.back());
   state_ = std::move(s.before);
   for (auto it = selection_.begin(); it != selection_.end();)
@@ -643,7 +643,7 @@ bool Document::redo() {
   if (redo_.empty() || inTransaction()) return false;
   Step s = std::move(redo_.back());
   redo_.pop_back();
-  undo_.push_back(Step{s.label, state_});
+  undo_.push_back(Step{s.label, state_, {}, s.stamp});
   swapBim(s, undo_.back());
   state_ = std::move(s.before);
   for (auto it = selection_.begin(); it != selection_.end();)

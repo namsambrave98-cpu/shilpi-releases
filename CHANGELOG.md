@@ -1,6 +1,15 @@
 # Changes
 
 ## 0.6.3 (30 Dec 2026)
+- Changed: Sculpt is no longer a mode to be accepted or discarded. Esc, *Leave* or simply another tool goes out and
+  the work stays; a brush, the Sculpt tab or `Sculpt` goes back in, with the undo steps, levels, mask, polygroups and
+  layers as they were (until the file is closed). A click on another mesh goes on with that one. *Discard* puts the
+  mesh back as it was on coming in, and Undo brings even that work back.
+- AI apps (MCP) and the AI tab work while a mesh is being sculpted. They see the sculpt as it is and may change it, or
+  anything else; Undo in the sculpt goes back through strokes and their steps in turn. The AI tab stands beside the
+  sculpt tools on the right.
+- Saving, exporting and commands that ask for nothing no longer end a sculpt, and the copy autosave keeps holds the
+  sculpting under way.
 - AI apps work in every mode through the one connection: also on the Sketch screen (draw, read, take a picture, turn a sketch into
   an exact 2D drawing, draw over a view) and with the sculpt brushes (SculptStroke).
 - Full access for AI apps from the start also covers work without a window and plain text files (csv, txt and the like), and Connect

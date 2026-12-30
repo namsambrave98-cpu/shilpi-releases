@@ -8,7 +8,7 @@
 
 #include <akriti/mesh.hpp>
 #include <akriti/render/sculpt_layer.hpp>
-#include <akriti/sculpt/session.hpp>
+#include <akriti/sculpt/in_model.hpp>
 
 #include <imgui.h>
 
@@ -80,7 +80,7 @@ struct SculptSettings {
 };
 
 struct SculptStroke {
-  bool on = false, orbit = false;
+  bool on = false, orbit = false, turned = false;   // turned: the orbit went farther than a click does
   int view = -1;
   sculpt::Brush brush = sculpt::Brush::Standard;
   float radius = 1;                  // in model units where it began
@@ -95,16 +95,23 @@ struct SculptStroke {
   std::vector<ImVec2> path;          // its corners as drawn, in the view's pixels
 };
 
+// A sculpt that was left: everything is still there when it is taken up again.
+struct SculptRest {
+  std::uint64_t project = 0;
+  std::unique_ptr<sculpt::InModel> work;
+  std::vector<std::vector<std::pair<sculpt::V3, sculpt::V3>>> guides;
+};
+
 struct SculptState {
   SculptSettings set;
   SculptStroke stroke;
-  std::vector<ObjectId> ids;         // the first receives the result
-  std::vector<std::uint64_t> revisions;
-  MeshPtr original;                  // of the first
-  sculpt::TriMesh before;
-  std::vector<int> pointOf;
+  std::unique_ptr<sculpt::InModel> work;     // the sculpt under way and its place in the model
+  sculpt::Session* session = nullptr;        // its mesh; null: nothing is being sculpted
   Vec3 origin;
-  std::unique_ptr<sculpt::Session> session;
+  std::uint64_t project = 0;                 // the open file it belongs to
+  std::vector<SculptRest> resting;           // sculpts that were left, the last one last
+  bool trying = false;                       // a command runs that may or may not need the mouse
+  double keptAt = 0, keepTook = 0;           // when the model was last brought up to date, and the seconds it took
   std::unique_ptr<render::SculptLayer> layer;
   std::deque<sculpt::Alpha> loaded;  // the user's own alphas (a deque keeps them where they are)
   std::string note;                  // what the last tool said
@@ -156,7 +163,7 @@ struct SculptState {
   bool wallRim = true, offsetWall = false, cutCap = true;
   int mirrorAxis = 0;
   int holePicked = -1, holeFill = 0;
-  bool pickHole = false, splitOnDone = false;
+  bool pickHole = false;
   float bulge = 0.5f, extract = 0, unweldAngle = 30;
   std::vector<sculpt::Hole> holes;   // as they were at holesOf
   std::uint64_t holesOf = 0;
