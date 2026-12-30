@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 0.7.0 (30 Dec 2026)
 - AI apps work in every mode through the one connection: also on the Sketch screen (draw, read, take a picture, turn a sketch into
   an exact 2D drawing, draw over a view) and with the sculpt brushes (SculptStroke).
 - Full access for AI apps from the start also covers work without a window and plain text files (csv, txt and the like), and Connect
@@ -545,7 +545,7 @@
 - `Twist` and `Bend`: the angle can be shown with clicks; Infinite, Symmetric, LimitToSpine, Rigid.
 - `OffsetSrf`: sharp corners by default, Round as an option; BothSides, Flip, DeleteInput; polysurfaces
   get even thickness.
-## Next
+## 0.7.0 (30 Dec 2026)
 - 2D: text shows its own mixed fonts, heights, colours, stacked fractions and lists, and SHX fonts are read when they are
   beside the drawing or in a drafting program on the computer.
 - DWG: new and edited objects saved the way other programs expect them (start points, dimension settings, views, angles);
