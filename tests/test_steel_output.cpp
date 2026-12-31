@@ -122,6 +122,7 @@ TEST_CASE("IFC carries columns, beams, plates, bolts and assemblies") {
   std::stringstream all;
   all << in.rdbuf();
   const std::string s = all.str();
+  in.close();  // Windows takes away no file that is open
   for (const char* what : {"IFCCOLUMN(", "IFCBEAM(", "IFCPLATE(", "IFCMECHANICALFASTENER(", "IFCELEMENTASSEMBLY(", "PartMark"}) {
     CAPTURE(what);
     CHECK(s.find(what) != std::string::npos);

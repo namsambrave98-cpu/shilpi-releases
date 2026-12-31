@@ -132,9 +132,10 @@ struct Made {
   bool full = false;       // the memory it may use was the end of it, or the mesh itself
 };
 
-// No control point may stand far off the mesh. A surface that follows the mesh has its control points close to it,
-// by no more than the bend over one cell; one that has swung away has not. It is brought back to the nearest place,
-// and what patches share is then made one again, so their borders stay together.
+// No control point may stand far off the mesh, unless the surface follows the mesh there all the same: over a
+// strong bend, or cells larger than usual, that is where its control points belong, and to move them would spoil it.
+// One that has swung away takes the surface with it. It is brought back to the nearest place, and what patches
+// share is then made one again, so their borders stay together.
 void rein(const Skin& on, SplineSkin& skin, double tolerance) {
   inParallel(skin.f.size(), [&](size_t from, size_t to) {
     for (size_t p = from; p < to; ++p) {
@@ -144,10 +145,22 @@ void rein(const Skin& on, SplineSkin& skin, double tolerance) {
       double side = 0;
       for (int k = 0; k < 4; ++k) side += (skin.v[size_t(face.corner[size_t(k)])] - skin.v[size_t(face.corner[size_t((k + 1) % 4)])]).length() / 4;
       const double most = std::max(10 * tolerance, std::min(0.5 * side / std::max(face.k, 1), 20 * tolerance));
+      auto knot = [&](int j) { return double(std::clamp(j - 3, 0, face.k)) / face.k; };
+      auto speaksFor = [&](int i) { return (knot(i + 1) + knot(i + 2) + knot(i + 3)) / 3; };  // where a point counts most
+      auto sharp = [&](int i, int j) {
+        auto side = [&](int k) { return skin.e[size_t(face.edge[size_t(k)])].sharp; };
+        return (j == 0 && side(0)) || (i == n - 1 && side(1)) || (j == n - 1 && side(2)) || (i == 0 && side(3));
+      };
+      std::vector<std::pair<int, Vec3>> back;
       for (int i = 0; i < n * n; ++i) {
-        Vec3 q;
-        if (on.tree->nearest(face.c[size_t(i)], 1e300, q) > most) face.c[size_t(i)] = q;
+        Vec3 q, r;
+        if (on.tree->nearest(face.c[size_t(i)], 1e300, q) <= most) continue;
+        // (alone, a point carries the surface along by four ninths of its way or more; the points of a sharp edge are
+        // held by those of the mesh along it, and to move one takes the edge off them)
+        const double off = on.tree->nearest(skin.eval(int(p), speaksFor(i % n), speaksFor(i / n)), 1e300, r);
+        if (off > (sharp(i % n, i / n) ? most : most / 5)) back.push_back({i, q});
       }
+      for (auto& [i, q] : back) face.c[size_t(i)] = q;
     }
   });
   // (how far is too far goes by the patch, so of a shared point the one patch may have brought it back and not the other)
