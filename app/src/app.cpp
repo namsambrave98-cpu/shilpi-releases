@@ -241,6 +241,7 @@ void App::goodbye() {
   if (sketch_) sketch_->finish();
   if (lapin_) lapin_->finish();
   std::error_code ec;
+  finishCopy();
   if (autosaved_) std::filesystem::remove(autosaved_->first, ec);
   savePrefs();
   draft_->goodbye();

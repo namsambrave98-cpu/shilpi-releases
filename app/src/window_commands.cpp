@@ -320,6 +320,7 @@ std::vector<std::uint8_t> App::pictureOf(ViewPanel& v, double scaleBy, int& pw, 
 
 // ---------------------------------------------------------------- files
 bool App::saveCopy(const fs::path& path, bool withDrawing) {
+  finishCopy();                                       // never two writing at once
   Document d;
   d.editState("Copy", [&](Document::State& s) { s = doc_.committed(); });
   if (!graph_.nodes().empty()) d.setNote("akriti.graph", graph_.toJson());
@@ -351,11 +352,26 @@ bool App::saveCopy(const fs::path& path, bool withDrawing) {
 fs::path App::autosavePath(const std::string& mark) const {
   return autosaveFolder() / ((currentPath_.empty() ? std::string("Untitled") : fs::path(currentPath_).stem().string()) + mark + ".ish");
 }
+void App::finishCopy() {
+  if (!copying_.valid()) return;
+  bool ok = false;
+  try {
+    ok = copying_.get();
+    if (!ok) print("Autosave: the copy could not be written");
+  } catch (const std::exception& e) {
+    print(std::string("Autosave: ") + e.what());
+  }
+  if (ok) autosaved_ = copyingAs_;
+  else copiedContent_ = 0;                            // try again
+}
+
 // Every frame: keep a copy while there is unsaved work, and take it away once it is saved.
 void App::autosave() {
   sculptRest();
   const double now = ImGui::GetTime();
+  if (copying_.valid() && copying_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) finishCopy();
   if (!unsaved()) {
+    finishCopy();
     if (autosaved_) {
       std::error_code ec;
       fs::remove(autosaved_->first, ec);
@@ -364,7 +380,7 @@ void App::autosave() {
     autosaveAt_ = now;
     return;
   }
-  if (autosaveMinutes_ <= 0 || scripted_ || ImGui::IsAnyMouseDown() || doc_.inTransaction()) return;
+  if (autosaveMinutes_ <= 0 || scripted_ || ImGui::IsAnyMouseDown() || doc_.inTransaction() || copying_.valid()) return;
   // Every so many minutes, and also soon after a change once the hands rest: a fault or a force
   // stop then costs seconds of work. A large model that takes long to write is copied less often.
   const bool due = now - autosaveAt_ >= autosaveMinutes_ * 60;
@@ -376,7 +392,30 @@ void App::autosave() {
   try {
     const fs::path p = autosavePath();
     const double began = trace::Timer::now();
-    if (saveCopy(p, true)) autosaved_ = {p, doc_.changeCounter()}, copiedContent_ = doc_.contentCounter();
+    // The model is read here; turning that into text, packing and writing go on beside the window.
+    Document d;
+    d.editState("Copy", [&](Document::State& s) { s = doc_.committed(); });
+    if (!graph_.nodes().empty()) d.setNote("akriti.graph", graph_.toJson());
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
+    const auto u = p.u8string();
+    auto bytes = io::akrFileLater(d, std::string(u.begin(), u.end()), akrExtras());
+    copyingAs_ = {p, doc_.changeCounter()}, copiedContent_ = doc_.contentCounter();
+    copying_ = std::async(std::launch::async, [bytes = std::move(bytes), p] {
+      fs::path part = p;
+      part += ".part";
+      {
+        std::ofstream f(part, std::ios::binary);
+        const std::string text = bytes();
+        f.write(text.data(), std::streamsize(text.size()));
+        f.close();
+        if (!f) return false;
+      }
+      std::error_code failed;
+      fs::rename(part, p, failed);
+      if (failed) fs::remove(p, failed), fs::rename(part, p, failed);
+      return !failed;
+    });
     copyTook_ = (trace::Timer::now() - began) / 1000;
   } catch (const std::exception& e) {
     print(std::string("Autosave: ") + e.what());

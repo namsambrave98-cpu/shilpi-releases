@@ -38,6 +38,7 @@
 #include <filesystem>
 #include <optional>
 #include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -1088,6 +1089,10 @@ class App {
   double autosaveMinutes_ = 10;                       // 0 = off
   double autosaveAt_ = 0;
   std::optional<std::pair<std::filesystem::path, std::uint64_t>> autosaved_;
+  // The safety copy being written beside the window: whether it worked, and what it will be.
+  std::future<bool> copying_;
+  std::pair<std::filesystem::path, std::uint64_t> copyingAs_;
+  void finishCopy();                                  // waits for it; nothing to do without one
   std::uint64_t copiedContent_ = 0;                  // the model as the kept copy has it
   double copyTook_ = 0;                               // seconds the last copy took
   std::map<std::string, std::string> macros_;
@@ -1176,6 +1181,7 @@ class App {
   bool modelChanged(std::uint64_t drawing) const;
   bool projectDirty(std::uint64_t drawing) const;
   std::string akrText(Document& doc);         // a model with its drawing, as kept in a .akr
+  std::map<std::string, std::string> akrExtras();   // what of the drawing goes with it
   bool changedOnDisk(const std::string& path) const;   // the open file, saved by somebody else since
   bool writeProject(const std::string& path);   // save under this name, and bring the other file along
   bool writeDrawingFile(const std::string& path);
