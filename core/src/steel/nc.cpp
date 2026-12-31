@@ -95,7 +95,13 @@ Piece faces(const parts::Part& part) {
     const bool flange = !plate && (sl.face == 'o' || sl.face == 'u');
     auto map = [&](const parts::P2& q) {
       const Vec3 p = local(sl, q);
-      return parts::P2{p.x - x0, plate ? p.y - y0 : flange ? p.z + b / 2 : p.y + h / 2};
+      double y = plate ? p.y - y0 : flange ? p.z + b / 2 : p.y + h / 2;
+      // A web is drawn over the whole depth of the section, not only between the flanges.
+      if (!plate && sl.face == 'v' && (part.section.shape == parts::Shape::I || part.section.shape == parts::Shape::Channel)) {
+        if (std::fabs(y - part.section.tf) < 0.01) y = 0;
+        else if (std::fabs(y - (h - part.section.tf)) < 0.01) y = h;
+      }
+      return parts::P2{p.x - x0, y};
     };
     Face* face = nullptr;
     for (auto& f : out.faces)

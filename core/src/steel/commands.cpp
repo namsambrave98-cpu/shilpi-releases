@@ -952,13 +952,16 @@ void registerSteelCommands(CommandRegistry& r) {
             [writeFiles](CommandContext& c) { writeFiles(c, plateDxfFiles(c.doc()), c.a().text("folder"), "plate DXF files"); }, false));
   r.add(def("SteelReport", {"Report"}, "A list from the model: assembly, assemblyparts, part, material, bolt, weld, connection, drawing. File=list.csv writes it",
             [](const Answers& a) -> std::optional<InputSpec> {
-              if (!a.has("kind")) return textSpec("kind", "Report (assembly, part, material, bolt, weld, connection, drawing)", "assembly");
-              if (!a.has("file")) return textSpec("file", "CSV file, or Enter to show it here", "");
+              if (!a.has("kind")) {
+                InputSpec s = textSpec("kind", "Report (assembly, part, material, bolt, weld, connection, drawing)", "assembly");
+                s.options = {text("File", "")};
+                return s;
+              }
               return std::nullopt;
             },
             [](CommandContext& c) {
               const Table t = report(c.doc(), c.a().text("kind"));
-              const std::string file = c.a().text("file");
+              const std::string file = c.a().opt("File");
               if (file.empty()) {
                 c.resultMessage = t.text();
                 return;
