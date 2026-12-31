@@ -1,0 +1,22 @@
+# Writes the steel section packs into a C++ source, so that the program, the command line and
+# the tests always find them, wherever they are installed.
+#   cmake -DFOLDER=library/steel -DOUT=steel_sections.cpp -P cmake/EmbedSteelLibrary.cmake
+file(GLOB packs "${FOLDER}/profiles-*.json")
+list(SORT packs)
+set(all "[")
+set(sep "")
+foreach(p ${packs})
+  file(READ "${p}" text)
+  string(APPEND all "${sep}${text}")
+  set(sep ",")
+endforeach()
+string(APPEND all "]")
+set(tmp "${OUT}.json")
+file(WRITE "${tmp}" "${all}")
+file(READ "${tmp}" hex HEX)
+file(REMOVE "${tmp}")
+string(LENGTH "${hex}" digits)
+math(EXPR size "${digits} / 2")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
+string(REGEX REPLACE "((0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],))" "\\1\n" bytes "${bytes}")
+file(WRITE "${OUT}" "// Made by cmake/EmbedSteelLibrary.cmake from library/steel. Do not edit.\nnamespace ak::parts {\nextern const unsigned char kSteelSections[];\nextern const unsigned long kSteelSectionsSize;\nconst unsigned char kSteelSections[] = {\n${bytes}0x00};\nconst unsigned long kSteelSectionsSize = ${size};\n}\n")

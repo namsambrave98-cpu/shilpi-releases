@@ -22,7 +22,7 @@ namespace ak {
 
 enum class InputKind { Point, Number, Integer, Text, Choice, Objects };
 
-enum class Persona : unsigned { Draft = 1, Model = 2, Bim = 4, All = 7 };
+enum class Persona : unsigned { Draft = 1, Model = 2, Bim = 4, Structural = 8, All = 15 };
 inline unsigned operator&(Persona a, Persona b) { return unsigned(a) & unsigned(b); }
 const char* personaName(Persona p);
 

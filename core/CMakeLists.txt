@@ -195,8 +195,34 @@ add_library(akriti_core
   src/sculpt/deform.cpp
   src/sculpt/in_model.cpp
   src/sculpt/bridge.cpp
+  # Parts: the one engine for beams and plates (steel, 3D and BIM).
+  src/parts/region.cpp
+  src/parts/section.cpp
+  src/parts/light.cpp
+  src/parts/solid.cpp
+  # Structural mode: steel members, plates, bolts, welds, joints and their output.
+  src/steel/geometry.cpp
+  src/steel/follow.cpp
+  src/steel/json.cpp
+  src/steel/commands.cpp
+  src/steel/component.cpp
+  src/steel/components/joint_helpers.cpp
+  src/steel/components/plates.cpp
+  src/steel/components/columns.cpp
+  src/steel/components/splices.cpp
+  src/steel/components/braces.cpp
 )
 add_library(akriti::core ALIAS akriti_core)
+# The steel section packs, built into the program.
+file(GLOB AKRITI_STEEL_PACKS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../library/steel/profiles-*.json")
+add_custom_command(
+  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/steel_sections.cpp"
+  COMMAND ${CMAKE_COMMAND} "-DFOLDER=${CMAKE_CURRENT_SOURCE_DIR}/../library/steel"
+          "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/steel_sections.cpp"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/EmbedSteelLibrary.cmake"
+  DEPENDS ${AKRITI_STEEL_PACKS} "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/EmbedSteelLibrary.cmake"
+  VERBATIM)
+target_sources(akriti_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/steel_sections.cpp")
 target_include_directories(akriti_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>

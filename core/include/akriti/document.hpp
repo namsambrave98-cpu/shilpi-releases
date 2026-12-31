@@ -28,6 +28,11 @@
 
 namespace ak {
 
+namespace steel {
+struct Entity;               // steel/model.hpp
+struct Project;
+}
+
 enum class GeomKind { Empty, Point, Curve, Surface, PolySurface, Solid, Mesh, Block, Light };
 const char* geomKindName(GeomKind k);
 GeomKind classify(const TopoDS_Shape& shape);
@@ -347,6 +352,7 @@ struct Object {
   std::shared_ptr<const CaptiveLink> captive;  // bent by a control object
   std::optional<LightSource> light;
   std::shared_ptr<const SubDForm> subd;        // the cage of a SubD, whose smooth surface is `shape` (subd.hpp)
+  std::shared_ptr<const steel::Entity> steel;  // Structural mode: its numbers; `shape` is made from them
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
   mutable std::shared_ptr<const Measured> measured;  // what measure::... worked out for this shape already
 
@@ -398,6 +404,7 @@ class Document {
     double defaultPrintWidth = 0.25;   // mm, what "Default" prints as
     std::vector<AnnotationStyle> annotationStyles;  // the document's; "Default" is always there
     std::string annotationStyle = "Default";        // for new dimensions and text
+    std::shared_ptr<const steel::Project> steel;     // numbering, drawings and settings (steel/model.hpp)
   };
 
   Document();

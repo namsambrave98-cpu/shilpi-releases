@@ -1,4 +1,6 @@
 // Affine maps and the shared way transform commands move, copy and preview objects.
+#include <akriti/steel/geometry.hpp>
+#include <akriti/steel/steel.hpp>
 #include "xform.hpp"
 
 #include "analytic.hpp"
@@ -191,6 +193,24 @@ Map rigidOf(const Map& f, const Vec3& centre) { return Map::move(f(centre) - cen
 ObjectId place(CommandContext& c, ObjectId id, const Map& f, const char* copyTag) {
   auto src = c.doc().get(id);
   if (!src) throw GeometryError("object " + std::to_string(id) + " is gone");
+  if (src->steel) {  // steel moves its numbers; its shape is made from them
+    Object moved = *src;
+    moved.steel = std::make_shared<const steel::Entity>(steel::mapped(*src->steel, f.m, f.t));
+    if (copyTag) {
+      steel::Entity e = *moved.steel;
+      e.guid = steel::newGuid(), e.owner = kNoObject, e.key.clear();
+      if (auto* p = e.as<steel::PartData>()) {
+        p->partMark = {}, p->assemblyMark = {};
+        std::erase_if(p->cuts, [](const steel::Cut& k) { return k.owner != kNoObject; });
+      }
+      moved.steel = std::make_shared<const steel::Entity>(std::move(e));
+      moved.id = kNoObject, moved.revision = 0, moved.shape = steel::displayShape(*moved.steel);
+      return c.doc().add(std::move(moved));
+    }
+    moved.shape = steel::displayShape(*moved.steel);
+    c.doc().replace(id, moved);
+    return id;
+  }
   NamedShape res{src->annotation || src->block || hatching::isHatch(*src) ? src->shape : apply(src->shape, f, src->subd != nullptr), src->names};
   if (classify(src->shape) == GeomKind::Solid && classify(res.shape) != GeomKind::Solid)
     c.print("#" + std::to_string(id) + " no longer closes after bending: it is now surfaces, not a solid");

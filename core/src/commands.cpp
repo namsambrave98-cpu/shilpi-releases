@@ -256,6 +256,7 @@ const char* personaName(Persona p) {
     case Persona::Draft: return "Draft";
     case Persona::Model: return "Model";
     case Persona::Bim: return "BIM";
+    case Persona::Structural: return "Structural";
     default: return "All";
   }
 }

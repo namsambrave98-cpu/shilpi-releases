@@ -57,7 +57,8 @@ add_executable(akriti_tests
   test_faults_surfaces.cpp test_faults_solids.cpp test_faults_data.cpp
   test_picking.cpp
   test_preview_options.cpp
-  test_work.cpp test_trace.cpp)
+  test_work.cpp test_trace.cpp
+  test_parts.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_link_libraries(akriti_tests PRIVATE akriti::core akriti::ai akriti_skp)
 target_compile_definitions(akriti_tests PRIVATE AKRITI_SKP_SAMPLES="${openskp_SOURCE_DIR}/packages/cpp/tests/fixtures")
@@ -105,6 +106,9 @@ if(AKRITI_AUDIT_SOURCES)
   add_executable(command_audit EXCLUDE_FROM_ALL ${AKRITI_AUDIT_SOURCES})
   target_link_libraries(command_audit PRIVATE akriti::core)
 endif()
+# How the parts engine holds up on a very large model.
+add_executable(parts_speed EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/parts_speed/parts_speed.cpp)
+target_link_libraries(parts_speed PRIVATE akriti::core)
 add_executable(command_smoke EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/command_smoke/smoke.cpp)
 target_link_libraries(command_smoke PRIVATE akriti::core)
 
