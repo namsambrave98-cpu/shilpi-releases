@@ -549,9 +549,23 @@ Sheet renderPart(const Document& doc, const DrawingRecord& r) {
   if (id == kNoObject) throw std::runtime_error("No part carries the mark " + r.mark + " any more.");
   int quantity = 0;
   for (auto& [k, m] : all) quantity += m.part == r.mark;
+  // Which assemblies the piece goes into: how many of each, and how many of the piece in one.
+  std::map<std::string, std::pair<int, int>> into;
+  for (const Assembly& a : assemblies(doc)) {
+    int here = 0;
+    for (ObjectId part : a.parts)
+      if (auto m = all.find(part); m != all.end() && m->second.part == r.mark) ++here;
+    const auto main = all.find(a.main);
+    if (!here || main == all.end() || main->second.assembly.empty()) continue;
+    auto& [times, each] = into[main->second.assembly];
+    ++times, each = here;
+  }
+  std::vector<std::vector<std::string>> rows;
+  for (const auto& [mark, v] : into) rows.push_back({mark, std::to_string(v.first), std::to_string(v.second)});
   auto build = [&](double s) {
     Layout l = partViews(doc, id, s);
     l.frontCaption = r.mark + "   " + partLine(doc, id, quantity);
+    if (!rows.empty()) l.tables.push_back(sheet::table("IN ASSEMBLY", {"Assembly", "No. of them", "In each"}, rows));
     return l;
   };
   // Members at the usual workshop scales; plates may go larger.
