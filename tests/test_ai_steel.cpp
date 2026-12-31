@@ -261,3 +261,134 @@ TEST_CASE("AI: a new joint elsewhere is not reported as changing the old ones") 
   CHECK_FALSE(made.empty());
   CHECK(changed.empty());
 }
+
+namespace {
+
+// As the window's host: an app is not trusted, so a file asks first.
+struct Asked : Headless {
+  bool trusted() const override { return false; }
+};
+
+std::string refusal(ToolBox& t, const std::string& code, bool mayChange) {
+  try {
+    t.call("run_script", {{"code", code}}, claude, {}, mayChange);
+  } catch (const NeedFiles&) {
+    return "needs files";
+  } catch (const std::exception& e) {
+    return e.what();
+  }
+  return "";
+}
+
+// The frame with its ids at hand, numbered and drawn.
+const char* const kIds = R"(
+const P = t => steel.parts({type: t})[0].id, J = () => steel.joints()[0].id;
+)";
+
+}  // namespace
+
+TEST_CASE("AI: an app that may only look changes no steel, by any call") {
+  Asked h;
+  ToolBox t(h);
+  run(t, kFrame);
+  run(t, "steel.beam([0, 0, 4000], [0, 6000, 4000])");   // an open end, for autoConnect to take up
+  run(t, "steel.number(); steel.draw('All')");
+  const auto step = h.doc().undoLabel();
+  const std::size_t objects = h.doc().objectCount();
+  const auto project = steel::project(h.doc());
+  const char* const calls[] = {
+      "steel.grid({x: '0 3000'})",
+      "steel.column([9000, 0])",
+      "steel.beam([0, 9000, 0], [3000, 9000, 0])",
+      "steel.brace([0, 9000, 0], [3000, 9000, 3000])",
+      "steel.polybeam([[0, 9000, 0], [3000, 9000, 0], [3000, 12000, 0]])",
+      "steel.plate([[0, 9000, 0], [200, 9000, 0], [200, 9200, 0]])",
+      "steel.bolts(P('Beam'), [P('Column')], [500, 0, 4000], [600, 0, 4000])",
+      "steel.weld(P('Beam'), [P('Column')])",
+      "const s = steel.beam([0, 9000, 0], [3000, 9000, 0]), e = steel.beam([0, 9000, 0], [0, 12000, 0]); steel.connect(144, s, e)",
+      "steel.autoConnect()",
+      "steel.detail(1004, '#3', [6000, 0, 0])",
+      "steel.set(P('Beam'), {class: 7})",
+      "steel.setJoint(J(), {tp: 16})",
+      "steel.saveSettings(144, 'office', J())",
+      "steel.fit(P('Beam'), [100, 0, 4000], [100, 100, 4000])",
+      "steel.lineCut(P('Beam'), [100, -200, 4000], [100, 200, 4000], [0, 0, 4000])",
+      "steel.polygonCut(P('Beam'), [[100, 0, 3800], [200, 0, 3800], [200, 0, 4200]])",
+      "steel.partCut(P('Beam'), P('Column'))",
+      "steel.chamfer(steel.parts({type: 'Plate'})[0].id, 0, 10)",
+      "steel.removeCuts(P('Beam'))",
+      "steel.split(P('Beam'), [3000, 0, 4000])",
+      "const a = steel.beam([0, 9000, 0], [3000, 9000, 0]), b = steel.beam([3000, 9000, 0], [6000, 9000, 0]); steel.combine(a, b)",
+      "steel.swapEnds(P('Beam'))",
+      "steel.line([0, 0, 0], [100, 0, 0])",
+      "steel.assembly(P('Column'), [P('Beam')])",
+      "steel.explode(J())",
+      "steel.moveHandles(P('Beam'), ['start'], [0, 500, 0])",
+      "steel.moveEnd(P('Beam'), 'end', [6000, 500, 4000])",
+      "steel.pick({level: 'assemblies', of: P('Beam')})",
+      "steel.project({name: 'Shed'})",
+      "steel.changeNumber(P('Beam'), 1500)",
+      "steel.clearNumbers()",
+      "steel.numbering({tolerance: 3})",
+      "steel.draw('J'); steel.issue(undefined, 'B')",
+      "steel.issue(undefined, 'B')",
+      "steel.deleteDrawings()",
+  };
+  for (const char* code : calls) {
+    CAPTURE(std::string(code));
+    const std::string said = refusal(t, std::string(kIds) + code, false);
+    CHECK(said.find("only to look") != std::string::npos);
+  }
+  CHECK(h.doc().objectCount() == objects);
+  CHECK(h.doc().undoLabel() == step);
+  CHECK(steel::project(h.doc()) == project);
+}
+
+TEST_CASE("AI: one script is one undo, and a failed one leaves nothing, numbers included") {
+  Headless h;
+  ToolBox t(h);
+  run(t, "steel.grid({x: '0 6000', y: '0 6000', z: '0 4000'})");
+  const std::size_t before = h.doc().objectCount();
+  const std::string make = std::string(kFrame).substr(std::string(kFrame).find("const l")) + "steel.number(); steel.draw('All');";
+  CHECK_FALSE(refusal(t, make + "throw Error('stop')", true).empty());
+  CHECK(h.doc().objectCount() == before);
+  CHECK(steel::project(h.doc()).numbers.empty());
+  CHECK(steel::project(h.doc()).drawings.empty());
+  run(t, make);
+  CHECK(h.doc().objectCount() > before);
+  CHECK_FALSE(steel::project(h.doc()).drawings.empty());
+  h.doc().undo();
+  CHECK(h.doc().objectCount() == before);
+  CHECK(steel::project(h.doc()).numbers.empty());
+  CHECK(steel::project(h.doc()).drawings.empty());
+}
+
+TEST_CASE("AI: steel files are asked for before anything is written") {
+  Asked h;
+  ToolBox t(h);
+  run(t, kFrame);
+  run(t, "steel.number(); steel.draw('All')");
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("akriti-steel-ask-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::create_directories(dir);
+  const std::string where = json(dir.string()).dump();
+  for (const std::string& code : {"steel.exportNc(" + where + ")", "steel.exportPlates(" + where + ")", "steel.exportDrawings(" + where + ")"}) {
+    CAPTURE(code);
+    CHECK(refusal(t, code, true) == "needs files");
+    CHECK(refusal(t, code, false).find("only to look") != std::string::npos);
+    CHECK(std::filesystem::is_empty(dir));
+    // One yes for the folder, and the files are there.
+    std::vector<std::string> yes;
+    try {
+      t.call("run_script", {{"code", code}}, claude);
+    } catch (const NeedFiles& n) {
+      REQUIRE(n.uses.size() == 1);
+      CHECK(n.uses[0].folder);
+      yes.push_back(n.uses[0].key());
+    }
+    t.call("run_script", {{"code", code}}, claude, yes);
+    CHECK_FALSE(std::filesystem::is_empty(dir));
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+  }
+  std::filesystem::remove_all(dir);
+}

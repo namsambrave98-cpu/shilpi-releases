@@ -131,6 +131,7 @@ struct FileUse {
   bool exists = false;  // writing replaces a file
   std::string line;     // the command line, when a command does it
   bool replacesModel = false;
+  bool folder = false;  // the path is a folder that files are written into
   std::vector<std::string> also;  // more new files of the same call, asked about together
   std::string key() const;  // the same for the same act
 };

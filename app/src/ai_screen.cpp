@@ -466,7 +466,8 @@ void AiScreen::questions() {
     if (press("Don't allow", ready)) answer(Access::None);
   } else {
     const auto& f = q.file;
-    std::string what = f.replacesModel ? "open this file in a tab of its own" : !f.write ? "read this file" : f.exists ? "save over this file"
+    std::string what = f.replacesModel ? "open this file in a tab of its own" : !f.write ? "read this file" : f.folder ? "write files into this folder"
+                       : f.exists ? "save over this file"
                        : f.also.empty() ? "write a new file" : "write " + std::to_string(f.also.size() + 1) + " new files";
     ImGui::TextWrapped("%s wants to %s:", who.c_str(), what.c_str());
     ImGui::Spacing();
@@ -477,10 +478,12 @@ void AiScreen::questions() {
     }
     if (!f.also.empty()) ImGui::EndChild();
     ImGui::Spacing();
-    if (f.write && f.exists) ImGui::TextColored({1, 0.7f, 0.3f, 1}, "What is in that file now would be replaced.");
+    if (f.write && f.exists)
+      ImGui::TextColored({1, 0.7f, 0.3f, 1}, "%s", f.folder ? "Files there with the same names would be replaced." : "What is in that file now would be replaced.");
     if (!f.line.empty()) grey("Command: " + ai::plainText(f.line, 300));
     ImGui::Spacing();
-    if (press(f.write && f.exists ? "Save over it" : f.write ? (f.also.empty() ? "Write the file" : "Write the files") : "Allow", ready)) g.answerFile(q.id, true, now), over = true;
+    if (press(f.write && f.folder ? "Write the files" : f.write && f.exists ? "Save over it" : f.write ? (f.also.empty() ? "Write the file" : "Write the files") : "Allow", ready))
+      g.answerFile(q.id, true, now), over = true;
     ImGui::SameLine();
     if (press("Don't allow", ready)) g.answerFile(q.id, false, now), over = true;
   }

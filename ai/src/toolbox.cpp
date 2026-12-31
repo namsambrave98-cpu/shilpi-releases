@@ -233,7 +233,18 @@ FileUse fileOfCommand(const CommandDef& d, const std::vector<std::string>& texts
   const std::string n = lower(d.name);
   bool write = false;
   for (const char* w : {"export", "save", "print", "-print", "plot", "tofile", "capture"}) write |= n.find(w) != std::string::npos;
-  FileUse u = fileUse(write, path);
+  FileUse u;
+  // Some commands are given a folder and write their files into it: one question for them all.
+  bool intoFolder = false;
+  for (const char* c : {"exportnc", "exportplatedxf", "steelexportdrawings", "exportbitmaps", "exportlinkedblocks"}) intoFolder |= n == c;
+  std::error_code ec;
+  if (const fs::path at = toPath(fullPath(path)); intoFolder && fs::is_directory(at, ec)) {
+    u.write = true, u.path = fullPath(path), u.folder = true;
+    u.exists = !fs::is_empty(at, ec);
+  } else {
+    u = fileUse(write, path);
+    u.folder = intoFolder;
+  }
   u.line = d.name;
   return u;
 }

@@ -326,7 +326,8 @@ class Script {
     bool any = false;
     h_.doc().state().objects.differences(before_, [&](ObjectId, const ObjectPtr*, const ObjectPtr*) { any = true; });
     auto* m = h_.drawing();
-    return any || touched_ || bimTouched_ || sketched_ || (m && m->change() != draftChange_) || note() != noteBefore_;
+    // The counter covers what is not an object: layers, materials, pages, and the steel's numbers and drawings.
+    return any || h_.doc().contentCounter() != content_ || touched_ || bimTouched_ || sketched_ || (m && m->change() != draftChange_) || note() != noteBefore_;
   }
 
   void drop() {
