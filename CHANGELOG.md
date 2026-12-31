@@ -32,6 +32,7 @@
   drawings; DSTV and DXF cutting files, lists and IFC. Scripts and AI apps have `steel.*`, the terminal
   `design-studio-cli steel`. New pieces are IS2062 and joints start with M16 8.8 bolts. It does no design checks.
   See docs/STRUCTURAL.md.
+- Fixed: on Windows an ellipsoid, and other free-form shapes, could be measured a little short (39.83 mm for 40).
 - Fixed: a script whose command failed could close the program instead of showing the error.
 - Fixed: a value with spaces typed for a command option (such as a list of spacings) is taken whole.
 

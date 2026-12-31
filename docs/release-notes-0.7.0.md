@@ -6,7 +6,7 @@
 - **Mesh to STEP (the Wrap tab):** follows dense scans much closer, keeps thin lips and tips, throws no patches far off the form, and no longer closes on dense scans.
 - **Large files:** saved about twice as fast and several times smaller, and they open sooner. Large 2D and 3D drawings take much less memory, and STEP export of many objects is much quicker.
 - **AI apps and the AI tab:** can work with everything in Structural and draw building services in BIM. The AI tab suggests what to ask, and a right click has *Ask AI about this*. An AI app that may only look can no longer change anything.
-- **Fixed:** a script whose command failed could close the program.
+- **Fixed:** on Windows, ellipsoids and other free-form shapes could be measured a little short, and a script whose command failed could close the program.
 
 **Before you share files:** 0.6.3 and older cannot open an `.ish` file saved by 0.7.0. For someone who has not updated, use **Save as** and pick *Design Studio 0.6.3 and older* (`.akr`). Your older files open as before.
 
