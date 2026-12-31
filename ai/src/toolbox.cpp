@@ -151,6 +151,13 @@ bool namesFile(const std::string& prompt) {
   return false;
 }
 
+bool writesFiles(const CommandDef& d) {
+  const std::string n = lower(d.name);
+  for (const char* w : {"export", "save", "print", "plot", "tofile", "capture", "report"})
+    if (n.find(w) != std::string::npos) return true;
+  return false;
+}
+
 Kind kindOf(const CommandDef& d, std::string& why) {
   const std::string n = lower(d.name);
   auto starts = [&](std::initializer_list<const char*> l) {
@@ -231,8 +238,7 @@ FileUse fileOfCommand(const CommandDef& d, const std::vector<std::string>& texts
     if (path.empty() && t.find_first_of("/\\") != std::string::npos) path = t;
   if (path.empty()) throw ToolError(d.name + " uses a file: give its full path");
   const std::string n = lower(d.name);
-  bool write = false;
-  for (const char* w : {"export", "save", "print", "-print", "plot", "tofile", "capture"}) write |= n.find(w) != std::string::npos;
+  const bool write = writesFiles(d);
   FileUse u;
   // Some commands are given a folder and write their files into it: one question for them all.
   bool intoFolder = false;

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 
 using namespace ak;
 using namespace ak::ai;
@@ -408,4 +409,59 @@ TEST_CASE("AI: more bolt rows than the section holds are reported") {
   CHECK(run(t, "steel.check().length")["result"] == 1);   // only that it is not numbered
   const json r = run(t, "steel.setJoint(steel.joints()[0].id, {rows: 9}); JSON.stringify(steel.check())");
   CHECK(r["result"].get<std::string>().find("rows do not fit") != std::string::npos);
+}
+
+TEST_CASE("AI: no file is written by a way round the question") {
+  Asked h;
+  ToolBox t(h);
+  run(t, kFrame);
+  run(t, "steel.number(); steel.draw('All')");
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("akriti-steel-round-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::create_directories(dir);
+  auto js = [&](const std::filesystem::path& p) { return json(p.string()).dump(); };
+  // An option typed inside the text that answers a prompt.
+  const std::string inside = "cad.SteelReport(" + json("File=" + (dir / "a.csv").string()).dump() + ")";
+  for (const bool mayChange : {true, false}) {
+    CAPTURE(mayChange);
+    const std::string said = refusal(t, inside, mayChange);
+    CHECK((said == "needs files" || said.find("only to look") != std::string::npos));
+    CHECK(std::filesystem::is_empty(dir));
+  }
+  // A report file that is there is asked about as written over, not as read.
+  std::ofstream(dir / "old.csv") << "keep";
+  try {
+    t.call("run_script", {{"code", "cad.SteelReport('part', {File: " + js(dir / "old.csv") + "})"}}, claude);
+    FAIL("not asked");
+  } catch (const NeedFiles& n) {
+    REQUIRE(n.uses.size() == 1);
+    CHECK(n.uses[0].write);
+    CHECK(n.uses[0].exists);
+  }
+  CHECK(std::filesystem::file_size(dir / "old.csv") == 4);
+  // A folder left at its default is not written without one being named.
+  for (const char* code : {"steel.exportDrawings(null)", "cad.SteelExportDrawings()", "cad.ExportNC()", "cad.ExportPlateDXF()"}) {
+    CAPTURE(std::string(code));
+    const std::string said = refusal(t, code, true);
+    CHECK(said.find("full path") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists("Drawings"));
+    CHECK_FALSE(std::filesystem::exists("NC_Files"));
+    CHECK_FALSE(std::filesystem::exists("Plates"));
+  }
+  // A yes for one command's folder is not one for the next.
+  const std::string where = js(dir);
+  std::vector<std::string> yes;
+  try {
+    t.call("run_script", {{"code", "steel.exportDrawings(" + where + ", 'dxf')"}}, claude);
+  } catch (const NeedFiles& n) {
+    for (const auto& u : n.uses) yes.push_back(u.key());
+  }
+  try {
+    t.call("run_script", {{"code", "steel.exportDrawings(" + where + ", 'dxf'); steel.exportNc(" + where + ")"}}, claude, yes);
+    FAIL("the second folder command was not asked about");
+  } catch (const NeedFiles& n) {
+    REQUIRE(n.uses.size() == 1);
+    CHECK(n.uses[0].line == "ExportNC");
+  }
+  CHECK_FALSE(refusal(t, "steel.handles(cad.Box([0,0,0],[10,10],10))", true).empty());
+  std::filesystem::remove_all(dir);
 }

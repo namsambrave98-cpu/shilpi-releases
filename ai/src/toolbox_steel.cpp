@@ -199,7 +199,9 @@ json steelQuery(Document& d, const std::string& what, const json& a) {
   if (what == "get") return objectJson(d, idOf(d, a.at("object")), steel::marks(d));
   if (what == "handles") {
     json out = json::array();
-    for (const steel::Grip& g : steel::handlesOf(*steel::entityOf(d, idOf(d, a.at("object"))), true))
+    const steel::Entity* e = steel::entityOf(d, idOf(d, a.at("object")));
+    if (!e) throw ToolError("Handles are on steel parts: give a member or a plate");
+    for (const steel::Grip& g : steel::handlesOf(*e, true))
       out.push_back({{"name", g.name}, {"at", {g.at.x, g.at.y, g.at.z}}});
     return out;
   }
@@ -504,8 +506,10 @@ std::vector<std::uint8_t> steelPicture(Document& d, const std::string& view, int
     made.type = 'J', made.mark = "#" + std::to_string(joint), made.name = j->name, made.view = "joint:" + std::to_string(joint);
     found = &made;
   } else if (kind == "assembly") {
+    // steel.assemblies() writes "B/1 (?)" for a mark that is out of date.
+    const std::string asked = name.size() > 4 && name.compare(name.size() - 4, 4, " (?)") == 0 ? name.substr(0, name.size() - 4) : name;
     for (const auto& [id, m] : steel::marks(d))
-      if (m.assembly == name) {
+      if (m.assembly == asked) {
         made.type = 'A', made.mark = m.assembly, made.name = steel::entityOf(d, id)->as<steel::PartData>()->name;
         found = &made;
         break;

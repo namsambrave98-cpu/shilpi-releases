@@ -484,6 +484,9 @@ class CommandSession {
   std::string filterNeeds() const;
 
   void setScripted(bool on) { scripted_ = on; }   // options start from their defaults, not from the last use
+  // Asked just before the command runs, with every worded answer and option (also those left at their
+  // defaults), by the name it was asked under. It may throw, and then nothing runs: scripts check file names here.
+  std::function<void(const CommandDef&, const std::vector<std::pair<std::string, std::string>>&)> beforeRun;
   void setKeepResult(bool on) { keepResult_ = on; }  // a list of commands goes on with what each one made
 
   Plane cplane = Plane::worldXY();

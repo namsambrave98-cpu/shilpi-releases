@@ -509,13 +509,15 @@ class Script {
 
   // True: go on with the file. False: a file to write that needs a yes first; the script goes on without it,
   // so that one question can cover all of them, and is taken back at the end.
+  // A yes to write into a folder is for the command that was named, not for whatever comes after.
+  static std::string madeKey(const FileUse& u) { return u.folder ? u.path + "|" + u.line : u.path; }
   bool mayUse(const FileUse& u) {
     if (!mayChange && (u.write || u.replacesModel)) throw ToolError("The person allowed this app only to look. They can allow more in " AK_APP_NAME "'s AI tab");
     if (h_.trusted() || std::find(approved_.begin(), approved_.end(), u.key()) != approved_.end()) {
-      if (u.write) written_.insert(u.path);
+      if (u.write) written_.insert(madeKey(u));
       return true;
     }
-    if (u.write && written_.count(u.path)) return true;   // this script made it a moment ago
+    if (u.write && written_.count(madeKey(u))) return true;   // this script made it a moment ago
     wanted.push_back(u);
     if (!u.write) throw JsStop{};
     return false;
@@ -638,6 +640,12 @@ class Script {
     });
     s.cplane = plane_;
     s.setScripted(true);
+    // Once more with all the answers in hand: an option typed inside a text, or a folder left at its
+    // default, has not been seen on the way.
+    s.beforeRun = [&](const CommandDef& run, const std::vector<std::pair<std::string, std::string>>& words) {
+      for (const auto& [name, value] : words)
+        if (!value.empty() && (looksLikePath(value) || (namesFile(name) && writesFiles(run)))) guardText(run, name, value);
+    };
     using Status = CommandSession::Status;
     // By value: `w` is often said.back(), and cancel() says more.
     auto fail = [&](std::string w) {
@@ -754,13 +762,16 @@ class Script {
     return r;
   }
 
+  static bool looksLikePath(const std::string& t) {
+    return (t.size() > 2 && std::isalpha((unsigned char)t[0]) && t[1] == ':' && (t[2] == '\\' || t[2] == '/')) || t.rfind("\\\\", 0) == 0 || t.rfind("//", 0) == 0 ||
+           (t.size() > 1 && t[0] == '/' && t.find('/', 1) != std::string::npos) || t.rfind("~/", 0) == 0;
+  }
+
   // Words that name a file may only pass with a yes, whichever command asks for them.
   void guardText(const CommandDef& def, const std::string& prompt, const std::string& t) {
     if (h_.trusted()) return;
     const bool asks = namesFile(prompt);
-    const bool looks = (t.size() > 2 && std::isalpha((unsigned char)t[0]) && t[1] == ':' && (t[2] == '\\' || t[2] == '/')) || t.rfind("\\\\", 0) == 0 ||
-                       t.rfind("//", 0) == 0 || (t.size() > 1 && t[0] == '/' && t.find('/', 1) != std::string::npos) || t.rfind("~/", 0) == 0;
-    if (!asks && !looks) return;
+    if (!asks && !looksLikePath(t)) return;
     FileUse u = fileOfCommand(def, {t});
     if (!mayUse(u)) throw JsStop{};
   }

@@ -126,7 +126,7 @@ void McpServer::line(const std::string& text) {
       if (p.name == name)
         return answer(id, {{"description", p.description},
                            {"messages", json::array({{{"role", "user"}, {"content", {{"type", "text"}, {"text", p.text}}}}})}});
-    return error(id, -32602, "Unknown prompt: " + name.substr(0, 80));
+    return error(id, -32602, "Unknown prompt");
   }
   if (method == "tools/call") {
     if (!params.contains("name") || !params["name"].is_string()) return error(id, -32602, "The tool's name is missing");

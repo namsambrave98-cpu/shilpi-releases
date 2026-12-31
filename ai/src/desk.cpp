@@ -115,7 +115,8 @@ static std::vector<FileUse> together(const std::vector<FileUse>& all) {
   std::size_t fresh = std::string::npos;
   for (auto& u : all) {
     bool had = false;
-    for (auto& o : out) had |= o.write == u.write && (o.path == u.path || std::find(o.also.begin(), o.also.end(), u.path) != o.also.end());
+    for (auto& o : out)
+      had |= o.write == u.write && (!u.folder || o.line == u.line) && (o.path == u.path || std::find(o.also.begin(), o.also.end(), u.path) != o.also.end());
     if (had) continue;
     if (!u.write || u.exists || u.replacesModel || !u.line.empty()) out.push_back(u);
     else if (fresh == std::string::npos) fresh = out.size(), out.push_back(u);
