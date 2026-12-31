@@ -232,28 +232,16 @@ TEST_CASE("A round solid's base can be fitted to points") {
   REQUIRE(made.size() == 1);
   CHECK(geom::volume(d.get(made[0])->shape) == doctest::Approx(3.14159265358979 * 100 * 20).epsilon(1e-4));
 }
-#include <BRepBndLib.hxx>
-#include <Bnd_Box.hxx>
-#include <TopExp_Explorer.hxx>
-#include <TopoDS.hxx>
-#include <BRepAdaptor_Surface.hxx>
-#include <GeomAdaptor_Surface.hxx>
-#include <BRep_Tool.hxx>
-#include <BRepTools.hxx>
-#include <BndLib_AddSurface.hxx>
-#include <Geom_BSplineSurface.hxx>
-#include <cstdio>
-TEST_CASE("zz look at the ellipsoid") {
+
+TEST_CASE("The exact box of a free-form face, straight and turned") {
   Document d;
-  const auto sh = d.get(one(d, "Ellipsoid 0,0 20 10 5"))->shape;
-  auto say = [](const char* w, const Bnd_Box& b) { double q[6]; b.Get(q[0], q[1], q[2], q[3], q[4], q[5]); printf("LOOK %s %.5f %.5f %.5f  %.5f %.5f %.5f\n", w, q[0], q[1], q[2], q[3], q[4], q[5]); };
-  Bnd_Box a, b; BRepBndLib::AddOptimal(sh, a, false, false); say("shape", a); BRepBndLib::Add(sh, b, false); say("plain", b);
-  for (TopExp_Explorer x(sh, TopAbs_FACE); x.More(); x.Next()) {
-    const TopoDS_Face f = TopoDS::Face(x.Current());
-    BRepAdaptor_Surface s(f, false); double u0, u1, v0, v1; BRepTools::UVBounds(f, u0, u1, v0, v1);
-    printf("LOOK type %d uv %.5f %.5f %.5f %.5f first %.5f %.5f %.5f %.5f uper %d natural %d\n", int(s.GetType()), u0, u1, v0, v1, s.FirstUParameter(), s.LastUParameter(), s.FirstVParameter(), s.LastVParameter(), s.IsUPeriodic(), BRep_Tool::NaturalRestriction(f));
-    Bnd_Box c; BndLib_AddSurface::AddOptimal(s, u0, u1, v0, v1, 0, c); say("surface", c);
-    for (int k = 0; k <= 8; ++k) { gp_Pnt p = s.Value(u0 + (u1 - u0) * k / 8, (v0 + v1) / 2); printf("LOOK at %d %.5f %.5f %.5f\n", k, p.X(), p.Y(), p.Z()); }
-    if (auto bs = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f)); !bs.IsNull()) printf("LOOK bs deg %d %d poles %d %d rat %d %d\n", bs->UDegree(), bs->VDegree(), bs->NbUPoles(), bs->NbVPoles(), bs->IsURational(), bs->IsVRational());
-  }
+  const auto whole = one(d, "Ellipsoid 0,0 20 10 5");
+  const BBox b = geom::boundingBox(d.get(whole)->shape, true);
+  CHECK((b.min - Vec3{-20, -10, -5}).length() < 1e-4);
+  CHECK((b.max - Vec3{20, 10, 5}).length() < 1e-4);
+  // turned, too: the farthest places are then nowhere near a knot
+  const auto t = geom::rotate({d.get(whole)->shape, {}}, {0, 0, 0}, {0, 0, 1}, 30);
+  const Vec3 half = geom::boundingBox(t.shape, true).size() * 0.5;
+  CHECK(half.x == doctest::Approx(std::hypot(20 * std::cos(kPi / 6), 10 * std::sin(kPi / 6))).epsilon(1e-6));
+  CHECK(half.y == doctest::Approx(std::hypot(20 * std::sin(kPi / 6), 10 * std::cos(kPi / 6))).epsilon(1e-6));
 }
