@@ -1221,6 +1221,9 @@ void SplineSkin::solve(Stage& g, double fair, int most, bool whole, const Progre
         out[size_t(g.id(int(i), 0, n - 1 - t))] += local[i * cells + size_t((n - 1 - t) * n)];
       }
   };
+  // Where detail is worked in, a point that no sample speaks for stays where it is. Smoothing alone does not hold it:
+  // it carries the slope of the change on into the empty cells, and the less of it there is, the farther.
+  const double damp = whole ? 0 : 1e-3;
   auto apply = [&](const std::vector<Vec3>& c, std::vector<Vec3>& out) {
     inParallel(nf, [&](size_t from, size_t to) {
       std::vector<Vec3> mine(cells);
@@ -1248,6 +1251,7 @@ void SplineSkin::solve(Stage& g, double fair, int most, bool whole, const Progre
           }
         }
         fairOn(mine.data(), y, 1, face);
+        for (size_t j = 0; j < cells; ++j) y[j] += mine[j] * damp;
       }
     });
     collect(out);
@@ -1315,7 +1319,7 @@ void SplineSkin::solve(Stage& g, double fair, int most, bool whole, const Progre
     for (size_t i = from; i < to; ++i) {
       Vec3* z = &local[i * cells];
       for (int j = 0; j < n; ++j)
-        for (int a = 0; a < n; ++a) z[j * n + a] = {fair * stiff_[size_t(g.faces[i])] * thin_[size_t(g.faces[i])] * (6 * (wide_[size_t(g.faces[i])] + 1 / wide_[size_t(g.faces[i])]) + 2), 0, 0};
+        for (int a = 0; a < n; ++a) z[j * n + a] = {fair * stiff_[size_t(g.faces[i])] * thin_[size_t(g.faces[i])] * (6 * (wide_[size_t(g.faces[i])] + 1 / wide_[size_t(g.faces[i])]) + 2) + damp, 0, 0};
       const int face = g.faces[i];
       for (int q = from_[size_t(face)]; q < from_[size_t(face) + 1]; ++q) {
         const Sample& p = s_[size_t(q)];
@@ -1893,7 +1897,11 @@ SplineSkin::Report SplineSkin::finer(const Skin& on, const SkinOptions& how, con
     // it, and those round a corner where the slopes are matched go together
     std::vector<char> mark(f.size(), 0);
     bool any = false, tooFine = false;
-    auto may = [&](int p) { return how.most == 0 || 2 * f[size_t(p)].k <= how.most; };
+    // nor are cells made so small that most of them would hold no point of the mesh: nothing ties those
+    auto may = [&](int p) {
+      const int k = 2 * f[size_t(p)].k;
+      return (how.most == 0 || k <= how.most) && (k <= 2 * k0 || double(k) * k <= 8.0 * double(from_[size_t(p) + 1] - from_[size_t(p)]));
+    };
     auto want = [&](int p) {
       if (!mark[size_t(p)] && may(p)) mark[size_t(p)] = 1, any = true;
     };
