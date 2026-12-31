@@ -19,6 +19,8 @@ Large files, step 1 of making them light and quick. Nothing changes in how you d
 - Fixed: hiding one object of a 2D drawing while showing another could leave the screen as it was.
 - Large models save about twice as fast and open sooner: shapes are written and read on several processor cores.
 - The safety copy of unsaved work holds up the window less: it is packed and written while you go on.
+- Close up on a large model, what lies beside the view is no longer drawn. With 20,000 small solids a picture close up
+  took half the time on the test computer. Not yet: repeated blocks.
 - For developers: `akriti_speed` measures large files, and `ctest` runs a small one as the test `speed`.
 
 ## 0.6.3 (30 Dec 2026)

@@ -399,6 +399,50 @@ TEST_CASE("many small objects drawn together look as they do one by one") {
   CHECK(a.pickRect(d, cam, 0, 0, 479, 359).size() > 100);
 }
 
+TEST_CASE("what is beside the view is left out, and the picture is the same") {
+  Document d;
+  for (int i = 0; i < 400; ++i) {
+    const std::string x = std::to_string(i % 20 * 30), y = std::to_string(i / 20 * 30);
+    REQUIRE(CommandSession::runLine(d, i % 3 == 0 ? "Box " + x + "," + y + ",0 20,18 " + std::to_string(5 + i % 7 * 6) : i % 3 == 1 ? "Circle " + x + "," + y + ",0 9" : "Sphere " + x + "," + y + ",10 9").size() == 1);
+  }
+  CommandSession::runLine(d, "Sphere -400,-400,0 120");      // one large enough to be drawn by itself
+  CommandSession::runLine(d, "Line -50,-50,0 650,650,0");
+  d.clearSelection();
+  Gpu gpu;
+  SceneCache cache(gpu);
+  ViewportRenderer a(gpu, cache), b(gpu, cache);
+  a.resize(480, 360), b.resize(480, 360);
+  DisplayOptions opt;
+  opt.waitForTextures = true;
+  std::size_t most = 0;
+  for (ViewKind kind : {ViewKind::Perspective, ViewKind::Top, ViewKind::Front}) {
+    Camera cam;
+    cam.kind = kind;
+    cam.zoomExtents(d.boundingBox(), 480.0 / 360.0);
+    // Closer and closer to one corner, and off to the side of everything.
+    for (double near : {1.0, 0.25, 0.06, -1.0}) {
+      Camera c = cam;
+      if (near > 0) c.target = Vec3{45, 45, 0}, c.distance *= near, c.orthoHeight *= near;
+      else c.target += Vec3{3000, 0, 0};
+      for (bool shaded : {true, false}) {
+        opt.shaded = shaded;
+        DisplayOptions whole = opt;
+        whole.cull = false;
+        a.render(d, c, opt), b.render(d, c, whole);
+        const auto p = a.readPixels(), q = b.readPixels();
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < p.size(); i += 4) n += std::abs(p[i] - q[i]) + std::abs(p[i + 1] - q[i + 1]) + std::abs(p[i + 2] - q[i + 2]) > 24;
+        CAPTURE(int(kind));
+        CAPTURE(near);
+        CHECK(n == 0);
+        CHECK(b.leftOut() == 0);
+        most = std::max(most, a.leftOut());
+      }
+    }
+  }
+  CHECK(most > 0);
+}
+
 TEST_CASE("objects that share one shape look, pick and measure as if each had its own") {
   // The same scene twice: copies, turned and moved, and uses of a block; and every one of them a shape by itself.
   Document d, apart;
