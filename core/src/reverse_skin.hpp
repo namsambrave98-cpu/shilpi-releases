@@ -21,6 +21,8 @@ struct SkinOptions {
   double memory = 6e9;           // bytes it may take
   int knots = 0;                 // give up before any fitting when the form ties more knots than this in the layout; 0 = never
   bool draft = false;            // only the first fit, which gives `knots` and `bare`
+  double judged = 0;             // the tolerance folds and poor patches are judged by, where coarser than the fit's; 0 = the same
+  double broad = 0;              // the smoothing of the broad strokes and of repairs, where more than the detail's; 0 = the same
 };
 
 class SplineSkin {

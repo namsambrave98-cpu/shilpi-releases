@@ -1221,6 +1221,9 @@ void SplineSkin::solve(Stage& g, double fair, int most, bool whole, const Progre
         out[size_t(g.id(int(i), 0, n - 1 - t))] += local[i * cells + size_t((n - 1 - t) * n)];
       }
   };
+  // Where detail is worked in, a point that no sample speaks for stays where it is. Smoothing alone does not hold it:
+  // it carries the slope of the change on into the empty cells, and the less of it there is, the farther.
+  const double damp = whole ? 0 : 1e-3;
   auto apply = [&](const std::vector<Vec3>& c, std::vector<Vec3>& out) {
     inParallel(nf, [&](size_t from, size_t to) {
       std::vector<Vec3> mine(cells);
@@ -1248,6 +1251,7 @@ void SplineSkin::solve(Stage& g, double fair, int most, bool whole, const Progre
           }
         }
         fairOn(mine.data(), y, 1, face);
+        for (size_t j = 0; j < cells; ++j) y[j] += mine[j] * damp;
       }
     });
     collect(out);
@@ -1315,7 +1319,7 @@ void SplineSkin::solve(Stage& g, double fair, int most, bool whole, const Progre
     for (size_t i = from; i < to; ++i) {
       Vec3* z = &local[i * cells];
       for (int j = 0; j < n; ++j)
-        for (int a = 0; a < n; ++a) z[j * n + a] = {fair * stiff_[size_t(g.faces[i])] * thin_[size_t(g.faces[i])] * (6 * (wide_[size_t(g.faces[i])] + 1 / wide_[size_t(g.faces[i])]) + 2), 0, 0};
+        for (int a = 0; a < n; ++a) z[j * n + a] = {fair * stiff_[size_t(g.faces[i])] * thin_[size_t(g.faces[i])] * (6 * (wide_[size_t(g.faces[i])] + 1 / wide_[size_t(g.faces[i])]) + 2) + damp, 0, 0};
       const int face = g.faces[i];
       for (int q = from_[size_t(face)]; q < from_[size_t(face) + 1]; ++q) {
         const Sample& p = s_[size_t(q)];
@@ -1581,6 +1585,20 @@ void SplineSkin::smooth(int k) {
     for (int j = start[i]; j < start[i + 1]; ++j) d += val[size_t(j)] * val[size_t(j)] * moves[size_t(col[size_t(j)])];
     pre[i] = d > 1e-9 ? 1 / d : 0;
   }
+  // Where the slopes can't agree without it, a point would be thrown far out: none moves by more than a cell, as
+  // the corners of its patches measure one. A kink there does less harm.
+  std::vector<double> most(size_t(g.points), 1e300);
+  for (int fs = 0; fs < int(g.faces.size()); ++fs) {
+    const auto& own = f[size_t(g.faces[size_t(fs)])].corner;
+    double side = 0;
+    for (int j = 0; j < 4; ++j) side += (v[size_t(own[size_t(j)])] - v[size_t(own[size_t((j + 1) % 4)])]).length() / 4;
+    for (int b = 0; b < n; ++b)
+      for (int a = 0; a < n; ++a) {
+        double& m = most[size_t(g.id(fs, a, b))];
+        m = std::min(m, side / k);
+      }
+  }
+  const std::vector<Vec3> start_ = c;
   for (int round = 0; round < 2; ++round) {
     times(c, r);
     for (size_t i = 0; i < rows; ++i) r[i] = pre[i] > 0 ? -r[i] : Vec3{};
@@ -1610,7 +1628,11 @@ void SplineSkin::smooth(int k) {
       for (size_t i = 0; i < rows; ++i) p[i] = z[i] + Vec3{p[i].x * be.x, p[i].y * be.y, p[i].z * be.z};
     }
     spread(l, move);
-    for (size_t i = 0; i < c.size(); ++i) c[i] += move[i];
+    for (size_t i = 0; i < c.size(); ++i) {
+      c[i] += move[i];
+      const Vec3 all = c[i] - start_[i];
+      if (const double l2 = all.length(); l2 > most[i]) c[i] = start_[i] + all * (most[i] / l2);
+    }
   }
   for (int fs = 0; fs < int(g.faces.size()); ++fs)
     for (int b = 0; b < n; ++b)
@@ -1742,7 +1764,9 @@ SplineSkin::Report SplineSkin::fit(const Skin& on, const Folds& folds, const Qua
     const size_t every = std::max<size_t>(1, place_.size() / (f.size() * size_t(k0 * k0) * 24));
     sample(every, rims);
     if (progress) progress("smoothing " + std::to_string(f.size()) + " patches");
-    solve(g, 0.05 * how.fairness, 120, true, progress);
+    // (the broad strokes are never smoothed less than usual: a patch with no point of the mesh on it would fly off)
+    const double broad = how.broad > 0 ? how.broad : how.fairness;
+    solve(g, 0.05 * broad, 120, true, progress);
     // Where a patch stands far off the form now, the patches run slantwise over a rim or a strip of one has
     // nothing on it. That hardly mends later, and so tells a poor layout early.
     std::vector<char> off(f.size(), 0);
@@ -1764,7 +1788,7 @@ SplineSkin::Report SplineSkin::fit(const Skin& on, const Folds& folds, const Qua
       if (progress) progress("fitting " + std::to_string(f.size()) + " patches, pass " + std::to_string(it + 1) + " of " + std::to_string(passes));
       if (it) walkAll(true);
       if (it) stiffen();
-      solve(g, fair[it] * how.fairness, 50, true, progress);
+      solve(g, fair[it] * broad, 50, true, progress);
       if (it >= passes - 2 && how.tangent) smooth(k0);
     }
     slides_ = true;
@@ -1893,7 +1917,11 @@ SplineSkin::Report SplineSkin::finer(const Skin& on, const SkinOptions& how, con
     // it, and those round a corner where the slopes are matched go together
     std::vector<char> mark(f.size(), 0);
     bool any = false, tooFine = false;
-    auto may = [&](int p) { return how.most == 0 || 2 * f[size_t(p)].k <= how.most; };
+    // nor are cells made so small that most of them would hold no point of the mesh: nothing ties those
+    auto may = [&](int p) {
+      const int k = 2 * f[size_t(p)].k;
+      return (how.most == 0 || k <= how.most) && (k <= 2 * k0 || double(k) * k <= 8.0 * double(from_[size_t(p) + 1] - from_[size_t(p)]));
+    };
     auto want = [&](int p) {
       if (!mark[size_t(p)] && may(p)) mark[size_t(p)] = 1, any = true;
     };
@@ -2088,7 +2116,7 @@ bool SplineSkin::heal(const Skin& on, const SkinOptions& how, const Progress& pr
       g.bind();
       for (int it = 0; it < 3; ++it) {
         if (it) walkAll(true);
-        solve(g, 0.004 * how.fairness, 100, true, progress);
+        solve(g, 0.004 * (how.broad > 0 ? how.broad : how.fairness), 100, true, progress);
         if (how.tangent) smooth(k);
       }
     }
