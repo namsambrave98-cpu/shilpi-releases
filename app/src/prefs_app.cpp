@@ -65,6 +65,8 @@ render::DisplayOptions App::styled(const ViewPanel& v) const {
 void App::styleBackground(ViewPanel& v) {
   const ModeStyle& s = styleOf(v);
   v.opt.background = background(s.background == 0 ? prefs_.colBack : s.background == 1 ? s.solid : s.top);
+  // The Structural screen's views are light, so class colours and black lines read.
+  if (persona_ == Persona::Structural && s.background <= 1 && s.solid == ModeStyle{}.solid) v.opt.background = background({232, 236, 242});  // unless a colour was chosen
   v.opt.selection = asColor(prefs_.colSelected);
 }
 

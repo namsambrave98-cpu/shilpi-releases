@@ -178,6 +178,7 @@ bool App::steelKeyCommand(const std::string& line) {
 
   if (head == "steelquicklaunch") ui.quickOpen = ui.quickFocus = true, ui.quick.clear(), focusInput_ = false;
   else if (head == "steeldirect") onOff(ui.direct, "Direct modification");
+  else if (head == "steeltoolbar") onOff(ui.toolbar, "Contextual toolbar"), ui.barHidden = false;
   else if (head == "steelsmartselect") onOff(ui.smart, "Smart select");
   else if (head == "steelhighlight") onOff(ui.highlight, "Highlight under the pointer");
   else if (head == "steelselect") {
@@ -340,6 +341,7 @@ void App::steelFrame() {
   SteelUi& ui = steelUi();
   steelLengthBox();
   steelDialog();
+  steelContextToolbar();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float u = uiPx();
 

@@ -40,6 +40,9 @@ struct App::SteelUi {
 
   // ---- keys and screen habits (steel/keys.cpp)
   bool direct = true, smart = false, highlight = true;
+  bool toolbar = true, barHidden = false;   // the small toolbar beside a pick
+  std::vector<ObjectId> barFor;
+  ImVec2 barAt{0, 0};
   steel::Switches pick;                  // what a click takes
   steel::SelectIndex index;
   ImVec2 hoverMouse{-1, -1};             // where the pointer was when hoverIds were found

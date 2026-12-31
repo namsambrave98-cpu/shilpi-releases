@@ -587,6 +587,7 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
     if (running && ImGui::MenuItem("Interrupt", "Esc")) session_.cancel();
     if (running && ImGui::MenuItem("Finish picking", "Enter")) session_.enter();
     if (!running && !history_.empty() && ImGui::MenuItem(("Repeat " + history_.back()).c_str(), "Enter")) repeatLast();
+    if (!running) steelViewsMenu();
     if (!running && !doc_.selection().empty()) {
       menuCommand("Properties", "Properties");
       menuCommand("Copy", "Copy");

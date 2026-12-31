@@ -72,7 +72,7 @@ const std::vector<Key>& keys() {
       {"Ctrl+E", "Options", "", "Advanced options"},
       {"Ctrl+H", "", "Phases are not in this version yet.", "Phases"},
       {"Ctrl+U", "", "Views are always up to date here.", "Update the view"},
-      {"Ctrl+K", "", "The contextual toolbar is not in this version yet.", "Contextual toolbar"},
+      {"Ctrl+K", "SteelToolbar", "", "Contextual toolbar on or off"},
       {"Ctrl+T", "", "There is nothing to turn here yet.", "Turn (drawings)"},
       {"Ctrl+R", "", "Turn the view with a right-button drag, or Ctrl and the middle button.", "Rotate with the mouse"},
       {"F8", "", "Views turn freely here.", "No rotation"},
