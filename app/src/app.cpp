@@ -373,7 +373,9 @@ void App::setPersona(Persona p) {
   ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;  // arrows, Tab and Alt have Rhino's meanings here
   if (from2d && p == Persona::Model) return;  // the views are as they were left
   for (auto& v : views_) v.opt = render::DisplayOptions{};
-  if (p == Persona::Bim) {
+  if (p == Persona::Structural)
+    for (auto& v : views_) v.opt.grid = false;   // the steel grid is the reference here
+  if (p == Persona::Bim || p == Persona::Structural) {  // one 3D view to start with, as Tekla opens
     maximized_ = 3;
     activeView_ = 3;
   } else {
@@ -815,6 +817,7 @@ void App::runCommands(const std::string& list, bool more) {
 
 void App::setPersonaByName(const std::string& n) {
   if (n == "Draft" || n == "draft") setPersona(Persona::Draft);
+  else if (n == "Structural" || n == "structural") setPersona(Persona::Structural);
   else if (n == "BIM" || n == "Bim" || n == "bim") setPersona(Persona::Bim);
   else setPersona(Persona::Model);
 }
@@ -1127,6 +1130,7 @@ void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
     sheetPreview(pos, size);
     if (sheetPreview_ >= 0) return;
   }
+  if (persona_ == Persona::Structural && steelDrawingArea(pos, size)) return;
   if (layoutsUi_->area(pos, size)) return;  // a layout page in place of the views
   if (maximized_ >= 0) {
     views_[maximized_].pos = pos;
@@ -1577,6 +1581,7 @@ void App::viewport(ViewPanel& v, int index) {
     ppOverlay(v, index, dl, p0, scale, pw, ph);
   }
   // Axes in the corner, active frame, cursor, window-selection rectangle.
+  if (persona_ == Persona::Structural && modelView(index)) steelOverlay(v, dl, p0, scale, pw, ph);
   if (modelView(index)) drawAxisIcon(v, dl, {p0.x, p0.y + avail.y});
   if (activeView_ == index && maximized_ < 0 && modelView(index))
     dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);

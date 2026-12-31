@@ -1,0 +1,502 @@
+// The Structural screen's own panels: the properties of steel objects (with their marks and a
+// component's settings), the list of components, the drawing list, and a drawing shown in place of
+// the views.
+#include "app.hpp"
+
+#include "icons3d.hpp"
+#include "prop_rows.hpp"
+#include "properties_panel.hpp"
+
+#include <akriti/parts/section.hpp>
+#include <akriti/steel/commands.hpp>
+#include <akriti/steel/component.hpp>
+#include <akriti/steel/drawing.hpp>
+#include <akriti/steel/geometry.hpp>
+#include <akriti/steel/numbering.hpp>
+#include <akriti/steel/steel.hpp>
+
+#include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <set>
+
+namespace ak::app {
+
+struct App::SteelUi {
+  std::string profileFilter, componentFilter;
+  int drawingType = 0;                 // 0 all, then W A J G
+  std::set<int> chosen;
+  int open = -1;                       // the drawing shown in place of the views
+  std::uint64_t made = 0;              // the document's change count the sheet was made at
+  int madeFor = -1;
+  steel::Sheet sheet;
+  std::string problem;
+  float zoom = 1;
+  ImVec2 pan{0, 0};
+  // marks are worked out once for each change of the document
+  std::uint64_t marksAt = 0;
+  std::map<ObjectId, steel::Marks> marks;
+  std::uint64_t listAt = 0;
+  std::vector<std::string> states;
+};
+
+App::SteelUi& App::steelUi() {
+  if (!steel_) steel_ = std::make_shared<SteelUi>();
+  return *steel_;
+}
+
+namespace {
+
+const char* const kTypes[] = {"All", "Single part", "Assembly", "Connection", "General arrangement"};
+const char kLetters[] = {0, 'W', 'A', 'J', 'G'};
+
+// A property's name as Tekla writes it in its property pane.
+std::string nameOf(const std::string& key) {
+  static const std::map<std::string, std::string> m = {
+      {"name", "Name"}, {"profile", "Profile"}, {"material", "Material"}, {"finish", "Finish"}, {"class", "Class"},
+      {"partPrefix", "Part prefix"}, {"partStart", "Part start no."}, {"assemblyPrefix", "Assembly prefix"},
+      {"assemblyStart", "Assembly start no."}, {"onPlane", "On plane"}, {"onPlaneOffset", "On plane offset"},
+      {"rotation", "Rotation"}, {"rotationOffset", "Rotation angle"}, {"depth", "At depth"}, {"depthOffset", "Depth offset"},
+      {"startOffset", "Start offset"}, {"endOffset", "End offset"}, {"start", "Start point"}, {"end", "End point"},
+      {"type", "Type"}, {"camber", "Camber"}, {"size", "Bolt size"}, {"standard", "Bolt standard"}, {"x", "Spacing X"},
+      {"y", "Spacing Y"}, {"tolerance", "Hole tolerance"}, {"cutLength", "Cut length"}, {"extraLength", "Extra length"},
+      {"slotX", "Slot X"}, {"slotY", "Slot Y"}, {"washer1", "Washer at head"}, {"washer2", "Second washer"}, {"nut1", "Nut"},
+      {"nut2", "Second nut"}};
+  const auto it = m.find(key);
+  return it == m.end() ? key : it->second;
+}
+
+std::vector<std::string> choicesOf(const std::string& key) {
+  if (key == "onPlane") return {"Middle", "Left", "Right"};
+  if (key == "rotation") return {"Front", "Top", "Back", "Below"};
+  if (key == "depth") return {"Middle", "Front", "Behind"};
+  if (key == "type") return {"site", "workshop"};
+  if (key == "material") return {"E250BR", "E250A", "E350BR", "E450BR", "S235JR", "S275JR", "S355JR", "A36", "A992", "A572-50"};
+  if (key.rfind("washer", 0) == 0 || key.rfind("nut", 0) == 0) return {"yes", "no"};
+  return {};
+}
+
+}  // namespace
+
+bool App::steelCommand(const std::string& line) {
+  if (persona_ != Persona::Structural) return false;
+  const std::string head = line.substr(0, line.find(' '));
+  std::string low = head;
+  for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
+  if (low == "steelopendrawing") {
+    SteelUi& ui = steelUi();
+    ui.open = line.size() > head.size() ? std::atoi(line.c_str() + head.size()) : -1;
+    ui.zoom = 1, ui.pan = {0, 0};
+    return true;
+  }
+  if (line != head) return false;
+  if (low == "steeldrawings" || low == "drawinglist" || low == "documentmanager") return showPanel("Drawings"), true;
+  if (low == "steelcomponents") return showPanel("Components"), true;
+  return false;
+}
+
+// ---- properties -------------------------------------------------------------------------------
+
+void PropertiesUi::steelPage(const Picked& p) {
+  App::SteelUi& ui = a_.steelUi();
+  std::vector<const steel::Entity*> picked;
+  for (auto& o : p.objs)
+    if (o->steel) picked.push_back(o->steel.get());
+  if (picked.empty()) return;
+
+  // ---- a component: its settings, by tab
+  if (picked.size() == 1) {
+    if (const steel::JointData* j = picked[0]->as<steel::JointData>()) {
+      const steel::ComponentDef* def = steel::componentByNumber(j->number);
+      if (!def) return;
+      ImGui::Text("%d  %s", def->number, def->name.c_str());
+      const bool ok = j->state == steel::JointData::Ok;
+      ImGui::TextColored(ok ? ImVec4(0.3f, 0.75f, 0.35f, 1) : j->state == steel::JointData::Problem ? ImVec4(0.95f, 0.75f, 0.2f, 1) : ImVec4(0.95f, 0.35f, 0.3f, 1),
+                         ok ? "OK" : j->state == steel::JointData::Problem ? "Check this connection" : "Failed");
+      for (auto& n : j->notes) ImGui::TextWrapped("%s", n.c_str());
+      std::vector<std::string> tabs;
+      for (auto& f : def->fields)
+        if (std::find(tabs.begin(), tabs.end(), f.tab) == tabs.end()) tabs.push_back(f.tab);
+      for (auto& tab : tabs) {
+        if (!props::section(tab.c_str()) || !props::begin(tab.c_str())) continue;
+        for (auto& f : def->fields) {
+          if (f.tab != tab) continue;
+          props::row(f.label.c_str());
+          ImGui::PushID(f.key.c_str());
+          const auto it = j->values.find(f.key);
+          const std::string now = it == j->values.end() ? "" : it->second;
+          auto set = [this, key = f.key, label = f.label](const std::string& v, const Ids& ids) {
+            change(ids, label.c_str(), [&](Object& o) {
+              if (!o.steel || !o.steel->as<steel::JointData>()) return;
+              steel::Entity e = *o.steel;
+              auto& values = e.as<steel::JointData>()->values;
+              if (v.empty()) values.erase(key);
+              else values[key] = v;
+              o.steel = std::make_shared<const steel::Entity>(std::move(e));
+            });
+          };
+          if (!f.choices.empty()) {
+            if (ImGui::BeginCombo("##c", now.empty() ? f.fallback.c_str() : now.c_str())) {
+              if (ImGui::Selectable(("Default: " + f.fallback).c_str(), now.empty())) attempt([&] { set("", p.ids); });
+              for (auto& c : f.choices)
+                if (ImGui::Selectable(c.c_str(), now == c)) attempt([&] { set(c, p.ids); });
+              ImGui::EndCombo();
+            }
+          } else {
+            text("##v", now, f.fallback.c_str(), p.ids, set);   // blank shows what the component picks
+          }
+          ImGui::PopID();
+        }
+        props::end();
+      }
+      return;
+    }
+  }
+
+  // ---- parts, bolts, welds: what they all have, shown once
+  std::vector<std::pair<std::string, std::string>> rows = steel::properties(*picked[0]);
+  std::vector<bool> same(rows.size(), true);
+  for (std::size_t i = 1; i < picked.size(); ++i) {
+    const auto other = steel::properties(*picked[i]);
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+      const auto it = std::find_if(other.begin(), other.end(), [&](auto& kv) { return kv.first == rows[r].first; });
+      if (it == other.end() || it->second != rows[r].second) same[r] = false;
+    }
+  }
+
+  auto set = [this](const std::string& key) {
+    return [this, key](const std::string& v, const Ids& ids) {
+      change(ids, nameOf(key).c_str(), [&](Object& o) {
+        if (!o.steel) return;
+        steel::Entity e = *o.steel;
+        if (!steel::setProperty(e, key, v)) return;
+        if (!(e == *o.steel)) o.steel = std::make_shared<const steel::Entity>(std::move(e));
+      });
+    };
+  };
+
+  if (picked[0]->as<steel::PartData>() && picked.size() == 1) {
+    if (ui.marksAt != a_.doc_.changeCounter()) ui.marks = steel::marks(a_.doc_), ui.marksAt = a_.doc_.changeCounter();
+    if (props::section("Piece") && props::begin("piece")) {
+      const auto m = ui.marks.find(p.ids[0]);
+      if (m != ui.marks.end()) {
+        props::say("Part mark", m->second.shownPart().c_str());
+        props::say("Assembly mark", m->second.shownAssembly().c_str());
+      }
+      char b[64];
+      std::snprintf(b, sizeof b, "%.0f mm", steel::cutLength(*picked[0]));
+      props::say("Length", b);
+      std::snprintf(b, sizeof b, "%.1f kg", steel::weightOf(*picked[0]));
+      props::say("Weight", b);
+      std::snprintf(b, sizeof b, "%.2f m2", steel::areaOf(*picked[0]));
+      props::say("Paint area", b);
+      std::snprintf(b, sizeof b, "%zu", picked[0]->holes.size());
+      props::say("Holes", b);
+      props::end();
+    }
+    if (picked[0]->owner != kNoObject) {
+      if (ImGui::Button("Open its component")) {
+        a_.doc_.clearSelection();
+        a_.doc_.select(picked[0]->owner, true);
+      }
+    }
+  }
+
+  const bool part = picked[0]->as<steel::PartData>() != nullptr;
+  if (!props::section("Attributes") || !props::begin("steel")) return;
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const std::string& key = rows[r].first;
+    const std::string shown = same[r] ? rows[r].second : "";
+    props::row(nameOf(key).c_str());
+    ImGui::PushID(key.c_str());
+    if (key == "profile" && part) {
+      // Plates take any thickness typed in; members pick from the library.
+      const bool plate = picked[0]->as<steel::PartData>()->form == steel::PartData::PlateForm;
+      if (plate) text("##v", shown, same[r] ? "" : "varies", p.ids, set(key));
+      else if (ImGui::BeginCombo("##profile", same[r] ? shown.c_str() : "varies", ImGuiComboFlags_HeightLargest)) {
+        if (ImGui::IsWindowAppearing()) ui.profileFilter.clear(), ImGui::SetKeyboardFocusHere();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool enter = ImGui::InputTextWithHint("##find", "search or type: ISMB300, IPE200, PL10*200", &ui.profileFilter, ImGuiInputTextFlags_EnterReturnsTrue);
+        if (enter && parts::Catalogue::instance().find(ui.profileFilter))
+          attempt([&] { set(key)(ui.profileFilter, p.ids); }), ImGui::CloseCurrentPopup();
+        for (const std::string& name : parts::Catalogue::instance().search(ui.profileFilter, 300))
+          if (ImGui::Selectable(name.c_str(), name == shown)) attempt([&] { set(key)(name, p.ids); });
+        ImGui::EndCombo();
+      }
+    } else if (const auto choices = choicesOf(key); !choices.empty()) {
+      if (ImGui::BeginCombo("##c", same[r] ? shown.c_str() : "varies")) {
+        for (auto& c : choices)
+          if (ImGui::Selectable(c.c_str(), shown == c)) attempt([&] { set(key)(c, p.ids); });
+        ImGui::EndCombo();
+      }
+    } else {
+      text("##v", shown, same[r] ? "" : "varies", p.ids, set(key));
+    }
+    ImGui::PopID();
+  }
+  props::end();
+}
+
+// ---- components -------------------------------------------------------------------------------
+
+void App::steelComponentsPanel() {
+  SteelUi& ui = steelUi();
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  ImGui::InputTextWithHint("##find", "number or name (144, end plate, base plate)", &ui.componentFilter);
+  std::string low = ui.componentFilter;
+  for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
+  std::vector<std::string> groups;
+  for (auto& d : steel::components())
+    if (std::find(groups.begin(), groups.end(), d.group) == groups.end()) groups.push_back(d.group);
+  for (auto& group : groups) {
+    std::vector<const steel::ComponentDef*> shown;
+    for (auto& d : steel::components()) {
+      std::string name = std::to_string(d.number) + " " + d.name + " " + d.group;
+      for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+      if (d.group == group && (low.empty() || name.find(low) != std::string::npos)) shown.push_back(&d);
+    }
+    if (shown.empty() || !props::section(group.c_str())) continue;
+    for (const steel::ComponentDef* d : shown) {
+      const std::string label = std::to_string(d->number) + "   " + d->name;
+      if (ImGui::Selectable(label.c_str())) startCommand((d->detail ? "SteelDetail " : "SteelConnect ") + std::to_string(d->number));
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick %s", d->picks.c_str());
+    }
+  }
+}
+
+// ---- the drawing list -------------------------------------------------------------------------
+
+void App::steelDrawingsPanel() {
+  SteelUi& ui = steelUi();
+  const steel::Project pr = steel::project(doc_);
+  if (ImGui::Button("Create drawings")) ImGui::OpenPopup("create");
+  if (ImGui::BeginPopup("create")) {
+    for (int i = 1; i <= 4; ++i)
+      if (ImGui::MenuItem(kTypes[i])) runCommandLine(std::string("SteelCreateDrawings ") + kLetters[i]);
+    ImGui::Separator();
+    if (ImGui::MenuItem("All of them")) runCommandLine("SteelCreateDrawings All");
+    ImGui::EndPopup();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Number")) runCommandLine("NumberModified");
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  ImGui::Combo("##type", &ui.drawingType, kTypes, 5);
+  if (pr.drawings.empty()) {
+    ImGui::TextWrapped("No drawings yet. Number the model, then create them.");
+    return;
+  }
+  if (ui.listAt != doc_.changeCounter() || ui.states.size() != pr.drawings.size()) {
+    ui.states.clear();
+    for (const auto& d : pr.drawings) ui.states.push_back(steel::drawingState(doc_, d));
+    ui.listAt = doc_.changeCounter();
+  }
+  const float foot = ImGui::GetFrameHeightWithSpacing() * 2;
+  if (ImGui::BeginTable("drawings", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable,
+                        {0, std::max(80.f, ImGui::GetContentRegionAvail().y - foot)})) {
+    ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn("Mark");
+    ImGui::TableSetupColumn("Name");
+    ImGui::TableSetupColumn("State");
+    ImGui::TableSetupColumn("Rev", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Rev ").x);
+    ImGui::TableHeadersRow();
+    for (std::size_t i = 0; i < pr.drawings.size(); ++i) {
+      const auto& d = pr.drawings[i];
+      if (ui.drawingType && d.type != kLetters[ui.drawingType]) continue;
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::PushID(d.id);
+      const bool on = ui.chosen.count(d.id);
+      if (ImGui::Selectable(d.mark.c_str(), on, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick)) {
+        if (!ImGui::GetIO().KeyCtrl) ui.chosen.clear();
+        if (on && ImGui::GetIO().KeyCtrl) ui.chosen.erase(d.id);
+        else ui.chosen.insert(d.id);
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) ui.open = d.id, ui.zoom = 1, ui.pan = {0, 0};
+      }
+      ImGui::PopID();
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(d.name.c_str());
+      ImGui::TableNextColumn();
+      const bool fine = ui.states[i] == "Up to date";
+      ImGui::TextColored(fine ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : ImVec4(0.95f, 0.65f, 0.15f, 1), "%s%s", ui.states[i].c_str(), d.issued ? ", issued" : "");
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(d.revision.c_str());
+    }
+    ImGui::EndTable();
+  }
+  std::string numbers;
+  for (int id : ui.chosen) numbers += (numbers.empty() ? "" : ",") + std::to_string(id);
+  ImGui::BeginDisabled(ui.chosen.empty());
+  if (ImGui::Button("Open")) ui.open = *ui.chosen.begin(), ui.zoom = 1, ui.pan = {0, 0};
+  ImGui::SameLine();
+  if (ImGui::Button("Delete")) runCommandLine("SteelDeleteDrawings " + numbers), ui.chosen.clear(), ui.open = -1;
+  ImGui::SameLine();
+  if (ImGui::Button("Issue")) startCommand("SteelIssueDrawings " + numbers);
+  ImGui::EndDisabled();
+  const char* formats[] = {"pdf", "dxf", "svg"};
+  for (int i = 0; i < 3; ++i) {
+    if (i) ImGui::SameLine();
+    if (ImGui::Button((std::string("Export ") + formats[i]).c_str()))
+      runCommandLine(std::string("SteelExportDrawings Format=") + formats[i] + " Drawings=" + (numbers.empty() ? "all" : numbers) + " Drawings");
+  }
+}
+
+// ---- grid names over the views ----------------------------------------------------------------
+
+void App::steelOverlay(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph) const {
+  const float u = uiPx();
+  auto at = [&](const Vec3& p, ImVec2& out) {
+    double sx, sy;
+    if (!v.cam.project(p, pw, ph, sx, sy)) return false;
+    out = {p0.x + float(sx) / scale, p0.y + float(sy) / scale};
+    return true;
+  };
+  auto bubble = [&](const Vec3& p, const std::string& text) {
+    ImVec2 c;
+    if (text.empty() || !at(p, c)) return;
+    const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
+    const float r = std::max(ts.x, ts.y) / 2 + 4 * u;
+    dl->AddCircleFilled(c, r, IM_COL32(255, 255, 255, 215));
+    dl->AddCircle(c, r, IM_COL32(60, 70, 90, 255), 0, 1.2f * u);
+    dl->AddText({c.x - ts.x / 2, c.y - ts.y / 2}, IM_COL32(20, 20, 20, 255), text.c_str());
+  };
+  for (auto& [id, o] : doc_.state().objects) {
+    if (!o->steel) continue;
+    const steel::GridData* g = o->steel->as<steel::GridData>();
+    if (!g || !doc_.isVisible(*o, {}) || g->x.empty() || g->y.empty()) continue;
+    const double c = std::cos(g->angle), s = std::sin(g->angle);
+    auto place = [&](double x, double y, double z) { return g->origin + Vec3{x * c - y * s, x * s + y * c, z}; };
+    const auto [x0, x1] = std::minmax_element(g->x.begin(), g->x.end());
+    const auto [y0, y1] = std::minmax_element(g->y.begin(), g->y.end());
+    const double e = g->extension, z = g->z.empty() ? 0 : g->z.front();
+    auto name = [](const std::vector<std::string>& n, std::size_t i) { return i < n.size() ? n[i] : std::string(); };
+    for (std::size_t i = 0; i < g->x.size(); ++i) bubble(place(g->x[i], *y0 - e, z), name(g->xNames, i));
+    for (std::size_t i = 0; i < g->y.size(); ++i) bubble(place(*x0 - e, g->y[i], z), name(g->yNames, i));
+    for (std::size_t i = 0; i < g->z.size(); ++i) {
+      ImVec2 q;
+      if (!at(place(*x1 + e, *y0 - e, g->z[i]), q)) continue;
+      char b[32];
+      std::snprintf(b, sizeof b, "%+.0f", g->z[i]);
+      dl->AddText(q, IM_COL32(40, 50, 70, 255), b);
+    }
+  }
+}
+
+// ---- a drawing in place of the views -----------------------------------------------------------
+
+bool App::steelDrawingArea(const ImVec2& pos, const ImVec2& size) {
+  SteelUi& ui = steelUi();
+  if (ui.open < 0) return false;
+  const steel::Project pr = steel::project(doc_);
+  const steel::DrawingRecord* record = steel::findDrawing(pr, ui.open);
+  if (!record) return ui.open = -1, false;
+  if (ui.made != doc_.changeCounter() || ui.madeFor != ui.open) {
+    try {
+      ui.sheet = steel::renderDrawing(doc_, *record);
+      ui.problem.clear();
+      for (auto& n : ui.sheet.notes) print("Drawing " + record->mark + ": " + n);
+    } catch (const std::exception& e) {
+      ui.sheet = {};
+      ui.problem = e.what();
+    }
+    ui.made = doc_.changeCounter(), ui.madeFor = ui.open;
+  }
+  ImGui::SetNextWindowPos(pos);
+  ImGui::SetNextWindowSize(size);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+  ImGui::Begin("##steeldrawing", nullptr,
+               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                   ImGuiWindowFlags_NoScrollWithMouse);
+  ImGui::PopStyleVar();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(pos, {pos.x + size.x, pos.y + size.y}, IM_COL32(120, 122, 126, 255));
+  const layouts::Page& page = ui.sheet.page;
+  const ImGuiIO& io = ImGui::GetIO();
+  const float pad = 20 * uiPx();
+  const float fit = std::min((size.x - 2 * pad) / float(page.width), (size.y - 2 * pad - ImGui::GetFrameHeight()) / float(page.height));
+  if (ImGui::IsWindowHovered()) {
+    if (io.MouseWheel != 0) {   // zoom about the pointer
+      const float to = std::clamp(ui.zoom * std::pow(1.2f, io.MouseWheel), 0.5f, 20.f), r = to / ui.zoom;
+      const ImVec2 c{pos.x + size.x / 2 + ui.pan.x, pos.y + size.y / 2 + ui.pan.y};
+      ui.pan = {ui.pan.x + (io.MousePos.x - c.x) * (1 - r), ui.pan.y + (io.MousePos.y - c.y) * (1 - r)};
+      ui.zoom = to;
+    }
+    if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle) || ImGui::IsMouseDragging(ImGuiMouseButton_Right) || ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+      ui.pan = {ui.pan.x + io.MouseDelta.x, ui.pan.y + io.MouseDelta.y};
+  }
+  const float k = fit * ui.zoom;
+  const float ox = pos.x + size.x / 2 + ui.pan.x - float(page.width) * k / 2, oy = pos.y + size.y / 2 + ui.pan.y + float(page.height) * k / 2;
+  auto P = [&](double x, double y) { return ImVec2{ox + float(x) * k, oy - float(y) * k}; };
+  dl->PushClipRect(pos, {pos.x + size.x, pos.y + size.y}, true);
+  dl->AddRectFilled(P(0, page.height), P(page.width, 0), IM_COL32(255, 255, 255, 255));
+  ImFont* font = ImGui::GetFont();
+  const ImU32 black = IM_COL32(0, 0, 0, 255);
+  for (const auto& g : page.groups)
+    for (const auto& i : g.items) {
+      const float width = std::max(1.0f, float(i.pen.width) * k);
+      if (i.kind == layouts::Item::Stroke) {
+        for (const auto& path : i.paths) {
+          const std::size_t n = path.size();
+          for (std::size_t s = 0; n > 1 && (s + 1 < n || (i.closed && s < n)); ++s) {
+            const ImVec2 a = P(path[s][0], path[s][1]), b = P(path[(s + 1) % n][0], path[(s + 1) % n][1]);
+            if (i.dashes.size() < 2) {
+              dl->AddLine(a, b, black, width);
+              continue;
+            }
+            const float len = std::hypot(b.x - a.x, b.y - a.y);
+            if (len < 1) continue;
+            float at = 0;
+            for (std::size_t d = 0; at < len; ++d) {
+              const float run = std::max(1.0f, float(i.dashes[d % i.dashes.size()]) * k);
+              if (d % 2 == 0) {
+                const float e = std::min(len, at + run);
+                dl->AddLine({a.x + (b.x - a.x) * at / len, a.y + (b.y - a.y) * at / len}, {a.x + (b.x - a.x) * e / len, a.y + (b.y - a.y) * e / len},
+                            IM_COL32(60, 60, 60, 255), width);
+              }
+              at += run;
+            }
+          }
+        }
+      } else if (i.kind == layouts::Item::Fill) {
+        for (const auto& path : i.paths)
+          if (path.size() == 3) dl->AddTriangleFilled(P(path[0][0], path[0][1]), P(path[1][0], path[1][1]), P(path[2][0], path[2][1]), black);
+      } else if (i.kind == layouts::Item::Text) {
+        const float px = float(i.height) * k * 1.38f;   // capital height to font size
+        if (px < 3) continue;
+        const ImVec2 b = P(i.at[0], i.at[1]);
+        const ImVec2 ts = font->CalcTextSizeA(px, FLT_MAX, 0, i.text.c_str());
+        const float a = -float(i.angleDeg) * 3.14159265f / 180, cs = std::cos(a), sn = std::sin(a);
+        const int v0 = dl->VtxBuffer.Size;
+        dl->AddText(font, px, {b.x - ts.x / 2, b.y - px * 0.8f}, black, i.text.c_str());
+        for (int v = v0; v < dl->VtxBuffer.Size; ++v) {
+          ImVec2& q = dl->VtxBuffer[v].pos;
+          const float x = q.x - b.x, y = q.y - b.y;
+          q = {b.x + x * cs - y * sn, b.y + x * sn + y * cs};
+        }
+      }
+    }
+  dl->PopClipRect();
+  ImGui::SetCursorScreenPos({pos.x + 8, pos.y + 8});
+  if (ImGui::Button("Back to the model") || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))) ui.open = -1;
+  ImGui::SameLine();
+  if (ImGui::Button("Fit")) ui.zoom = 1, ui.pan = {0, 0};
+  for (int step : {-1, 1}) {
+    ImGui::SameLine();
+    if (ImGui::Button(step < 0 ? "Previous" : "Next")) {
+      const auto at = std::find_if(pr.drawings.begin(), pr.drawings.end(), [&](auto& d) { return d.id == ui.open; }) - pr.drawings.begin();
+      const auto n = std::ptrdiff_t(pr.drawings.size());
+      ui.open = pr.drawings[std::size_t((at + step + n) % n)].id, ui.zoom = 1, ui.pan = {0, 0};
+    }
+  }
+  ImGui::SameLine();
+  if (!ui.problem.empty()) ImGui::TextColored({1, 0.8f, 0.3f, 1}, "%s", ui.problem.c_str());
+  else ImGui::TextColored({1, 1, 1, 1}, "%s  %s   %s  1:%.0f   %s", record->mark.c_str(), record->name.c_str(), ui.sheet.size.c_str(), ui.sheet.scale,
+                          steel::drawingState(doc_, *record).c_str());
+  ImGui::End();
+  return true;
+}
+
+}  // namespace ak::app

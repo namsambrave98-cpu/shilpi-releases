@@ -236,9 +236,11 @@ class App {
   // the frame round the views (shell.cpp)
   void menuBar();
   // toolbars that can be moved and changed (toolbars_ui.cpp)
-  BarLayout bars_[4];                                 // of the 3D and the BIM screen: classic, then with names
+  BarLayout bars_[6];                                 // of the 3D, BIM and Structural screens: classic, then with names
   bool named_ = true;                                 // the ribbon with names; off, the classic toolbars
-  std::string barsSaved_[4];                          // as they stand in their files
+  std::string barsSaved_[6];                          // as they stand in their files
+  int barSet() const;
+  static BarLayout standardOf(int set);
   BarLayout& bars();
   const BarLayout& bars() const;
   void loadBars();
@@ -683,6 +685,15 @@ class App {
   void sculptColumn(ImVec2 pos, ImVec2 size);
   void propertiesPanel();
   void schedulePanel();
+  // the Structural screen (steel_ui.cpp)
+  bool steelCommand(const std::string& line);   // what the Structural screen answers itself: its panels
+  void steelComponentsPanel();
+  void steelDrawingsPanel();
+  bool steelDrawingArea(const ImVec2& pos, const ImVec2& size);   // a drawing in place of the views
+  void steelOverlay(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph) const;   // grid names
+  struct SteelUi;
+  std::shared_ptr<SteelUi> steel_;
+  SteelUi& steelUi();
   void pythonPanel();
   void nodesPanel();
   void aboutWindow();

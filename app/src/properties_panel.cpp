@@ -210,6 +210,7 @@ std::vector<PropertiesUi::Page> PropertiesUi::pages(const Picked& p) const {
     out.push_back({"File", "Save"});
     return out;
   }
+  if (std::all_of(p.objs.begin(), p.objs.end(), [](const ObjectPtr& o) { return o->steel != nullptr; })) out.push_back({"Steel", "SteelBeam"});
   out.push_back({"Object", "Properties"});
   bool faces = false, notes = false, dims = false, hatch = false, lights = false, detail = false, cut = false, block = false, bim = false;
   for (auto& o : p.objs) {
@@ -281,6 +282,9 @@ void PropertiesUi::draw() {
   for (auto id : a_.doc_.selection())
     if (auto o = a_.doc_.get(id)) p.ids.push_back(id), p.objs.push_back(o);
   const auto list = pages(p);
+  // On the Structural screen a newly picked steel object shows its steel page first.
+  if (a_.persona_ == Persona::Structural && !list.empty() && std::string(list.front().name) == "Steel" && p.ids != lastPicked_) page_ = "Steel";
+  lastPicked_ = p.ids;
   const std::string wanted = page_;
   const bool there = std::any_of(list.begin(), list.end(), [&](const Page& x) { return page_ == x.name; });
   if (!there) page_ = list.front().name;
@@ -318,6 +322,7 @@ void PropertiesUi::draw() {
   } else if (page_ == "Block") blockPage(p);
   else if (page_ == "User text") userTextPage(p);
   else if (page_ == "BIM") bimPage(p);
+  else if (page_ == "Steel") steelPage(p);
   ImGui::PopID();
   if (fellBack) page_ = wanted;
 }

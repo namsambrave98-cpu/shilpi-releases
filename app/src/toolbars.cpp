@@ -465,6 +465,18 @@ BarLayout standardBars(bool bim, bool named) {
   return l;
 }
 
+// The Structural screen: its own ribbon (with or without names, the same) and nothing at the side.
+BarLayout structuralBars(bool named) {
+  BarLayout l;
+  l.named = named;
+  BarGroup top;
+  l.bars = structuralRibbon(nullptr);
+  for (auto& b : l.bars) top.bars.push_back(b.name);
+  l.groups = {top};
+  l.picked = top.current();
+  return l;
+}
+
 Toolbar* BarLayout::find(const std::string& name) {
   const std::string n = lower(name);
   if (n.empty()) return nullptr;
@@ -606,8 +618,8 @@ bool BarLayout::rename(const std::string& name, const std::string& to) {
 }
 
 void BarLayout::remove(const std::string& name) {
-  for (bool bim : {false, true}) {
-    const BarLayout s = standardBars(bim, named);
+  for (int screen : {0, 1, 2}) {
+    const BarLayout s = screen == 2 ? structuralBars(named) : standardBars(screen == 1, named);
     for (auto& b : s.bars)
       if (b.name == name) {
         for (auto& k : bars) if (k.name == name) k = b;

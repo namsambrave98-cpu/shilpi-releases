@@ -56,6 +56,7 @@ class PropertiesUi {
   void blockPage(const Picked& p);
   void userTextPage(const Picked& p);
   void bimPage(const Picked& p);
+  void steelPage(const Picked& p);   // steel_ui.cpp
   bool bimElement(const Picked& p);  // what a picked solid of the BIM model is; true when one is
   void layoutPage();
   void filePage();
@@ -63,6 +64,7 @@ class PropertiesUi {
 
   App& a_;
   std::string page_ = "Object";
+  Ids lastPicked_;
   struct Typing {
     ImGuiID id = 0;
     std::string now, was;

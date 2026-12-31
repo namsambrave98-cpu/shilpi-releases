@@ -475,8 +475,8 @@ void App::menuBar() {
 
 // The screens, at the right end as on the Draft screen, with the way to sketch over the view.
 void App::screenTabs(bool withGear) {
-  const char* labels[4] = {"Draft 2D", "Model 3D", "BIM", "Sketch"};
-  const Persona who[3] = {Persona::Draft, Persona::Model, Persona::Bim};
+  const char* labels[5] = {"Draft 2D", "Model 3D", "Structural", "BIM", "Sketch"};
+  const Persona who[4] = {Persona::Draft, Persona::Model, Persona::Structural, Persona::Bim};
   const char* freeze = "Sketch on view";
   float w = 0;
   for (auto* l : labels) w += ImGui::CalcTextSize(l).x + 26 * uiPx();
@@ -502,15 +502,15 @@ void App::screenTabs(bool withGear) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Choose the size, the view or a frame to freeze");
     ImGui::SameLine(0, 16 * uiPx());
   }
-  for (int i = 0; i < 4; ++i) {
-    const bool on = i == 3 ? sketchOn_ : !sketchOn_ && persona_ == who[i];
+  for (int i = 0; i < 5; ++i) {
+    const bool on = i == 4 ? sketchOn_ : !sketchOn_ && persona_ == who[i];
     if (on) {
       ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.45f, 0.10f, 1));
       ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
     }
     const bool hit = ImGui::SmallButton(labels[i]);
     if (on) ImGui::PopStyleColor(2);
-    if (hit) i == 3 ? openSketch() : changeScreen(who[i]);
+    if (hit) i == 4 ? openSketch() : changeScreen(who[i]);
     ImGui::SameLine(0, 8 * uiPx());
   }
 }
@@ -656,7 +656,8 @@ std::vector<App::PanelStack> App::usualStacks() { return {{{"Layers", "Materials
 const std::vector<std::string>& App::panelNames() const {
   static const std::vector<std::string> model = {"Properties", "Layers", "Materials", "Scenes", "Display", "Sheets", "Python", "AI", "Sculpt", "Brushes"};
   static const std::vector<std::string> bim = [] { auto v = model; v.push_back("Schedule"); return v; }();
-  return persona_ == Persona::Bim ? bim : model;
+  static const std::vector<std::string> structural = [] { auto v = model; v.push_back("Components"), v.push_back("Drawings"); return v; }();
+  return persona_ == Persona::Bim ? bim : persona_ == Persona::Structural ? structural : model;
 }
 bool App::panelShown(const std::string& name) const {
   return rightBar_ && std::any_of(stacks_.begin(), stacks_.end(), [&](auto& s) { return s.open < int(s.panels.size()) && s.panels[std::size_t(s.open)] == name; });
@@ -685,6 +686,8 @@ void App::panelBody(const std::string& n) {
   else if (n == "Python") pythonPanel();
   else if (n == "AI") ai_->tab();
   else if (n == "Schedule") schedulePanel();
+  else if (n == "Components") steelComponentsPanel();
+  else if (n == "Drawings") steelDrawingsPanel();
 }
 
 // Two panels one above the other, each with its tabs as icons down the right edge.
@@ -698,6 +701,9 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
     showSideTab_ = -1;
   }
   if (persona_ == Persona::Bim && std::none_of(stacks_.begin(), stacks_.end(), [](auto& s) { return std::count(s.panels.begin(), s.panels.end(), "Schedule"); })) stacks_[0].panels.push_back("Schedule");
+  if (persona_ == Persona::Structural)
+    for (const char* n : {"Components", "Drawings"})
+      if (std::none_of(stacks_.begin(), stacks_.end(), [n](auto& s) { return std::count(s.panels.begin(), s.panels.end(), n); })) stacks_[stacks_.size() > 1 ? 1 : 0].panels.push_back(n);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
   ImGui::SetNextWindowPos(pos);
   ImGui::SetNextWindowSize(size);
