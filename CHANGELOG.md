@@ -11,6 +11,8 @@ Large files, step 1 of making them light and quick. Nothing changes in how you d
 - Every object keeps its screen triangles once in memory instead of twice.
 - Very large drawings: what is near the cursor is found with a search tree, also while the drawing changes.
 - Fixed: picking a block with a lasso, fence or brush in window mode took it when only one of its parts was inside.
+- Text of a drawing in 3D keeps each letter once: in a test a short text takes about 7 KB instead of 400 KB and is made
+  more than ten times faster, also after the file is opened again.
 - For developers: `akriti_speed` measures large files, and `ctest` runs a small one as the test `speed`.
 
 ## 0.6.3 (30 Dec 2026)

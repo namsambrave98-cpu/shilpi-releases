@@ -13,6 +13,8 @@
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
+#include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
 #include <BRep_Tool.hxx>
 #include <TColStd_Array1OfInteger.hxx>
 #include <TColStd_Array1OfReal.hxx>
@@ -38,6 +40,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -69,6 +72,24 @@ struct Edges {
   void line(const gp_Pnt& p, const gp_Pnt& q) {
     if (p.Distance(q) > kShort) add(BRepBuilderAPI_MakeEdge(p, q).Edge());
   }
+  // Several edges at once: a letter made before, moved to where it stands.
+  void add(const TopoDS_Shape& s, std::size_t edges, const gp_Vec& to) {
+    if (!edges || n >= kMost) return;
+    gp_Trsf t;
+    t.SetTranslation(to);
+    b.Add(c, s.Moved(TopLoc_Location(t)));
+    n += edges;
+  }
+};
+
+// Letters already made: each is kept once and only moved, so a drawing full of text costs little more
+// than its alphabet. A letter is the same when its font, sign, size, turn and slant are.
+struct Glyphs {
+  struct Glyph {
+    TopoDS_Compound shape;
+    std::size_t edges = 0;
+  };
+  std::map<std::tuple<const draft::Font*, char32_t, double, double, double, double>, Glyph> made;
 };
 
 // One segment of a polyline: straight, or the arc its bulge says.
@@ -132,25 +153,35 @@ TopoDS_Shape spline(const Entity& e, double mm) {
 }
 
 // The letters of a text, as lines, where the drafting screen puts them.
-void letters(const Entity& e, const draft::Tables& t, double mm, Edges& out) {
+void letters(const Entity& e, const draft::Tables& t, double mm, Edges& out, Glyphs& glyphs) {
   const auto L = draft::layoutText(e, t);
   if (!L.font) return;
-  L.letters([&](const draft::TextLayout::Run& r, char32_t c, auto place) {
+  L.starts([&](const draft::TextLayout::Run& r, char32_t c, double x) {
     if (c == ' ') return;
-    auto pt = [&](P2 g) { return at(place(g), e.lift, mm); };
-    if (r.font->stroke()) {
-      for (auto& s : r.font->strokes(c, 1))
-        for (std::size_t i = 0; i + 1 < s.size(); ++i) out.line(pt(s[i]), pt(s[i + 1]));
-    } else {
-      for (auto& s : r.font->outline(c, 1))
-        for (std::size_t i = 0; i < s.size(); ++i) out.line(pt(s[i]), pt(s[(i + 1) % s.size()]));
+    // A point of the letter, from where the letter starts: along(1, 0) and along(0, 1) say its size, turn and slant.
+    const P2 across = L.place.dir(P2{r.wide, 0}), up = L.place.dir(P2{r.lean, r.height});
+    auto [it, fresh] = glyphs.made.try_emplace({r.font, c, across.x, across.y, up.x, up.y});
+    Glyphs::Glyph& g = it->second;
+    if (fresh) {
+      Edges one;
+      auto pt = [&](P2 q) { return at(across * q.x + up * q.y, 0, mm); };
+      if (r.font->stroke()) {
+        for (auto& s : r.font->strokes(c, 1))
+          for (std::size_t i = 0; i + 1 < s.size(); ++i) one.line(pt(s[i]), pt(s[i + 1]));
+      } else {
+        for (auto& s : r.font->outline(c, 1))
+          for (std::size_t i = 0; i < s.size(); ++i) one.line(pt(s[i]), pt(s[(i + 1) % s.size()]));
+      }
+      g.shape = one.c, g.edges = one.n;
     }
+    const gp_Pnt o = at(L.place(P2{x, r.y}), e.lift, mm);
+    out.add(g.shape, g.edges, gp_Vec(o.X(), o.Y(), o.Z()));
   });
   for (auto& r : L.rules) out.line(at(L.place(r.a), e.lift, mm), at(L.place(r.b), e.lift, mm));
 }
 
 // What the drawing shows of something that is more than a curve.
-void picture(const Entity& e, const draft::Tables& t, double mm, double z, Edges& out, int depth) {
+void picture(const Entity& e, const draft::Tables& t, double mm, double z, Edges& out, Glyphs& glyphs, int depth) {
   if (depth > 16 || out.n >= kMost) return;
   switch (e.type) {
     case EType::Line:
@@ -163,7 +194,7 @@ void picture(const Entity& e, const draft::Tables& t, double mm, double z, Edges
     case EType::MText: {
       Entity c = e;
       c.lift = z;
-      letters(c, t, mm, out);
+      letters(c, t, mm, out, glyphs);
       break;
     }
     case EType::Solid: {
@@ -177,7 +208,7 @@ void picture(const Entity& e, const draft::Tables& t, double mm, double z, Edges
     case EType::Insert:
     case EType::Dimension:
     case EType::Leader:
-      for (auto& c : draft::expand(e, t)) picture(c, t, mm, z, out, depth + 1);
+      for (auto& c : draft::expand(e, t)) picture(c, t, mm, z, out, glyphs, depth + 1);
       break;
     case EType::Hatch: {
       for (auto& loop : e.loops) out.add(polyline(loop, true, z, mm));
@@ -609,7 +640,9 @@ double mmPerUnit(const draft::MemDb& db) {
 
 double modelPerUnit(const draft::MemDb& db, const Document& doc) { return mmPerUnit(db) / unitToMm(doc.state().units); }
 
-TopoDS_Shape shapeOf(const Entity& e, const draft::Tables& t, double mm, bool* owned) {
+namespace {
+
+TopoDS_Shape shapeOf(const Entity& e, const draft::Tables& t, double mm, bool* owned, Glyphs& glyphs) {
   if (owned) *owned = false;
   if (!e.space.empty()) return {};
   const double z = e.lift;
@@ -648,7 +681,7 @@ TopoDS_Shape shapeOf(const Entity& e, const draft::Tables& t, double mm, bool* o
       case EType::Hatch:
       case EType::Insert: {
         Edges out;
-        picture(e, t, mm, z, out, 0);
+        picture(e, t, mm, z, out, glyphs, 0);
         if (!out.n) return {};
         if (owned) *owned = true;
         return out.c;
@@ -658,6 +691,54 @@ TopoDS_Shape shapeOf(const Entity& e, const draft::Tables& t, double mm, bool* o
   } catch (const Standard_Failure&) {
     return {};
   }
+}
+
+std::pair<std::size_t, Bnd_Box> extent(const TopoDS_Shape& s) {
+  std::size_t edges = 0;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) ++edges;
+  Bnd_Box box;
+  BRepBndLib::Add(s, box, Standard_False);
+  return {edges, box};
+}
+bool sameExtent(const TopoDS_Shape& a, const TopoDS_Shape& b) {
+  const auto [na, ba] = extent(a);
+  const auto [nb, bb] = extent(b);
+  if (na != nb || ba.IsVoid() || bb.IsVoid()) return false;
+  return ba.CornerMin().Distance(bb.CornerMin()) < 1e-3 && ba.CornerMax().Distance(bb.CornerMax()) < 1e-3;
+}
+
+// A file keeps every object's shape by itself, so letters come back as copies. Where the drawing still
+// makes the same picture, the object gets the drawing's own again, which shares them.
+void shareLetters(const draft::MemDb& db, Document& doc, Links& links) {
+  const double mm = modelPerUnit(db, doc);
+  Glyphs glyphs;
+  std::vector<std::pair<ObjectId, TopoDS_Shape>> again;
+  for (auto& item : links.items) {
+    if (!item.owned) continue;
+    const Entity* e = db.get(item.ent);
+    const ObjectPtr o = doc.get(item.obj);
+    if (!e || !o || o->annotation || o->block || o->detail || (e->type != EType::Text && e->type != EType::MText && e->type != EType::Insert)) continue;
+    const TopoDS_Shape s = shapeOf(*e, db.tables(), mm, nullptr, glyphs);
+    if (!s.IsNull() && sameExtent(s, o->shape)) again.emplace_back(item.obj, s);
+  }
+  if (again.empty()) return;
+  {
+    Transaction tx(doc, "Open");
+    for (auto& [id, s] : again) {
+      Object next = *doc.get(id);
+      next.shape = s;
+      next.names = {};
+      doc.replace(id, std::move(next));
+    }
+  }
+  doc.clearUndo();
+}
+
+}  // namespace
+
+TopoDS_Shape shapeOf(const Entity& e, const draft::Tables& t, double mm, bool* owned) {
+  Glyphs glyphs;
+  return shapeOf(e, t, mm, owned, glyphs);
 }
 
 std::optional<Entity> entityOf(const Object& o, double mm) {
@@ -717,6 +798,7 @@ std::vector<ObjectId> modelOnly(const Document& doc, const Links& links) {
 Report sync(draft::MemDb& db, Document& doc, Links& links, Side from) {
   Report r;
   const double mm = modelPerUnit(db, doc);
+  Glyphs glyphs;
   const ViewContext view = doc.view();
   const std::string space = db.space;
   doc.peekView({});
@@ -766,7 +848,7 @@ Report sync(draft::MemDb& db, Document& doc, Links& links, Side from) {
     if (isNote) drawingWins = true;                     // files of earlier versions had only its picture
     if (drawingWins) {
       bool owned = false;
-      const TopoDS_Shape s = isNote ? made.shape : shapeOf(*e, db.tables(), mm, &owned);
+      const TopoDS_Shape s = isNote ? made.shape : shapeOf(*e, db.tables(), mm, &owned, glyphs);
       if (s.IsNull()) {
         dropObj.push_back(item.obj);
         continue;
@@ -814,7 +896,7 @@ Report sync(draft::MemDb& db, Document& doc, Links& links, Side from) {
     if (!e) continue;
     bool owned = false;
     Object o;
-    if (!note(*e, db.tables(), doc, mm, o)) o.shape = shapeOf(*e, db.tables(), mm, &owned);
+    if (!note(*e, db.tables(), doc, mm, o)) o.shape = shapeOf(*e, db.tables(), mm, &owned, glyphs);
     if (o.shape.IsNull()) continue;
     dress(o, *e);
     o.locked = owned ? 1 : 0;
@@ -887,7 +969,7 @@ std::string writeLinks(const Links& links, const draft::MemDb& db) {
   return j.dump();
 }
 
-void readLinks(Links& links, const std::string& text, const draft::MemDb& db, const Document& doc) {
+void readLinks(Links& links, const std::string& text, const draft::MemDb& db, Document& doc) {
   links = {};
   const auto j = nlohmann::json::parse(text, nullptr, false);
   if (!j.is_object()) return;
@@ -903,6 +985,9 @@ void readLinks(Links& links, const std::string& text, const draft::MemDb& db, co
   }
   for (auto& l : j.value("layers", nlohmann::json::array()))
     links.layers.push_back({l[0].get<LayerId>(), l[1].get<std::string>(), Color::fromHex(l[2].get<std::string>()), l[3].get<bool>(), l[4].get<bool>()});
+  shareLetters(db, doc, links);
+  for (auto& item : links.items)
+    if (const ObjectPtr o = doc.get(item.obj)) item.objRev = o->revision, item.shape = o->shape;
 }
 
 }  // namespace ak::onefile

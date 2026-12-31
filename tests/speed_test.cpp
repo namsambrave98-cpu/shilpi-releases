@@ -10,6 +10,7 @@
 #include <akriti/document.hpp>
 #include <akriti/draft/db.hpp>
 #include <akriti/io.hpp>
+#include <akriti/onefile.hpp>
 #include <akriti/tessellate.hpp>
 #ifdef AKRITI_SPEED_RENDER
 #include <akriti/render/viewport.hpp>
@@ -153,6 +154,41 @@ void drawing(int n) {
   limit("the tree after an edit", after / plain, 0.6);
 }
 
+// The same drawing as 3D mode shows it: every object of the drawing gets one in the model.
+void shown(const char* what, int n, const std::function<ak::draft::Entity(int, ak::draft::P2)>& make, double most) {
+  using namespace ak::draft;
+  const double wide = std::sqrt(double(n)) * 2000;
+  std::mt19937_64 r(2);
+  std::uniform_real_distribution<double> u(0, wide);
+  MemDb db;
+  db.begin("Make");
+  for (int i = 0; i < n; ++i) db.add(make(i, {u(r), u(r)}));
+  db.commit(), db.clearUndo();
+  Document d;
+  onefile::Links links;
+  const double before = heapKB();
+  Watch first;
+  onefile::sync(db, d, links, onefile::Side::Drawing);
+  const double ms = first.ms();
+  d.clearUndo(), db.clearUndo();
+  const double each = (heapKB() - before) / n;
+  const double again = best(3, [&] { onefile::sync(db, d, links, onefile::Side::Drawing); });
+  std::printf("2D %s opened in 3D, %d of them\n", what, n);
+  line("to make them", ms, "ms");
+  line("memory, each", each, "KB");
+  line("going over them again with nothing changed", again, "ms");
+#ifdef __GLIBC__
+  limit("memory in 3D for one, in KB", each, most);
+#else
+  (void)most;
+#endif
+}
+void switching(const std::function<int(double, int)>& of) {
+  using namespace ak::draft;
+  shown("lines", of(100000, 5000), [](int i, P2 p) { return makeLine(p, p + P2{500, 100.0 + i % 7}); }, 2.2);
+  shown("texts", of(5000, 500), [](int i, P2 p) { return makeText(p, "ROOM " + std::to_string(i % 999) + " / A-12", 250); }, 24);
+}
+
 void files(const Document& d, int n) {
   const fs::path dir = fs::temp_directory_path() / "design-studio-speed";
   fs::create_directories(dir);
@@ -256,6 +292,7 @@ int main(int argc, char** argv) {
   Message::DefaultMessenger()->RemovePrinters(STANDARD_TYPE(Message_Printer));   // OpenCASCADE's own words would bury the figures
   auto of = [&](double n, int least) { return std::max(least, int(n * size)); };
   drawing(of(300000, 30000));
+  switching(of);
   const int n = of(300, 40);
   Document d;
   Watch made;
