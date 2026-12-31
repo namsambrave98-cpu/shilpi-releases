@@ -2,6 +2,10 @@
 
 ## Next
 
+- BIM's ribbon is laid out as Revit's: its tabs, panels, tool names and two-letter keys, a Modify tab for what is selected, an options bar and
+  a view control bar. View, User Interface, Interface… puts the old tabs back. The icons are Lapin's own.
+- BIM, services: layers for each plan, pipe and duct types with their fittings, risers, an isometric, checks and take-offs
+  (docs/BIM_MEP.md). Water pipes run indoors and enter once; circuit names and room names keep clear of the drawing and of each other.
 - The AI assistant and AI apps reach all of Structural mode: every cut, joint setting, assembly, numbering and drawing
   call; a summary of the steel with what needs checking; pictures of a joint, assembly, elevation or plan, and part
   marks on 3D pictures. In the AI tab: starters, what is picked in words, **Ask AI** on a right click, and a click on
