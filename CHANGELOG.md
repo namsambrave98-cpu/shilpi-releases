@@ -11,6 +11,7 @@
   cut off, and areas are in square metres.
 - Mesh to STEP (the Wrap tab): a dense scan is followed much closer unless you give a tolerance, thin tongues, lips and tips get
   patches of their own, and no patch is thrown far off the form. Patches stay joined where a stray point is brought back.
+  Curved plates keep to their mesh as closely as asked, their edges too.
 - Fixed: Wrap closed the program on some dense scans (one with 1.2 million triangles).
 - BIM's ribbon is laid out as Revit's: its tabs, panels, tool names and two-letter keys, a Modify tab for what is selected, an options bar and
   a view control bar. View, User Interface, Interface… puts the old tabs back. The icons are Lapin's own.

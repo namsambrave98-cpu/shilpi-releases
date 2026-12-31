@@ -154,11 +154,12 @@ void rein(const Skin& on, SplineSkin& skin, double tolerance) {
       std::vector<std::pair<int, Vec3>> back;
       for (int i = 0; i < n * n; ++i) {
         Vec3 q, r;
-        if (on.tree->nearest(face.c[size_t(i)], 1e300, q) <= most) continue;
-        // (alone, a point carries the surface along by four ninths of its way or more; the points of a sharp edge are
-        // held by those of the mesh along it, and to move one takes the edge off them)
+        const double stands = on.tree->nearest(face.c[size_t(i)], 1e300, q);
+        if (stands <= most) continue;
+        // (a point that swings away takes the surface along by four ninths of its way or more; the points of a sharp edge
+        // are held by those of the mesh along it, and to move one takes the edge off them)
         const double off = on.tree->nearest(skin.eval(int(p), speaksFor(i % n), speaksFor(i / n)), 1e300, r);
-        if (off > (sharp(i % n, i / n) ? most : most / 5)) back.push_back({i, q});
+        if (off > (sharp(i % n, i / n) ? most : stands / 4)) back.push_back({i, q});
       }
       for (auto& [i, q] : back) face.c[size_t(i)] = q;
     }

@@ -22,7 +22,7 @@ permissions:
 
 env:
   # the "BIM add-on" run whose zip goes in; lapin-addon/ has not changed since it
-  ADDON_RUN: '52663512502'
+  ADDON_RUN: '52999241862'
   # the run whose Revit reader is taken again (empty: compile it)
   RVT_RUN: '52249995532'
   # shown with the update; the last sentence is for copies up to 0.5.1, which cannot fetch a setup this large themselves
