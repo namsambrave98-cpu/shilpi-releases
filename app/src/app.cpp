@@ -287,6 +287,8 @@ void App::forceStop(const std::string& what) {
   else if (!currentPath_.empty()) arguments = {currentPath_};
   savePrefs();
   if (!startAgain(arguments)) return trace::note("could not start again, so " + what + " goes on");
+  // A copy still being written would come back after the older one is taken away; give it a moment.
+  if (copying_.valid() && copying_.wait_for(std::chrono::seconds(5)) == std::future_status::ready) finishCopy();
   // The older copy goes only once the new one is seen to read back.
   if (changed && autosaved_) {
     try {

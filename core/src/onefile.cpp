@@ -717,7 +717,7 @@ void shareLetters(const draft::MemDb& db, Document& doc, Links& links) {
     if (!item.owned) continue;
     const Entity* e = db.get(item.ent);
     const ObjectPtr o = doc.get(item.obj);
-    if (!e || !o || o->annotation || o->block || o->detail || (e->type != EType::Text && e->type != EType::MText && e->type != EType::Insert)) continue;
+    if (!e || !o || o->annotation || o->block || o->detail || (e->type != EType::Text && e->type != EType::MText)) continue;
     const TopoDS_Shape s = shapeOf(*e, db.tables(), mm, nullptr, glyphs);
     if (!s.IsNull() && sameExtent(s, o->shape)) again.emplace_back(item.obj, s);
   }
