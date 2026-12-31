@@ -206,3 +206,37 @@ TEST_CASE("AI: change, bolt, weld, auto connect and a two sided joint go through
   CHECK(r["result"]["name"] == "R");
   CHECK(r["result"]["inputs"] == 3);
 }
+
+TEST_CASE("AI: the summary, words for a pick and the drawn views") {
+  Headless h;
+  ToolBox t(h);
+  run(t, kFrame);
+  run(t, "steel.number()");
+  auto summary = [&] { return t.call("get_model", json::object(), claude).data; };
+  const json model = summary();
+  CHECK(model["steel"]["grid"]["x"] == "1 2 at 0 6000");
+  CHECK(model["steel"]["grid"]["y"] == "A B at 0 6000");
+  CHECK(model["steel"]["members"]["Column ISMB300"] == 2);
+  CHECK(model["steel"]["components"]["144 End plate"] == 1);
+  CHECK(model["steel"].dump().size() < 1500);
+  // A pick is said in words: the whole component, then one member.
+  run(t, "select(steel.pick ? steel.joints()[0].id : null)");
+  CHECK(summary()["picked"].get<std::string>().rfind("end plate 144 between ", 0) == 0);
+  run(t, "select(steel.parts({type: 'Beam'})[0].id)");
+  CHECK(summary()["picked"] == "beam b/1001 ISMB250");
+
+  const std::string joint = run(t, "steel.joints()[0].id")["result"].get<std::string>();
+  for (const std::string& view : {"joint:" + joint, std::string("assembly:B/1"), std::string("elevation:A"), std::string("plan:4000")}) {
+    CAPTURE(view);
+    CHECK(t.call("see_view", {{"view", view}}, claude).png.size() > 1000);
+  }
+  CHECK_THROWS_WITH_AS(t.call("see_view", {{"view", "elevation:Z"}}, claude), doctest::Contains("They are"), ToolError);
+  CHECK_THROWS_WITH_AS(t.call("see_view", {{"view", "assembly:Q/9"}}, claude), doctest::Contains("steel.assemblies()"), ToolError);
+  CHECK_THROWS_WITH_AS(t.call("see_view", {{"view", "joint:#99999"}}, claude), doctest::Contains("steel.joints()"), ToolError);
+
+  // Labels change the picture where they are written, and only there.
+  std::vector<std::uint8_t> px(200 * 100 * 4, 128);
+  writeLabels(px, 200, 100, {{{50.0, 50.0}, "b/1001"}, {{50.0, 50.0}, "c/1001"}, {{-20.0, 10.0}, "off"}});
+  CHECK(px[0] == 128);
+  CHECK(std::count(px.begin(), px.end(), std::uint8_t(255)) > 500);
+}

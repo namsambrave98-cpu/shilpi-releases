@@ -12,6 +12,7 @@
 #include <akriti/onefile.hpp>
 
 #include <cstdint>
+#include <array>
 #include <functional>
 #include <map>
 #include <optional>
@@ -46,6 +47,8 @@ struct PictureRequest {
   std::vector<double> window;     // x, y, x, y: only this part of the 2D drawing
   double turn = 0;
   int width = 800, height = 560;
+  bool marks = false;             // write part marks beside pieces
+  std::vector<std::pair<Vec3, std::string>> labels;   // what to write, and where in the model
 };
 
 class Host {
@@ -205,6 +208,12 @@ class ToolBox {
 
 // A 2D drawing or a page to print, as a PNG picture, without a graphics card.
 std::vector<std::uint8_t> flatPicture(Host& h, const PictureRequest& q);
+// Writes labels onto a picture of w x h pixels (RGBA, top row first), at places given in pixels.
+void writeLabels(std::vector<std::uint8_t>& rgba, int w, int h, const std::vector<std::pair<std::array<double, 2>, std::string>>& labels);
+// "end plate 144 between b/1001 and c/1001, needs checking"; empty when nothing of it is steel.
+std::string steelWords(const Document& doc, const std::vector<ObjectId>& ids);
+// A drawn view of the steel: "drawing:MARK", "joint:#57", "assembly:B/1", "elevation:A" or "plan:4000".
+std::vector<std::uint8_t> steelPicture(Document& doc, const std::string& view, int width);
 // The same of a drawing that belongs to no open file, such as a plan the BIM engine drew.
 std::vector<std::uint8_t> drawingPicture(draft::MemDb& db, const PictureRequest& q);
 

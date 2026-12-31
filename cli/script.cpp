@@ -99,6 +99,12 @@ std::vector<std::uint8_t> look(const Document& d, const ai::PictureRequest& q) {
     s.passes = std::min(s.passes, 24);
     px = render::rayPicture(d, cam, q.width, q.height, s);
   }
+  std::vector<std::pair<std::array<double, 2>, std::string>> labels;
+  for (const auto& [at, text] : q.labels) {
+    double x, y;
+    if (cam.project(at, std::uint32_t(q.width), std::uint32_t(q.height), x, y)) labels.push_back({{x, y}, text});
+  }
+  ai::writeLabels(px, q.width, q.height, labels);
   auto png = render::encodePng(px, q.width, q.height);
   if (png.empty()) throw ai::ToolError("The picture could not be made");
   return png;

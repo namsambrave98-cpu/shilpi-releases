@@ -433,8 +433,7 @@ void App::steelDrawingsPanel() {
     return;
   }
   if (ui.listAt != doc_.contentCounter() || ui.states.size() != pr.drawings.size()) {
-    ui.states.clear();
-    for (const auto& d : pr.drawings) ui.states.push_back(steel::drawingState(doc_, d));
+    ui.states = steel::drawingStates(doc_, pr.drawings);
     ui.listAt = doc_.contentCounter();
   }
   const float foot = ImGui::GetFrameHeightWithSpacing() * 2;

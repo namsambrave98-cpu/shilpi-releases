@@ -1382,12 +1382,18 @@ void issueDrawings(Document& doc, const std::vector<int>& ids, const std::string
   setProject(doc, pr);
 }
 
-std::string drawingState(const Document& doc, const DrawingRecord& r) {
-  bool present = false, current = false;
-  const std::uint64_t now = madeFromNow(doc, r, marks(doc), present, current);
-  if (!present) return "No parts";
-  return current && now == r.madeFrom ? "Up to date" : "Parts modified";
+std::vector<std::string> drawingStates(const Document& doc, const std::vector<DrawingRecord>& records) {
+  const auto all = marks(doc);
+  std::vector<std::string> out;
+  for (const DrawingRecord& r : records) {
+    bool present = false, current = false;
+    const std::uint64_t now = madeFromNow(doc, r, all, present, current);
+    out.push_back(!present ? "No parts" : current && now == r.madeFrom ? "Up to date" : "Parts modified");
+  }
+  return out;
 }
+
+std::string drawingState(const Document& doc, const DrawingRecord& r) { return drawingStates(doc, {r}).front(); }
 
 Sheet renderDrawing(const Document& doc, const DrawingRecord& r) {
   switch (r.type) {

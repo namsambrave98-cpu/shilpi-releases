@@ -31,6 +31,8 @@ const DrawingRecord* findDrawing(const Project& pr, int id);
 Sheet renderDrawing(const Document& doc, const DrawingRecord& record);
 // "Up to date", "Parts modified", "No parts".
 std::string drawingState(const Document& doc, const DrawingRecord& record);
+// The same for many at once: the marks are worked out only once.
+std::vector<std::string> drawingStates(const Document& doc, const std::vector<DrawingRecord>& records);
 
 // One sheet as DXF (R12: lines, filled arrows and text on named layers).
 std::string drawingDxf(const layouts::Page& page);

@@ -4,6 +4,8 @@
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 #include <akriti/layouts.hpp>
+#include <akriti/steel/model.hpp>
+#include <akriti/steel/steel.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -461,6 +463,46 @@ ToolResult ToolBox::call(const std::string& tool, const json& a, const Caller& c
   return r;
 }
 
+namespace {
+
+// What "marks" writes on a 3D picture: the mark of each steel part, else its id.
+std::vector<std::pair<Vec3, std::string>> pieceLabels(const Document& d, const std::vector<ObjectId>& ids) {
+  std::vector<std::pair<Vec3, std::string>> out;
+  const std::string sep = steel::project(d).numbering.separator;
+  auto one = [&](ObjectId id) {
+    if (out.size() >= 150) return;
+    const auto o = d.get(id);
+    if (!o || !d.isVisible(*o)) return;
+    const steel::Entity* e = steel::entityOf(d, id);
+    if (e) {
+      const auto* p = e->as<steel::PartData>();
+      if (!p || p->points.empty()) return;
+      Vec3 at{0, 0, 0};
+      for (const Vec3& q : p->points) at = at + q;
+      const bool marked = p->partMark.number > 0;
+      out.push_back({at * (1.0 / double(p->points.size())),
+                     marked ? plainText(p->partMark.prefix + sep + std::to_string(p->partMark.number), 40) : "#" + std::to_string(id)});
+    } else if (!ids.empty() && !o->shape.IsNull()) {
+      const BBox b = geom::boundingBox(o->shape);
+      if (b.valid()) out.push_back({(b.min + b.max) * 0.5, "#" + std::to_string(id)});
+    }
+  };
+  if (!ids.empty())
+    for (ObjectId id : ids) one(id);
+  else {
+    for (ObjectId id : steel::partIds(d)) one(id);
+    if (out.empty())
+      for (const auto& [id, o] : d.state().objects) {
+        if (out.size() >= 150 || !d.isVisible(*o) || o->shape.IsNull()) continue;
+        const BBox b = geom::boundingBox(o->shape);
+        if (b.valid()) out.push_back({(b.min + b.max) * 0.5, "#" + std::to_string(id)});
+      }
+  }
+  return out;
+}
+
+}  // namespace
+
 std::vector<std::uint8_t> ToolBox::picture(const json& a) {
   PictureRequest q;
   q.view = str(a, "view", q.view);
@@ -468,8 +510,10 @@ std::vector<std::uint8_t> ToolBox::picture(const json& a) {
   static const std::vector<std::string> views{"active", "perspective", "top", "bottom", "front", "back", "left", "right", "draft", "sketch"};
   const bool ofBim = lower(q.view) == "bim" || lower(q.view).rfind("bim:", 0) == 0;
   if (std::find(views.begin(), views.end(), lower(q.view)) != views.end()) q.view = lower(q.view);
-  else if (lower(q.view).rfind("drawing:", 0) == 0) return detail::steelPicture(host_.doc(), q.view.substr(8), int(number(a, "width", 1400, 600, 2400)));
-  else if (!ofBim && lower(q.view).rfind("page:", 0) != 0) throw ToolError("\"view\" must be active, perspective, top, bottom, front, back, left, right, draft, sketch, page:NAME or bim:NAME, a floor or a view of the BIM model");
+  else if (const std::string kind = lower(q.view.substr(0, q.view.find(':')));
+           q.view.find(':') != std::string::npos && (kind == "drawing" || kind == "joint" || kind == "assembly" || kind == "elevation" || kind == "plan"))
+    return steelPicture(host_.doc(), q.view, int(number(a, "width", 1400, 600, 2400)));
+  else if (!ofBim && lower(q.view).rfind("page:", 0) != 0) throw ToolError("\"view\" must be active, perspective, top, bottom, front, back, left, right, draft, sketch, page:NAME, bim:NAME (a floor or a view of the BIM model), or for steel drawing:MARK, joint:#ID, assembly:MARK, elevation:GRID or plan:LEVEL");
   if (q.style != "shaded" && q.style != "rendered" && q.style != "wireframe" && q.style != "xray") throw ToolError("\"style\" must be shaded, rendered, wireframe or xray");
   if (a.contains("ids")) {
     if (!a["ids"].is_array() || a["ids"].size() > 500) throw ToolError("\"ids\" must be a list of at most 500 objects");
@@ -482,6 +526,8 @@ std::vector<std::uint8_t> ToolBox::picture(const json& a) {
   q.turn = number(a, "turn", 0, -3600, 3600);
   q.width = int(number(a, "width", q.width, 200, 1600));
   q.height = int(number(a, "height", q.height, 200, 1600));
+  q.marks = a.contains("marks") && a["marks"].is_boolean() && a["marks"].get<bool>();
+  if (q.marks) q.labels = pieceLabels(host_.doc(), q.ids);
   if (a.contains("window")) {
     const json& w = a["window"];
     auto corner = [](const json& p) { return p.is_array() && p.size() == 2 && p[0].is_number() && p[1].is_number(); };
@@ -581,6 +627,7 @@ json ToolBox::getModel() const {
   j["layers"] = layers;
   std::vector<std::uint64_t> sel(d.selection().begin(), d.selection().end());
   if (!sel.empty()) j["selected"] = ranges(sel, '#');
+  if (const std::string words = steelWords(d, {sel.begin(), sel.end()}); !words.empty()) j["picked"] = words;
   if (!classes.empty()) j["building"] = classes;
   if (json st_ = detail::steelSummary(d); !st_.is_null()) j["steel"] = st_;
   if (d.bimModel()) {

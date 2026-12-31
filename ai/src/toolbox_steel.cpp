@@ -327,34 +327,217 @@ json steelQuery(Document& d, const std::string& what, const json& a) {
   throw ToolError("steel has no '" + what + "'. find('steel') lists what there is");
 }
 
-json steelSummary(const Document& d) {
-  std::map<std::string, int> types, profiles;
-  int joints = 0, wrong = 0, bolts = 0;
-  for (ObjectId id : steel::steelObjects(d)) {
-    const steel::Entity& e = *steel::entityOf(d, id);
-    if (const auto* p = e.as<steel::PartData>()) ++types[plainText(p->type, 30)], ++profiles[plainText(p->profile, 40)];
-    else if (const auto* j = e.as<steel::JointData>()) ++joints, wrong += j->state != steel::JointData::Ok;
-    else if (e.as<steel::BoltData>()) bolts += int(e.boltAt.size());
-  }
-  if (types.empty() && !joints) return nullptr;
-  json out{{"parts", types}, {"profiles", profiles.size() > 30 ? json(std::to_string(profiles.size()) + " profiles") : json(profiles)}};
-  if (joints) out["components"] = std::to_string(joints) + (wrong ? ", " + std::to_string(wrong) + " to check (steel.check())" : ", all ok");
-  if (bolts) out["bolts"] = bolts;
-  out["numbered"] = !types.empty() && steel::numbered(d);
-  if (const auto n = steel::project(d).drawings.size()) out["drawings"] = n;
+namespace {
+
+// "b/1001" once numbered, "#12" before that. From what the part holds: cheap, for words about a pick.
+std::string markOf(const Document& d, ObjectId id, const std::string& separator) {
+  const steel::Entity* e = steel::entityOf(d, id);
+  const auto* p = e ? e->as<steel::PartData>() : nullptr;
+  if (!p || !p->partMark.number) return "#" + std::to_string(id);
+  return plainText(p->partMark.prefix + separator + std::to_string(p->partMark.number), 40);
+}
+
+std::string listed(const std::vector<std::string>& v) {
+  std::string out;
+  const std::size_t shown = std::min<std::size_t>(v.size(), 4);
+  for (std::size_t i = 0; i < shown; ++i) out += (i ? (i + 1 == v.size() ? " and " : ", ") : "") + v[i];
+  if (v.size() > shown) out += " and " + std::to_string(v.size() - shown) + " more";
   return out;
 }
 
-std::vector<std::uint8_t> steelPicture(Document& d, const std::string& mark, int width) {
+std::string componentName(const steel::JointData& j) {
+  const steel::ComponentDef* c = steel::componentByNumber(j.number);
+  return plainText(c ? c->name : j.name, 60);
+}
+
+std::string jointWords(const Document& d, const steel::JointData& j, const std::string& separator) {
+  std::vector<std::string> on;
+  for (ObjectId id : j.inputs) on.push_back(markOf(d, id, separator));
+  std::string out = lower(componentName(j)) + " " + std::to_string(j.number);
+  if (!on.empty()) out += (on.size() == 1 ? " on " : " between ") + listed(on);
+  if (j.state == steel::JointData::Problem) out += ", needs checking";
+  if (j.state == steel::JointData::Failed) out += ", could not be made";
+  return out;
+}
+
+}  // namespace
+
+}  // namespace ak::ai::detail
+
+namespace ak::ai {
+using namespace detail;
+
+std::string steelWords(const Document& d, const std::vector<ObjectId>& ids) {
+  std::vector<ObjectId> steelOnes;
+  for (ObjectId id : ids)
+    if (steel::entityOf(d, id)) steelOnes.push_back(id);
+  if (steelOnes.empty()) return {};
+  const std::string sep = steel::project(d).numbering.separator;
+  // All of one component: say the component.
+  ObjectId joint = kNoObject;
+  bool one = steelOnes.size() == ids.size();
+  for (ObjectId id : steelOnes) {
+    const steel::Entity& e = *steel::entityOf(d, id);
+    const ObjectId of = e.as<steel::JointData>() ? id : e.owner;
+    if (of == kNoObject || (joint != kNoObject && of != joint)) one = false;
+    joint = of;
+  }
+  if (one)
+    if (const steel::Entity* e = steel::entityOf(d, joint))
+      if (const auto* j = e->as<steel::JointData>()) return jointWords(d, *j, sep);
+
+  std::map<std::string, std::vector<std::string>> kinds;
+  std::vector<std::string> joints;
+  for (ObjectId id : steelOnes) {
+    const steel::Entity& e = *steel::entityOf(d, id);
+    if (const auto* p = e.as<steel::PartData>())
+      kinds[p->form == steel::PartData::PlateForm ? "plate" : lower(plainText(p->type, 30))].push_back(
+          markOf(d, id, sep) + (steelOnes.size() == 1 ? " " + plainText(p->profile, 40) : ""));
+    else if (const auto* j = e.as<steel::JointData>()) joints.push_back(jointWords(d, *j, sep));
+    else if (e.as<steel::BoltData>()) kinds["bolt group"].push_back("#" + std::to_string(id));
+    else if (e.as<steel::WeldData>()) kinds["weld"].push_back("#" + std::to_string(id));
+    else if (e.as<steel::GridData>()) kinds["grid"].push_back("#" + std::to_string(id));
+    else kinds["construction line"].push_back("#" + std::to_string(id));
+  }
+  std::vector<std::string> said;
+  for (const auto& [kind, marks] : kinds)
+    said.push_back(marks.size() == 1 ? kind + " " + marks.front() : std::to_string(marks.size()) + " " + kind + "s (" + listed(marks) + ")");
+  said.insert(said.end(), joints.begin(), joints.end());
+  if (const std::size_t other = ids.size() - steelOnes.size()) said.push_back(std::to_string(other) + " other object" + (other == 1 ? "" : "s"));
+  return listed(said);
+}
+
+}  // namespace ak::ai
+
+namespace ak::ai::detail {
+
+// For get_model: what is in the structure, and what is wrong with it.
+json steelSummary(const Document& d) {
+  std::map<std::string, int> members, joints;
+  int plates = 0, wrong = 0, bolts = 0, parts = 0;
+  const steel::GridData* grid = nullptr;
+  json problems = json::array();
+  for (ObjectId id : steel::steelObjects(d)) {
+    const steel::Entity& e = *steel::entityOf(d, id);
+    if (const auto* p = e.as<steel::PartData>()) {
+      ++parts;
+      if (p->form == steel::PartData::PlateForm) ++plates;
+      else ++members[plainText(p->type, 30) + " " + plainText(p->profile, 40)];
+    } else if (const auto* j = e.as<steel::JointData>()) {
+      ++joints[std::to_string(j->number) + " " + componentName(*j)];
+      if (j->state == steel::JointData::Ok) continue;
+      ++wrong;
+      if (problems.size() < 10)
+        problems.push_back("#" + std::to_string(id) + " " + std::to_string(j->number) + ": " +
+                           (j->notes.empty() ? std::string(j->state == steel::JointData::Failed ? "could not be made" : "needs checking")
+                                             : plainText(j->notes.front(), 90)));
+    } else if (e.as<steel::BoltData>()) bolts += int(e.boltAt.size());
+    else if (const auto* g = e.as<steel::GridData>()) grid = grid ? grid : g;
+  }
+  if (!parts && joints.empty() && !grid) return nullptr;
+  json out = json::object();
+  if (grid) {
+    auto lines = [](const std::vector<double>& at, const std::vector<std::string>& names, double origin, char first) {
+      std::string n, v;
+      const std::size_t shown = std::min<std::size_t>(at.size(), 16);
+      for (std::size_t i = 0; i < shown; ++i) {
+        n += (i ? " " : "") + (i < names.size() && !names[i].empty() ? plainText(names[i], 12) : first == '1' ? std::to_string(i + 1) : first ? std::string(1, char(first + i % 26)) : std::string());
+        v += (i ? " " : "") + std::to_string(std::llround(at[i] + origin));
+      }
+      if (at.size() > shown) v += " ... " + std::to_string(at.size()) + " lines, last " + std::to_string(std::llround(at.back() + origin));
+      return first ? n + " at " + v : v;
+    };
+    out["grid"] = {{"x", lines(grid->x, grid->xNames, grid->origin.x, '1')}, {"y", lines(grid->y, grid->yNames, grid->origin.y, 'A')},
+                   {"levels", lines(grid->z, grid->zNames, grid->origin.z, 0)}};
+  }
+  if (members.size() > 24) out["members"] = std::to_string(parts - plates) + " in " + std::to_string(members.size()) + " kinds (steel.count())";
+  else if (!members.empty()) out["members"] = members;
+  if (plates) out["plates"] = plates;
+  if (!joints.empty()) out["components"] = joints;
+  if (wrong) out["to_check"] = std::to_string(wrong) + " (steel.check())", out["problems"] = problems;
+  if (bolts) out["bolts"] = bolts;
+  if (parts) out["numbered"] = steel::numbered(d);
+  if (const auto records = steel::project(d).drawings; !records.empty()) {
+    std::map<std::string, int> states;
+    for (const std::string& s : steel::drawingStates(d, records)) ++states[lower(s)];
+    std::string said;
+    for (const auto& [state, n] : states) said += (said.empty() ? "" : ", ") + std::to_string(n) + " " + state;
+    out["drawings"] = said;
+  }
+  return out;
+}
+
+}  // namespace ak::ai::detail
+
+namespace ak::ai {
+using namespace detail;
+
+std::vector<std::uint8_t> steelPicture(Document& d, const std::string& view, int width) {
+  const std::size_t colon = view.find(':');
+  const std::string kind = lower(view.substr(0, colon)), name = colon == std::string::npos ? "" : view.substr(colon + 1);
   const steel::Project pr = steel::project(d);
+  steel::DrawingRecord made;
   const steel::DrawingRecord* found = nullptr;
-  for (const auto& r : pr.drawings)
-    if (lower(r.mark) == lower(mark) || std::to_string(r.id) == mark) {
-      // Marks of parts and assemblies differ only by case: the exact one wins.
-      if (!found || r.mark == mark) found = &r;
+  if (kind == "drawing") {
+    for (const auto& r : pr.drawings)
+      if (lower(r.mark) == lower(name) || std::to_string(r.id) == name) {
+        // Marks of parts and assemblies differ only by case: the exact one wins.
+        if (!found || r.mark == name) found = &r;
+      }
+    if (!found) throw ToolError("There is no drawing '" + plainText(name, 40) + "'. steel.drawings() lists them");
+  } else if (kind == "joint") {
+    const ObjectId id = ObjectId(std::strtoull(name.c_str() + (name.rfind('#', 0) == 0 ? 1 : 0), nullptr, 10));
+    const steel::Entity* e = steel::entityOf(d, id);
+    const auto* j = e ? e->as<steel::JointData>() : nullptr;
+    // A plate or a bolt of the joint names it too.
+    ObjectId joint = id;
+    if (e && !j)
+      if (const steel::Entity* of = steel::entityOf(d, e->owner)) j = of->as<steel::JointData>(), joint = e->owner;
+    if (!j) throw ToolError("There is no joint '" + plainText(name, 40) + "'. steel.joints() lists them");
+    made.type = 'J', made.mark = "#" + std::to_string(joint), made.name = j->name, made.view = "joint:" + std::to_string(joint);
+    found = &made;
+  } else if (kind == "assembly") {
+    for (const auto& [id, m] : steel::marks(d))
+      if (m.assembly == name) {
+        made.type = 'A', made.mark = m.assembly, made.name = steel::entityOf(d, id)->as<steel::PartData>()->name;
+        found = &made;
+        break;
+      }
+    if (!found) throw ToolError("No assembly has the mark '" + plainText(name, 40) + "'. steel.assemblies() lists them; number first with steel.number()");
+  } else {
+    const steel::GridData* grid = nullptr;
+    for (ObjectId id : steel::steelObjects(d))
+      if (!grid) grid = steel::entityOf(d, id)->as<steel::GridData>();
+    made.type = 'G', made.mark = plainText(name, 20), made.name = kind == "plan" ? "Plan" : "Elevation";
+    char* end = nullptr;
+    const double number = std::strtod(name.c_str(), &end);
+    const bool isNumber = !name.empty() && end == name.c_str() + name.size();
+    if (kind == "plan") {
+      if (isNumber) made.view = "plan:" + std::to_string(std::llround(number));
+      else if (grid)
+        for (std::size_t i = 0; i < grid->z.size() && i < grid->zNames.size(); ++i)
+          if (lower(grid->zNames[i]) == lower(name)) made.view = "plan:" + std::to_string(std::llround(grid->z[i] + grid->origin.z));
+      if (made.view.empty()) throw ToolError("\"plan:\" takes a level in mm, such as plan:4000");
+    } else {
+      std::string known;
+      auto look = [&](const std::vector<double>& at, const std::vector<std::string>& names, double origin, bool letters, const char* axis) {
+        for (std::size_t i = 0; i < at.size(); ++i) {
+          const std::string n = i < names.size() && !names[i].empty() ? names[i] : letters ? std::string(1, char('A' + i % 26)) : std::to_string(i + 1);
+          if (known.size() < 200) known += (known.empty() ? "" : ", ") + plainText(n, 12);
+          if (made.view.empty() && lower(n) == lower(name)) made.view = std::string("elevation:") + axis + ":" + std::to_string(std::llround(at[i] + origin));
+        }
+      };
+      if (grid) look(grid->x, grid->xNames, grid->origin.x, false, "x"), look(grid->y, grid->yNames, grid->origin.y, true, "y");
+      if (made.view.empty()) throw ToolError(grid ? "There is no grid line '" + plainText(name, 20) + "'. They are " + known : "There is no grid yet; steel.grid() makes one");
     }
-  if (!found) throw ToolError("There is no drawing '" + plainText(mark, 40) + "'. steel.drawings() lists them");
-  const steel::Sheet sheet = steel::renderDrawing(d, *found);
+    found = &made;
+  }
+  steel::Sheet sheet;
+  try {
+    sheet = steel::renderDrawing(d, *found);
+  } catch (const std::exception& e) {
+    throw ToolError(e.what());
+  }
   const layouts::Picture p = layouts::picture(sheet.page, std::clamp(width, 600, 2400) * 25.4 / sheet.page.width);
   std::vector<std::uint8_t> rgba;
   rgba.reserve(std::size_t(p.width) * std::size_t(p.height) * 4);
@@ -362,6 +545,10 @@ std::vector<std::uint8_t> steelPicture(Document& d, const std::string& mark, int
   const std::string png = pictures::png(p.width, p.height, rgba);
   return {png.begin(), png.end()};
 }
+
+}  // namespace ak::ai
+
+namespace ak::ai::detail {
 
 namespace {
 

@@ -38,9 +38,9 @@ std::vector<ToolInfo> make() {
                    R"({"type":"object","properties":{"code":{"type":"string"},"label":{"type":"string","description":"For the undo list"},
 "see":{"type":"string","description":"Also return a picture: a view as in see_view"}},"required":["code"],"additionalProperties":false})"));
   t.push_back(tool("see_view", "Look at a view", Effect::Look, "A picture of the model, a page, the 2D drawing, the sketch or a plan of the BIM model.",
-                   R"({"type":"object","properties":{"view":{"type":"string","description":"perspective, top, bottom, front, back, left, right, active, draft, sketch, page:NAME, bim:FLOOR, bim:VIEW or drawing:MARK"},
+                   R"({"type":"object","properties":{"view":{"type":"string","description":"perspective, top, bottom, front, back, left, right, active, draft, sketch, page:NAME, bim:FLOOR, bim:VIEW; steel: drawing:MARK, joint:#ID, assembly:MARK, elevation:GRID, plan:LEVEL"},
 "style":{"enum":["shaded","rendered","wireframe","xray"]},"ids":{"type":"array","description":"Zoom to these"},"window":{"type":"array","description":"Part of a 2D drawing, sketch or BIM plan: [[x,y],[x,y]]"},
-"turn":{"type":"number","description":"Degrees round the model"},"width":{"type":"integer"},"height":{"type":"integer"}},"additionalProperties":false})"));
+"turn":{"type":"number","description":"Degrees round the model"},"marks":{"type":"boolean","description":"Write part marks on it"},"width":{"type":"integer"},"height":{"type":"integer"}},"additionalProperties":false})"));
   return t;
 }
 

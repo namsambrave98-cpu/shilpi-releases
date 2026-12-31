@@ -293,4 +293,53 @@ std::vector<std::uint8_t> flatPicture(Host& h, const PictureRequest& q) {
   throw ToolError("There is no page called " + plainText(name, 60) + ". Pages: " + (all.empty() ? "none" : all));
 }
 
+void writeLabels(std::vector<std::uint8_t>& rgba, int w, int h, const std::vector<std::pair<std::array<double, 2>, std::string>>& labels) {
+  if (labels.empty() || w < 1 || h < 1 || rgba.size() < std::size_t(w) * std::size_t(h) * 4) return;
+  auto rgb = std::make_shared<std::vector<std::uint8_t>>(std::size_t(w) * std::size_t(h) * 3);
+  for (std::size_t i = 0; i < std::size_t(w) * std::size_t(h); ++i)
+    for (std::size_t k = 0; k < 3; ++k) (*rgb)[i * 3 + k] = rgba[i * 4 + k];
+  // One millimetre of this page is one pixel of the picture; y goes up on a page.
+  layouts::Page page;
+  page.width = w, page.height = h;
+  layouts::Group g;
+  layouts::Item image;
+  image.kind = layouts::Item::Image;
+  image.w = w, image.h = h, image.rgb = rgb, image.pxW = w, image.pxH = h;
+  g.items.push_back(image);
+  constexpr double kCap = 9;
+  std::vector<std::array<double, 3>> placed;   // x, y, half width
+  for (const auto& [at, text] : labels) {
+    const double x = at[0];
+    double y = h - at[1];
+    if (!(x >= 0 && x <= w && y >= 0 && y <= h)) continue;
+    const double half = double(text.size()) * kCap * 0.45 + 3;
+    // One that would cover another moves down or up, clear of it.
+    for (const double step : {0.0, -17.0, 17.0, -34.0, 34.0}) {
+      const double to = y + step;
+      const bool clear = std::none_of(placed.begin(), placed.end(),
+                                      [&](const auto& q) { return std::abs(q[0] - x) < q[2] + half && std::abs(q[1] - to) < kCap + 6; });
+      if (clear) {
+        y = to;
+        break;
+      }
+    }
+    placed.push_back({x, y, half});
+    layouts::Item box;
+    box.kind = layouts::Item::Fill;
+    box.pen.color = Color{255, 255, 255};
+    box.paths = {{{x - half, y - 3}, {x + half, y - 3}, {x + half, y + kCap + 3}, {x - half, y + kCap + 3}}};
+    g.items.push_back(box);
+    layouts::Item words;
+    words.kind = layouts::Item::Text;
+    words.pen.color = Color{20, 20, 20};
+    words.text = text, words.at = {x, y}, words.height = kCap;
+    g.items.push_back(words);
+  }
+  page.groups.push_back(std::move(g));
+  const layouts::Picture p = layouts::picture(page, 25.4);
+  if (p.width != w || p.height != h) return;
+  for (std::size_t i = 0; i < std::size_t(w) * std::size_t(h); ++i)
+    for (std::size_t k = 0; k < 3; ++k) rgba[i * 4 + k] = p.rgb[i * 3 + k];
+}
+
 }  // namespace ak::ai

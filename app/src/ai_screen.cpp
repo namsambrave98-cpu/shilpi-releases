@@ -5,12 +5,16 @@
 #include "sculpt_state.hpp"
 #include "settings.hpp"
 #include "sketch_screen.hpp"
+#include "steel/ui.hpp"
 
 #include <akriti/ai/pipe.hpp>
 #include <akriti/ai/secrets.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 #include <akriti/render/offscreen.hpp>
+#include <akriti/steel/component.hpp>
+#include <akriti/steel/drawing.hpp>
+#include <akriti/steel/steel.hpp>
 
 #include <GLFW/glfw3.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -215,6 +219,20 @@ ai::json AiScreen::screen() const {
   if (app_.persona_ == Persona::Bim && app_.lapin_ && app_.lapin_->installed() && !(app_.lapin_->running() && app_.bim_))
     j["bim_screen"] = app_.lapin_->trouble().empty() ? "still opening" : ai::plainText(app_.lapin_->trouble(), 200);
   if (app_.persona_ != Persona::Draft) j["active_view"] = app_.views_[std::size_t(app_.activeView_)].title;
+  if (app_.persona_ == Persona::Structural && app_.steel_) {
+    const App::SteelUi& ui = *app_.steel_;
+    if (ui.open >= 0) {
+      const steel::Project pr = steel::project(app_.doc_);
+      if (const steel::DrawingRecord* r = steel::findDrawing(pr, ui.open))
+        j["drawing_open"] = ai::plainText(r->mark, 40) + " " + ai::plainText(r->name, 60) + " (" +
+                            (r->type == 'W' ? "single part" : r->type == 'A' ? "assembly" : r->type == 'J' ? "connection" : "general arrangement") +
+                            "), " + ai::plainText(steel::drawingState(app_.doc_, *r), 40);
+    }
+    if (ui.dialog.open)
+      if (const steel::ComponentDef* c = steel::componentByNumber(ui.dialog.number)) j["joint_dialog_open"] = std::to_string(c->number) + " " + c->name;
+    static const char* const kLevels[] = {"components", "objects in components", "assemblies", "objects in assemblies"};
+    j["a_click_picks"] = kLevels[std::size_t(ui.pick.level)];
+  }
   if (auto b = busy(); !b.empty()) j["person_is_in_the_middle_of"] = b;
   if (app_.sculpting()) {
     const auto& s = *app_.sculpt_;
@@ -247,6 +265,10 @@ std::vector<std::uint8_t> AiScreen::picture(const ai::PictureRequest& q) {
     d.view = "draft";
     return ai::flatPicture(*this, d);
   }
+  // A structural drawing fills the screen: "active" is that drawing, not the model behind it.
+  if (q.view == "active" && !app_.visiting_ && app_.persona_ == Persona::Structural && app_.steel_ && app_.steel_->open >= 0 &&
+      steel::findDrawing(steel::project(app_.doc_), app_.steel_->open))
+    return ai::steelPicture(app_.doc_, "drawing:" + std::to_string(app_.steel_->open), std::max(q.width, 1200));
   const auto& active = app_.views_[std::size_t(app_.activeView_)];
   render::Camera cam;
   render::DisplayOptions o;
@@ -278,7 +300,14 @@ std::vector<std::uint8_t> AiScreen::picture(const ai::PictureRequest& q) {
   auto take = [&](render::ViewportRenderer& eye) {
     eye.resize(std::uint32_t(q.width), std::uint32_t(q.height));
     eye.render(app_.doc_, cam, o);
-    return render::encodePng(eye.readPixels(), q.width, q.height);
+    auto px = eye.readPixels();
+    std::vector<std::pair<std::array<double, 2>, std::string>> labels;
+    for (const auto& [at, text] : q.labels) {
+      double x, y;
+      if (cam.project(at, std::uint32_t(q.width), std::uint32_t(q.height), x, y)) labels.push_back({{x, y}, text});
+    }
+    ai::writeLabels(px, q.width, q.height, labels);
+    return render::encodePng(px, q.width, q.height);
   };
   std::vector<std::uint8_t> png;
   if (app_.visiting_) {
