@@ -29,6 +29,8 @@ enum class Kind { Model, View, File, Refused };
 // What a 3D command does, judged by what it is and not one by one, so that a command added later
 // that names a file still asks the person.
 Kind kindOf(const CommandDef& d, std::string& why);
+bool namesFile(const std::string& prompt);   // the prompt asks for a file or folder, by whole words
+bool writesFiles(const CommandDef& d);       // a command whose file is one it writes, by its name
 const CommandDef* findCommand(const std::string& name);       // also finds "-Layout" for "Layout"
 std::string nearNames(const std::string& name);
 FileUse fileOfCommand(const CommandDef& d, const std::vector<std::string>& texts);
@@ -61,5 +63,10 @@ json draftLoops(Host& h, const json& list, const json& options);
 json draftUnused(Host& h);
 void draftLayer(Host& h, const std::string& name, const json& o);
 void draftSpace(Host& h, const std::string& name);
+
+// ---- Structural steel (toolbox_steel.cpp)
+json steelQuery(Document& d, const std::string& what, const json& args);
+json steelSummary(const Document& d);                          // for get_model; null when there is no steel
+std::string steelHelp(const std::string& words);             // find('steel ...')
 
 }  // namespace ak::ai::detail

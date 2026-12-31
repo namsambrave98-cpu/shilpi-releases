@@ -118,6 +118,85 @@ const sketch = {
     return made;
   },
 };
+// Structural steel: what changes the model is a Structural command; what reads it is asked natively.
+const cmd = (name, ...a) => globalThis.cad[name](...a);
+const named = {onPlane: 'OnPlane', onPlaneOffset: 'OnPlaneOffset', rotationOffset: 'RotationOffset', depthOffset: 'DepthOffset', startDx: 'StartDx', cutLength: 'CutLength', slotX: 'SlotX', slotY: 'SlotY', slotIn: 'SlotIn', labelsX: 'LabelsX', labelsY: 'LabelsY', labelsZ: 'LabelsZ'};
+const opts = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [named[k] || k[0].toUpperCase() + k.slice(1), Array.isArray(v) ? v.join(' ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)]));
+const settings = o => ({Set: Object.entries(o || {}).map(([k, v]) => k + ':' + v).join(';')});
+const q = (what, a) => call('steelquery', what, a || {});
+const one = r => wrap(String([].concat(r)[0].id || [].concat(r)[0]));
+const many = r => [].concat(r).map(x => wrap(String(x.id || x)));
+const steel = {
+  grid: (o = {}) => { const {at, ...rest} = o; return one(cmd('SteelGrid', at || [0, 0, 0], opts(rest))); },
+  column: (at, o = {}) => one(cmd('SteelColumn', [at[0], at[1], at[2] || 0], null, opts(o))),
+  beam: (a, b, o) => one(cmd('SteelBeam', a, b, opts(o))),
+  brace: (a, b, o) => one(cmd('SteelBrace', a, b, opts(o))),
+  polybeam: (points, o) => one(cmd('SteelPolyBeam', ...points, null, opts(o))),
+  plate: (points, o) => one(cmd('SteelPlate', ...points, null, opts(o))),
+  bolts: (main, others, at, dir, o) => one(cmd('SteelBolt', main, [].concat(others), at, dir, opts(o))),
+  weld: (main, others, o) => one(cmd('SteelWeld', main, [].concat(others), opts(o))),
+  connect: (number, main, others, o) => {
+    const many2 = Array.isArray(others) && others.length > 1;   // a list ends itself
+    const made = many(cmd('SteelConnect', number, main, many2 ? others : [].concat(others)[0], settings(o)));
+    return q('get', {object: made[0].id});
+  },
+  autoConnect: objects => { cmd('SteelAutoConnect', objects ? [].concat(objects) : null); return q('joints'); },
+  detail: (number, part, at, o) => q('get', {object: many(cmd('SteelDetail', number, part, at, settings(o)))[0].id}),
+  set: (objects, values) => { for (const [k, v] of Object.entries(values)) cmd('SteelModify', [].concat(objects), k === 'klass' ? 'class' : k, String(v)); },
+  setJoint: (joints, values) => { cmd('SteelJointSettings', [].concat(joints), typeof values === 'string' ? {Settings: values} : settings(values)); },
+  savedSettings: number => q('savedSettings', {number}),
+  saveSettings: (number, name, joint) => { if (q('get', {object: joint}).component !== number) throw Error('that is not a component ' + number); cmd('SteelSaveSettings', joint, name); },
+  fit: (part, a, b) => cmd('SteelFit', part, a, b),
+  lineCut: (part, a, b, side) => cmd('SteelLineCut', part, a, b, side),
+  polygonCut: (part, points) => cmd('SteelPolygonCut', part, ...points, null),
+  partCut: (part, cutter, o) => cmd('SteelPartCut', part, cutter, opts(o)),
+  chamfer: (plate, corner, size) => cmd('SteelChamfer', plate, corner, size),
+  removeCuts: parts => cmd('SteelRemoveCuts', [].concat(parts)),
+  split: (part, at) => one(cmd('SteelSplit', part, at)),
+  combine: (a, b) => { cmd('SteelCombine', [a, b]); return wrap(String(a.id || a)); },
+  swapEnds: parts => cmd('SteelSwapEnds', [].concat(parts)),
+  line: (a, b) => one(cmd('SteelLine', a, b)),
+  assembly: (main, parts) => cmd('SteelMakeAssembly', main, [].concat(parts)),
+  explode: joints => cmd('SteelExplode', [].concat(joints)),
+  moveHandles: (part, names, by) => cmd('SteelMoveHandle', part, [].concat(names).join(','), [0, 0, 0], by),
+  pick: o => { const ids = q('pick', o).map(wrap); globalThis.select(ids); return ids; },
+  materials: () => q('materials'),
+  boltStandards: () => q('boltStandards'),
+  project: o => { if (o) cmd('SteelProject', null, {Project: String(o.name || ''), Client: String(o.client || ''), Job: String(o.number || o.job || '')}); return q('project'); },
+  get: object => q('get', {object}),
+  count: (filter, by) => q('count', {...(filter || {}), by: by || 'profile'}),
+  handles: object => q('handles', {object}),
+  moveEnd: (part, end, to) => {
+    const h = q('handles', {object: part}).find(x => x.name === end);
+    cmd('SteelMoveHandle', part, end, h ? h.at : to, to);
+  },
+  parts: f => q('parts', f),
+  joints: () => q('joints'),
+  assemblies: () => q('assemblies'),
+  components: words => q('components', {words: words || ''}),
+  component: number => q('component', {number}),
+  profiles: text => q('profiles', {text: text || ''}),
+  report: kind => q('report', {kind: kind || 'assembly'}),
+  drawings: () => q('drawings'),
+  check: () => q('check'),
+  number: (o = {}) => o.preview ? cmd('NumberPreview') : o.only ? cmd('NumberSelected', [].concat(o.only)) : cmd('NumberModified'),
+  changeNumber: (part, number, o) => cmd('ChangeNumber', part, number, {Assembly: (o || {}).assembly ? 'Yes' : 'No'}),
+  clearNumbers: () => cmd('ClearNumbers'),
+  numbering: o => {
+    const known = {tolerance: 'tolerance', separator: 'separator', holes: 'holes', name: 'name', names: 'name', partName: 'name', welds: 'welds', bolts: 'bolts', reuseOld: 'reuseOld', beamOrientation: 'beamOrientation', columnOrientation: 'columnOrientation'};
+    for (const [k, v] of Object.entries(o || {})) {
+      if (!known[k]) throw Error("steel.numbering has no '" + k + "'. It has: " + Object.keys(known).join(', '));
+      cmd('NumberingSettings', known[k], typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v));
+    }
+    return q('numbering');
+  },
+  draw: type => cmd('SteelCreateDrawings', type || 'All'),
+  issue: (numbers, revision) => cmd('SteelIssueDrawings', numbers === undefined ? 'all' : [].concat(numbers).join(','), String(revision || 'A')),
+  deleteDrawings: numbers => cmd('SteelDeleteDrawings', numbers === undefined ? 'all' : [].concat(numbers).join(',')),
+  exportDrawings: (folder, how) => cmd('SteelExportDrawings', folder, {Format: 'pdf', ...(typeof how === 'string' ? {Format: how} : opts(how))}),
+  exportNc: folder => cmd('ExportNC', folder),
+  exportPlates: folder => cmd('ExportPlateDXF', folder),
+};
 const bimModule = m => new Proxy({}, {get: (_, n) => typeof n !== 'string' ? undefined : a => call('bimrun', m + '.' + n, a || {})});
 Object.assign(globalThis, {
   bim: new Proxy({
@@ -138,6 +217,7 @@ Object.assign(globalThis, {
     unused: () => call('dunused'),
   }),
   sketch,
+  steel,
   screen: n => call('screen', String(n)),
   objects: q => pick('objects', q),
   selected: () => call('selected').map(wrap),
@@ -246,7 +326,8 @@ class Script {
     bool any = false;
     h_.doc().state().objects.differences(before_, [&](ObjectId, const ObjectPtr*, const ObjectPtr*) { any = true; });
     auto* m = h_.drawing();
-    return any || touched_ || bimTouched_ || sketched_ || (m && m->change() != draftChange_) || note() != noteBefore_;
+    // The counter covers what is not an object: layers, materials, pages, and the steel's numbers and drawings.
+    return any || h_.doc().contentCounter() != content_ || touched_ || bimTouched_ || sketched_ || (m && m->change() != draftChange_) || note() != noteBefore_;
   }
 
   void drop() {
@@ -428,13 +509,15 @@ class Script {
 
   // True: go on with the file. False: a file to write that needs a yes first; the script goes on without it,
   // so that one question can cover all of them, and is taken back at the end.
+  // A yes to write into a folder is for the command that was named, not for whatever comes after.
+  static std::string madeKey(const FileUse& u) { return u.folder ? u.path + "|" + u.line : u.path; }
   bool mayUse(const FileUse& u) {
     if (!mayChange && (u.write || u.replacesModel)) throw ToolError("The person allowed this app only to look. They can allow more in " AK_APP_NAME "'s AI tab");
     if (h_.trusted() || std::find(approved_.begin(), approved_.end(), u.key()) != approved_.end()) {
-      if (u.write) written_.insert(u.path);
+      if (u.write) written_.insert(madeKey(u));
       return true;
     }
-    if (u.write && written_.count(u.path)) return true;   // this script made it a moment ago
+    if (u.write && written_.count(madeKey(u))) return true;   // this script made it a moment ago
     wanted.push_back(u);
     if (!u.write) throw JsStop{};
     return false;
@@ -557,8 +640,15 @@ class Script {
     });
     s.cplane = plane_;
     s.setScripted(true);
+    // Once more with all the answers in hand: an option typed inside a text, or a folder left at its
+    // default, has not been seen on the way.
+    s.beforeRun = [&](const CommandDef& run, const std::vector<std::pair<std::string, std::string>>& words) {
+      for (const auto& [name, value] : words)
+        if (!value.empty() && (looksLikePath(value) || (namesFile(name) && writesFiles(run)))) guardText(run, name, value);
+    };
     using Status = CommandSession::Status;
-    auto fail = [&](const std::string& w) {
+    // By value: `w` is often said.back(), and cancel() says more.
+    auto fail = [&](std::string w) {
       if (s.status() == Status::Collecting) s.cancel();
       throw ToolError(full + ": " + plainText(w, 500) + ". Arguments: " + plainText(usage(*def, &d), 700));
     };
@@ -672,14 +762,16 @@ class Script {
     return r;
   }
 
+  static bool looksLikePath(const std::string& t) {
+    return (t.size() > 2 && std::isalpha((unsigned char)t[0]) && t[1] == ':' && (t[2] == '\\' || t[2] == '/')) || t.rfind("\\\\", 0) == 0 || t.rfind("//", 0) == 0 ||
+           (t.size() > 1 && t[0] == '/' && t.find('/', 1) != std::string::npos) || t.rfind("~/", 0) == 0;
+  }
+
   // Words that name a file may only pass with a yes, whichever command asks for them.
   void guardText(const CommandDef& def, const std::string& prompt, const std::string& t) {
     if (h_.trusted()) return;
-    const std::string p = lower(prompt);
-    const bool asks = p.find("file") != std::string::npos || p.find("path") != std::string::npos || p.find("folder") != std::string::npos;
-    const bool looks = (t.size() > 2 && std::isalpha((unsigned char)t[0]) && t[1] == ':' && (t[2] == '\\' || t[2] == '/')) || t.rfind("\\\\", 0) == 0 ||
-                       t.rfind("//", 0) == 0 || (t.size() > 1 && t[0] == '/' && t.find('/', 1) != std::string::npos) || t.rfind("~/", 0) == 0;
-    if (!asks && !looks) return;
+    const bool asks = namesFile(prompt);
+    if (!asks && !looksLikePath(t)) return;
     FileUse u = fileOfCommand(def, {t});
     if (!mayUse(u)) throw JsStop{};
   }
@@ -797,11 +889,12 @@ class Script {
   json run(const std::string& f, const json& a) {
     const json nothing(json::value_t::discarded);
     Document& d = h_.doc();
-    static const std::set<std::string> three{"cad", "cadline", "get", "set", "parts", "objects", "selected", "select", "layer", "graphedit", "graph", "model", "bimrun"};
+    static const std::set<std::string> three{"cad", "cadline", "get", "set", "parts", "objects", "selected", "select", "layer", "graphedit", "graph", "model", "bimrun", "steelquery"};
     static const std::set<std::string> two{"draft", "dget", "dset", "dobjects", "dlayer", "dspace", "dtype", "dshapes", "dloops", "dunused"};
     if (three.count(f)) on(true);
     if (two.count(f)) on(false);
     if (f == "cad") return cad(a[0].get<std::string>(), a[1]);
+    if (f == "steelquery") return steelQuery(d, textOf(a, 0, "what to read"), a[1]);
     if (f == "cadline") {
       auto w = splitArgs(textOf(a, 0, "a command line"));
       if (w.empty()) throw ToolError("An empty command line");
@@ -903,6 +996,7 @@ class Script {
                "{op:'connect',from:'w',output:'value',to:'b',input:'x size'} {op:'set',node:'b',inputs:{..},show:false,label:'..'} "
                "{op:'disconnect',node:'b',input:'x size'} {op:'remove',node:'b'}. Values: number, text, [x,y,z], {list:[..]}. nodes('words') gives types and ports";
       if (q == "sketch" || q.rfind("sketch ", 0) == 0) return kSketchHelp;
+      if (q == "steel" || q.rfind("steel ", 0) == 0 || q == "structural") return steelHelp(q.size() > 6 && q.rfind("steel ", 0) == 0 ? q.substr(6) : "");
       std::string found = findCommands(q, d);
       // Lapin's own commands too, when the file has a BIM model or the words ask for them.
       if (d.bimModel() || q.find("bim") != std::string::npos) {
@@ -999,9 +1093,9 @@ class Script {
       return sketch("under", args);
     }
     if (f == "screen") {
-      static const std::map<std::string, std::string> all{{"2d", "2d"}, {"draft", "2d"}, {"draft 2d", "2d"}, {"3d", "3d"}, {"model", "3d"}, {"model 3d", "3d"}, {"bim", "bim"}, {"sketch", "sketch"}};
+      static const std::map<std::string, std::string> all{{"2d", "2d"}, {"draft", "2d"}, {"draft 2d", "2d"}, {"3d", "3d"}, {"model", "3d"}, {"model 3d", "3d"}, {"bim", "bim"}, {"sketch", "sketch"}, {"structural", "structural"}, {"steel", "structural"}};
       const auto at = all.find(lower(textOf(a, 0, "a screen")));
-      if (at == all.end()) throw ToolError("screen() takes 2d, 3d, bim or sketch");
+      if (at == all.end()) throw ToolError("screen() takes 2d, 3d, structural, bim or sketch");
       return h_.showScreen(at->second), nothing;
     }
     if (f == "args") return h_.words();

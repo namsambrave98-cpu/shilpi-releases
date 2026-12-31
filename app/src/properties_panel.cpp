@@ -8,7 +8,10 @@
 #include "materials_panel.hpp"
 #include "prop_rows.hpp"
 #include "render_tools.hpp"
+#include "ribbon.hpp"
+#include "steel/ui.hpp"
 
+#include <akriti/steel/steel.hpp>
 #include <akriti/sculpt/bridge.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/bim_view.hpp>
@@ -203,6 +206,7 @@ void PropertiesUi::finishTyping() {
 
 std::vector<PropertiesUi::Page> PropertiesUi::pages(const Picked& p) const {
   std::vector<Page> out;
+  if (a_.steelCreating()) return {{"Steel", "SteelBeam"}};
   if (p.objs.empty()) {
     if (!a_.subSel_.empty()) return {{"Object", "Properties"}, {"Material", "Materials"}};
     if (a_.doc_.view().layout && !a_.doc_.view().detail) out.push_back({"Layout", "Layout"});
@@ -210,6 +214,7 @@ std::vector<PropertiesUi::Page> PropertiesUi::pages(const Picked& p) const {
     out.push_back({"File", "Save"});
     return out;
   }
+  if (std::all_of(p.objs.begin(), p.objs.end(), [](const ObjectPtr& o) { return o->steel != nullptr; })) out.push_back({"Steel", "SteelBeam"});
   out.push_back({"Object", "Properties"});
   bool faces = false, notes = false, dims = false, hatch = false, lights = false, detail = false, cut = false, block = false, bim = false;
   for (auto& o : p.objs) {
@@ -258,9 +263,20 @@ void PropertiesUi::tabs(const std::vector<Page>& list) {
 }
 
 void PropertiesUi::header(const Picked& p) {
+  if (page_ == "Steel" && a_.steelCreating()) {
+    ImGui::Text("New  ·  %s", toolName(a_.session_.command()->name, "Steel").c_str());
+    return;
+  }
   if (p.objs.size() == 1) {
     const Object& o = *p.objs[0];
-    ImGui::Text("%s  ·  %s", page_.c_str(), typeName(o).c_str());
+    // A steel piece is named as what it is (Beam, Connection), not as the mesh that shows it.
+    std::string what = typeName(o);
+    if (page_ == "Steel")
+      if (const steel::Entity* e = steel::entityOf(a_.doc_, o.id)) {
+        if (const auto* part = e->as<steel::PartData>()) what = part->type;
+        else what = e->as<steel::JointData>() ? "Connection" : e->as<steel::BoltData>() ? "Bolt group" : e->as<steel::WeldData>() ? "Weld" : "Grid";
+      }
+    ImGui::Text("%s  ·  %s", page_.c_str(), what.c_str());
   } else if (p.objs.size() > 1) {
     std::map<std::string, int> kinds;
     for (auto& o : p.objs) ++kinds[typeName(*o)];
@@ -281,6 +297,16 @@ void PropertiesUi::draw() {
   for (auto id : a_.doc_.selection())
     if (auto o = a_.doc_.get(id)) p.ids.push_back(id), p.objs.push_back(o);
   const auto list = pages(p);
+  // On the Structural screen a newly picked steel object shows its steel page first.
+  if (a_.persona_ == Persona::Structural && !list.empty() && std::string(list.front().name) == "Steel" && p.ids != lastPicked_) page_ = "Steel";
+  lastPicked_ = p.ids;
+  // A creation command turns the pane to what it will make, once.
+  if (a_.steelCreating()) {
+    const std::string now = a_.session_.command()->name;
+    if (a_.steelUi().creating != now) a_.steelUi().creating = now, page_ = "Steel";
+  } else if (a_.persona_ == Persona::Structural && a_.session_.status() != CommandSession::Status::Collecting) {
+    a_.steelUi().creating.clear();
+  }
   const std::string wanted = page_;
   const bool there = std::any_of(list.begin(), list.end(), [&](const Page& x) { return page_ == x.name; });
   if (!there) page_ = list.front().name;
@@ -318,6 +344,7 @@ void PropertiesUi::draw() {
   } else if (page_ == "Block") blockPage(p);
   else if (page_ == "User text") userTextPage(p);
   else if (page_ == "BIM") bimPage(p);
+  else if (page_ == "Steel") steelPage(p);
   ImGui::PopID();
   if (fellBack) page_ = wanted;
 }

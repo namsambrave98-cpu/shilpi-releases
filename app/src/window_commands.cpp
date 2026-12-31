@@ -686,6 +686,7 @@ bool App::moreCommand(const std::string& line) {
   }
   if (h == "propertiespage") return windowCommand("Properties", false), true;
   if (h == "displayproperties") return rightBar_ = true, showSideTab_ = 2, true;
+  if (h == "aiassistant" || h == "ai") return rightBar_ = true, showSideTab_ = 6, true;
   if (h == "documenttext" || h == "notes") return (h == "notes" ? showNotes_ : showDocText_) = true, true;
   if (h == "macroeditor" || h == "macros") return showMacros_ = true, true;
   if (h == "commandaliases" || h == "aliases") return optionsAt("Aliases"), true;

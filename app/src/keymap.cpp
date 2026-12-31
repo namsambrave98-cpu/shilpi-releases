@@ -447,6 +447,8 @@ const std::vector<AppCommand>& App::appCommands() {
       {"Minimize", "Put the window away", "", {}, ""},
       {"Restore", "Window back to its size", "", {}, ""},
       {"EditPythonScript", "Python panel", "", {}, ""},
+      {"AiAssistant", "The AI assistant beside the model: ask for things in your own words", "", {}, ""},
+      {"AI", "The AI assistant beside the model", "", {}, ""},
       {"ScriptEditor", "Python panel", "", {}, ""},
       {"EditScript", "Python panel", "", {}, ""},
       {"RunPythonScript", "Run a Python file", "", {}, ""},
@@ -551,7 +553,7 @@ bool App::windowCommand(const std::string& line, bool ask) {
       focusInput_ = true;
       return true;
     }
-  return ppCommand(line) || lastCommand(line) || renderCommand(line) || extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  return steelCommand(line) || ppCommand(line) || lastCommand(line) || renderCommand(line) || extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
 }
 
 // The answer to a window command's options ("Zoom", then "Extents").
@@ -682,6 +684,7 @@ void App::handleKeys() {
   const bool otherBox = io.WantTextInput && !cmdActive_;
   const bool cmdFree = !otherBox && input_.empty();
 
+  if (persona_ == Persona::Structural && steelKeyPress(otherBox, cmdFree)) return;
   sculptEsc_ = sculpting() && sculptHolds();   // Esc lets go of what is under way before it leaves the sculpt
   sculptKeys(cmdFree);  // before the command line's box sees the letters
   ppKeys(cmdFree);
@@ -704,7 +707,7 @@ void App::handleKeys() {
   };
   bool took = false;
   for (auto& s : shortcuts())
-    if (!s.command.empty() && pressed(s)) {
+    if (!took && !s.command.empty() && pressed(s)) {
       took = true;
       shortcutTaken_ = io.KeyCtrl;  // else Ctrl+V pastes text into the command line as well as objects
       if (pp_ && pp_->switched) ppSwitch(), pp_->switched = false;  // that Ctrl was for the shortcut
@@ -809,6 +812,7 @@ void App::feedTyped(const std::string& text) {
 bool App::spaceSubmits() const {
   if (asking_) return asking_->options.empty() ? asking_->name.rfind("NamedView", 0) != 0 && asking_->name.rfind("Scene ", 0) != 0 : input_.find(' ') == std::string::npos;
   if (session_.status() == CommandSession::Status::Collecting) {
+    if (session_.wantsOptionText()) return false;
     auto* in = session_.currentInput();
     return !in || in->kind != InputKind::Text;
   }

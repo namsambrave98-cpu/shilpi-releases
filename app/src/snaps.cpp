@@ -1,5 +1,7 @@
 #include "snaps.hpp"
 
+#include <akriti/steel/model.hpp>
+
 #include <akriti/snapgeom.hpp>
 
 #include <algorithm>
@@ -13,9 +15,9 @@ namespace ak::app {
 namespace {
 
 // Does a ray hit any shaded triangle before distance `tMax`?
-bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMax, double eps) {
+bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMax, double eps, ObjectId own = kNoObject) {
   for (auto& [id, e] : cache.entries()) {
-    if (!e.ready || !(e.indexCount || e.taken)) continue;
+    if (!e.ready || !(e.indexCount || e.taken) || (own != kNoObject && id == own)) continue;
     // slab test against the object's box
     double t0 = 0, t1 = tMax;
     const double o[3] = {ray.origin.x, ray.origin.y, ray.origin.z}, d[3] = {ray.dir.x, ray.dir.y, ray.dir.z};
@@ -226,6 +228,11 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     const auto lines = cache.lines(e);
     const auto& m = *lines;
     const Pieces& pieces = piecesOf(lines);
+    // A steel piece's reference points (what it was placed by) come before the corners of its
+    // shape, and are snapped to although they lie inside it.
+    if (s.references && o->steel && (s.end || s.point))
+      if (const auto* part = o->steel->as<steel::PartData>())
+        for (const Vec3& v : part->points) consider(v, "Reference", -1);
     if (o->annotation) {  // the points it was made from, not the corners of its letters
       if (s.end || s.point)
         for (auto& v : o->annotation->points) consider(v, "Point");
@@ -350,7 +357,8 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
       render::Ray rr = cam.rayAt(seen.sx, seen.sy, w, h);
       double tp = (seen.p - rr.origin).dot(rr.dir);
       double eps = 1e-4 * std::max(1.0, sceneSize);
-      if (tp > eps && blocked(cache, rr, tp, eps)) continue;
+      // A reference point lies inside its own piece: only something else can hide it.
+      if (tp > eps && blocked(cache, rr, tp, eps, seen.rank == -1 ? seen.id : kNoObject)) continue;
     }
     const Cand c = lowest(seen);
     r.point = c.p;

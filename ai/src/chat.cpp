@@ -13,15 +13,20 @@ constexpr std::size_t kMostBytes = 24u << 20;
 
 const Caller kPanel{"AI panel", "", true};
 
-const std::string& system() {
-  static const std::string s =
+const std::string& system(bool steel) {
+  static const std::string plain =
       instructions() +
       "\n\nYou are working in the AI panel inside " AK_APP_NAME ", beside the person's model. Answer in the language they write in, in a few plain "
       "sentences without headings or tables; the panel is narrow and shows plain text. When they ask for something to be drawn or changed, do it "
       "with the tools rather than explaining how, then say in a sentence or two what you made and its main sizes. When they say \"this\" or "
       "\"these\", they mean what is selected: get_model shows it. If a size you need is missing and a wrong guess would matter, ask; otherwise "
       "choose a sensible one and say which. Only call tools for what they asked.";
-  return s;
+  static const std::string withSteel =
+      plain +
+      "\nThere is structural steel here. Use steel.* (find('steel') lists the calls) and work from the grid and the part marks. After changing steel, "
+      "run steel.check() and look once. Number the model before making drawings. Joints are sized by rules of thumb, so never call one safe or strong "
+      "enough, and say that an engineer must check them.";
+  return steel ? withSteel : plain;
 }
 
 std::string dump(const json& j) { return j.dump(-1, ' ', false, json::error_handler_t::replace); }
@@ -99,7 +104,7 @@ json Chat::body() const {
   if (service.kind == Service::Claude) {
     const std::string& m = service.model;
     b["max_tokens"] = 16000;
-    b["system"] = system();
+    b["system"] = system(steel_);
     for (auto& t : toolList()) tools.push_back({{"name", t.name}, {"description", t.description}, {"input_schema", t.schema}});
     b["tools"] = tools;
     b["messages"] = messages_;
@@ -107,7 +112,7 @@ json Chat::body() const {
     if (!startsWith(m, "claude-haiku-4") && !startsWith(m, "claude-sonnet-4-5")) b["output_config"] = {{"effort", service.effort}};
     if (startsWith(m, "claude-opus-5") || startsWith(m, "claude-fable-5") || m == "claude-sonnet-5-5" || m == "claude-sonnet-5-6") b["fallbacks"] = "default";
   } else {
-    json all = json::array({{{"role", "system"}, {"content", system()}}});
+    json all = json::array({{{"role", "system"}, {"content", system(steel_)}}});
     for (auto& m : messages_) all.push_back(m);
     for (auto& t : toolList()) {
       if (t.name == "see_view" && !service.pictures) continue;
@@ -142,6 +147,7 @@ void Chat::say(const std::string& t) {
   if (working() || t.empty()) return;
   if (historyKind_ != service.kind) messages_ = json::array();  // the two kinds keep their history differently
   historyKind_ = service.kind;
+  steel_ = steel_ || (hasSteel && hasSteel());
   add(Line::Person, t);
   if (service.kind == Service::Claude) messages_.push_back({{"role", "user"}, {"content", json::array({{{"type", "text"}, {"text", t}}})}});
   else messages_.push_back({{"role", "user"}, {"content", t}});
@@ -177,7 +183,7 @@ void Chat::clear() {
   if (working()) return;
   messages_ = json::array();
   lines_.clear();
-  failed_ = false;
+  failed_ = steel_ = false;
   ++changes_;
 }
 
@@ -351,7 +357,19 @@ void Chat::nextTool() {
         if (findTool(name)->effect != Effect::Look) {
           std::string d = ToolBox::describe(name, input);
           d[0] = char(std::toupper((unsigned char)d[0]));
+          // What the script reports: what it made and changed, and the files it wrote.
+          std::string touched;
+          const json content = r.value("content", json::array());
+          if (content.is_array() && !content.empty() && content[0].is_object()) {
+            const json out = json::parse(text(content[0], "text"), nullptr, false);
+            if (out.is_object()) {
+              for (const char* k : {"made", "changed"})
+                if (const std::string v = text(out, k); !v.empty()) touched += (touched.empty() ? "" : " ") + v;
+              if (out.contains("saved")) d += " (wrote " + plainText(out["saved"].is_string() ? out["saved"].get<std::string>() : dump(out["saved"]), 200) + ")";
+            }
+          }
           add(Line::Did, d);
+          if (!lines_.empty()) lines_.back().touched = touched;
         }
       }
       results_.push_back(r);

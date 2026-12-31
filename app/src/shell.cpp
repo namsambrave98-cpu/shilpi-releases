@@ -11,11 +11,14 @@
 #include "materials_panel.hpp"
 #include "layout_view.hpp"
 
+#include <akriti/ai/toolbox.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
 
 #include <GLFW/glfw3.h>
+#include <akriti/steel/keys.hpp>
+
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -143,8 +146,13 @@ void App::baseTheme(bool light) {
 }
 
 std::string App::shortcutFor(const std::string& command) {
+  // On the Structural screen its own keys stand in front, and theirs are not offered for anything else.
+  const bool steel = persona_ == Persona::Structural;
+  if (steel)
+    for (const steel::Key& k : steel::keys())
+      if (!keyOverrides_.count(k.chord) && lower(k.command) == lower(command)) return k.chord;
   for (auto& s : shortcuts())
-    if (lower(s.command) == lower(command)) return s.chord;
+    if (lower(s.command) == lower(command) && !(steel && !keyOverrides_.count(s.chord) && steel::keyFor(s.chord))) return s.chord;
   return "";
 }
 
@@ -475,8 +483,8 @@ void App::menuBar() {
 
 // The screens, at the right end as on the Draft screen, with the way to sketch over the view.
 void App::screenTabs(bool withGear) {
-  const char* labels[4] = {"Draft 2D", "Model 3D", "BIM", "Sketch"};
-  const Persona who[3] = {Persona::Draft, Persona::Model, Persona::Bim};
+  const char* labels[5] = {"Draft 2D", "Model 3D", "Structural", "BIM", "Sketch"};
+  const Persona who[4] = {Persona::Draft, Persona::Model, Persona::Structural, Persona::Bim};
   const char* freeze = "Sketch on view";
   float w = 0;
   for (auto* l : labels) w += ImGui::CalcTextSize(l).x + 26 * uiPx();
@@ -502,15 +510,15 @@ void App::screenTabs(bool withGear) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Choose the size, the view or a frame to freeze");
     ImGui::SameLine(0, 16 * uiPx());
   }
-  for (int i = 0; i < 4; ++i) {
-    const bool on = i == 3 ? sketchOn_ : !sketchOn_ && persona_ == who[i];
+  for (int i = 0; i < 5; ++i) {
+    const bool on = i == 4 ? sketchOn_ : !sketchOn_ && persona_ == who[i];
     if (on) {
       ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.45f, 0.10f, 1));
       ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
     }
     const bool hit = ImGui::SmallButton(labels[i]);
     if (on) ImGui::PopStyleColor(2);
-    if (hit) i == 3 ? openSketch() : changeScreen(who[i]);
+    if (hit) i == 4 ? openSketch() : changeScreen(who[i]);
     ImGui::SameLine(0, 8 * uiPx());
   }
 }
@@ -574,6 +582,25 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   }
   if (!ImGui::BeginPopup("viewmenu")) return;
   auto& o = v.opt;
+  if (persona_ == Persona::Structural) {
+    // As in Tekla, what is running can be stopped from the top of this menu.
+    const bool running = session_.status() == CommandSession::Status::Collecting;
+    if (running && ImGui::MenuItem("Interrupt", "Esc")) session_.cancel();
+    if (running && ImGui::MenuItem("Finish picking", "Enter")) session_.enter();
+    if (!running && !history_.empty() && ImGui::MenuItem(("Repeat " + history_.back()).c_str(), "Enter")) repeatLast();
+    if (!running) steelViewsMenu();
+    if (!running && !doc_.selection().empty()) {
+      menuCommand("Properties", "Properties");
+      menuCommand("Copy", "Copy");
+      menuCommand("Move", "Move");
+      menuCommand("Delete", "Delete");
+    }
+    if (!running && !doc_.selection().empty() && doc_.selection().size() <= 2000 && ImGui::MenuItem("Ask AI about this")) {
+      const std::string words = ai::steelWords(doc_, {doc_.selection().begin(), doc_.selection().end()});
+      askAssistant(words.empty() ? "About what is picked: " : "About the " + words + ": ");
+    }
+    ImGui::Separator();
+  }
   if (modelView(index)) {
     menuCommand(maximized_ < 0 ? "Maximize" : "Restore", "MaxViewport");
     ImGui::Separator();
@@ -656,7 +683,8 @@ std::vector<App::PanelStack> App::usualStacks() { return {{{"Layers", "Materials
 const std::vector<std::string>& App::panelNames() const {
   static const std::vector<std::string> model = {"Properties", "Layers", "Materials", "Scenes", "Display", "Sheets", "Python", "AI", "Sculpt", "Brushes"};
   static const std::vector<std::string> bim = [] { auto v = model; v.push_back("Schedule"); return v; }();
-  return persona_ == Persona::Bim ? bim : model;
+  static const std::vector<std::string> structural = [] { auto v = model; v.push_back("Components"), v.push_back("Drawings"); return v; }();
+  return persona_ == Persona::Bim ? bim : persona_ == Persona::Structural ? structural : model;
 }
 bool App::panelShown(const std::string& name) const {
   return rightBar_ && std::any_of(stacks_.begin(), stacks_.end(), [&](auto& s) { return s.open < int(s.panels.size()) && s.panels[std::size_t(s.open)] == name; });
@@ -685,6 +713,8 @@ void App::panelBody(const std::string& n) {
   else if (n == "Python") pythonPanel();
   else if (n == "AI") ai_->tab();
   else if (n == "Schedule") schedulePanel();
+  else if (n == "Components") steelComponentsPanel();
+  else if (n == "Drawings") steelDrawingsPanel();
 }
 
 // Two panels one above the other, each with its tabs as icons down the right edge.
@@ -698,6 +728,9 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
     showSideTab_ = -1;
   }
   if (persona_ == Persona::Bim && std::none_of(stacks_.begin(), stacks_.end(), [](auto& s) { return std::count(s.panels.begin(), s.panels.end(), "Schedule"); })) stacks_[0].panels.push_back("Schedule");
+  if (persona_ == Persona::Structural)
+    for (const char* n : {"Components", "Drawings"})
+      if (std::none_of(stacks_.begin(), stacks_.end(), [n](auto& s) { return std::count(s.panels.begin(), s.panels.end(), n); })) stacks_[stacks_.size() > 1 ? 1 : 0].panels.push_back(n);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
   ImGui::SetNextWindowPos(pos);
   ImGui::SetNextWindowSize(size);
@@ -1007,6 +1040,7 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
   };
   bool changed = false;
   auto filterBar = [&] {
+    if (persona_ == Persona::Structural) return steelSwitchRow();   // Tekla's selection switches
     struct F {
       const char* name;
       bool SelectionFilter::*flag;
@@ -1234,6 +1268,12 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   std::string info;
   switch (infoPane_ % 4) {
     case 0:
+      if (persona_ == Persona::Structural) {   // as Tekla's status bar counts
+        const std::size_t objects = doc_.selection().size(), handles = steelHandleCount();
+        info = std::to_string(objects) + (objects == 1 ? " object and " : " objects and ") + std::to_string(handles) +
+               (handles == 1 ? " handle selected" : " handles selected");
+        break;
+      }
       info = doc_.selection().empty() ? doc_.summary()
                                       : std::to_string(doc_.selection().size()) + " object" + (doc_.selection().size() == 1 ? "" : "s") + " selected";
       break;
@@ -1393,6 +1433,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   io.ConfigInputTextEnterKeepActive = keep;
   bool inputActive = ImGui::IsItemActive();
   cmdActive_ = inputActive;
+  if (ImGui::IsItemClicked() && persona_ == Persona::Structural) steelCommandClicked();
   enter = enter || spaceEnter_;
   ImVec2 inputPos = ImGui::GetItemRectMin();
   const float under = ImGui::GetItemRectMax().y;

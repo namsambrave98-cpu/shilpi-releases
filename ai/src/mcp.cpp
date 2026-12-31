@@ -101,7 +101,7 @@ void McpServer::line(const std::string& text) {
   }
 
   if (method == "server/discover")
-    return answer(id, {{"supportedVersions", json::array({kModern})}, {"capabilities", {{"tools", json::object()}}},
+    return answer(id, {{"supportedVersions", json::array({kModern})}, {"capabilities", {{"tools", json::object()}, {"prompts", json::object()}}},
                        {"instructions", told()}}, true);
   if (method == "initialize") {
     legacyClient_ = clientFrom(params.value("clientInfo", json::object()));
@@ -109,12 +109,25 @@ void McpServer::line(const std::string& text) {
                            ? params["protocolVersion"].get<std::string>() : std::string();
     if (std::find(kLegacy.begin(), kLegacy.end(), want) == kLegacy.end()) want = kLegacy.front();
     return answer(id, {{"protocolVersion", want},
-                       {"capabilities", {{"tools", json::object()}}},
+                       {"capabilities", {{"tools", json::object()}, {"prompts", json::object()}}},
                        {"serverInfo", {{"name", AK_APP_SLUG}, {"title", AK_APP_NAME}, {"version", version_}}},
                        {"instructions", told()}});
   }
   if (method == "ping" && !modern) return answer(id, json::object());
   if (method == "tools/list") return answer(id, {{"tools", toolsJson()}}, true);
+  if (method == "prompts/list") {
+    json list = json::array();
+    for (const Prompt& p : prompts()) list.push_back({{"name", p.name}, {"title", p.title}, {"description", p.description}});
+    return answer(id, {{"prompts", list}}, true);
+  }
+  if (method == "prompts/get") {
+    const std::string name = params.contains("name") && params["name"].is_string() ? params["name"].get<std::string>() : std::string();
+    for (const Prompt& p : prompts())
+      if (p.name == name)
+        return answer(id, {{"description", p.description},
+                           {"messages", json::array({{{"role", "user"}, {"content", {{"type", "text"}, {"text", p.text}}}}})}});
+    return error(id, -32602, "Unknown prompt");
+  }
   if (method == "tools/call") {
     if (!params.contains("name") || !params["name"].is_string()) return error(id, -32602, "The tool's name is missing");
     std::string name = params["name"].get<std::string>();

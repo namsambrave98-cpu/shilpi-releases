@@ -119,6 +119,38 @@ const std::vector<Tab>& tabs(bool bim) {
   return bim ? building : model;
 }
 
+// The Structural screen's tabs, named and ordered as Tekla's ribbon is: Steel, Edit, View, Drawings & reports, Manage.
+const std::vector<Tab>& structuralTabs() {
+  static const std::vector<Tab> t = {
+      {"Steel", "Steel",
+       {"Members: *SteelColumn, *SteelBeam, *SteelPlate, SteelBrace, SteelPolyBeam, SteelGrid, SteelLine",
+        "Bolts and welds: *SteelBolt, *SteelWeld",
+        "Connections: *SteelConnect 144, *SteelConnect 146, *SteelConnect 141, *SteelDetail 1004, SteelConnect 142, SteelConnect 77, SteelConnect 40, "
+        "SteelConnect 11, SteelDetail 1003, SteelDetail 1002, SteelConnect, SteelDetail, SteelAutoConnect, SteelComponents, SteelExplode",
+        "Detailing: *SteelMakeAssembly, SteelChamfer, SteelRemoveCuts, SteelSwapEnds"}},
+      {"Edit", "Edit",
+       {"Cuts and fittings: *SteelPolygonCut, *SteelLineCut, *SteelPartCut, *SteelFit, SteelSplit, SteelCombine",
+        "Change: *Move, *Copy, *SteelModify, Rotate~Rotate3D, Mirror, Array~ArrayPolar, Delete, Undo~Redo",
+        "Select: *SelAll~SelNone, Invert, SelLast, SelPrev, SelName",
+        "Show and hide: *Hide~Show, *Isolate~Unisolate, ShowSelected, Lock~Unlock",
+        "Measure: *Distance, Angle, Area, Volume"}},
+      {"View", "View",
+       {"Move the view: *Zoom Extents~Zoom All, *Zoom Selected, Zoom Window, UndoView~RedoView",
+        "Set view: *SetView Perspective, *SetView Top, SetView Front, SetView Right, SetView Left, SetView Back, Isometric, 4View",
+        "Display: *SetDisplayMode Shaded, SetDisplayMode Wireframe, SetDisplayMode Ghosted, Grid, ClippingPlane, Layer",
+        "Work plane: *CPlane3Pt, CPlaneObject, CPlaneElevation, CPlane View"}},
+      {"Drawings & reports", "Drawings & reports",
+       {"Numbering: *NumberModified, NumberPreview, ChangeNumber, NumberingSettings, ClearNumbers",
+        "Drawings: *SteelCreateDrawings, *SteelDrawings, SteelExportDrawings, SteelIssueDrawings, SteelDeleteDrawings",
+        "Cutting files and lists: *ExportNC, *SteelReport, ExportPlateDXF, ExportIFC"}},
+      {"Manage", "Manage",
+       {"File: *New, *Open~Import, Save~SaveAs, Export",
+        "Model: *SteelComponents, Properties",
+        "Help: *AiAssistant, Help"}},
+  };
+  return t;
+}
+
 std::string trimmed(const std::string& s) {
   const auto a = s.find_first_not_of(' '), z = s.find_last_not_of(' ');
   return a == std::string::npos ? "" : s.substr(a, z - a + 1);
@@ -170,9 +202,10 @@ std::string toolName(const std::string& line, const std::string& bar) {
   return spoken(s);
 }
 
-std::vector<Toolbar> ribbonBars(bool bim, const Toolbar* main) {
+namespace {
+std::vector<Toolbar> built(const std::vector<Tab>& list, const Toolbar* main) {
   std::vector<Toolbar> out;
-  for (auto& t : tabs(bim)) {
+  for (auto& t : list) {
     Toolbar b;
     b.name = t.name;
     for (const std::string g : t.groups) {
@@ -201,6 +234,10 @@ std::vector<Toolbar> ribbonBars(bool bim, const Toolbar* main) {
   }
   return out;
 }
+}  // namespace
+
+std::vector<Toolbar> ribbonBars(bool bim, const Toolbar* main) { return built(tabs(bim), main); }
+std::vector<Toolbar> structuralRibbon(const Toolbar* main) { return built(structuralTabs(), main); }
 
 std::string ribbonTab(const std::string& classic) {
   static const std::unordered_map<std::string, const char*> also = {{"CPlanes", "View"}, {"Display", "View"}, {"Viewport Layout", "View"}, {"Select", "Home"}, {"Visibility", "Home"}, {"Sculpt", "Mesh"}};
@@ -208,6 +245,8 @@ std::string ribbonTab(const std::string& classic) {
   for (bool bim : {false, true})
     for (auto& t : tabs(bim))
       if (classic == t.classic) return t.name;
+  for (auto& t : structuralTabs())
+    if (classic == t.name) return t.name;
   return "";
 }
 

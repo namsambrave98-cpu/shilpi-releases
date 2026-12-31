@@ -48,19 +48,24 @@ add_executable(akriti_tests
   test_nesting.cpp
   test_nest_job.cpp
   test_ai.cpp
+  test_ai_steel.cpp
   test_ai_chat.cpp
   test_ai_headless.cpp
   test_ai_bim.cpp test_revit_libraries.cpp
+  test_ai_coverage.cpp
   test_pdf_join.cpp
   test_ai_connect.cpp
   test_properties.cpp
   test_faults_surfaces.cpp test_faults_solids.cpp test_faults_data.cpp
   test_picking.cpp
   test_preview_options.cpp
-  test_work.cpp test_trace.cpp)
+  test_work.cpp test_trace.cpp
+  test_parts.cpp
+  test_steel_model.cpp test_steel_joints.cpp test_steel_numbering.cpp test_steel_output.cpp test_steel_drawings.cpp test_steel_keys.cpp test_steel_select.cpp test_steel_handles.cpp test_steel_pictures.cpp test_steel_settings.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_link_libraries(akriti_tests PRIVATE akriti::core akriti::ai akriti_skp)
 target_compile_definitions(akriti_tests PRIVATE AKRITI_SKP_SAMPLES="${openskp_SOURCE_DIR}/packages/cpp/tests/fixtures")
+target_compile_definitions(akriti_tests PRIVATE AKRITI_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(TARGET OpenNURBS)
   # Texture mappings are compared with openNURBS's own.
   target_link_libraries(akriti_tests PRIVATE OpenNURBS)
@@ -113,6 +118,9 @@ if(AKRITI_AUDIT_SOURCES)
   add_executable(command_audit EXCLUDE_FROM_ALL ${AKRITI_AUDIT_SOURCES})
   target_link_libraries(command_audit PRIVATE akriti::core)
 endif()
+# How the parts engine holds up on a very large model.
+add_executable(parts_speed EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/parts_speed/parts_speed.cpp)
+target_link_libraries(parts_speed PRIVATE akriti::core)
 add_executable(command_smoke EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/command_smoke/smoke.cpp)
 target_link_libraries(command_smoke PRIVATE akriti::core)
 

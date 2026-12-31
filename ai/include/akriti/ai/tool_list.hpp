@@ -25,6 +25,12 @@ struct ToolInfo {
 const std::vector<ToolInfo>& toolList();
 const ToolInfo* findTool(const std::string& name);
 
+// Ready commands an AI app offers the person (MCP "prompts"). They cost nothing until chosen.
+struct Prompt {
+  std::string name, title, description, text;
+};
+const std::vector<Prompt>& prompts();
+
 // What an AI is told about Akriti as a whole.
 const std::string& instructions();
 

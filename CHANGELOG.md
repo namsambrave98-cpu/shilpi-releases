@@ -5,6 +5,23 @@
 - Added: **Split Bent** on the Nesting screen's Parts tab. Strongly bent strips are cut in two where it saves most sheet, with
   an arrow and a notch as joint, and named a and b. You set how many, and the shortest piece. *Join Again* puts them back.
   Not yet tried on Windows.
+- The AI assistant and AI apps reach all of Structural mode: every cut, joint setting, assembly, numbering and drawing
+  call; a summary of the steel with what needs checking; pictures of a joint, assembly, elevation or plan, and part
+  marks on 3D pictures. In the AI tab: starters, what is picked in words, **Ask AI** on a right click, and a click on
+  what was done shows it. AI apps get five ready commands. See docs/AI.md.
+- Fixed: in the window the AI could not place steel columns or beams, or export cutting files into an existing folder.
+- Fixed: an AI app allowed only to look could still change numbering, drawings, pages or materials.
+- Fixed: typing more bolt rows than a section holds was not reported.
+- Structural mode, a first version: a fifth screen for steel detailing, set out for people who use Tekla Structures.
+  Grids, columns, beams, braces and plates from Indian, European and American section tables; bolts, welds and cuts;
+  numbered connection components (end plate, shear plate, clip angle, gusset, splice, haunch, base plate and more)
+  that follow their members, each with a dialog, picture and saved settings; Tekla's keys, selection switches,
+  drag handles, a small toolbar by the pick and views along grid lines; equal pieces numbered alike; single part, assembly, connection and general arrangement
+  drawings; DSTV and DXF cutting files, lists and IFC. Scripts and AI apps have `steel.*`, the terminal
+  `design-studio-cli steel`. New pieces are IS2062 and joints start with M16 8.8 bolts. It does no design checks.
+  See docs/STRUCTURAL.md.
+- Fixed: a script whose command failed could close the program instead of showing the error.
+- Fixed: a value with spaces typed for a command option (such as a list of spacings) is taken whole.
 
 Large files, step 1 of making them light and quick. Nothing changes in how you draw or model.
 - Changed: `.ish` files are packed and several times smaller. Older `.ish` files open as before. Design Studio 0.6.3 and
@@ -26,6 +43,7 @@ Large files, step 1 of making them light and quick. Nothing changes in how you d
 - Close up on a large model, what lies beside the view is no longer drawn. With 20,000 small solids a picture close up
   took half the time on the test computer. Not yet: repeated blocks.
 - For developers: `akriti_speed` measures large files, and `ctest` runs a small one as the test `speed`.
+
 
 ## 0.6.3 (30 Dec 2026)
 - Sculpt: strokes can wrap round the other polygroups instead of passing through them (Wrap, on the Sculpt tab), with a

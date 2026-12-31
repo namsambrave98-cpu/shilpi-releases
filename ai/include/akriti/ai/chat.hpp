@@ -36,10 +36,12 @@ class Chat {
   struct Line {
     enum Who { Person, Ai, Did, Problem } who = Ai;
     std::string text;
+    std::string touched;     // Did: what was made or changed, as "#1-7 #9"
   };
 
   Service service;
   std::function<void()> wake;  // from the background thread
+  std::function<bool()> hasSteel;  // is there structural steel to talk about
 
   void say(const std::string& text);
   void retry();                // after a problem: ask again without new words
@@ -59,6 +61,7 @@ class Chat {
   bool askingModels() const { return askingModels_; }
 
   json body() const;  // the next request, for tests
+  bool talkingSteel() const { return steel_; }
 
  private:
   enum State { Idle, Asking, Tools };
@@ -84,6 +87,7 @@ class Chat {
   Send send_;
   State state_ = Idle;
   bool failed_ = false;
+  bool steel_ = false;  // once the talk is about steel it stays so: the service wants the same words each turn
   json messages_ = json::array();  // only ever added to: the service checks that earlier turns are unchanged
   Service::Kind historyKind_ = Service::Claude;
   std::deque<Line> lines_;

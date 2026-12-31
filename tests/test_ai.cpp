@@ -675,6 +675,15 @@ TEST_CASE("AI: the MCP protocol, new and old") {
   auto l = ask({{"id", 2}, {"method", "tools/list"}, {"params", {{"_meta", meta}}}});
   CHECK(l["result"]["tools"].size() == toolList().size());
   CHECK(l["result"].contains("ttlMs"));
+  CHECK(d["result"]["capabilities"].contains("prompts"));
+  auto pl = ask({{"id", 21}, {"method", "prompts/list"}, {"params", {{"_meta", meta}}}});
+  CHECK(pl["result"]["prompts"].size() == prompts().size());
+  CHECK(prompts().size() <= 5);
+  for (const auto& p : prompts()) {
+    auto one = ask({{"id", 22}, {"method", "prompts/get"}, {"params", {{"_meta", meta}, {"name", p.name}}}});
+    CHECK(one["result"]["messages"][0]["content"]["text"] == p.text);
+  }
+  CHECK(ask({{"id", 23}, {"method", "prompts/get"}, {"params", {{"_meta", meta}, {"name", "nope"}}}})["error"]["code"] == -32602);
   ask({{"id", 3}, {"method", "tools/call"}, {"params", {{"_meta", meta}, {"name", "get_model"}}}});
   REQUIRE(calls.size() == 1);
   CHECK(calls[0][3] == "claude-code");

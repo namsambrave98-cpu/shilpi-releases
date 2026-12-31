@@ -45,6 +45,7 @@ struct SnapSettings {
   const std::set<ObjectId>* only = nullptr;  // when given, nothing else is snapped to
   std::function<bool(const Object&)> wanted; // when given, only objects it takes are snapped to
   bool apparent = false;   // Int also where two lines cross on screen without meeting
+  bool references = false; // a steel member's own points come first (the Structural screen)
 };
 
 struct SnapResult {

@@ -163,6 +163,9 @@ std::vector<PrefField> build() {
   choice("nudge.keys", "Nudge with", FIELD(nudgeKeys), {"Alt + arrow keys", "Arrow keys"}).help = "With the arrows alone, Alt + arrows turn the view instead. PageUp and PageDown go along Z.";
   choice("nudge.along", "Move along", FIELD(nudgeAlong), {"Construction plane axes", "World axes", "View axes", "Surface UVN (control points)", "Control polygon (control points)"});
 
+  page = "Structural", section = "Keys";
+  choice("steel.letters", "In Structural, letters are", FIELD(steelLetters), {"Tekla shortcuts", "Typed commands"});
+
   page = "SmartTrack and Guides", section = "SmartTrack";
   section = "Looks";
   add("smart.coltanperp", "Tangent and perpendicular lines", FIELD(colTanPerp));

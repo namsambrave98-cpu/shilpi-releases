@@ -5,12 +5,16 @@
 #include "sculpt_state.hpp"
 #include "settings.hpp"
 #include "sketch_screen.hpp"
+#include "steel/ui.hpp"
 
 #include <akriti/ai/pipe.hpp>
 #include <akriti/ai/secrets.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 #include <akriti/render/offscreen.hpp>
+#include <akriti/steel/component.hpp>
+#include <akriti/steel/drawing.hpp>
+#include <akriti/steel/steel.hpp>
 
 #include <GLFW/glfw3.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -59,6 +63,7 @@ AiScreen::AiScreen(App& app) : app_(app), desk_(*this), chat_(desk_) {
   // A file behind the one on the screen changes places with it for the length of a script, between two pictures of the
   // window: a command that is half way, a brush or a drag of the person's is there again afterwards (App::withProject).
   desk_.busyBehind = [] { return std::string(); };
+  chat_.hasSteel = [this] { return app_.persona_ == Persona::Structural || !steel::steelObjects(app_.doc_).empty(); };
   desk_.wake = chat_.wake = [this] {
     if (!closing_) glfwPostEmptyEvent();  // the window library is gone before this screen is
   };
@@ -153,7 +158,7 @@ void AiScreen::pump() {
   if (!screenWanted_.empty() && busy().empty()) {
     const std::string to = std::exchange(screenWanted_, {});
     if (to == "sketch") app_.openSketch();
-    else app_.changeScreen(to == "2d" ? Persona::Draft : to == "bim" ? Persona::Bim : Persona::Model);
+    else app_.changeScreen(to == "2d" ? Persona::Draft : to == "bim" ? Persona::Bim : to == "structural" ? Persona::Structural : Persona::Model);
   }
   // What AI apps did also shows in the command log, with their name.
   auto& a = desk_.activity();
@@ -215,6 +220,20 @@ ai::json AiScreen::screen() const {
   if (app_.persona_ == Persona::Bim && app_.lapin_ && app_.lapin_->installed() && !(app_.lapin_->running() && app_.bim_))
     j["bim_screen"] = app_.lapin_->trouble().empty() ? "still opening" : ai::plainText(app_.lapin_->trouble(), 200);
   if (app_.persona_ != Persona::Draft) j["active_view"] = app_.views_[std::size_t(app_.activeView_)].title;
+  if (app_.persona_ == Persona::Structural && app_.steel_) {
+    const App::SteelUi& ui = *app_.steel_;
+    if (ui.open >= 0) {
+      const steel::Project pr = steel::project(app_.doc_);
+      if (const steel::DrawingRecord* r = steel::findDrawing(pr, ui.open))
+        j["drawing_open"] = ai::plainText(r->mark, 40) + " " + ai::plainText(r->name, 60) + " (" +
+                            (r->type == 'W' ? "single part" : r->type == 'A' ? "assembly" : r->type == 'J' ? "connection" : "general arrangement") +
+                            "), " + ai::plainText(steel::drawingState(app_.doc_, *r), 40);
+    }
+    if (ui.dialog.open)
+      if (const steel::ComponentDef* c = steel::componentByNumber(ui.dialog.number)) j["joint_dialog_open"] = std::to_string(c->number) + " " + c->name;
+    static const char* const kLevels[] = {"components", "objects in components", "assemblies", "objects in assemblies"};
+    j["a_click_picks"] = kLevels[std::size_t(ui.pick.level)];
+  }
   if (auto b = busy(); !b.empty()) j["person_is_in_the_middle_of"] = b;
   if (app_.sculpting()) {
     const auto& s = *app_.sculpt_;
@@ -247,6 +266,10 @@ std::vector<std::uint8_t> AiScreen::picture(const ai::PictureRequest& q) {
     d.view = "draft";
     return ai::flatPicture(*this, d);
   }
+  // A structural drawing fills the screen: "active" is that drawing, not the model behind it.
+  if (q.view == "active" && !app_.visiting_ && app_.persona_ == Persona::Structural && app_.steel_ && app_.steel_->open >= 0 &&
+      steel::findDrawing(steel::project(app_.doc_), app_.steel_->open))
+    return ai::steelPicture(app_.doc_, "drawing:" + std::to_string(app_.steel_->open), std::max(q.width, 1200));
   const auto& active = app_.views_[std::size_t(app_.activeView_)];
   render::Camera cam;
   render::DisplayOptions o;
@@ -278,7 +301,14 @@ std::vector<std::uint8_t> AiScreen::picture(const ai::PictureRequest& q) {
   auto take = [&](render::ViewportRenderer& eye) {
     eye.resize(std::uint32_t(q.width), std::uint32_t(q.height));
     eye.render(app_.doc_, cam, o);
-    return render::encodePng(eye.readPixels(), q.width, q.height);
+    auto px = eye.readPixels();
+    std::vector<std::pair<std::array<double, 2>, std::string>> labels;
+    for (const auto& [at, text] : q.labels) {
+      double x, y;
+      if (cam.project(at, std::uint32_t(q.width), std::uint32_t(q.height), x, y)) labels.push_back({{x, y}, text});
+    }
+    ai::writeLabels(px, q.width, q.height, labels);
+    return render::encodePng(px, q.width, q.height);
   };
   std::vector<std::uint8_t> png;
   if (app_.visiting_) {
@@ -436,7 +466,8 @@ void AiScreen::questions() {
     if (press("Don't allow", ready)) answer(Access::None);
   } else {
     const auto& f = q.file;
-    std::string what = f.replacesModel ? "open this file in a tab of its own" : !f.write ? "read this file" : f.exists ? "save over this file"
+    std::string what = f.replacesModel ? "open this file in a tab of its own" : !f.write ? "read this file" : f.folder ? "write files into this folder"
+                       : f.exists ? "save over this file"
                        : f.also.empty() ? "write a new file" : "write " + std::to_string(f.also.size() + 1) + " new files";
     ImGui::TextWrapped("%s wants to %s:", who.c_str(), what.c_str());
     ImGui::Spacing();
@@ -447,10 +478,12 @@ void AiScreen::questions() {
     }
     if (!f.also.empty()) ImGui::EndChild();
     ImGui::Spacing();
-    if (f.write && f.exists) ImGui::TextColored({1, 0.7f, 0.3f, 1}, "What is in that file now would be replaced.");
+    if (f.write && f.exists)
+      ImGui::TextColored({1, 0.7f, 0.3f, 1}, "%s", f.folder ? "Files there with the same names would be replaced." : "What is in that file now would be replaced.");
     if (!f.line.empty()) grey("Command: " + ai::plainText(f.line, 300));
     ImGui::Spacing();
-    if (press(f.write && f.exists ? "Save over it" : f.write ? (f.also.empty() ? "Write the file" : "Write the files") : "Allow", ready)) g.answerFile(q.id, true, now), over = true;
+    if (press(f.write && f.folder ? "Write the files" : f.write && f.exists ? "Save over it" : f.write ? (f.also.empty() ? "Write the file" : "Write the files") : "Allow", ready))
+      g.answerFile(q.id, true, now), over = true;
     ImGui::SameLine();
     if (press("Don't allow", ready)) g.answerFile(q.id, false, now), over = true;
   }
@@ -482,6 +515,34 @@ void AiScreen::useService(int i) {
   hasKey_ = ai::hasSecret(chat_.service.keyName());
 }
 
+void App::askAssistant(const std::string& words) {
+  if (!ai_) return;
+  ai_->fill(words);
+  rightBar_ = true, showSideTab_ = 6;
+}
+
+void AiScreen::fill(const std::string& words) {
+  words_ = words;
+  openTab_ = 0;
+  wordsWanted_ = true;
+}
+
+namespace {
+
+// Three things to ask for, by the screen: a click puts one in the box, it does not send it.
+std::vector<const char*> starters(bool sketch, Persona persona) {
+  if (sketch) return {"Turn this sketch into exact 2D lines", "What is in this sketch?", "Draw a table 2 m wide, seen from the front"};
+  switch (persona) {
+    case Persona::Structural:
+      return {"Make a 5-bay shed, 20 by 30 m, 6 m to the eaves", "Connect all open beam ends", "What needs checking in this model?"};
+    case Persona::Draft: return {"Draw a 3 by 4 m room with a door", "Check this drawing for gaps and doubled lines", "Dimension what is selected"};
+    case Persona::Bim: return {"Add a room 4 by 5 m with a door and a window", "List the doors and windows with their sizes", "Make a plan sheet of the ground floor"};
+    default: return {"Make a shelf 900 wide with four 8 mm holes", "What is in this model?", "Round the edges of what is selected by 3 mm"};
+  }
+}
+
+}  // namespace
+
 void AiScreen::conversation() {
   const float k = ImGui::GetFontSize() / 13.0f;
   const bool ready = which_ == 0 ? hasKey_ : !chat_.service.model.empty();
@@ -489,15 +550,36 @@ void AiScreen::conversation() {
     ImGui::TextWrapped("Ask for things in your own words, like \"drill four 8 mm holes in this shelf\". The AI works with " AK_APP_NAME "'s own commands, "
                        "and each change is one undo.");
     ImGui::Spacing();
-    ImGui::TextWrapped("%s", which_ == 0 ? "It needs a key for Claude, or a model that runs on this computer." : "Choose a model first.");
-    if (ImGui::Button("Set it up")) openTab_ = 1;
+    ImGui::TextWrapped("To use the Claude or ChatGPT app you already have, no key is needed.");
+    if (ImGui::Button("Connect Claude, ChatGPT...")) openSetup();
+    ImGui::Spacing();
+    ImGui::TextWrapped("%s", which_ == 0 ? "To ask here, the panel needs a key for Claude, or a model that runs on this computer." : "To ask here, choose a model first.");
+    if (ImGui::Button("Set up asking here")) openTab_ = 1;
     return;
   }
   const float inputH = 62 * k;
-  const float below = inputH + ImGui::GetFrameHeightWithSpacing() * 2;
+  const float below = inputH + ImGui::GetFrameHeightWithSpacing() * 3;   // room for what is picked, on two lines
   if (ImGui::BeginChild("talk", {0, std::max(80.f, ImGui::GetContentRegionAvail().y - below)})) {
+    if (chat_.lines().empty()) {
+      grey("For example:");
+      for (const char* s : starters(app_.sketchOn_, app_.persona_)) {
+        ImGui::PushID(s);
+        ImGui::PushTextWrapPos(0);
+        if (ImGui::Selectable("##starter", false, ImGuiSelectableFlags_AllowOverlap, {0, ImGui::CalcTextSize(s, nullptr, false, ImGui::GetContentRegionAvail().x).y}))
+          fill(s);
+        ImGui::SameLine(0, 0);
+        ImGui::TextUnformatted(s);
+        ImGui::PopTextWrapPos();
+        ImGui::PopID();
+        ImGui::Spacing();
+      }
+    }
     int n = 0;
+    std::size_t lastDid = chat_.lines().size();
+    for (std::size_t i = 0; i < chat_.lines().size(); ++i)
+      if (chat_.lines()[i].who == ai::Chat::Line::Did) lastDid = i;
     for (auto& l : chat_.lines()) {
+      const std::size_t at = std::size_t(n);
       ImGui::PushID(n++);
       ImVec4 c = l.who == ai::Chat::Line::Person    ? ImVec4{0.95f, 0.68f, 0.35f, 1}
                  : l.who == ai::Chat::Line::Did     ? ImVec4{0.55f, 0.75f, 0.60f, 1}
@@ -508,10 +590,20 @@ void AiScreen::conversation() {
       ImGui::TextUnformatted(l.text.c_str());
       ImGui::PopTextWrapPos();
       ImGui::PopStyleColor();
+      // A click on what was done picks what it made or changed and brings it to the screen.
+      if (!l.touched.empty()) {
+        if (ImGui::IsItemHovered()) {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          ImGui::SetTooltip("Show what this made or changed");
+        }
+        if (ImGui::IsItemClicked()) showTouched(l.touched);
+      }
       if (ImGui::BeginPopupContextItem("line")) {
         if (ImGui::MenuItem("Copy")) ImGui::SetClipboardText(l.text.c_str());
         ImGui::EndPopup();
       }
+      if (at == lastDid && !chat_.working() && app_.doc_.undoLabel().rfind(ai::kUndoMark, 0) == 0 && ImGui::SmallButton("Undo this"))
+        app_.runCommandLine("Undo");
       ImGui::Spacing();
       ImGui::PopID();
     }
@@ -522,10 +614,47 @@ void AiScreen::conversation() {
     }
   }
   ImGui::EndChild();
+  // What "this" means, in words; the x unpicks it.
   auto& sel = app_.doc_.selection();
-  grey(sel.empty() ? "Nothing selected" : std::to_string(sel.size()) + (sel.size() == 1 ? " object selected" : " objects selected") + ": say \"this\"");
+  std::uint64_t hash = sel.size();
+  for (ObjectId id : sel) hash = hash * 1099511628211ull + std::uint64_t(id);
+  if (hash != pickedHash_ || pickedAt_ != app_.doc_.contentCounter()) {
+    pickedHash_ = hash, pickedAt_ = app_.doc_.contentCounter();
+    picked_ = sel.size() <= 2000 ? ai::steelWords(app_.doc_, {sel.begin(), sel.end()}) : std::string();
+    if (picked_.empty() && !sel.empty()) picked_ = std::to_string(sel.size()) + (sel.size() == 1 ? " object" : " objects");
+  }
+  if (sel.empty()) grey("Nothing selected");
+  else {
+    if (ImGui::SmallButton("x")) app_.doc_.selectOnly({});
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Unpick");
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::PushTextWrapPos(0);
+    // Two lines at the most: the rest shows on hover.
+    std::string said = "\"this\" is " + picked_;
+    const float room = ImGui::GetContentRegionAvail().x * 1.8f;
+    if (ImGui::CalcTextSize(said.c_str()).x > room) {
+      while (said.size() > 8 && ImGui::CalcTextSize((said + "...").c_str()).x > room) said.pop_back();
+      while (!said.empty() && (static_cast<unsigned char>(said.back()) & 0xC0) == 0x80) said.pop_back();
+      if (!said.empty() && static_cast<unsigned char>(said.back()) >= 0xC0) said.pop_back();
+      said += "...";
+    }
+    ImGui::TextUnformatted(said.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", picked_.c_str());
+  }
+  if (wordsWanted_) ImGui::SetKeyboardFocusHere(), wordsWanted_ = false, caretToEnd_ = true;
+  // Words put into the box are gone on with at their end.
+  auto toEnd = [](ImGuiInputTextCallbackData* d) {
+    bool& wanted = *static_cast<bool*>(d->UserData);
+    if (wanted) d->CursorPos = d->SelectionStart = d->SelectionEnd = d->BufTextLen, wanted = false;
+    return 0;
+  };
   bool send = ImGui::InputTextMultiline("##words", &words_, {-1, inputH},
-                                        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_WordWrap);
+                                        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_WordWrap |
+                                            ImGuiInputTextFlags_CallbackAlways,
+                                        toEnd, &caretToEnd_);
   if (chat_.working()) {
     if (ImGui::Button("Stop")) chat_.stop();
   } else {
@@ -547,6 +676,27 @@ void AiScreen::conversation() {
       ImGui::SetKeyboardFocusHere(-1);
     }
   }
+}
+
+void AiScreen::showTouched(const std::string& touched) {
+  // "#3-9 #12": ids of 3D objects; 2D ids start with d and are left alone.
+  std::vector<ObjectId> ids;
+  std::istringstream in(touched);
+  for (std::string part; in >> part;) {
+    if (part.size() < 2 || part[0] != '#') continue;
+    char* end = nullptr;
+    const unsigned long long from = std::strtoull(part.c_str() + 1, &end, 10);
+    unsigned long long to = from;
+    if (end && *end == '-') to = std::strtoull(end + 1, nullptr, 10);
+    for (unsigned long long id = from; id && id <= to && ids.size() < 20000; ++id)
+      if (app_.doc_.get(ObjectId(id))) ids.push_back(ObjectId(id));
+  }
+  if (ids.empty()) {
+    app_.print("Those objects are no longer there.");
+    return;
+  }
+  app_.doc_.selectOnly({ids.begin(), ids.end()});
+  app_.runCommandLine("Zoom Selected");
 }
 
 void AiScreen::serviceSettings() {

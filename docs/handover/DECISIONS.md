@@ -41,6 +41,17 @@
 - A web page (`app/sketch/`) shown with WebView2 on Windows, so the same page could be tried in a browser
   first. Sketches are stored per person, not yet inside the `.akr`.
 
+## Structural mode
+- **One shared parts engine** (`core/src/parts`): a steel piece is numbers (section, points, cuts, holes); the screen
+  mesh is made from them and OpenCASCADE is used only where an exact solid is needed, behind one thin layer.
+- **Above 4000 parts holes are left off the screen** (drawings and files still have them): 100,000 parts with holes
+  did not fit in memory otherwise.
+- **Component numbers follow Tekla's** (144, 146, 141, 11, 40, 106, 1004...) so its users find them; the joints
+  themselves are our own rules, not copied, and are not design-checked.
+- **Own hidden line removal** for drawings, clipped to the piece or joint, instead of the general `make2D`.
+- **First angle projection**, dimensions in whole millimetres, marks `b/1001` for parts and `B/1` for assemblies.
+- **Sections** come from Osdag (IS), BOLTS (EN) and FreeCAD (US) data, LGPL, checked row by row; rejected rows are listed.
+
 ## Releases
 - Per-user NSIS setup (no admin password); ARM64 setup refuses Intel PCs.
 - In-app updates read `latest.json` (x64) or `latest-surface.json` (ARM64) from the public
