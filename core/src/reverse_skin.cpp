@@ -2148,6 +2148,45 @@ bool SplineSkin::heal(const Skin& on, const SkinOptions& how, const Progress& pr
 
 // ---- checks -------------------------------------------------------------------------------------------
 
+// A corner and a side are said by the patch with the fewest cells; the others there take it over, in their own cells.
+void SplineSkin::stitch() {
+  auto corner = [](Face& p, int i) -> Vec3& {
+    const int n = p.k + 3;
+    return p.at(i == 1 || i == 2 ? n - 1 : 0, i >= 2 ? n - 1 : 0);
+  };
+  for (size_t c = 0; c < v.size(); ++c) {
+    int from = -1, which = 0;
+    for (int p : facesAt_[c])
+      for (int i = 0; i < 4; ++i)
+        if (f[size_t(p)].corner[size_t(i)] == int(c) && (from < 0 || f[size_t(p)].k < f[size_t(from)].k)) from = p, which = i;
+    if (from < 0) continue;
+    const Vec3 at = corner(f[size_t(from)], which);
+    for (int p : facesAt_[c])
+      for (int i = 0; i < 4; ++i)
+        if (f[size_t(p)].corner[size_t(i)] == int(c)) corner(f[size_t(p)], i) = at;
+  }
+  auto side = [](Face& p, int s, int t) -> Vec3& {  // t along the side's own direction
+    const int n = p.k + 3, w = p.forward[size_t(s)] ? t : n - 1 - t;
+    return s == 0 ? p.at(w, 0) : s == 1 ? p.at(n - 1, w) : s == 2 ? p.at(n - 1 - w, n - 1) : p.at(0, n - 1 - w);
+  };
+  for (const Edge& q : e) {
+    if (q.face[1] < 0) continue;
+    const int a = f[size_t(q.face[1])].k < f[size_t(q.face[0])].k ? 1 : 0;
+    Face &from = f[size_t(q.face[a])], &to = f[size_t(q.face[1 - a])];
+    std::vector<Vec3> row;
+    for (int t = 0; t < from.k + 3; ++t) row.push_back(side(from, q.side[a], t));
+    for (int k = from.k; k < to.k; k *= 2) {
+      const Refine rf = refine(k);
+      std::vector<Vec3> fine(size_t(2 * k + 3));
+      for (int i = 0; i < 2 * k + 3; ++i)
+        for (int t = 0; t < 4; ++t) fine[size_t(i)] += row[size_t(rf.first[size_t(i)] + t)] * rf.w[size_t(i)][size_t(t)];
+      row.swap(fine);
+    }
+    if (int(row.size()) != to.k + 3) continue;
+    for (int t = 0; t < to.k + 3; ++t) side(to, q.side[1 - a], t) = row[size_t(t)];
+  }
+}
+
 std::pair<Vec3, double> SplineSkin::spot(int face) const {
   const Vec3 mid = eval(face, 0.5, 0.5);
   double far = 0;
