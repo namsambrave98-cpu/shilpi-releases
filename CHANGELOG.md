@@ -2,6 +2,13 @@
 
 ## Next
 
+- The AI assistant and AI apps reach all of Structural mode: every cut, joint setting, assembly, numbering and drawing
+  call; a summary of the steel with what needs checking; pictures of a joint, assembly, elevation or plan, and part
+  marks on 3D pictures. In the AI tab: starters, what is picked in words, **Ask AI** on a right click, and a click on
+  what was done shows it. AI apps get five ready commands. See docs/AI.md.
+- Fixed: in the window the AI could not place steel columns or beams, or export cutting files into an existing folder.
+- Fixed: an AI app allowed only to look could still change numbering, drawings, pages or materials.
+- Fixed: typing more bolt rows than a section holds was not reported.
 - Structural mode, a first version: a fifth screen for steel detailing, set out for people who use Tekla Structures.
   Grids, columns, beams, braces and plates from Indian, European and American section tables; bolts, welds and cuts;
   numbered connection components (end plate, shear plate, clip angle, gusset, splice, haunch, base plate and more)

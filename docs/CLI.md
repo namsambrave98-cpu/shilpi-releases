@@ -42,6 +42,9 @@ design-studio-cli steel report model.akr bolt [--to csv] [--out file]
 design-studio-cli steel components "end plate"                   # steel component 144
 ```
 
+Everything else about steel is a `steel.*` call in a script (`design-studio-cli help steel`, or
+`find('steel')` inside one).
+
 The model is written only with `-o` or `--in-place`. A folder that already has files, or a report
 file that is there, is left alone unless `--overwrite` is given. See docs/STRUCTURAL.md.
 

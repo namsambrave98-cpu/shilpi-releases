@@ -183,9 +183,13 @@ json checkJson(const Document& d) {
     }
     if (e.as<steel::BoltData>() && e.boltAt.empty()) out.push_back({{"problem", "a bolt group bolts nothing"}, {"object", refText(id)}});
   }
-  for (const auto& r : steel::project(d).drawings)
-    if (const std::string s = steel::drawingState(d, r); s != "Up to date")
-      out.push_back({{"problem", "drawing " + r.mark + ": " + lower(s)}, {"fix", "steel.draw('" + std::string(1, r.type) + "')"}});
+  const auto records = steel::project(d).drawings;
+  const auto states = steel::drawingStates(d, records);
+  for (std::size_t i = 0; i < records.size(); ++i)
+    if (const auto& r = records[i]; states[i] != "Up to date")
+      // Nothing carries the mark any more: drawing again cannot bring it back, taking it away can.
+      out.push_back({{"problem", "drawing " + r.mark + ": " + lower(states[i])},
+                     {"fix", states[i] == "No parts" ? "steel.deleteDrawings([" + std::to_string(r.id) + "])" : "steel.draw('" + std::string(1, r.type) + "')"}});
   return out;
 }
 

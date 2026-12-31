@@ -107,7 +107,10 @@ steel.exportDrawings('drawings');
 steel.exportNc('nc');
 ```
 
-`find('steel')` lists every call. `see_view` shows a drawing with `view: 'drawing:B/1'`.
+`find('steel')` lists the families of calls, and `find('steel connect')` the calls of one. What the
+screen does, `steel.*` does: cuts and fittings, split and combine, assemblies, joint settings and
+saved ones, handles, numbering, issue and delete of drawings, project names for title blocks.
+`see_view` shows `drawing:B/1`, `joint:#57`, `assembly:B/1`, `elevation:A` or `plan:4000`.
 `examples/steel/portal.js` builds a five bay portal shed with its drawings.
 
 ```sh

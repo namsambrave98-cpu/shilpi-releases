@@ -59,6 +59,13 @@ window*, or open a second file from the folder). Up to eight windows can be reac
 
 *AI tab > Settings*: choose Claude and paste a key from the Claude Console, or choose a model on
 this computer and its address. Then ask in **Ask**. **Stop** ends an answer at once.
+
+The tab also opens with `AiAssistant` (or `AI`) on the command line, and on the Structural screen
+from *Manage > AI assistant*. An empty talk offers three things to ask for, by the screen. Beside
+the box it says what is picked ("this"), with an **x** to unpick. A click on a "did" line picks
+what was made or changed; **Undo this** takes the last one back. **Ask AI about this** is on the
+right-click menu of a pick, in a joint dialog that has a note, and on a row of the drawing list:
+it fills the box, and you send it.
 A Claude key is billed by use to its owner's Console account; it is separate from a Claude plan.
 
 ## What an AI can do
@@ -73,6 +80,14 @@ Design Studio gives an AI three tools, so that they take little of what it can k
 
 It looks commands up from inside a script with `find('words')` when it needs them. docs/CLI.md
 describes the scripts; the same ones run without a window with `design-studio-cli`.
+
+Apps that show MCP prompts also offer five ready commands: *Model a steel frame*, *Connect and
+check the steel*, *Make shop drawings and cutting files*, *Explain what is selected* and *Tidy
+this drawing*.
+
+Nearly every toolbar tool can be run from a script. Those that cannot are about your window
+(layout, rendering to a window, sculpting brushes, picking with the mouse) or open a panel whose
+work has commands of its own; `tests/test_ai_coverage.cpp` lists each with the reason.
 
 ## While you sculpt
 
@@ -117,10 +132,16 @@ connect. It needs the BIM add-on installed.
 
 ## Structural steel
 
-In the Structural mode's scripts `steel.*` makes and reads steel: grids, members, plates, bolts, welds,
-numbered connections, numbering, drawings, reports and cutting files, in millimetres. `find('steel')`
-lists the calls, `get_model` summarises the steel, and `see_view` shows a drawing
-(`view: 'drawing:B/1'`). Writing files follows the same rules as other exports. See docs/STRUCTURAL.md.
+In scripts `steel.*` does what the Structural screen does: grids, members, plates, bolts, welds,
+cuts, numbered connections and their saved settings, assemblies, numbering, drawings, reports and
+cutting files, in millimetres. `find('steel')` lists the families and `find('steel cut')`, or a
+component's number, gives the calls and fields. `get_model` says the grid, members, components,
+what needs checking and the drawings, and what is picked in words. `see_view` shows a drawing
+(`drawing:B/1`), one joint (`joint:#57`), an assembly (`assembly:B/1`), a grid line's elevation
+(`elevation:A`) or a level's plan (`plan:4000`), also without a graphics card; `marks: true`
+writes part marks on a 3D picture. A folder of cutting files or drawings is one question.
+Joints are sized by rules of thumb and nothing is design-checked: an engineer must check them.
+See docs/STRUCTURAL.md.
 
 ## Without the window: headless slots
 
@@ -156,7 +177,8 @@ The Claude extension has a setting for them too. A file that is open in a window
   where you can choose Always allow; Cursor, VS Code and LM Studio keep theirs, in their own settings.
 - A script can do only what Design Studio's commands do. It cannot reach the network, other programs or your
   files, and it is stopped after 20 seconds (the time BIM takes to start is not counted).
-- **Only look** means that: a script that would change something is taken back and refused.
+- **Only look** means that: a script that would change something is taken back and refused,
+  layers, pages, materials, numbering and drawings included.
 - Every script is one **Undo**. If one line fails, the whole script is dropped. A script that worked on
   both sides is one Undo on the 3D screen and one on the 2D screen; the AI's own undo takes back both.
 - Scripts can also read and write plain text files (`readText`, `writeText`: csv, tsv, txt, json, xml, svg, md), never programs
