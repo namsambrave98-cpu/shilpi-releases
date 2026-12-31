@@ -6,6 +6,8 @@
 // This folder uses no geometry kernel, window system or GPU header.
 #pragma once
 
+#include <akriti/draft/sparse.hpp>
+
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -131,8 +133,8 @@ struct Entity {
   P2 major{1, 0};                                    // Ellipse: centre to the end of the long axis
   double ratio = 1;                                  // Ellipse: short axis / long axis
   int degree = 3;                                    // Spline
-  std::vector<double> knots, weights;
-  std::vector<P2> fit;                               // Spline fit points, when it was drawn that way
+  SparseList<double> knots, weights;
+  SparseList<P2> fit;                                // Spline fit points, when it was drawn that way
   // Text and MText
   std::string text;                                  // Dimension: override text, "" or "<>" = measured value
   std::string style = "Standard";                    // text or dimension style
@@ -144,20 +146,20 @@ struct Entity {
   // Hatch
   std::string pattern = "SOLID";
   double patternScale = 1, patternAngle = 0;         // a gradient: its name and colours are in `block`, see Gradient
-  std::vector<std::vector<Vertex>> loops;            // Insert: loops[0] clips it, in the block's own coordinates
-  std::vector<HatchLine> patternLines;               // a pattern that came with a file, already scaled and turned
-  std::vector<std::uint64_t> sources;                // the objects around it, when it follows them; fit[0] is the point picked inside. {0} = some that are not shown
+  SparseList<std::vector<Vertex>> loops;             // Insert: loops[0] clips it, in the block's own coordinates
+  SparseList<HatchLine> patternLines;                // a pattern that came with a file, already scaled and turned
+  SparseList<std::uint64_t> sources;                 // the objects around it, when it follows them; fit[0] is the point picked inside. {0} = some that are not shown
   // Insert
-  std::string block;                                 // AttDef: the prompt
+  SparseText block;                                  // AttDef: the prompt
   double sx = 1, sy = 1;
-  std::vector<Attrib> attribs;                       // AttDef: one, tag and default
+  SparseList<Attrib> attribs;                        // AttDef: one, tag and default
   // Dimension: "Linear", "Aligned", "Radius", "Diameter", "Angular", "Ordinate", "ArcLength"
-  std::string dim;
-  std::map<std::string, std::string> own;            // Dimension, Leader: settings of this one, over its style's. See note.hpp
-  std::string space;                                 // "" = model, else the layout it lies on
-  std::string field;                                 // Text and MText that work themselves out: the wording, with %<...>%. See fields.hpp
-  std::string raw;                                   // Text and MText from a file: with its formatting codes
-  std::string handle;                                // from a DWG or DXF, so saving keeps what Akriti doesn't show
+  SparseText dim;
+  SparseMap<std::string, std::string> own;           // Dimension, Leader: settings of this one, over its style's. See note.hpp
+  SparseText space;                                  // "" = model, else the layout it lies on
+  SparseText field;                                  // Text and MText that work themselves out: the wording, with %<...>%. See fields.hpp
+  SparseText raw;                                    // Text and MText from a file: with its formatting codes
+  SparseText handle;                                 // from a DWG or DXF, so saving keeps what Akriti doesn't show
   // Viewport: loops[0] its outline when it is no rectangle, as fractions of sx and sy from the centre;
   //   v[0] centre on paper, sx by sy its size, v[1] model point in the middle, patternScale paper mm per unit,
   //   rotation how far the model is turned in it, closed = its view is locked.
@@ -165,7 +167,7 @@ struct Entity {
   //   loops[0] the part shown, as fractions of the width and height.
   // Wipeout, Image: closed = without its edge.
   double lift = 0;                                   // from a file: how high it lies there. Drawn flat; FLATTEN sets it to 0
-  std::string group;                                 // objects with the same name here select together
+  SparseText group;                                  // objects with the same name here select together
 
   bool operator==(const Entity&) const = default;
   P2 p(std::size_t i = 0) const { return i < v.size() ? v[i].p : P2{}; }

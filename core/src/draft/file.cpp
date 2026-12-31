@@ -315,7 +315,7 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
   };
   auto each = [&](std::string& to, const Entity& e) {
     // Its own settings: a DWG takes those it has numbers for.
-    const std::string codes = pictures && e.type != EType::Hatch ? writeCodes(ownCodes(e, t)) : "", own = writeSettings(pictures ? dwgCannot(e.own) : e.own);
+    const std::string codes = pictures && e.type != EType::Hatch ? writeCodes(ownCodes(e, t)) : "", own = writeSettings(pictures ? dwgCannot(e.own) : e.own.get());
     if (pictures && e.type == EType::Leader && e.height <= 0) {
       Entity q = e;
       q.height = dimNumber(e, t, "TextHeight") * dimNumber(e, t, "ModelScale") / (e.space.empty() ? drawingMm(t) : 1);

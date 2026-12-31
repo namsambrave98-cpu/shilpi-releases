@@ -31,7 +31,7 @@ void DraftUi::dimensionRows(const Entity& first, const std::function<void(const 
   if (ImGui::Button("Edit styles")) dimstyle_ = true;
   if (std::any_of(first.own.begin(), first.own.end(), [](auto& k) { return k.first != "MeasureScale"; })) {
     ImGui::SameLine();
-    if (ImGui::Button("Back to style")) each("Back to style", [](Entity& e) { std::erase_if(e.own, [](auto& k) { return k.first != "MeasureScale"; }); e.block.clear(); });
+    if (ImGui::Button("Back to style")) each("Back to style", [](Entity& e) { std::erase_if(e.own.held(), [](auto& k) { return k.first != "MeasureScale"; }); e.block.clear(); });
   }
   notes::settingRows(a.kind, typing, [&](const std::string& k) { return annotation::value(a, k); }, [&](const std::string& k) { return first.own.count(k) > 0; },
                           [&](const annotation::StyleField& f, const std::string& v) {

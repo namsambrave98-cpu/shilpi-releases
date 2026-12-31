@@ -15,6 +15,7 @@ Large files, step 1 of making them light and quick. Nothing changes in how you d
   more than ten times faster, also after the file is opened again.
 - Every object in 3D takes much less memory: its record went from 2.8 KB to 0.6 KB, so a line in 3D takes 1.4 KB
   instead of 3.5.
+- A large 2D drawing takes about 30 % less memory.
 - For developers: `akriti_speed` measures large files, and `ctest` runs a small one as the test `speed`.
 
 ## 0.6.3 (30 Dec 2026)
