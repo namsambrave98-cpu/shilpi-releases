@@ -251,3 +251,13 @@ TEST_CASE("AI: steel members are made when the app is not one that needs no aski
   const json r = run(t, "steel.column([0, 0], {profile: 'ISMB300', top: 4000, bottom: 0}); steel.beam([0, 0, 4000], [5000, 0, 4000], {profile: 'ISMB250'}); steel.parts().length");
   CHECK(r["result"] == 2);
 }
+
+TEST_CASE("AI: a new joint elsewhere is not reported as changing the old ones") {
+  Headless h;
+  ToolBox t(h);
+  run(t, kFrame);
+  const json r = run(t, "const c = steel.column([0, 6000], {profile: 'ISMB300', top: 4000, bottom: 0}); steel.detail(1004, c, [0, 6000, 0]); c");
+  const std::string made = r["made"].get<std::string>(), changed = r.value("changed", std::string());
+  CHECK_FALSE(made.empty());
+  CHECK(changed.empty());
+}

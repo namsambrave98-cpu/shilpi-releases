@@ -427,13 +427,15 @@ ObjectId ownedBy(const Document& doc, ObjectId joint, const std::string& key) {
 }
 
 // The sides a drilled hole is drawn with, by how large the model is; 0 leaves holes off the screen.
-int holeSidesFor(const Document& doc) {
-  const Project pr = project(doc);
-  const auto it = pr.settings.find("holes");
-  if (it != pr.settings.end() && it->second == "off") return 0;
-  if (it != pr.settings.end() && it->second == "on") return 12;
+// How many sides a drawn hole has, 0 for holes not drawn: by the project's setting, else the size of the model.
+int holeSidesIn(const Document::State& state) {
+  if (state.steel) {
+    const auto it = state.steel->settings.find("holes");
+    if (it != state.steel->settings.end() && it->second == "off") return 0;
+    if (it != state.steel->settings.end() && it->second == "on") return 12;
+  }
   std::size_t count = 0;
-  for (auto& [id, o] : doc.state().objects)
+  for (auto& [id, o] : state.objects)
     if (o->steel && o->steel->as<PartData>()) ++count;
   return count > kHolesDrawnUpTo ? 0 : 12;
 }
@@ -630,13 +632,10 @@ void follow(Document& doc, const Document::State& started) {
   // ---- shapes of what changed
   for (ObjectId id : doc.changedInTransaction())
     if (entityOf(doc, id)) changed.insert(id);
-  const int sides = holeSidesFor(doc);
-  // When the model crosses the size where holes stop being drawn, every drilled part is drawn again.
-  std::size_t beforeCount = 0;
-  for (auto& [id, o] : before.objects)
-    if (o->steel && o->steel->as<PartData>()) ++beforeCount;
+  const int sides = holeSidesIn(doc.state());
+  // When holes start or stop being drawn (a setting, or the size of the model), every drilled part is drawn again.
   std::set<ObjectId> redraw;
-  if (projectChanged || (beforeCount > kHolesDrawnUpTo) != (sides == 0)) {
+  if (sides != holeSidesIn(before)) {
     for (auto& [id, o] : doc.state().objects)
       if (o->steel && !o->steel->holes.empty()) redraw.insert(id);
     changed.insert(redraw.begin(), redraw.end());

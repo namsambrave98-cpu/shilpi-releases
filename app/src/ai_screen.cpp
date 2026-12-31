@@ -599,10 +599,8 @@ void AiScreen::conversation() {
         if (ImGui::MenuItem("Copy")) ImGui::SetClipboardText(l.text.c_str());
         ImGui::EndPopup();
       }
-      if (at == lastDid && !chat_.working() && app_.doc_.undoLabel().rfind(ai::kUndoMark, 0) == 0) {
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Undo")) app_.runCommandLine("Undo");
-      }
+      if (at == lastDid && !chat_.working() && app_.doc_.undoLabel().rfind(ai::kUndoMark, 0) == 0 && ImGui::SmallButton("Undo this"))
+        app_.runCommandLine("Undo");
       ImGui::Spacing();
       ImGui::PopID();
     }
@@ -629,9 +627,19 @@ void AiScreen::conversation() {
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::PushTextWrapPos(0);
-    ImGui::TextUnformatted(("\"this\" is " + picked_).c_str());
+    // Two lines at the most: the rest shows on hover.
+    std::string said = "\"this\" is " + picked_;
+    const float room = ImGui::GetContentRegionAvail().x * 1.8f;
+    if (ImGui::CalcTextSize(said.c_str()).x > room) {
+      while (said.size() > 8 && ImGui::CalcTextSize((said + "...").c_str()).x > room) said.pop_back();
+      while (!said.empty() && (static_cast<unsigned char>(said.back()) & 0xC0) == 0x80) said.pop_back();
+      if (!said.empty() && static_cast<unsigned char>(said.back()) >= 0xC0) said.pop_back();
+      said += "...";
+    }
+    ImGui::TextUnformatted(said.c_str());
     ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", picked_.c_str());
   }
   if (wordsWanted_) ImGui::SetKeyboardFocusHere(), wordsWanted_ = false, caretToEnd_ = true;
   // Words put into the box are gone on with at their end.
