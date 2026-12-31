@@ -4,10 +4,12 @@
 - Structural mode, a first version: a fifth screen for steel detailing, set out for people who use Tekla Structures.
   Grids, columns, beams, braces and plates from Indian, European and American section tables; bolts, welds and cuts;
   numbered connection components (end plate, shear plate, clip angle, gusset, splice, haunch, base plate and more)
-  that follow their members; equal pieces numbered alike; single part, assembly, connection and general arrangement
+  that follow their members, each with a dialog, picture and saved settings; Tekla's keys, selection switches,
+  drag handles, a small toolbar by the pick and views along grid lines; equal pieces numbered alike; single part, assembly, connection and general arrangement
   drawings; DSTV and DXF cutting files, lists and IFC. Scripts and AI apps have `steel.*`, the terminal
   `design-studio-cli steel`. It does no design checks. See docs/STRUCTURAL.md.
 - Fixed: a script whose command failed could close the program instead of showing the error.
+- Fixed: a value with spaces typed for a command option (such as a list of spacings) is taken whole.
 
 ## 0.6.3 (30 Dec 2026)
 - Sculpt: strokes can wrap round the other polygroups instead of passing through them (Wrap, on the Sculpt tab), with a

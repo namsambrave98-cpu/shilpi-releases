@@ -96,7 +96,15 @@ bool App::steelCommand(const std::string& line) {
       }
     }
   }
-  if ((low == "move" || low == "copy") && line == head && steelMovePicked()) return true;
+  if (low == "move" && line == head && steelMovePicked()) return true;
+  if (low == "copy" && line == head)
+    for (ObjectId id : doc_.selection())
+      if (const steel::Entity* e = steel::entityOf(doc_, id))
+        if (const auto* j = e->as<steel::JointData>();
+            j && !std::all_of(j->inputs.begin(), j->inputs.end(), [&](ObjectId i) { return doc_.selection().count(i) > 0; })) {
+          print("A component is copied only with its members: pick them too");
+          break;
+        }
   if (line != head) return false;
   if (low == "steeldrawings" || low == "drawinglist" || low == "documentmanager") return showPanel("Drawings"), true;
   if (low == "steelcomponents") return showPanel("Components"), true;
@@ -234,7 +242,7 @@ void PropertiesUi::steelPage(const Picked& p) {
   };
 
   if (picked[0]->as<steel::PartData>() && picked.size() == 1) {
-    if (ui.marksAt != a_.doc_.changeCounter()) ui.marks = steel::marks(a_.doc_), ui.marksAt = a_.doc_.changeCounter();
+    if (ui.marksAt != a_.doc_.contentCounter()) ui.marks = steel::marks(a_.doc_), ui.marksAt = a_.doc_.contentCounter();
     if (props::section("Piece") && props::begin("piece")) {
       const auto m = ui.marks.find(p.ids[0]);
       if (m != ui.marks.end()) {
@@ -343,10 +351,10 @@ void App::steelDrawingsPanel() {
     ImGui::TextWrapped("No drawings yet. Number the model, then create them.");
     return;
   }
-  if (ui.listAt != doc_.changeCounter() || ui.states.size() != pr.drawings.size()) {
+  if (ui.listAt != doc_.contentCounter() || ui.states.size() != pr.drawings.size()) {
     ui.states.clear();
     for (const auto& d : pr.drawings) ui.states.push_back(steel::drawingState(doc_, d));
-    ui.listAt = doc_.changeCounter();
+    ui.listAt = doc_.contentCounter();
   }
   const float foot = ImGui::GetFrameHeightWithSpacing() * 2;
   if (ImGui::BeginTable("drawings", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable,
@@ -459,7 +467,7 @@ bool App::steelDrawingArea(const ImVec2& pos, const ImVec2& size) {
   const steel::Project pr = steel::project(doc_);
   const steel::DrawingRecord* record = steel::findDrawing(pr, ui.open);
   if (!record) return ui.open = -1, false;
-  if (ui.made != doc_.changeCounter() || ui.madeFor != ui.open) {
+  if (ui.made != doc_.contentCounter() || ui.madeFor != ui.open) {
     try {
       ui.sheet = steel::renderDrawing(doc_, *record);
       ui.problem.clear();
@@ -468,7 +476,7 @@ bool App::steelDrawingArea(const ImVec2& pos, const ImVec2& size) {
       ui.sheet = {};
       ui.problem = e.what();
     }
-    ui.made = doc_.changeCounter(), ui.madeFor = ui.open;
+    ui.made = doc_.contentCounter(), ui.madeFor = ui.open;
   }
   ImGui::SetNextWindowPos(pos);
   ImGui::SetNextWindowSize(size);

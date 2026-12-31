@@ -157,7 +157,25 @@ bool App::steelKeyPress(bool otherBox, bool cmdFree) {
   return false;
 }
 
+namespace {
+// Properties go only between pieces of one kind; a plate's profile is no beam's.
+const char* copyKind(const steel::Entity& e) {
+  if (const auto* p = e.as<steel::PartData>()) return p->form == steel::PartData::PlateForm ? "plate" : "beam";
+  return e.as<steel::BoltData>() ? "bolt" : "weld";
+}
+}  // namespace
+
 bool App::steelKeyCommand(const std::string& line) {
+  // A command that cannot be done says why; it must never end the program.
+  try {
+    return steelKeyRun(line);
+  } catch (const std::exception& e) {
+    print(e.what());
+    return true;
+  }
+}
+
+bool App::steelKeyRun(const std::string& line) {
   if (persona_ != Persona::Structural) return false;
   const std::vector<std::string> a = wordsOf(line);
   if (a.empty()) return false;
@@ -259,7 +277,7 @@ bool App::steelKeyCommand(const std::string& line) {
     } else {
       ui.copied = steel::properties(e);
       std::erase_if(ui.copied, [](auto& kv) { return kv.first == "start" || kv.first == "end"; });
-      ui.copiedKind = e.as<steel::PartData>() ? "part" : e.as<steel::BoltData>() ? "bolt" : "weld";
+      ui.copiedKind = copyKind(e);
     }
     print("Properties copied. Pick other pieces and press Shift+V");
   } else if (head == "steelpasteproperties") {
@@ -277,7 +295,7 @@ bool App::steelKeyCommand(const std::string& line) {
         if (!kept.empty()) j->values["omit"] = kept;
       } else {
         if (e.owner != kNoObject) continue;
-        if (ui.copiedKind != (e.as<steel::PartData>() ? "part" : e.as<steel::BoltData>() ? "bolt" : "weld")) continue;
+        if (ui.copiedKind != copyKind(e)) continue;
         for (auto& [key, value] : ui.copied) steel::setProperty(e, key, value);
       }
       if (!(e == *steel::entityOf(doc_, id))) steel::update(doc_, id, e);
@@ -290,6 +308,7 @@ bool App::steelKeyCommand(const std::string& line) {
                                            : key == "depth" ? std::vector<std::string>{"Behind", "Middle", "Front"}
                                                             : std::vector<std::string>{"Front", "Top", "Back", "Below"};
     const int by = a.size() > 2 ? std::atoi(a[2].c_str()) : 1;
+    const bool round = key == "rotation" || (a.size() > 3 && lowered(a[3]) == "wrap");
     Transaction tx(doc_, "Position");
     int done = 0;
     for (ObjectId id : pickedParts()) {
@@ -299,7 +318,7 @@ bool App::steelKeyCommand(const std::string& line) {
         if (k != key) continue;
         const int n = int(steps.size());
         int at = int(std::find(steps.begin(), steps.end(), value) - steps.begin()) % n;
-        at = key == "rotation" ? (at + by + n) % n : std::clamp(at + by, 0, n - 1);
+        at = round ? (at + by + n) % n : std::clamp(at + by, 0, n - 1);
         if (steps[std::size_t(at)] != value && steel::setProperty(e, key, steps[std::size_t(at)])) {
           steel::update(doc_, id, e);
           print(doc_.get(id)->name + ": " + (key == "onPlane" ? "on plane " : key == "depth" ? "at depth " : "rotation ") + steps[std::size_t(at)]);

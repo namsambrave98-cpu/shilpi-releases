@@ -163,6 +163,13 @@ void removeJointCuts(Document& doc, ObjectId part, ObjectId joint) {
 // Its references are turned to the copies made with it, and a component copied without all its
 // members does not come along.
 void rejoinCopies(Document& doc, const Document::State& before, std::set<ObjectId>& changed) {
+  // Most changes copy nothing: see that first, the map of the whole model is dear.
+  if (std::none_of(changed.begin(), changed.end(), [&](ObjectId id) {
+        if (before.objects.count(id)) return false;
+        const Entity* e = entityOf(doc, id);
+        return e && e->guid.rfind(kCopyMark, 0) == 0;
+      }))
+    return;
   std::map<std::string, ObjectId> original;
   for (auto& [id, o] : before.objects)
     if (o->steel) original[o->steel->guid] = id;
@@ -193,10 +200,21 @@ void rejoinCopies(Document& doc, const Document::State& before, std::set<ObjectI
       const auto it = to.find(old);
       return it == to.end() ? old : it->second;
     };
-    // A component comes along only with every one of its members.
+    // A component comes along only with every one of its members; without them the copies of
+    // what it made are not left behind to bolt themselves to the originals.
+    std::set<ObjectId> leftOut;
     for (auto it = to.begin(); it != to.end();) {
       const JointData* j = entityOf(doc, it->second)->as<JointData>();
       if (j && !std::all_of(j->inputs.begin(), j->inputs.end(), [&](ObjectId i) { return to.count(i); })) {
+        leftOut.insert(it->first);
+        drop.push_back(it->second);
+        it = to.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    for (auto it = to.begin(); it != to.end();) {
+      if (leftOut.count(entityOf(doc, it->second)->owner)) {
         drop.push_back(it->second);
         it = to.erase(it);
       } else {
@@ -667,6 +685,11 @@ std::vector<Assembly> assemblies(const Document& doc) {
   }
   std::map<ObjectId, std::vector<ObjectId>> groups;
   for (ObjectId id : ids) groups[root(id)].push_back(id);
+  std::map<ObjectId, std::vector<ObjectId>> boltsAt, weldsAt;
+  for (auto& [b, main] : boltsIn)
+    if (up.count(main)) boltsAt[root(main)].push_back(b);
+  for (auto& [w, main] : weldsIn)
+    if (up.count(main)) weldsAt[root(main)].push_back(w);
   std::vector<Assembly> out;
   for (auto& [r, parts] : groups) {
     Assembly a;
@@ -683,10 +706,8 @@ std::vector<Assembly> assemblies(const Document& doc) {
     a.parts = {a.main};
     for (ObjectId id : parts)
       if (id != a.main) a.parts.push_back(id);
-    for (auto& [b, main] : boltsIn)
-      if (up.count(main) && root(main) == r) a.bolts.push_back(b);
-    for (auto& [w, main] : weldsIn)
-      if (up.count(main) && root(main) == r) a.welds.push_back(w);
+    if (const auto it = boltsAt.find(r); it != boltsAt.end()) a.bolts = it->second;
+    if (const auto it = weldsAt.find(r); it != weldsAt.end()) a.welds = it->second;
     out.push_back(std::move(a));
   }
   std::sort(out.begin(), out.end(), [](const Assembly& a, const Assembly& b) { return a.main < b.main; });

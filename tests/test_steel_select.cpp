@@ -191,3 +191,28 @@ TEST_CASE("moving a picked component alone leaves it where its members are") {
   REQUIRE(plate != kNoObject);
   CHECK(entity(s.doc, plate).as<steel::PartData>()->points == was);
 }
+
+TEST_CASE("a component copied without its members leaves nothing behind on the originals") {
+  Scene s;
+  const auto before = steel::steelObjects(s.doc).size();
+  const auto holes = entity(s.doc, s.left).holes.size();
+  const auto all = picked(s.doc, s.plate, Level::Components);
+  s.doc.selectOnly({all.begin(), all.end()});
+  run(s.doc, "Copy 0,0,0 0,0,-1500 enter");
+  CHECK(steel::steelObjects(s.doc).size() == before);
+  CHECK(entity(s.doc, s.left).holes.size() == holes);
+}
+
+TEST_CASE("an assembly or component pick passes over hidden pieces") {
+  Scene s;
+  auto o = *s.doc.get(s.plate);
+  {
+    ak::Transaction tx(s.doc, "Hide");
+    o.hidden = 1;
+    s.doc.replace(s.plate, o);
+  }
+  for (Level level : {Level::Assemblies, Level::Components}) {
+    const auto got = picked(s.doc, level == Level::Assemblies ? s.beam : s.bolts, level);
+    CHECK(std::find(got.begin(), got.end(), s.plate) == got.end());
+  }
+}

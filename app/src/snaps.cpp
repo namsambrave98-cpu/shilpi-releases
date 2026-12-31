@@ -15,9 +15,9 @@ namespace ak::app {
 namespace {
 
 // Does a ray hit any shaded triangle before distance `tMax`?
-bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMax, double eps) {
+bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMax, double eps, ObjectId own = kNoObject) {
   for (auto& [id, e] : cache.entries()) {
-    if (!e.mesh || e.mesh->indices.empty()) continue;
+    if (!e.mesh || e.mesh->indices.empty() || (own != kNoObject && id == own)) continue;
     const auto& m = *e.mesh;
     // slab test against the object's box
     double t0 = 0, t1 = tMax;
@@ -227,7 +227,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     const Pieces& pieces = piecesOf(e.mesh);
     // A steel piece's reference points (what it was placed by) come before the corners of its
     // shape, and are snapped to although they lie inside it.
-    if (o->steel && (s.end || s.point))
+    if (s.references && o->steel && (s.end || s.point))
       if (const auto* part = o->steel->as<steel::PartData>())
         for (const Vec3& v : part->points) consider(v, "Reference", -1);
     if (o->annotation) {  // the points it was made from, not the corners of its letters
@@ -349,12 +349,13 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     return *best;
   };
   for (auto& seen : cands) {
-    if (s.hideBehind && seen.rank != 1 && seen.rank != -1 && tested < 12) {
+    if (s.hideBehind && seen.rank != 1 && tested < 12) {
       ++tested;
       render::Ray rr = cam.rayAt(seen.sx, seen.sy, w, h);
       double tp = (seen.p - rr.origin).dot(rr.dir);
       double eps = 1e-4 * std::max(1.0, sceneSize);
-      if (tp > eps && blocked(cache, rr, tp, eps)) continue;
+      // A reference point lies inside its own piece: only something else can hide it.
+      if (tp > eps && blocked(cache, rr, tp, eps, seen.rank == -1 ? seen.id : kNoObject)) continue;
     }
     const Cand c = lowest(seen);
     r.point = c.p;

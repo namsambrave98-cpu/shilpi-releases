@@ -54,7 +54,10 @@ void App::steelDialogGet() {
       if (!i) d.values[f.key] = now;
       else if (d.values[f.key] != now) d.varies.insert(f.key), d.values[f.key].clear();
     }
-    if (!i) d.used = steel::solveJoint(doc_, ids[i], *j).used;
+    if (!i) try {
+        d.used = steel::solveJoint(doc_, ids[i], *j).used;
+      } catch (const std::exception&) {   // the fields then show no values worked out
+      }
   }
   if (ids.empty()) {
     const auto it = ui.nextValues.find(d.number);
@@ -62,7 +65,7 @@ void App::steelDialogGet() {
   }
   for (const steel::Field& f : def->fields)
     if (!d.varies.count(f.key)) d.ticked.insert(f.key);
-  d.usedAt = doc_.changeCounter();
+  d.usedAt = doc_.contentCounter();
 }
 
 bool App::steelOpenDialog(int number) {
@@ -98,6 +101,7 @@ void App::steelDialogApply(const std::vector<std::string>& keys) {
     return;
   }
   try {
+    Transaction tx(doc_, "Component settings");   // one step to undo
     const int changed = steel::applyToJoints(doc_, ids, d.number, d.values, keys);
     if (d.setting != "standard") steel::rememberSettings(doc_, d.number, d.setting, steel::loadSettings(settingsPlace(), doc_, d.number, d.setting));
     print(changed ? std::to_string(changed) + (changed == 1 ? " component changed" : " components changed") : "Nothing to change");
@@ -114,10 +118,14 @@ void App::steelDialog() {
   if (!def) return void(d.open = false);
   const float u = uiPx();
   const std::vector<ObjectId> ids = steelPickedJoints(d.number);
-  if (!ids.empty() && d.usedAt != doc_.changeCounter()) {
+  if (!ids.empty() && d.usedAt != doc_.contentCounter()) {
     const auto* j = steel::entityOf(doc_, ids.front())->as<steel::JointData>();
-    d.used = steel::solveJoint(doc_, ids.front(), *j).used;
-    d.usedAt = doc_.changeCounter();
+    try {
+      d.used = steel::solveJoint(doc_, ids.front(), *j).used;
+    } catch (const std::exception&) {
+      d.used.clear();
+    }
+    d.usedAt = doc_.contentCounter();
   }
   const float k = std::min(u, (ImGui::GetMainViewport()->WorkSize.y - 210 * u) / float(steel::kPictureHeight));
   const float width = float(steel::kPictureWidth) * k, height = float(steel::kPictureHeight) * k;

@@ -57,6 +57,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   const bool dragging = objDrag_.armed || cpDrag_.active;
   render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
   SnapSettings s = snaps_;
+  s.references = persona_ == Persona::Structural;
   // Alt turns object snaps round while it is held: off if they are on, on if they are off.
   s.radiusPx = snaps_.radiusPx * uiPx();
   s.osnap = wanted && (snaps_.osnap != altDown()) && session_.pointMod().kind != PointMod::Kind::NoSnap;
@@ -453,6 +454,7 @@ void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint
   objDrag_.hit = hit.id;
   // Take hold of an object snap if one is under the cursor, else of the object itself.
   SnapSettings s = snaps_;
+  s.references = persona_ == Persona::Structural;
   s.osnap = snaps_.osnap != altDown();
   s.radiusPx = snaps_.radiusPx * uiPx();
   s.apparent = prefs_.snapApparent;

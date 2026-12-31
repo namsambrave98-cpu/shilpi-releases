@@ -216,8 +216,8 @@ void App::steelContextToolbar() {
     }
     ImGui::SameLine();
     // where the profile sits against the picked points
-    for (const auto& [label, line, tip] : {std::tuple{"Plane", "SteelShift onplane 1", "Left, middle, right of the line"},
-                                           std::tuple{"Depth", "SteelShift depth 1", "Behind, middle, in front"},
+    for (const auto& [label, line, tip] : {std::tuple{"Plane", "SteelShift onplane 1 wrap", "Left, middle, right of the line"},
+                                           std::tuple{"Depth", "SteelShift depth 1 wrap", "Behind, middle, in front"},
                                            std::tuple{"Turn", "SteelShift rotation 1", "Front, top, back, below"}}) {
       if (ImGui::Button(label)) steelKeyCommand(line);
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
@@ -240,7 +240,7 @@ void App::steelContextToolbar() {
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show only this");
   if (part) {
     // its drawing, once there is one
-    if (ui.marksAt != doc_.changeCounter()) ui.marks = steel::marks(doc_), ui.marksAt = doc_.changeCounter();
+    if (ui.marksAt != doc_.contentCounter()) ui.marks = steel::marks(doc_), ui.marksAt = doc_.contentCounter();
     const auto m = ui.marks.find(picked.front());
     if (m != ui.marks.end()) {
       const steel::Project pr = steel::project(doc_);

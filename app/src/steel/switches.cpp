@@ -91,8 +91,8 @@ void App::steelHoverLines(const ViewPanel& v, double mx, double my, std::uint32_
   if (!ui.highlight || !v.vr || ImGui::IsMouseDown(0) || ImGui::IsMouseDown(1) || ImGui::IsMouseDown(2)) return;
   const ImVec2 at{float(mx), float(my)};
   // Picking again only when the pointer or the model has moved keeps large models quick.
-  if (at.x != ui.hoverMouse.x || at.y != ui.hoverMouse.y || ui.hoverChange != doc_.changeCounter()) {
-    ui.hoverMouse = at, ui.hoverChange = doc_.changeCounter();
+  if (at.x != ui.hoverMouse.x || at.y != ui.hoverMouse.y || ui.hoverChange != doc_.contentCounter()) {
+    ui.hoverMouse = at, ui.hoverChange = doc_.contentCounter();
     ui.hoverIds.clear();
     const auto hit = v.vr->pick(shownDoc(), v.cam, int(mx), int(my), int(5 * uiPx()), render::PickFirst::Nearest);
     if (const auto o = doc_.get(hit.id); o && o->steel && selectable(*o)) ui.hoverIds = withGroups({hit.id});

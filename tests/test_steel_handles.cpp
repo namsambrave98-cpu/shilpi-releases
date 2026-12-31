@@ -128,3 +128,14 @@ TEST_CASE("several handles move together, on one piece or more") {
   f.doc.undo();
   CHECK(near(part(f.doc, f.beam).points[0], {0, 0, 4000}));
 }
+
+TEST_CASE("two plate corners moved together keep the plate flat and whole") {
+  ak::Document d;
+  const auto id = run(d, "SteelPlate Profile=PL10 0,0,0 500,0,0 500,400,0 0,400,0 enter").front();
+  const std::string n = " #" + std::to_string(id);
+  run(d, "SteelMoveHandle" + n + " p1,p3 0,0,0 0,0,300");
+  for (const auto& p : entity(d, id).as<steel::PartData>()->points) CHECK(p.z == doctest::Approx(0));
+  CHECK_THROWS(run(d, "SteelMoveHandle" + n + " p1,p2 0,0,0 0,400,0"));
+  CHECK_FALSE(d.get(id)->shape.IsNull());
+  CHECK(entity(d, id).as<steel::PartData>()->points.front().y == doctest::Approx(0));
+}

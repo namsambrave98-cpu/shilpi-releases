@@ -13,7 +13,7 @@ It is not from, endorsed by or compatible in file format with Trimble or IDEA St
 
 | Tool | What to pick |
 |---|---|
-| Grid | the origin; X and Y as spacings (`0 4*6000`), Z as levels (`0 4000`) |
+| Grid | the origin; X and Y as spacings (click the option and type `0 4*6000`), Z as levels (`0 4000`) |
 | Column | one point per column; `Top` and `Bottom` are levels |
 | Beam, Brace, Polybeam | the end points |
 | Contour plate | its corners |
@@ -29,7 +29,7 @@ the property pane. Profiles are typed as in the catalogue: `ISMB300`, `ISA75X75X
 
 | No. | Component | Pick |
 |---|---|---|
-| 144 | End plate | main part, secondary |
+| 144 | End plate | main part, secondary (one at a time) |
 | 142 | Two sided end plate | main beam, two secondaries |
 | 146 | Shear plate (fin plate) | main part, secondary |
 | 141, 143 | Clip angle, two sided | main part, secondaries |
@@ -57,12 +57,37 @@ needs a look, red when it failed; the property pane says why. **Auto connection*
    drawing lists, as text or CSV.
 5. **Export IFC**: columns, beams, plates, bolts and assemblies.
 
-## Keys on this screen
+## Mouse and keys
 
-Ctrl+C copy, Ctrl+M move, Ctrl+F components, Ctrl+L drawing list, Ctrl+J auto connection,
-Ctrl+B report, Alt+Enter properties, Home zoom all, End previous view, Shift+Space zoom to
-the selection, Enter repeats the last command, Esc interrupts. The rest of the program's keys
-still work.
+The keys are Tekla's. Press **Ctrl+Q** (Quick Launch) to find any command, component or drawing
+by name, and see the full list under Options, Keys, *Structural*.
+
+- Wheel zooms at the pointer, middle drag pans, Ctrl+middle drag turns, double middle click fits.
+- Right click gives the menu, with **Interrupt** while a command runs. A middle click finishes a
+  multiple pick, or repeats the last command.
+- While picking a point, type a distance, or `x,y,z` (`@` from the last point, `$` on the work
+  plane, `!` in the model). X, Y and Z hold a coordinate.
+- Snaps land on a member's own end points first, then on the shape.
+- **Ctrl+C** copy, **Ctrl+M** move, **Shift+C / Shift+V** copy and paste properties, **Alt+arrows**
+  and **Alt+Space** move and turn the profile, **Shift+I** inquire, **F** measure, **Ctrl+L**
+  drawing list, **Ctrl+F** components, **Ctrl+J** AutoConnection, **Ctrl+B** reports.
+- Plain letters are keys here. Click the command line first to type a command, or set
+  *In Structural, letters are* to typing under Options, Keys.
+
+## Selecting and changing
+
+- The switch row under the views says what a click takes: kinds (parts, components, bolts, welds,
+  grids, construction lines) and one of four levels (components, objects in them, assemblies,
+  objects in assemblies). F2 takes all kinds, F3 parts only, Alt+click the assembly.
+- A picked member or plate shows **handles**. Drag one (Shift: no snapping), or click a handle and
+  move it alone with Ctrl+M. A member also shows its length: click it and type a new one. Handles of
+  pieces a component made cannot be dragged.
+- Double click a component for its **dialog**: a picture with the fields at the sizes, a tick beside
+  each, OK, Apply, Modify, Get, and saved settings.
+- A small **toolbar** by the pick (Ctrl+K) has class, position, copy and paste, show only this, and
+  the piece's drawing.
+- **Views** (right click): along a grid line or level, of the picked pieces, a work area round
+  them, and the whole model again.
 
 ## From a script, an AI app or the terminal
 
@@ -90,8 +115,8 @@ design-studio-cli steel report portal.akr bolt
 
 ## Not there yet
 
-Contextual toolbar, direct modification handles, component dialogs with pictures, saved settings,
-selection switches, views made from grid lines, phases, editing on the drawing sheet, drawing
-revisions beyond an issue mark, cloning, curved and twin members, bent plates, design checks,
-and reading Tekla's files. Bolt data is one general set of head, nut and washer sizes; the
-standard's name is carried as a label.
+Phases, editing on the drawing sheet, drawing revisions beyond an issue mark, cloning, curved and
+twin members, bent plates, custom components, nested sub-assemblies, a Modify button in the
+property pane (parts apply at once), a drawn work-area box, joints in their own display style,
+design checks, and reading Tekla's files. Bolt data is one general set of head, nut and washer
+sizes; the standard's name is carried as a label.

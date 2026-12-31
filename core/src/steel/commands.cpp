@@ -1226,21 +1226,9 @@ void registerSteelCommands(CommandRegistry& r) {
           out.emplace(id, moveHandle(was, list.front()->name, list.front()->at + by));
           continue;
         }
-        Entity n = was;
-        if (PartData* p = n.as<PartData>()) {
-          std::set<std::size_t> points;
-          for (const Grip* g : list) {
-            const std::size_t count = p->points.size();
-            auto at = [&](const std::string& digits) { return std::size_t(std::stoul(digits)) - 1; };
-            if (g->name == "start") points.insert(0);
-            else if (g->name == "end") points.insert(1);
-            else if (g->name == "middle")
-              for (std::size_t i = 0; i < count; ++i) points.insert(i);
-            else if (g->name.rfind("edge", 0) == 0) points.insert(at(g->name.substr(4))), points.insert((at(g->name.substr(4)) + 1) % count);
-            else points.insert(at(g->name.substr(1)));
-          }
-          for (std::size_t i : points) p->points[i] += by;
-        }
+        std::vector<std::string> names;
+        for (const Grip* g : list) names.push_back(g->name);
+        Entity n = moveHandles(was, names, by);
         out.emplace(id, std::move(n));
       }
       return out;

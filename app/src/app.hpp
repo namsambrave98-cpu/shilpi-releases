@@ -699,6 +699,7 @@ class App {
   SteelUi& steelUi();
   // steel/keys.cpp
   bool steelKeyPress(bool otherBox, bool cmdFree);   // the Tekla keys, ahead of the program's own
+  bool steelKeyRun(const std::string& line);
   bool steelKeyCommand(const std::string& line);     // the Steel... commands those keys run
   void steelFrame();                                 // Quick Launch and the box beside the pointer
   void steelSwitchRow();                             // steel/switches.cpp: what a click takes

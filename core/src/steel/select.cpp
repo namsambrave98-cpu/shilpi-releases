@@ -30,13 +30,17 @@ ObjectId jointOf(const Document& doc, ObjectId id) {
 }
 
 void fresh(const Document& doc, SelectIndex& x) {
-  if (x.of == &doc && x.at == doc.changeCounter()) return;
+  if (x.of == &doc && x.at == doc.contentCounter()) return;   // picking changes nothing here
   x = {};
-  x.of = &doc, x.at = doc.changeCounter();
+  x.of = &doc, x.at = doc.contentCounter();
 }
 
 void take(const Document& doc, ObjectId hit, const Switches& s, bool wholeAssembly, SelectIndex& x, std::set<ObjectId>& out) {
   if (!allowed(doc, hit, s)) return;
+  auto add = [&](const std::vector<ObjectId>& ids) {
+    for (ObjectId id : ids)
+      if (const auto o = doc.get(id); o && (id == hit || doc.isSelectable(*o))) out.insert(id);
+  };
   if (wholeAssembly || s.level == Switches::Level::Assemblies) {
     if (!x.hasAssemblies) {
       x.hasAssemblies = true;
@@ -49,7 +53,7 @@ void take(const Document& doc, ObjectId hit, const Switches& s, bool wholeAssemb
       }
     }
     if (auto it = x.assembly.find(hit); it != x.assembly.end()) {
-      out.insert(x.assemblies[it->second].begin(), x.assemblies[it->second].end());
+      add(x.assemblies[it->second]);
       return;
     }
   } else if (s.level == Switches::Level::Components) {
@@ -59,8 +63,8 @@ void take(const Document& doc, ObjectId hit, const Switches& s, bool wholeAssemb
         for (ObjectId id : steelObjects(doc))
           if (const ObjectId owner = entityOf(doc, id)->owner; owner != kNoObject) x.made[owner].push_back(id);
       }
-      out.insert(j);
-      if (auto it = x.made.find(j); it != x.made.end()) out.insert(it->second.begin(), it->second.end());
+      add({j});
+      if (auto it = x.made.find(j); it != x.made.end()) add(it->second);
       return;
     }
   }

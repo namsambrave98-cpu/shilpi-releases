@@ -1,3 +1,4 @@
+#include <set>
 #include <akriti/steel/handles.hpp>
 
 #include <akriti/geometry.hpp>
@@ -94,6 +95,38 @@ Entity moveHandle(const Entity& e, const std::string& name, const Vec3& to) {
     }
   }
   if (plate) checkPlate(p);
+  return n;
+}
+
+Entity moveHandles(const Entity& e, const std::vector<std::string>& names, const Vec3& by) {
+  Entity n = e;
+  PartData* p = n.as<PartData>();
+  if (!p) return n;
+  const std::size_t count = p->points.size();
+  const bool plate = p->form == PartData::PlateForm;
+  std::set<std::size_t> points;
+  auto at = [&](const std::string& digits) { return std::size_t(std::stoul(digits)) - 1; };
+  for (const std::string& name : names) {
+    if (name == "start") points.insert(0);
+    else if (name == "end") points.insert(1);
+    else if (name == "middle")
+      for (std::size_t i = 0; i < count; ++i) points.insert(i);
+    else if (name.rfind("edge", 0) == 0) points.insert(at(name.substr(4))), points.insert((at(name.substr(4)) + 1) % count);
+    else points.insert(at(name.substr(1)));
+  }
+  Vec3 step = by;
+  if (plate && points.size() < count) {
+    const Vec3 normal = plateFrame(*p).z;
+    step = step - normal * step.dot(normal);
+  }
+  for (std::size_t i : points)
+    if (i < count) p->points[i] += step;
+  if (plate) {
+    checkPlate(*p);
+  } else {
+    for (std::size_t i = 0; i + 1 < count; ++i)
+      if ((p->points[i + 1] - p->points[i]).length() < 1) throw GeometryError("The member would have no length.");
+  }
   return n;
 }
 

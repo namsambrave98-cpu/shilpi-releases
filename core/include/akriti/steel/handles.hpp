@@ -27,4 +27,8 @@ std::vector<Grip> handlesOf(const Entity& e, bool direct = true);
 // would cross itself.
 Entity moveHandle(const Entity& e, const std::string& name, const Vec3& to);
 
+// Several handles moved by the same step: a plate's corners stay in its plane, and the result is
+// held to what one handle is. Throws GeometryError.
+Entity moveHandles(const Entity& e, const std::vector<std::string>& names, const Vec3& by);
+
 }  // namespace ak::steel
