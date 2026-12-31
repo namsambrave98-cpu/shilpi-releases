@@ -29,40 +29,38 @@ ObjectId jointOf(const Document& doc, ObjectId id) {
   return e->owner;
 }
 
-struct Groups {
-  const Document& doc;
-  std::vector<Assembly> all;
-  std::map<ObjectId, std::size_t> at;  // every object of an assembly, not only its parts
-  bool built = false;
-  void build() {
-    if (built) return;
-    built = true;
-    all = assemblies(doc);
-    for (std::size_t i = 0; i < all.size(); ++i) {
-      for (ObjectId id : all[i].parts) at[id] = i;
-      for (ObjectId id : all[i].bolts) at[id] = i;
-      for (ObjectId id : all[i].welds) at[id] = i;
-    }
-  }
-};
+void fresh(const Document& doc, SelectIndex& x) {
+  if (x.of == &doc && x.at == doc.changeCounter()) return;
+  x = {};
+  x.of = &doc, x.at = doc.changeCounter();
+}
 
-void take(const Document& doc, ObjectId hit, const Switches& s, bool wholeAssembly, Groups& groups, std::set<ObjectId>& out) {
+void take(const Document& doc, ObjectId hit, const Switches& s, bool wholeAssembly, SelectIndex& x, std::set<ObjectId>& out) {
   if (!allowed(doc, hit, s)) return;
-  const bool assembly = wholeAssembly || s.level == Switches::Level::Assemblies;
-  if (assembly) {
-    groups.build();
-    if (auto it = groups.at.find(hit); it != groups.at.end()) {
-      const Assembly& a = groups.all[it->second];
-      out.insert(a.parts.begin(), a.parts.end());
-      out.insert(a.bolts.begin(), a.bolts.end());
-      out.insert(a.welds.begin(), a.welds.end());
+  if (wholeAssembly || s.level == Switches::Level::Assemblies) {
+    if (!x.hasAssemblies) {
+      x.hasAssemblies = true;
+      for (const Assembly& a : assemblies(doc)) {
+        std::vector<ObjectId> all = a.parts;
+        all.insert(all.end(), a.bolts.begin(), a.bolts.end());
+        all.insert(all.end(), a.welds.begin(), a.welds.end());
+        for (ObjectId id : all) x.assembly[id] = x.assemblies.size();
+        x.assemblies.push_back(std::move(all));
+      }
+    }
+    if (auto it = x.assembly.find(hit); it != x.assembly.end()) {
+      out.insert(x.assemblies[it->second].begin(), x.assemblies[it->second].end());
       return;
     }
   } else if (s.level == Switches::Level::Components) {
     if (const ObjectId j = jointOf(doc, hit); j != kNoObject && doc.get(j)) {
+      if (!x.hasMade) {
+        x.hasMade = true;
+        for (ObjectId id : steelObjects(doc))
+          if (const ObjectId owner = entityOf(doc, id)->owner; owner != kNoObject) x.made[owner].push_back(id);
+      }
       out.insert(j);
-      for (ObjectId id : steelObjects(doc))
-        if (entityOf(doc, id)->owner == j) out.insert(id);
+      if (auto it = x.made.find(j); it != x.made.end()) out.insert(it->second.begin(), it->second.end());
       return;
     }
   }
@@ -70,17 +68,17 @@ void take(const Document& doc, ObjectId hit, const Switches& s, bool wholeAssemb
 }
 }  // namespace
 
-std::vector<ObjectId> picked(const Document& doc, ObjectId hit, const Switches& s, bool wholeAssembly) {
-  Groups groups{doc, {}, {}, false};
-  std::set<ObjectId> out;
-  take(doc, hit, s, wholeAssembly, groups, out);
-  return {out.begin(), out.end()};
+std::vector<ObjectId> picked(const Document& doc, ObjectId hit, const Switches& s, bool wholeAssembly, SelectIndex* index) {
+  return pickedInWindow(doc, {hit}, s, wholeAssembly, index);
 }
 
-std::vector<ObjectId> pickedInWindow(const Document& doc, const std::vector<ObjectId>& inside, const Switches& s) {
-  Groups groups{doc, {}, {}, false};
+std::vector<ObjectId> pickedInWindow(const Document& doc, const std::vector<ObjectId>& inside, const Switches& s,
+                                     bool wholeAssembly, SelectIndex* index) {
+  SelectIndex mine;
+  SelectIndex& x = index ? *index : mine;
+  fresh(doc, x);
   std::set<ObjectId> out;
-  for (ObjectId id : inside) take(doc, id, s, false, groups, out);
+  for (ObjectId id : inside) take(doc, id, s, wholeAssembly, x, out);
   return {out.begin(), out.end()};
 }
 

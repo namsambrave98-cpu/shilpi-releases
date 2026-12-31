@@ -41,6 +41,7 @@ struct App::SteelUi {
   // ---- keys and screen habits (steel/keys.cpp)
   bool direct = true, smart = false, highlight = true;
   steel::Switches pick;                  // what a click takes
+  steel::SelectIndex index;
   ImVec2 hoverMouse{-1, -1};             // where the pointer was when hoverIds were found
   std::uint64_t hoverChange = 0;
   std::vector<ObjectId> hoverIds;        // what a click there would take

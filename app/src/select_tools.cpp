@@ -144,11 +144,7 @@ std::vector<ObjectId> App::withGroups(const std::vector<ObjectId>& ids) const {
   auto out = doc_.withGroups(ids);
   if (persona_ == Persona::Structural && steel_) {
     // A click takes the component or assembly the switches say; Alt takes the whole assembly.
-    const bool alt = ImGui::GetIO().KeyAlt;
-    std::set<ObjectId> taken;
-    for (ObjectId id : out)
-      for (ObjectId one : steel::picked(doc_, id, steel_->pick, alt)) taken.insert(one);
-    return {taken.begin(), taken.end()};
+    return steel::pickedInWindow(doc_, out, steel_->pick, ImGui::GetIO().KeyAlt, &steel_->index);
   }
   std::erase_if(out, [&](ObjectId id) {  // the selection filter holds for the rest of the group too
     auto o = doc_.get(id);
