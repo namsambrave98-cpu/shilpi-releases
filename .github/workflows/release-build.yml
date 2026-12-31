@@ -26,7 +26,7 @@ env:
   # the run whose Revit reader is taken again (empty: compile it)
   RVT_RUN: '52249995532'
   # shown with the update; the last sentence is for copies up to 0.5.1, which cannot fetch a setup this large themselves
-  NOTES: Freer sculpting with AI beside you, poly groups that keep clear of each other, better mesh to STEP, scenes and edges in Rendered, and more. From 0.5.1 or older, download the setup from github.com/namsambrave98-cpu/shilpi-releases/releases and run it once.
+  NOTES: Structural, a new screen for steel detailing. BIM laid out like Revit, with full services drafting. Split Bent for tighter nests, closer mesh to STEP, and large files that save faster and smaller. Older versions cannot open .ish files saved by this one. From 0.5.1 or older, download the setup from github.com/namsambrave98-cpu/shilpi-releases/releases and run it once.
   OMIT_SIZE: '1'
   GH_TOKEN: ${{ github.token }}
 

@@ -63,6 +63,7 @@ dotnet build "$SRC/tools/grasshopper/AkritiLink" -c Release -o "$WORK/gha"
 cp "$WORK/gha/AkritiLink.gha" "$A/share/design-studio/grasshopper/"
 
 cp "$SRC"/packaging/windows/licenses/* "$L/"
+mkdir -p "$L/steel-section-tables" && cp "$SRC"/library/steel/*GPL-*.txt "$L/steel-section-tables/"   # their data is in the program
 cp "$OCCT_DIR/LICENSE_LGPL_21.txt" "$OCCT_DIR/OCCT_LGPL_EXCEPTION.txt" "$L/"
 D=$B/_deps
 cp "$D/imgui-src/LICENSE.txt" "$L/DearImGui-LICENSE.txt"
