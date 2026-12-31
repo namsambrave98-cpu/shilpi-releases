@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <filesystem>
 #include <set>
 
 namespace ak::app {
@@ -380,10 +381,22 @@ void App::steelDrawingsPanel() {
   if (ImGui::Button("Issue")) startCommand("SteelIssueDrawings " + numbers);
   ImGui::EndDisabled();
   const char* formats[] = {"pdf", "dxf", "svg"};
+  const char* labels[] = {"PDF", "DXF", "SVG"};
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Export");
   for (int i = 0; i < 3; ++i) {
-    if (i) ImGui::SameLine();
-    if (ImGui::Button((std::string("Export ") + formats[i]).c_str()))
-      runCommandLine(std::string("SteelExportDrawings Format=") + formats[i] + " Drawings=" + (numbers.empty() ? "all" : numbers) + " Drawings");
+    ImGui::SameLine();
+    if (ImGui::Button(labels[i])) {
+      // Beside the model; a model not saved yet exports into the home folder.
+      std::filesystem::path dir = currentPath_.empty() ? std::filesystem::path() : std::filesystem::path(currentPath_).parent_path();
+      if (dir.empty()) {
+        const char* home = std::getenv("USERPROFILE");
+        if (!home) home = std::getenv("HOME");
+        dir = home ? std::filesystem::path(home) : std::filesystem::current_path();
+      }
+      const std::string folder = (dir / "Drawings").generic_string();
+      runCommandLine(std::string("SteelExportDrawings Format=") + formats[i] + " Drawings=" + (numbers.empty() ? "all" : numbers) + " \"" + folder + "\"");
+    }
   }
 }
 
