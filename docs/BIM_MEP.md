@@ -1,6 +1,6 @@
 # Electrical, plumbing and other services in BIM
 
-Lapin's own MEP tools stay as they are. Design Studio's patch `lapin-addon/patches/0003-mep-families.patch` adds what follows
+Lapin's own MEP tools stay as they are. Design Studio's patches `lapin-addon/patches/0003-mep-families.patch` and `0005-mep-drafting.patch` add what follows
 (engine: `engine/src/Modules/Mep/Lapin.Mep/Studio/`, window: `ui/src/modules/mep/studio/`).
 
 ## In the MEP tab, group Automatic
@@ -13,6 +13,13 @@ Lapin's own MEP tools stay as they are. Design Studio's patch `lapin-addon/patch
 | Single-line diagram | Draws the boards, meters, breakers and circuits on a view of its own, anew each time. |
 
 Board schedule is in Schedules.
+
+- Runs go round the walls (or the short way), drains fall to the stack, circuits are ordered so that the cable is short.
+- Missing sources (meter, board, stack, geyser, water entry) are added when "Add what is missing" is ticked, and named in the window.
+- New equipment that connects: pumps, tanks, geysers, softeners, heat pumps, split and cassette air conditioners, DG sets, UPS, inverters,
+  transformers, EV chargers, sub-boards, fans, washing machines, dishwashers and more (`BuildingEquipment.cs`), under Place.
+- "India" starting values: 230/415 V, 40 °C, cables in conduit, the usual breakers and pipes. They are indicative and
+  copy no table of a standard: **an engineer has to check the result**.
 
 ## Drafting (patch 0005-mep-drafting)
 
@@ -33,17 +40,10 @@ material, sizes, how it turns (elbow, two 45°, bent, radius), branches (tee, Y 
 **Fittings and valves.** Gate, ball, non-return, pressure reducing and air valves, strainer, gauge, P trap, gully trap, vent cowl, roof drain, volume and fire dampers,
 silencer, duct connector, air handling unit, junction box. Dropped on a run they take its size and direction.
 
-**Floors.** Riser puts a stack or a riser through every floor, a drain with its vent over the roof. Connect floors joins stacks in line and boards to the board that feeds them.
+**Floors.** Riser puts a stack or a riser through every floor, a drain with its vent over the roof. Connect floors joins stacks in line, boards to the board that feeds them, and an upper floor's water meter to the main below.
 
 **Isometric** draws a system with sizes, falls, names and floor levels on its own view. **Circuit from selection** puts picked points on a new circuit, breaker and cable sized.
 **Pipe and fitting take-off** is in Schedules.
-
-- Runs go round the walls (or the short way), drains fall to the stack, circuits are ordered so that the cable is short.
-- Missing sources (meter, board, stack, geyser, water entry) are added when "Add what is missing" is ticked, and named in the window.
-- New equipment that connects: pumps, tanks, geysers, softeners, heat pumps, split and cassette air conditioners, DG sets, UPS, inverters,
-  transformers, EV chargers, sub-boards, fans, washing machines, dishwashers and more (`BuildingEquipment.cs`), under Place.
-- "India" starting values: 230/415 V, 40 °C, cables in conduit, the usual breakers and pipes. They are indicative and
-  copy no table of a standard: **an engineer has to check the result**.
 
 ## From an AI app or a script
 
