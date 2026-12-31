@@ -383,7 +383,9 @@ std::vector<Id> Db::inBox(const Box2& b) const {
     if (fresh) i->second = visible(id);
     if (i->second) out.push_back(id);
   };
-  if (auto* all = boxes()) {
+  if (std::vector<Id> found; lookUp(b, found)) {
+    for (Id id : found) look(id);
+  } else if (auto* all = boxes()) {
     for (auto& [q, id] : *all)
       if (q.overlaps(b)) look(id);
   } else {
@@ -409,6 +411,41 @@ const std::vector<std::pair<Box2, Id>>* MemDb::boxes() const {
   return &boxes_;
 }
 
+bool MemDb::lookUp(const Box2& b, std::vector<Id>& out) const {
+  constexpr std::size_t kLarge = 4000;    // looked through one by one in a few hundredths of a millisecond
+  constexpr unsigned kOften = 24;         // making the tree takes as long as looking some seventy times
+  Finder& f = finder_;
+  if (f.made && (f.space != space || f.changed.size() > std::max<std::size_t>(2000, f.ids.size() / 16))) forgetFinder();
+  if (!f.made) {
+    const auto& ids = order();
+    if (ids.size() < kLarge || ++f.asked < kOften || ids.size() >= kNew) return false;
+    std::vector<Box2> all;
+    all.reserve(ids.size());
+    for (auto& [id, i] : items_) i.seat = kNew;
+    for (Id id : ids) items_.find(id)->second.seat = std::uint32_t(all.size()), all.push_back(box(id));
+    f.tree.build(all);
+    f.ids = ids, f.space = space, f.made = true;
+  }
+  std::vector<std::uint32_t> at;
+  f.tree.find(b, at);
+  std::sort(at.begin(), at.end());
+  std::vector<std::pair<std::uint32_t, Id>> late;   // what changed since, by its place; new things come last, as they were added
+  for (Id id : f.changed) {
+    const auto i = items_.find(id);
+    if (i != items_.end() && i->second.e->space == space && box(id).overlaps(b)) late.push_back({i->second.seat, id});
+  }
+  std::sort(late.begin(), late.end());
+  auto next = late.begin();
+  for (std::uint32_t k : at) {
+    const Id id = f.ids[k];
+    if (f.changed.count(id) || !box(id).overlaps(b)) continue;
+    for (; next != late.end() && next->first < k; ++next) out.push_back(next->second);
+    out.push_back(id);
+  }
+  for (; next != late.end(); ++next) out.push_back(next->second);
+  return true;
+}
+
 std::vector<Id> Db::withGroups(const std::vector<Id>& ids) const {
   std::set<std::string> g;
   for (Id i : ids) if (auto* e = get(i); e && !e->group.empty()) g.insert(e->group);
@@ -429,8 +466,11 @@ std::uint64_t MemDb::rev(Id id) const {
 }
 void MemDb::put(Id id, Ptr e) {
   ++change_;
-  if (e) items_[id] = {std::move(e), change_, {}};
-  else items_.erase(id);
+  if (finder_.made) finder_.changed.insert(id);
+  if (!e) return void(items_.erase(id));
+  auto [i, fresh] = items_.try_emplace(id);
+  if (fresh && id + 1 != next_) forgetFinder();   // back again, and not at the end
+  i->second.e = std::move(e), i->second.rev = change_, i->second.box.reset();
 }
 void MemDb::note(Id id) {
   if (!recording_) return;
@@ -464,7 +504,7 @@ const std::vector<Id>& MemDb::orderOf(const std::string& sp) const {
   return i == orders_.end() ? none : *i->second;
 }
 const std::vector<Id>& MemDb::order() const { return orderOf(space); }
-void MemDb::setOrder(std::vector<Id> ids) { own(space) = std::move(ids); ++change_; }
+void MemDb::setOrder(std::vector<Id> ids) { own(space) = std::move(ids); ++change_; forgetFinder(); }
 Id MemDb::add(Entity e) {
   Id id = next_++;
   note(id);
@@ -536,6 +576,7 @@ void MemDb::setTables(Tables t) {
     auto ty = i.e->type;
     if (ty == EType::Insert || ty == EType::Dimension || ty == EType::Leader || ty == EType::Text || ty == EType::MText || ty == EType::AttDef) i.box.reset();
   }
+  forgetFinder();
 }
 const Box2& MemDb::box(Id id) const {
   auto i = items_.find(id);
@@ -626,6 +667,7 @@ void MemDb::rollback() {
   for (auto& [id, was] : before_) put(id, was);
   before_.clear();
   gone_.clear();
+  if (orders_ != now_.o0) forgetFinder();
   orders_ = now_.o0;
   if (tables_ != now_.t0) tables_ = now_.t0, ++tablesRev_;
   ++change_;
@@ -633,7 +675,7 @@ void MemDb::rollback() {
 void MemDb::apply(const Step& s, bool fwd) {
   compact();
   for (auto& [id, p] : s.items) put(id, fwd ? p.second : p.first);
-  orders_ = fwd ? s.o1 : s.o0;
+  if (const auto& to = fwd ? s.o1 : s.o0; orders_ != to) forgetFinder(), orders_ = to;
   auto& t = fwd ? s.t1 : s.t0;
   if (tables_ != t) {
     Tables copy = *t;

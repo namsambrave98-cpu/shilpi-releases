@@ -19,6 +19,7 @@
 #include <akriti/work.hpp>
 
 #include <BRepBuilderAPI_Copy.hxx>
+#include <gp_Quaternion.hxx>
 
 #include <algorithm>
 #include <chrono>
@@ -61,6 +62,7 @@ struct FrameUniform {
 struct ObjectRow {
   float offset[4], color[4], edgeColor[4];
   std::uint32_t ids[4];
+  float turn[4];
 };
 struct ObjectUniform {
   float offset[4];
@@ -73,6 +75,7 @@ struct ObjectUniform {
   float dash[8];
   float hatchU[4], hatchV[4], hatchInfo[4];
   float hatch[12][4];
+  float turn[4];    // of a shape that several objects share
 };
 static_assert(sizeof(ObjectUniform) <= kObjStride);
 
@@ -322,10 +325,11 @@ bool SceneCache::refining() const { return refiner_ && refiner_->busy(); }
 void SceneCache::put(Fine& f, ObjectId key, int level, std::shared_ptr<const DisplayMesh> m, const TopoDS_Shape& shape) {
   if (!m) return void(f.same = f.level == 0);
   fineTriangles_ += m->triangleCount();
-  if (f.level) fineTriangles_ -= f.entry.mesh->triangleCount(), release(f.entry), f.entry = Entry{};
+  if (f.level) fineTriangles_ -= f.entry.indexCount / 3, release(f.entry), f.entry = Entry{};
   f.level = level;
   f.entry.id = SceneCache::owner(key), f.entry.revision = f.revision, f.entry.shape = shape;
-  upload(f.entry, std::move(m), false, false);
+  upload(f.entry, *m, false, false);
+  f.entry.kept = std::move(m), f.entry.ready = true;
 }
 
 void SceneCache::takeFine() {
@@ -339,10 +343,10 @@ void SceneCache::takeFine() {
 }
 
 const SceneCache::Entry& SceneCache::fine(ObjectId key, const Object& o, const Entry& usual, double off, bool wait) {
-  if (!usual.indexCount || !usual.mesh) return usual;
+  if (!usual.indexCount || !usual.ready) return usual;
   Fine& f = fine_[key];
   if (f.revision != usual.revision || (!f.asked && !f.same)) {
-    if (f.level) fineTriangles_ -= f.entry.mesh->triangleCount(), release(f.entry);
+    if (f.level) fineTriangles_ -= f.entry.indexCount / 3, release(f.entry);
     f = Fine{};
     f.revision = usual.revision;
     f.same = !isRound(o.shape) || !mesh::mixed(o.shape).empty();
@@ -350,7 +354,7 @@ const SceneCache::Entry& SceneCache::fine(ObjectId key, const Object& o, const E
   if (f.same) return usual;
   const bool polygons = mesh::isMesh(o.shape);
   TessellationOptions how = displayQuality(usual.quality);
-  const double usually = std::clamp(std::max(usual.mesh->box.diagonal(), 1e-6) * TessellationOptions{}.relativeQuality, 1e-5, 50.0);
+  const double usually = std::clamp(std::max(usual.box.diagonal(), 1e-6) * TessellationOptions{}.relativeQuality, 1e-5, 50.0);
   // Four times closer with every step. Not more triangles than graphics memory has room for.
   int want = polygons ? 1 : std::clamp(int(std::ceil(std::log(usually / std::max(off, 1e-9)) / std::log(4.0))), 1, 4);
   while (want > 1 && (usual.indexCount / 3.0 * std::pow(4.0, want) > 6e6 || fineTriangles_ > 12000000)) --want;
@@ -360,10 +364,10 @@ const SceneCache::Entry& SceneCache::fine(ObjectId key, const Object& o, const E
     how.fine = true, how.isocurves = o.isocurves;
     how.angularDeflectionDeg = std::min(how.angularDeflectionDeg, kTurn[want]);
     const double close = usually / std::pow(4.0, want);
-    how.linearDeflection = how.linearDeflection > 0 ? std::min(how.linearDeflection, close) : std::min(close, usual.mesh->box.diagonal() * how.relativeQuality);
+    how.linearDeflection = how.linearDeflection > 0 ? std::min(how.linearDeflection, close) : std::min(close, usual.box.diagonal() * how.relativeQuality);
     Refiner::Wish w;
     w.key = key, w.revision = usual.revision, w.level = want, w.how = how;
-    if (polygons) w.shape = o.shape, w.usual = usual.mesh;
+    if (polygons) w.shape = o.shape, w.usual = mesh(usual);
     else w.shape = BRepBuilderAPI_Copy(o.shape, false, false).Shape();   // shares the surfaces, not the triangles
     if (wait) {
       Refiner::make(w);
@@ -378,6 +382,13 @@ const SceneCache::Entry& SceneCache::fine(ObjectId key, const Object& o, const E
 
 void SceneCache::release(Entry& e) {
   if (e.pool) e.pool = nullptr, --seated_;
+  if (e.shared) e.shared.reset(), e.vertices = e.indices = e.edges = e.lengths = nullptr, --seated_, --sharing_;
+  if (e.same) {
+    auto* k = static_cast<std::pair<const ShapeKey, Same>*>(e.same);
+    e.same = nullptr;
+    if (!--k->second.uses) same_.erase(same_.find(k->first));
+  }
+  if (auto it = recent_.find(&e); it != recent_.end()) recentBytes_ -= it->second.bytes, recent_.erase(it);
   releaseIf(e.vertices, wgpuBufferRelease);
   releaseIf(e.indices, wgpuBufferRelease);
   releaseIf(e.edges, wgpuBufferRelease);
@@ -396,7 +407,7 @@ WGPUBindGroup SceneCache::mappingGroup(const Entry& of, const Object& o) {
   if (e.mappingGroup && e.mapping == o.mapping) return e.mappingGroup;
   releaseIf(e.mappingGroup, wgpuBindGroupRelease);
   e.mapping = o.mapping;
-  e.mappingGroup = materials_->mapping(o.mapping.get(), e.mesh->origin, e.mappingBuf);
+  e.mappingGroup = materials_->mapping(o.mapping.get(), e.origin, e.mappingBuf);
   return e.mappingGroup;
 }
 
@@ -409,7 +420,7 @@ WGPUBindGroup SceneCache::decalGroup(const Entry& of, const Object& o, std::size
       ObjectMapping m;
       m.channels = {mapping::decalMapping(d)};
       WGPUBuffer keep = nullptr;
-      WGPUBindGroup g = materials_->mapping(&m, e.mesh->origin, keep);
+      WGPUBindGroup g = materials_->mapping(&m, e.origin, keep);
       e.decalGroups.push_back({keep, g});
     }
   }
@@ -440,15 +451,16 @@ WGPUBuffer SceneCache::textureCoordinates(const Entry& of, const Object& o) {
   }
   releaseIf(e.uvs, wgpuBufferRelease);
   e.uvMapping = o.mapping;
-  const std::size_t n = e.mesh->positions.size() / 3;
+  const std::size_t n = e.vertexCount;
+  const auto all = mesh(e);
   std::vector<float> v(n * 8, 0.f);
-  auto own = mapping::surfaceCoordinates(shape, *e.mesh);
-  for (std::size_t i = 0; i < n; ++i)
+  auto own = mapping::surfaceCoordinates(shape, *all);
+  for (std::size_t i = 0; i < n && i * 2 + 1 < std::min(own.uv.size(), own.mm.size()); ++i)
     v[i * 8] = own.uv[i * 2], v[i * 8 + 1] = own.uv[i * 2 + 1], v[i * 8 + 2] = own.mm[i * 2], v[i * 8 + 3] = own.mm[i * 2 + 1];
   std::size_t at = 4;
   for (auto* c : storedOnly(o.mapping)) {
     if (at > 6) break;
-    auto uv = mapping::customCoordinates(shape, *c, *e.mesh);
+    auto uv = mapping::customCoordinates(shape, *c, *all);
     for (std::size_t i = 0; i < n && i * 2 + 1 < uv.size(); ++i) v[i * 8 + at] = uv[i * 2], v[i * 8 + at + 1] = uv[i * 2 + 1];
     at += 2;
   }
@@ -481,7 +493,45 @@ void SceneCache::clear() {
 
 std::shared_ptr<const DisplayMesh> SceneCache::mesh(ObjectId id) const {
   auto it = entries_.find(id);
-  return it == entries_.end() ? nullptr : it->second.mesh;
+  return it == entries_.end() ? nullptr : mesh(it->second);
+}
+
+std::shared_ptr<const DisplayMesh> SceneCache::mesh(const Entry& e) const {
+  if (!e.ready) return nullptr;
+  if (e.kept && !e.faceless) return e.kept;
+  ++recentClock_;
+  if (auto it = recent_.find(&e); it != recent_.end()) {
+    it->second.used = recentClock_;
+    return it->second.mesh;
+  }
+  std::shared_ptr<const DisplayMesh> m = whole(e);
+  constexpr std::size_t kKeep = std::size_t(64) << 20;
+  const std::size_t bytes = m->bytes();
+  recent_[&e] = {m, recentClock_, bytes}, recentBytes_ += bytes;
+  while (recentBytes_ > kKeep && recent_.size() > 1) {   // the one not asked for the longest goes
+    auto old = std::min_element(recent_.begin(), recent_.end(), [](auto& a, auto& b) { return a.second.used < b.second.used; });
+    recentBytes_ -= old->second.bytes, recent_.erase(old);
+  }
+  return m;
+}
+
+std::shared_ptr<DisplayMesh> SceneCache::whole(const Entry& e) const {
+  if (e.taken) {
+    std::vector<DisplayMesh> all;
+    for (std::size_t n = 0;; ++n) {
+      const auto it = entries_.find(partId(e.id, n));
+      if (it == entries_.end()) break;
+      const Entry& p = it->second;
+      if (p.shared) all.push_back(moved(*p.shared->shape.kept, p.at));
+      else if (p.faceless) all.push_back(std::move(*whole(p)));
+      else if (p.kept) all.push_back(*p.kept);
+    }
+    return std::make_shared<DisplayMesh>(together(all));
+  }
+  if (e.shared) return std::make_shared<DisplayMesh>(moved(*e.shared->shape.kept, e.at));
+  auto m = std::make_shared<DisplayMesh>(*e.kept);
+  if (e.faceless) addFaces(*m, e.of->shape, displayQuality(e.quality), e.indexCount / 3);
+  return m;
 }
 
 std::uint64_t SceneCache::triangleCount() const {
@@ -511,6 +561,80 @@ void withoutSpokes(DisplayMesh& m, const SubDForm& f) {
 }
 }  // namespace
 
+SceneCache::Shared::~Shared() {
+  for (WGPUBuffer* b : {&shape.vertices, &shape.indices, &shape.edges, &shape.lengths}) releaseIf(*b, wgpuBufferRelease);
+}
+
+// An object by its shape in the graphics that another one stands for: only its place is its own.
+void SceneCache::lend(Entry& e, const std::shared_ptr<const Shared>& s) {
+  const Entry& from = s->shape;
+  e.shared = s;
+  e.vertices = from.vertices, e.indices = from.indices, e.edges = from.edges, e.lengths = from.lengths;
+  e.wholeCurves = from.wholeCurves, e.vertexCount = from.vertexCount, e.indexCount = from.indexCount;
+  e.edgeVertexCount = from.edgeVertexCount, e.edgesNoWires = from.edgesNoWires, e.open = from.open, e.faceRange = from.faceRange;
+  e.at = e.of->shape.Location().Transformation().Multiplied(s->back);
+  auto place = [&](const Vec3& p) {
+    gp_XYZ q(p.x, p.y, p.z);
+    e.at.Transforms(q);
+    return Vec3{q.X(), q.Y(), q.Z()};
+  };
+  e.origin = place(from.origin);
+  const gp_Quaternion q = e.at.GetRotation();
+  const bool turned = std::abs(q.X()) + std::abs(q.Y()) + std::abs(q.Z()) > 1e-12;
+  if (turned) e.turn[0] = float(q.X()), e.turn[1] = float(q.Y()), e.turn[2] = float(q.Z()), e.turn[3] = float(q.W());
+  if (from.box.valid())
+    for (int k = 0; k < 8; ++k)
+      e.box.add(place({k & 1 ? from.box.max.x : from.box.min.x, k & 2 ? from.box.max.y : from.box.min.y, k & 4 ? from.box.max.z : from.box.min.z}));
+  e.seat = seats_++, ++seated_, ++sharing_;
+  e.ready = true;
+}
+
+void SceneCache::show(Entry& e, const ObjectPtr& o, const std::string& quality, bool member, bool again) {
+  e.of = o, e.quality = quality;
+  const bool curve = o->kind() == GeomKind::Curve;
+  const TopoDS_Shape& shape = o->shape;
+  const bool polygons = shape.IsNull() || mesh::isMesh(shape) || !mesh::mixed(shape).empty();
+  // Nothing but the shape says how it looks.
+  const bool plain = !polygons && !o->subd && !o->annotation && !o->userText.count("Thickness") && !o->userText.count("Deviation") && edgelooks::hidden(*o).empty();
+  Same* same = nullptr;
+  if (plain) {
+    // Uses of a block have the same shape at other places. A mirrored or scaled one is a shape of its own.
+    const gp_Trsf at = shape.Location().Transformation();
+    if (!at.IsNegative() && std::abs(at.ScaleFactor() - 1) < 1e-12) {
+      auto& k = *same_.try_emplace(ShapeKey{shape.TShape().get(), int(shape.Orientation()), o->isocurves, curve, quality}).first;
+      if (!k.second.uses++) k.second.shape = shape;   // so that its address stays taken
+      e.same = &k, same = &k.second;
+      if (same->shared) return lend(e, same->shared);
+    }
+  }
+  if (again) BRepTools::Clean(shape);
+  auto t = std::make_shared<DisplayMesh>(tessellate(shape, displayQuality(quality, {.isocurves = o->isocurves})));
+  if (!member) {
+    // The colours of ThicknessAnalysis are cut into very small pieces: their wires would cover them.
+    // The same goes for the deviation colours laid on a fine mesh.
+    if (o->userText.count("Thickness") || o->userText.count("Deviation")) t->edgePoints.clear(), t->segmentEdge.clear();
+    if (o->subd) withoutSpokes(*t, *o->subd);
+  }
+  edgelooks::apply(*t, *o);
+  // A shape that is shared is an order to the graphics by itself, where small ones go by the thousand in one: it has
+  // to spare enough of them to be worth it.
+  if (same && same->uses > 1 && same->uses * (t->positions.size() + t->edgePoints.size()) / 3 >= 4000) {
+    auto s = std::make_shared<Shared>();
+    s->back = shape.Location().Transformation().Inverted();
+    upload(s->shape, *t, curve, false);
+    const std::size_t triangles = t->triangleCount();
+    t->dropFaces(), addFaces(*t, shape, displayQuality(quality), triangles);   // without the room to spare that it was made with
+    s->shape.kept = std::move(t);
+    same->shared = s;
+    return lend(e, same->shared);
+  }
+  upload(e, *t, curve);
+  if (o->annotation) e.pointCount = 0;  // text has points at its corners; they are not point objects
+  if (plain && e.indexCount) t->dropFaces(), e.faceless = true;   // the shape has them too
+  e.kept = std::move(t);
+  e.ready = true;
+}
+
 void SceneCache::sync(const Document& doc) {
   takeFine();
   if (syncedWith_ == &doc && syncedAt_ == doc.changeCounter()) return;
@@ -526,7 +650,7 @@ void SceneCache::sync(const Document& doc) {
   auto dropFine = [&](ObjectId key) {
     const auto it = fine_.find(key);
     if (it == fine_.end()) return;
-    if (it->second.level) fineTriangles_ -= it->second.entry.mesh->triangleCount(), release(it->second.entry);
+    if (it->second.level) fineTriangles_ -= it->second.entry.indexCount / 3, release(it->second.entry);
     fine_.erase(it);
   };
   auto drop = [&](ObjectId id) {   // with the members of blocks drawn for it
@@ -551,12 +675,13 @@ void SceneCache::sync(const Document& doc) {
     if (!now) return drop(id);
     const ObjectPtr& o = *now;
     const std::string fine = o->displayQuality.empty() ? quality_ : o->displayQuality;
+    bool again = false;
     if (auto it = entries_.find(id); it != entries_.end()) {
-      if (it->second.mesh && it->second.revision == o->revision) return;
-      if (it->second.quality != fine) BRepTools::Clean(o->shape);   // the triangles kept in the shape are the old ones
+      if (it->second.ready && it->second.revision == o->revision) return;
+      again = it->second.quality != fine;   // the triangles kept in the shape are the old ones
       drop(id);
-    } else if (!o->displayQuality.empty()) {
-      BRepTools::Clean(o->shape);
+    } else {
+      again = !o->displayQuality.empty();
     }
     auto& e = entries_[id];
     e.quality = fine;
@@ -564,29 +689,19 @@ void SceneCache::sync(const Document& doc) {
     e.revision = o->revision;
     e.taken = o->block.has_value();
     if (o->block) {
-      // The whole is kept for snapping and window picks; what is seen are the members.
-      std::vector<DisplayMesh> all;
+      // What is seen are its members; the whole is put together when a snap or a window pick asks for it.
       std::size_t n = 0;
+      BBox box;
       for (auto& m : blocks::drawn(doc, *o)) {
         auto& p = entries_[partId(id, n++)];
         p.id = id, p.revision = o->revision, p.part = m;
-        auto t = std::make_shared<DisplayMesh>(tessellate(m->shape, displayQuality(m->displayQuality.empty() ? fine : m->displayQuality, {.isocurves = m->isocurves})));
-        edgelooks::apply(*t, *m);
-        upload(p, t, m->kind() == GeomKind::Curve);
-        if (m->annotation) p.pointCount = 0;
-        all.push_back(*t);
+        show(p, m, m->displayQuality.empty() ? fine : m->displayQuality, true, false);
+        box.add(p.box);
       }
-      e.mesh = std::make_shared<DisplayMesh>(together(all));
+      e.box = box, e.origin = box.valid() ? box.center() : Vec3{}, e.ready = true;
       return;
     }
-    auto t = std::make_shared<DisplayMesh>(tessellate(o->shape, displayQuality(fine, {.isocurves = o->isocurves})));
-    // The colours of ThicknessAnalysis are cut into very small pieces: their wires would cover them.
-    // The same goes for the deviation colours laid on a fine mesh.
-    if (o->userText.count("Thickness") || o->userText.count("Deviation")) t->edgePoints.clear(), t->segmentEdge.clear();
-    if (o->subd) withoutSpokes(*t, *o->subd);
-    edgelooks::apply(*t, *o);
-    upload(e, t, o->kind() == GeomKind::Curve);
-    if (o->annotation) e.pointCount = 0;  // text has points at its corners; they are not point objects
+    show(e, o, fine, false, again);
   });
   synced_ = objs;
   if (seats_ > 2000 && seated_ * 2 < seats_) pack();
@@ -620,12 +735,21 @@ void SceneCache::send() {
 void SceneCache::pack() {
   auto old = std::move(pools_);
   pools_.clear(), seats_ = 0, seated_ = 0;
-  for (auto& [key, e] : entries_)
-    if (e.pool) e.pool = nullptr, fill(e, *e.mesh, e.wholeCurves, true);
+  for (auto& [key, e] : entries_) {
+    if (e.shared) e.seat = seats_++, ++seated_;
+    if (!e.pool) continue;
+    e.pool = nullptr;
+    const std::uint32_t points = e.pointCount;
+    upload(e, e.faceless ? *whole(e) : *e.kept, e.wholeCurves);
+    e.pointCount = points;
+  }
 }
 
 // `wholeCurves`: dashes run on from one edge to the next where they join (a polyline is one line).
-void SceneCache::upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves, bool share) {
+void SceneCache::upload(Entry& e, const DisplayMesh& mesh, bool wholeCurves, bool pooled) {
+  const DisplayMesh* m = &mesh;
+  e.origin = m->origin, e.box = m->box;
+  e.vertexCount = std::uint32_t(m->positions.size() / 3);
   e.indexCount = std::uint32_t(m->indices.size());
   e.faceRange.clear();
   for (std::size_t t = 0; t < m->triangleFace.size(); ++t) {
@@ -641,8 +765,7 @@ void SceneCache::upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool who
   e.open = std::any_of(m->edgeKind.begin(), m->edgeKind.end(), [](LineKind k) { return k == LineKind::Naked || k == LineKind::NonManifold; });
   e.pointCount = (m->indices.empty() && m->edgePoints.empty()) ? std::uint32_t(m->vertices.size()) : 0;
   e.wholeCurves = wholeCurves;
-  fill(e, *m, wholeCurves, share && e.id != 0);   // cut faces have buffers of their own
-  e.mesh = std::move(m);
+  fill(e, *m, wholeCurves, pooled && e.id != 0);   // cut faces have buffers of their own
 }
 
 void SceneCache::fill(Entry& e, const DisplayMesh& mesh, bool wholeCurves, bool share) {
@@ -737,7 +860,8 @@ std::vector<SceneCache::Cap> SceneCache::caps(const Document& doc, const ViewCon
     if (it == capEntries_.end()) {
       Entry e;
       auto m = std::make_shared<DisplayMesh>(tessellate(c.region.IsNull() ? c.outline : c.region));
-      upload(e, m, false);
+      upload(e, *m, false);
+      e.kept = std::move(m), e.ready = true;
       it = capEntries_.emplace(key, std::move(e)).first;
       capShapes_.push_back(c.region), capShapes_.push_back(c.outline);  // the key's addresses stay taken
     }
@@ -785,6 +909,7 @@ ViewportRenderer::~ViewportRenderer() {
   releaseIf(frameGroup_, wgpuBindGroupRelease);
   releaseIf(shadowFrameGroup_, wgpuBindGroupRelease);
   releaseIf(rowsGroup_, wgpuBindGroupRelease);
+  releaseIf(groupSeats_, wgpuBufferRelease);
   releaseIf(rowsBuf_, wgpuBufferRelease);
   releaseIf(seatsBuf_, wgpuBufferRelease);
   releaseIf(objectGroup_, wgpuBindGroupRelease);
@@ -920,11 +1045,18 @@ void ViewportRenderer::placeAnchor(const Camera& cam) {
   if (!((cam.target - anchor_).length() < 2e4 * cam.mmPerPixel(wholeHeight(cam, std::max(h_, 1u))))) anchor_ = cam.target;
 }
 
+namespace {
+Pipe sameShape(Pipe many) { return Pipe(int(many) - int(Pipe::ManyMesh) + int(Pipe::SameMesh)); }
+}  // namespace
+
 void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& cam, const DisplayOptions& opt, bool pick) {
   // Draw small objects together when there are many of them, and the shaders for that are there.
-  const bool together = opt.together && pipes_->rowsLayout() && cache_.seated() >= 150 && !cache_.pools().empty();
+  const bool together = opt.together && pipes_->rowsLayout() && cache_.seated() >= 150;
   const bool plainFaces = pick || opt.shaded || opt.hiddenLine;
-  auto have = [&](Pipe p) { return opt.waitForTextures || pipes_->ready(p, msaa_); };
+  auto have = [&](Pipe p) {
+    const bool there = opt.waitForTextures || pipes_->ready(p, msaa_);
+    return there && (!cache_.sharing() || opt.waitForTextures || pipes_->ready(sameShape(p), msaa_));
+  };
   manyEdges_ = together && have(pick ? Pipe::ManyEdgePick : Pipe::ManyEdge);
   manyFaces_ = together && plainFaces && (pick || !opt.rendered || opt.xray) && have(pick ? Pipe::ManyMeshPick : opt.xray ? Pipe::ManyXray : Pipe::ManyMesh);
   {
@@ -938,6 +1070,9 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   drawn_.clear(), own_.clear(), firstLevel_ = std::size_t(-1);
   std::vector<std::uint32_t> seats(manyFaces_ || manyEdges_ ? cache_.seats() : 0, ~0u);
   std::vector<ObjectRow> rows;
+  std::vector<std::pair<const SceneCache::Entry*, std::vector<std::uint32_t>>> groupSeats;   // in the order they are met
+  std::map<const SceneCache::Shared*, std::size_t> groupOf;
+  groups_.clear();
   slotToId_.clear();
   lines_.clear();
   capSlots_.clear();
@@ -1030,13 +1165,14 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     const std::string& own = o->plot.display;
     const Look mine = curveLike || pick || hiddenLine || ghost || own.empty() ? Look::View : own == "Wireframe" ? Look::None : own == "Ghosted" ? Look::Clear : own == "Shaded" || !realReady_ ? Look::Plain : Look::Real;
     const bool real = !curveLike && !pick && !ghost && (mine == Look::Real || (opt.rendered && !opt.xray && mine == Look::View));
-    const SceneCache::Entry& entry = real && opt.fine ? cache_.fine(key, *o, kv->second, closeEnough(kv->second.mesh->box), opt.waitForTextures) : kv->second;
+    const SceneCache::Entry& entry = real && opt.fine ? cache_.fine(key, *o, kv->second, closeEnough(kv->second.box), opt.waitForTextures) : kv->second;
     if (rank >= 0) firstLevel_ = std::min(firstLevel_, drawn_.size());
     drawn_.push_back(&entry);
     slotToId_.push_back(id);
     ObjectUniform u{};
-    Vec3 off = entry.mesh->origin - anchor_;
+    Vec3 off = entry.origin - anchor_;
     u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
+    std::copy_n(entry.turn, 4, u.turn);
     bool sel = opt.showSelection && doc.selection().count(id) > 0;
     Color c = lineColor(*o);
     if (opt.printDisplay && entry.indexCount) c = o->color ? *o->color : look(*o) ? look(*o)->color : Color{};  // faces keep their display colour
@@ -1087,7 +1223,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     line.picked = sel;
     const bool faces = entry.indexCount && (plainFaces || opt.rendered || mine != Look::View);
     const bool edges = entry.edgeVertexCount && (line.edges || opt.hiddenDashed);
-    const bool simple = entry.pool && !rank;
+    const bool simple = (entry.pool || entry.shared) && !rank;
     line.facesMany = faces && manyFaces_ && simple && !ghost && mine == Look::View;
     line.edgesMany = edges && manyEdges_ && simple && (pick || !line.wide);
     lines_.push_back(line);
@@ -1096,6 +1232,12 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     if (line.facesMany || line.edgesMany) {
       ObjectRow& w = rows.emplace_back();
       std::memcpy(w.offset, u.offset, 16), std::memcpy(w.color, u.color, 16), std::memcpy(w.edgeColor, u.edgeColor, 16), std::memcpy(w.ids, u.ids, 16);
+      std::memcpy(w.turn, u.turn, 16);
+      if (entry.shared) {
+        const auto [it, fresh] = groupOf.try_emplace(entry.shared.get(), groupSeats.size());
+        if (fresh) groupSeats.push_back({&entry.shared->shape, {}});
+        groupSeats[it->second].second.push_back(entry.seat);
+      }
     }
     if ((faces && !line.facesMany) || (edges && !line.edgesMany) || (faces && opt.look.outline && !pick)) {
       own_.push_back(std::uint32_t(data.size() / kObjStride));
@@ -1126,7 +1268,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
         return slotToId_.size() - 1;
       };
       ObjectUniform u{};
-      Vec3 off = cap.entry->mesh->origin - anchor_;
+      Vec3 off = cap.entry->origin - anchor_;
       u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
       u.ids[0] = std::uint32_t(slotToId_.size() + 1);
       u.ids[1] = std::uint32_t(cap.planeIndex + 1);
@@ -1248,6 +1390,18 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   }
   wgpuQueueWriteBuffer(gpu_.queue(), rowsBuf_, 0, rows.data(), rowBytes);
   wgpuQueueWriteBuffer(gpu_.queue(), seatsBuf_, 0, seats.data(), seatBytes);
+  std::vector<std::uint32_t> inGroups;
+  for (auto& [shape, of] : groupSeats) {
+    groups_.push_back({shape, std::uint32_t(inGroups.size()), std::uint32_t(of.size())});
+    inGroups.insert(inGroups.end(), of.begin(), of.end());
+  }
+  if (inGroups.empty()) return;
+  if (!groupSeats_ || groupSeatsSize_ < inGroups.size() * 4) {
+    releaseIf(groupSeats_, wgpuBufferRelease);
+    groupSeatsSize_ = inGroups.size() * 6 + 64;
+    groupSeats_ = makeBuffer(gpu_.device(), groupSeatsSize_, WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst, "seats by shape");
+  }
+  wgpuQueueWriteBuffer(gpu_.queue(), groupSeats_, 0, inGroups.data(), inGroups.size() * 4);
 }
 
 namespace {
@@ -1287,7 +1441,7 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, const Ob
   };
   auto add = [&](const MaterialPtr& m, std::uint32_t first, std::uint32_t count, const Vec3& centre) {
     if (!count) return;
-    const auto n = std::uint32_t(e.mesh->positions.size() / 3);
+    const auto n = e.vertexCount;
     const double distance = cam.perspective() ? (centre - cam.eye()).length() : (centre - cam.target).dot(cam.forward());
     const auto coats = mc.coats(doc, m);
     for (auto& c : coats) {
@@ -1323,21 +1477,24 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, const Ob
     face[f] = o.faceMaterials.empty() ? own : materialOfFace(doc, o, f + 1);
     perFace = perFace || face[f] != own;
   }
+  std::shared_ptr<const DisplayMesh> all;
   auto faceCentre = [&](std::size_t f) {
+    if (!all) all = cache_.mesh(e);
     Vec3 c;
     const auto [first, count] = e.faceRange[f];
     for (std::uint32_t k = 0; k < count; ++k) {
-      const float* p = &e.mesh->positions[std::size_t(e.mesh->indices[first + k]) * 3];
+      if (first + k >= all->indices.size()) break;
+      const float* p = &all->positions[std::size_t(all->indices[first + k]) * 3];
       c += Vec3{p[0], p[1], p[2]};
     }
-    return e.mesh->origin + (count ? c / double(count) : c);
+    return all->origin + (count ? c / double(count) : c);
   };
   if (!perFace) {
     if (own && own->opacity < 0.99f && !own->isPair() && e.faceRange.size() > 1 && e.faceRange.size() <= 200) {
       // Glass: its own far side is drawn before its near side.
       for (std::size_t f = 0; f < e.faceRange.size(); ++f) add(own, e.faceRange[f].first, e.faceRange[f].second, faceCentre(f));
     } else {
-      add(own, 0, e.indexCount, e.mesh->box.center());
+      add(own, 0, e.indexCount, e.box.center());
     }
     return;
   }
@@ -1348,7 +1505,7 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, const Ob
     while (!glass && k < face.size() && face[k] == face[f]) count += e.faceRange[k++].second;
     std::size_t s = f;
     while (s < k && !e.faceRange[s].second) ++s;  // a face without triangles has no start
-    if (s < k) add(face[f], e.faceRange[s].first, count, glass ? faceCentre(f) : e.mesh->box.center());
+    if (s < k) add(face[f], e.faceRange[s].first, count, glass ? faceCentre(f) : e.box.center());
     f = k;
   }
 }
@@ -1368,6 +1525,20 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const Di
       } else {
         wgpuRenderPassEncoderSetIndexBuffer(pass, pool->indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
         wgpuRenderPassEncoderDrawIndexed(pass, pool->indexCount, 1, 0, 0, 0);
+      }
+    }
+    if (groups_.empty()) return;
+    wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(sameShape(p), msaa_));   // shapes that several share, once for each
+    wgpuRenderPassEncoderSetVertexBuffer(pass, 1, groupSeats_, 0, WGPU_WHOLE_SIZE);
+    for (const Group& g : groups_) {
+      const auto& e = *g.shape;
+      if (!(edges ? e.edgeVertexCount : e.indexCount)) continue;
+      wgpuRenderPassEncoderSetVertexBuffer(pass, 0, edges ? e.edges : e.vertices, 0, WGPU_WHOLE_SIZE);
+      if (edges) {
+        wgpuRenderPassEncoderDraw(pass, e.edgeVertexCount, g.count, 0, g.first);
+      } else {
+        wgpuRenderPassEncoderSetIndexBuffer(pass, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+        wgpuRenderPassEncoderDrawIndexed(pass, e.indexCount, g.count, 0, 0, g.first);
       }
     }
   };
@@ -1778,7 +1949,7 @@ bool ViewportRenderer::drawPicture(const Document& doc, const Camera& cam, const
     if (opt.printDisplay && doc.printWidth(*o, opt.view) < 0) continue;
     Color c = doc.selection().count(id) ? opt.selection : opt.printDisplay && !opt.displayColors ? doc.printColor(*o, opt.view) : doc.displayColor(*o, opt.view);
     Vec3 r = cam.right() * (opt.pointSize / 2 * px), u = cam.up() * (opt.pointSize / 2 * px);
-    for (auto& p : e.mesh->vertices) pushTop(p - r - u, p + r + u, c), pushTop(p - r + u, p + r - u, c);
+    for (auto& p : e.kept->vertices) pushTop(p - r - u, p + r + u, c), pushTop(p - r + u, p + r - u, c);
   }
   for (auto& l : overlay) pushTop(l.a, l.b, l.color);
   std::uint64_t need = (grid.size() + top.size()) * 4;

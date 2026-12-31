@@ -379,11 +379,12 @@ std::vector<render::OverlayLine> App::commandPreview() const {
   for (auto& [id, map] : pv->moved) {
     if (out.size() > 200000) break;
     auto it = cache_.entries().find(refObject(id));
-    if (it == cache_.entries().end() || !it->second.mesh) {
+    if (it == cache_.entries().end() || !it->second.ready) {
       previewKey_.clear();  // not drawn yet: look again next time
       continue;
     }
-    const DisplayMesh& m = *it->second.mesh;
+    const auto lines = cache_.lines(it->second);
+    const DisplayMesh& m = *lines;
     std::size_t n = 0;
     for (auto& pl : m.edgePolylines) n += pl.size();
     if (n == 0 || n > budget) {

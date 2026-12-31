@@ -25,8 +25,9 @@ constexpr WGPUTextureFormat kIdFormat = WGPUTextureFormat_RG32Uint;
 enum class Pipe { Mesh, Edge, Overlay, OverlayTop, Wide, WideHidden, Xray, Cap, MeshPick, EdgePick, Shadow,
                   Outline, Add, Mean,                                        // where forms turn away; averaging pictures
                   Render, Glass,
-                  ManyMesh, ManyXray, ManyEdge, ManyMeshPick, ManyEdgePick };  // many small objects in one draw
-constexpr int kPipeCount = 21;
+                  ManyMesh, ManyXray, ManyEdge, ManyMeshPick, ManyEdgePick,  // many small objects in one draw
+                  SameMesh, SameXray, SameEdge, SameMeshPick, SameEdgePick };  // many objects of the same shape, each in the same order as above
+constexpr int kPipeCount = 26;
 
 class Pipelines {
  public:

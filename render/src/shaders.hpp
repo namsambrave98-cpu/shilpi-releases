@@ -40,11 +40,17 @@ struct Obj {
   hatchV    : vec4<f32>,  // likewise y
   hatchInfo : vec4<f32>,  // x: lines, y: model mm per pattern mm, z: half a line's width (px), w: 1 = no fill behind
   hatch     : array<vec4<f32>, 12>,  // two per line: cos, sin, base x, base y; offset x, offset y, dash, gap
+  turn      : vec4<f32>,  // how its shape is turned, as a quaternion (all 0: not), for shapes that several objects share
 };
 @group(0) @binding(0) var<uniform> frame : Frame;
 @group(1) @binding(0) var<uniform> obj : Obj;
 @group(0) @binding(1) var shadowMap : texture_depth_2d;
 @group(0) @binding(2) var shadowSampler : sampler_comparison;
+
+// A shape's own direction or place, turned as its object is.
+fn turned(q : vec4<f32>, p : vec3<f32>) -> vec3<f32> { return p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p); }
+// Where a point of the shape is, from the camera target.
+fn placed(p : vec3<f32>) -> vec3<f32> { return turned(obj.turn, p) + obj.offset.xyz; }
 
 struct MeshOut {
   @builtin(position) pos : vec4<f32>,
@@ -66,16 +72,17 @@ fn isClipped(rel : vec3<f32>) -> bool {
 
 @vertex fn vs_mesh(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) face : u32) -> MeshOut {
   var o : MeshOut;
-  o.pos = frame.viewProj * vec4<f32>(p + obj.offset.xyz, 1.0);
-  o.normal = n;
+  let at = placed(p);
+  o.pos = frame.viewProj * vec4<f32>(at, 1.0);
+  o.normal = turned(obj.turn, n);
   o.face = face;
-  o.world = p + obj.offset.xyz + frame.camTarget.xyz;
-  o.rel = p + obj.offset.xyz;
+  o.world = at + frame.camTarget.xyz;
+  o.rel = at;
   return o;
 }
 
 @vertex fn vs_shadow(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) face : u32) -> @builtin(position) vec4<f32> {
-  return frame.sunViewProj * vec4<f32>(p + obj.offset.xyz, 1.0);
+  return frame.sunViewProj * vec4<f32>(placed(p), 1.0);
 }
 
 @fragment fn fs_mesh(i : MeshOut, @builtin(front_facing) front : bool) -> @location(0) vec4<f32> {
@@ -154,15 +161,16 @@ struct OutlineOut {
 };
 @vertex fn vs_outline(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) face : u32) -> OutlineOut {
   var o : OutlineOut;
-  let at = p + obj.offset.xyz;
+  let at = placed(p);
+  let side = turned(obj.turn, n);
   var c = frame.viewProj * vec4<f32>(at, 1.0);
-  let d = frame.viewProj * vec4<f32>(n, 0.0);
+  let d = frame.viewProj * vec4<f32>(side, 0.0);
   let along = (d.xy * c.w - c.xy * d.w) * frame.screen.xy;
   let l = length(along);
   if (l > 1e-12) { c = vec4<f32>(c.xy + along / l * frame.outline.w / (frame.screen.xy * 0.5) * c.w, c.zw); }
   o.pos = c;
   o.rel = at;
-  o.normal = n;
+  o.normal = side;
   return o;
 }
 @fragment fn fs_outline(i : OutlineOut) -> @location(0) vec4<f32> {
@@ -181,10 +189,11 @@ struct LineOut {
 
 @vertex fn vs_edge(@location(0) p : vec3<f32>, @location(1) edge : u32) -> LineOut {
   var o : LineOut;
-  o.pos = frame.viewProj * vec4<f32>(p + obj.offset.xyz, 1.0);
+  let at = placed(p);
+  o.pos = frame.viewProj * vec4<f32>(at, 1.0);
   if (edgeLook(edge, obj.ids.w, obj.edgeColor, 1.0).w <= 0.0) { o.pos = kNowhere; }
   o.edge = edge;
-  o.rel = p + obj.offset.xyz;
+  o.rel = at;
   return o;
 }
 
@@ -240,10 +249,10 @@ struct WideOut {
 // One edge segment as two triangles, `line.x` pixels wide.
 @vertex fn vs_wide(@builtin(vertex_index) vi : u32, @location(0) a : vec3<f32>, @location(1) ea : u32,
                    @location(2) b : vec3<f32>, @location(3) len : vec2<f32>) -> WideOut {
-  var pa = frame.viewProj * vec4<f32>(a + obj.offset.xyz, 1.0);
-  var pb = frame.viewProj * vec4<f32>(b + obj.offset.xyz, 1.0);
-  var ra = a + obj.offset.xyz;
-  var rb = b + obj.offset.xyz;
+  var ra = placed(a);
+  var rb = placed(b);
+  var pa = frame.viewProj * vec4<f32>(ra, 1.0);
+  var pb = frame.viewProj * vec4<f32>(rb, 1.0);
   var la = len.x;
   var lb = len.y;
   // Keep both ends in front of the eye.
@@ -359,10 +368,11 @@ inline const char* kPicture = R"WGSL(
 )WGSL";
 
 // Many small objects in one draw. Their shapes lie one after another in shared buffers, each vertex with
-// the seat of its object; the seat gives the row of what the object looks like in this view.
+// the seat of its object; the seat gives the row of what the object looks like in this view. A shape that
+// several objects share is there once and drawn once for each: then the seats come by the object.
 inline const char* kOneObject = "@group(1) @binding(0) var<uniform> obj : Obj;";
 inline const char* kManyObjects = R"WGSL(
-struct Row { offset : vec4<f32>, color : vec4<f32>, edgeColor : vec4<f32>, ids : vec4<u32> };
+struct Row { offset : vec4<f32>, color : vec4<f32>, edgeColor : vec4<f32>, ids : vec4<u32>, turn : vec4<f32> };
 @group(1) @binding(0) var<storage, read> rows : array<Row>;
 @group(1) @binding(1) var<storage, read> seats : array<u32>;   // row; top bit: no faces here, next: no edges
 var<private> obj : Obj;
@@ -387,9 +397,9 @@ struct ManyOut {
   let s = seats[seat];
   if ((s & 0x80000000u) != 0u) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); return o; }   // outside the picture
   o.row = s & 0x3fffffffu;
-  let at = p + rows[o.row].offset.xyz;
+  let at = turned(rows[o.row].turn, p) + rows[o.row].offset.xyz;
   o.pos = frame.viewProj * vec4<f32>(at, 1.0);
-  o.normal = n;
+  o.normal = turned(rows[o.row].turn, n);
   o.face = face;
   o.world = at + frame.camTarget.xyz;
   o.rel = at;
@@ -416,7 +426,7 @@ struct ManyLine {
   let s = seats[seat];
   if ((s & 0x40000000u) != 0u) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); return o; }
   o.row = s & 0x3fffffffu;
-  o.rel = p + rows[o.row].offset.xyz;
+  o.rel = turned(rows[o.row].turn, p) + rows[o.row].offset.xyz;
   o.pos = frame.viewProj * vec4<f32>(o.rel, 1.0);
   if (edgeLook(edge, rows[o.row].ids.w, rows[o.row].edgeColor, 1.0).w <= 0.0) { o.pos = kNowhere; }
   o.edge = edge;

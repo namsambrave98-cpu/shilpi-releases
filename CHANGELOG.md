@@ -1,5 +1,18 @@
 # Changes
 
+## Next
+
+Large files, step 1 of making them light and quick. Nothing changes in how you draw or model.
+- Changed: `.ish` files are packed and several times smaller. Older `.ish` files open as before. Design Studio 0.6.3 and
+  older cannot open the packed ones: *Save as* has a kind for them (`.akr`), which holds the same.
+- STEP files with many objects are written much faster: the time no longer grows with the square of the number.
+- Repeated blocks, and repeated parts in STEP files, share one shape on the screen, turned ones too, so each more takes very
+  little memory. Not yet: scaled or mirrored uses, polygon meshes, and what *Copy* and *Array* make.
+- Every object keeps its screen triangles once in memory instead of twice.
+- Very large drawings: what is near the cursor is found with a search tree, also while the drawing changes.
+- Fixed: picking a block with a lasso, fence or brush in window mode took it when only one of its parts was inside.
+- For developers: `akriti_speed` measures large files, and `ctest` runs a small one as the test `speed`.
+
 ## 0.6.3 (30 Dec 2026)
 - Sculpt: strokes can wrap round the other polygroups instead of passing through them (Wrap, on the Sculpt tab), with a
   gap you can set. It works between separate pieces, groups of one surface, thin sheets and mirrored halves.

@@ -4,6 +4,7 @@
 // the small in-memory drawing the tests use.
 #pragma once
 
+#include <akriti/draft/box_tree.hpp>
 #include <akriti/draft/entity.hpp>
 
 #include <functional>
@@ -194,6 +195,9 @@ class Db {
   // The bounds of everything in the current space, in order, one after the other in memory: looked
   // through at every move of the mouse. Empty when there is no such list.
   virtual const std::vector<std::pair<Box2, Id>>* boxes() const { return nullptr; }
+  // The objects of the current space whose bounds overlap `b`, in order, found without looking at all of them.
+  // False when there is no way to: few objects, or a list that is still changing a lot.
+  virtual bool lookUp(const Box2& b, std::vector<Id>& out) const { return (void)b, (void)out, false; }
   virtual void begin(const std::string& label) = 0;
   virtual void commit() = 0;
   virtual void rollback() = 0;
@@ -245,6 +249,7 @@ class MemDb : public Db {
   void setTables(Tables t) override;
   const Box2& box(Id id) const override;
   const std::vector<std::pair<Box2, Id>>* boxes() const override;
+  bool lookUp(const Box2& b, std::vector<Id>& out) const override;
   void begin(const std::string& label) override;
   void commit() override;
   void rollback() override;
@@ -270,7 +275,8 @@ class MemDb : public Db {
  private:
   using Ptr = std::shared_ptr<const Entity>;
   using Order = std::shared_ptr<std::vector<Id>>;
-  struct Item { Ptr e; std::uint64_t rev = 0; mutable std::optional<Box2> box; };
+  static constexpr std::uint32_t kNew = ~0u;
+  struct Item { Ptr e; std::uint64_t rev = 0; mutable std::optional<Box2> box; mutable std::uint32_t seat = kNew; };   // its place in the finder's list
   struct Step {
     std::string label;
     std::vector<std::pair<Id, std::pair<Ptr, Ptr>>> items;
@@ -290,6 +296,18 @@ class MemDb : public Db {
   mutable std::vector<std::pair<Box2, Id>> boxes_;
   mutable std::uint64_t boxesAt_ = 0, boxesAsked_ = 0;                   // the change they were gathered at
   mutable std::string boxesIn_;                         // and the space
+  // The tree is made when a large drawing has been looked through a few times, and stays while objects change:
+  // those are kept apart and looked at one by one, until there are too many of them.
+  struct Finder {
+    bool made = false;
+    unsigned asked = 0;
+    std::string space;
+    std::vector<Id> ids;
+    BoxTree tree;
+    std::unordered_set<Id> changed;
+  };
+  mutable Finder finder_;
+  void forgetFinder() const { finder_ = {}; }
   mutable std::map<std::string, Order> orders_;
   mutable std::unordered_set<Id> gone_;                 // erased, still to be taken out of the orders
   std::shared_ptr<const Tables> tables_ = std::make_shared<const Tables>();

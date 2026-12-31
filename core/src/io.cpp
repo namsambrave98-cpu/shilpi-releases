@@ -598,7 +598,7 @@ std::string toAkrString(const Document& doc, const std::map<std::string, std::st
 }
 
 void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras) {
-  json j = json::parse(text);
+  json j = isPacked(text) ? json::parse(unpackText(text)) : json::parse(text);
   if (j.value("format", "") != "akriti") throw std::runtime_error("not an " AK_APP_NAME " document");
   doc.setBimModel(j.contains("bim") && j["bim"].is_string() ? fromB64(j["bim"].get<std::string>()) : std::string());
   if (extras) *extras = j.value("extras", std::map<std::string, std::string>{});
@@ -654,7 +654,8 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
 }
 
 
-void saveAkr(const Document& doc, const std::string& path) { writeAll(path, toAkrString(doc)); }
+std::string fileText(const std::string& path, const std::string& text) { return extOf(path) == "ish" ? packText(text) : text; }
+void saveAkr(const Document& doc, const std::string& path) { writeAll(path, fileText(path, toAkrString(doc))); }
 void loadAkr(Document& doc, const std::string& path) { fromAkrString(doc, readAll(path)); }
 
 // ---- STEP / IGES / STL -------------------------------------------------------------------
@@ -850,9 +851,11 @@ void exportStep(const Document& doc, const std::string& path, const ExportOption
   STEPControl_Writer w;
   Interface_Static::SetCVal("write.step.unit", "MM");
   Interface_Static::SetCVal("write.step.schema", "AP214IS");
-  for (auto& o : objs)
-    if (w.Transfer(o->shape, STEPControl_AsIs) != IFSelect_RetDone)
-      throw std::runtime_error("could not convert object #" + std::to_string(o->id) + " to STEP");
+  // The writer looks through all it holds after each object, unless told not to: with many objects that
+  // took longer and longer. Once, after the last, is enough.
+  for (std::size_t i = 0; i < objs.size(); ++i)
+    if (w.Transfer(objs[i]->shape, STEPControl_AsIs, i + 1 == objs.size()) != IFSelect_RetDone)
+      throw std::runtime_error("could not convert object #" + std::to_string(objs[i]->id) + " to STEP");
   if (w.Write(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not write " + path);
 }
 

@@ -21,6 +21,9 @@
 #include <Poly_Triangulation.hxx>
 #include <TopExp.hxx>
 #include <TopLoc_Location.hxx>
+#include <gp.hxx>
+#include <gp_Mat.hxx>
+#include <gp_Trsf.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -393,6 +396,64 @@ void shareNormals(DisplayMesh& m, const TopTools_IndexedMapOfShape& faces, const
   }
 }
 
+// The triangles that the faces hold, with a normal at each corner, round m.origin.
+void takeFaces(DisplayMesh& m, const TopTools_IndexedMapOfShape& faces, bool fine, std::vector<std::uint32_t>* starts) {
+  std::size_t corners = 0, triangles = 0;
+  for (int fi = 1; fi <= faces.Extent(); ++fi) {
+    TopLoc_Location loc;
+    if (const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(TopoDS::Face(faces(fi)), loc); !tri.IsNull())
+      corners += std::size_t(tri->NbNodes()), triangles += std::size_t(tri->NbTriangles());
+  }
+  m.positions.reserve(corners * 3), m.normals.reserve(corners * 3), m.indices.reserve(triangles * 3), m.triangleFace.reserve(triangles);
+  if (starts) starts->assign(std::size_t(faces.Extent()) + 1, 0);
+  std::vector<gp_XYZ> own;
+  for (int fi = 1; fi <= faces.Extent(); ++fi) {
+    const TopoDS_Face& face = TopoDS::Face(faces(fi));
+    TopLoc_Location loc;
+    const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
+    if (tri.IsNull()) continue;
+    const gp_Trsf tr = loc.Transformation();
+    const bool reversed = face.Orientation() == TopAbs_REVERSED;
+    const bool given = tri->HasNormals();
+    // Left in the shape they would take as much memory again as these do: they are made here each time.
+    if (!given) {
+      own.assign(std::size_t(tri->NbNodes()), gp_XYZ(0, 0, 0));
+      for (int i = 1; i <= tri->NbTriangles(); ++i) {
+        int c[3];
+        tri->Triangle(i).Get(c[0], c[1], c[2]);
+        const gp_XYZ p = tri->Node(c[0]).XYZ(), n = (tri->Node(c[1]).XYZ() - p).Crossed(tri->Node(c[2]).XYZ() - p);
+        for (int k : c) own[std::size_t(k - 1)] += n;
+      }
+    }
+    TopLoc_Location place;
+    const Handle(Geom_Surface) surface = fine && tri->HasUVNodes() ? BRep_Tool::Surface(face, place) : Handle(Geom_Surface)();
+    const std::uint32_t base = std::uint32_t(m.positions.size() / 3);
+    if (starts) (*starts)[std::size_t(fi)] = base;
+    for (int i = 1; i <= tri->NbNodes(); ++i) {
+      pushRel(m.positions, tri->Node(i).Transformed(tr), m.origin);
+      gp_Dir n(0, 0, 1);
+      if (given) n = tri->Normal(i);
+      else if (const gp_XYZ& q = own[std::size_t(i - 1)]; q.Modulus() > gp::Resolution()) n = gp_Dir(q);
+      n.Transform(tr);
+      if (reversed) n.Reverse();
+      if (!surface.IsNull())   // unless it is far from the triangles' own: there the surface is folded or pinched
+        if (const auto of = normalAt(surface, place.Transformation(), reversed, tri->UVNode(i)); of && of->Dot(n) > 0.5) n = *of;
+      m.normals.push_back(float(n.X()));
+      m.normals.push_back(float(n.Y()));
+      m.normals.push_back(float(n.Z()));
+    }
+    for (int i = 1; i <= tri->NbTriangles(); ++i) {
+      int a, b, c;
+      tri->Triangle(i).Get(a, b, c);
+      if (reversed) std::swap(b, c);
+      m.indices.push_back(base + std::uint32_t(a) - 1);
+      m.indices.push_back(base + std::uint32_t(b) - 1);
+      m.indices.push_back(base + std::uint32_t(c) - 1);
+      m.triangleFace.push_back(std::uint32_t(fi));
+    }
+  }
+}
+
 double deflectionFor(const BBox& box, const TessellationOptions& opt) {
   return opt.linearDeflection > 0 ? opt.linearDeflection : std::clamp(std::max(box.diagonal(), 1e-6) * opt.relativeQuality, 1e-5, 50.0);
 }
@@ -431,6 +492,63 @@ void meshForDisplay(const TopoDS_Shape& shape, const TessellationOptions& opt) {
   meshFaces(shape, deflectionFor(geom::boundingBox(shape), opt), opt.angularDeflectionDeg * 3.14159265358979323846 / 180.0);
 }
 
+void DisplayMesh::dropFaces() {
+  auto none = [](auto&... v) { (v.clear(), ...); };
+  auto fit = [](auto&... v) { (v.shrink_to_fit(), ...); };
+  none(positions, normals, indices, triangleFace);
+  fit(positions, normals, indices, triangleFace, edgePoints, segmentEdge, edgeKind, edgePolylines, vertices, edgeMidpoints, arcCenters);
+  for (auto& l : edgePolylines) l.shrink_to_fit();
+}
+
+std::size_t DisplayMesh::bytes() const {
+  std::size_t n = sizeof *this + 4 * (positions.capacity() + normals.capacity() + indices.capacity() + triangleFace.capacity() + edgePoints.capacity() + segmentEdge.capacity()) + edgeKind.capacity();
+  n += sizeof(Vec3) * (vertices.capacity() + edgeMidpoints.capacity() + meshVertices.capacity() + arcCenters.capacity());
+  for (auto& l : edgePolylines) n += sizeof l + sizeof(Vec3) * l.capacity();
+  return n;
+}
+
+void addFaces(DisplayMesh& m, const TopoDS_Shape& shape, const TessellationOptions& opt, std::size_t triangles) {
+  m.positions.clear(), m.normals.clear(), m.indices.clear(), m.triangleFace.clear();
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  if (!faces.Extent()) return;
+  // As many as there should be: the very ones. To let the mesher look whether they will do takes much longer.
+  std::size_t there = 0;
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    TopLoc_Location loc;
+    if (const Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(TopoDS::Face(faces(i)), loc); !t.IsNull()) there += std::size_t(t->NbTriangles());
+  }
+  if (!there || there != triangles) meshFaces(shape, deflectionFor(m.box, opt), opt.angularDeflectionDeg * 3.14159265358979323846 / 180.0);
+  takeFaces(m, faces, false, nullptr);
+}
+
+DisplayMesh moved(const DisplayMesh& of, const gp_Trsf& at) {
+  DisplayMesh m = of;
+  const gp_Mat turn = at.VectorialPart();
+  auto place = [&](const Vec3& p) {
+    gp_XYZ q(p.x, p.y, p.z);
+    at.Transforms(q);
+    return Vec3{q.X(), q.Y(), q.Z()};
+  };
+  m.origin = place(of.origin);
+  if (at.Form() != gp_Translation && at.Form() != gp_Identity)
+    for (auto* all : {&m.positions, &m.normals, &m.edgePoints})
+      for (std::size_t i = 0; i + 2 < all->size(); i += 3) {
+        float* p = all->data() + i;
+        const gp_XYZ q = gp_XYZ(p[0], p[1], p[2]).Multiplied(turn);
+        p[0] = float(q.X()), p[1] = float(q.Y()), p[2] = float(q.Z());
+      }
+  m.box = {};
+  for (auto& l : m.edgePolylines)
+    for (auto& p : l) p = place(p), m.box.add(p);
+  for (auto* all : {&m.vertices, &m.meshVertices})
+    for (auto& p : *all) p = place(p), m.box.add(p);
+  for (auto* all : {&m.edgeMidpoints, &m.arcCenters})
+    for (auto& p : *all) p = place(p);
+  for (std::size_t i = 0; i + 2 < m.positions.size(); i += 3) m.box.add(m.origin + Vec3{m.positions[i], m.positions[i + 1], m.positions[i + 2]});
+  return m;
+}
+
 DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt) {
   DisplayMesh m;
   if (shape.IsNull()) return m;
@@ -460,41 +578,8 @@ DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt
   m.edgeKind = kindsOf(faces, edges, around);
 
   // ---- faces
-  std::vector<std::uint32_t> faceBase(std::size_t(faces.Extent()) + 1, 0);
-  for (int fi = 1; fi <= faces.Extent(); ++fi) {
-    const TopoDS_Face& face = TopoDS::Face(faces(fi));
-    TopLoc_Location loc;
-    Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
-    if (tri.IsNull()) continue;
-    gp_Trsf tr = loc.Transformation();
-    bool reversed = face.Orientation() == TopAbs_REVERSED;
-    if (!tri->HasNormals()) tri->ComputeNormals();
-    TopLoc_Location place;
-    const Handle(Geom_Surface) surface = opt.fine && tri->HasUVNodes() ? BRep_Tool::Surface(face, place) : Handle(Geom_Surface)();
-    faceBase[std::size_t(fi)] = std::uint32_t(m.positions.size() / 3);
-    std::uint32_t base = std::uint32_t(m.positions.size() / 3);
-    for (int i = 1; i <= tri->NbNodes(); ++i) {
-      gp_Pnt p = tri->Node(i).Transformed(tr);
-      pushRel(m.positions, p, m.origin);
-      gp_Dir n = tri->Normal(i);
-      n.Transform(tr);
-      if (reversed) n.Reverse();
-      if (!surface.IsNull())   // unless it is far from the triangles' own: there the surface is folded or pinched
-        if (const auto own = normalAt(surface, place.Transformation(), reversed, tri->UVNode(i)); own && own->Dot(n) > 0.5) n = *own;
-      m.normals.push_back(float(n.X()));
-      m.normals.push_back(float(n.Y()));
-      m.normals.push_back(float(n.Z()));
-    }
-    for (int i = 1; i <= tri->NbTriangles(); ++i) {
-      int a, b, c;
-      tri->Triangle(i).Get(a, b, c);
-      if (reversed) std::swap(b, c);
-      m.indices.push_back(base + a - 1);
-      m.indices.push_back(base + b - 1);
-      m.indices.push_back(base + c - 1);
-      m.triangleFace.push_back(std::uint32_t(fi));
-    }
-  }
+  std::vector<std::uint32_t> faceBase;
+  takeFaces(m, faces, opt.fine, &faceBase);
 
   if (opt.fine) shareNormals(m, faces, edges, around, faceBase);
 

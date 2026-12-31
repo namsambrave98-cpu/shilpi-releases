@@ -199,15 +199,16 @@ void App::drawHatchBackgrounds(ImDrawList* dl, const std::vector<ObjectId>& ids,
   for (auto id : ids) {
     auto it = cache_.entries().find(id);
     auto o = doc_.get(id);
-    if (!o || it == cache_.entries().end() || !it->second.mesh || !it->second.mesh->indices.empty() || !doc_.isVisible(*o)) continue;
-    const BBox& b = it->second.mesh->box;
+    if (!o || it == cache_.entries().end() || !it->second.ready || it->second.indexCount || !doc_.isVisible(*o)) continue;
+    const BBox& b = it->second.box;
     bool on = false;
     for (auto& r : over)
       on |= b.valid() && b.min.x <= r.max.x + 1e-6 && b.max.x >= r.min.x - 1e-6 && b.min.y <= r.max.y + 1e-6 && b.max.y >= r.min.y - 1e-6 &&
             b.min.z <= r.max.z + 1e-6 && b.max.z >= r.min.z - 1e-6;
     if (!on) continue;
     const ImU32 c = u32(sel.count(id) ? views_[activeView_].opt.selection : doc_.displayColor(*o));
-    for (auto& l : it->second.mesh->edgePolylines)
+    const auto lines = cache_.lines(it->second);
+    for (auto& l : lines->edgePolylines)
       for (std::size_t i = 1; i < l.size(); ++i) {
         ImVec2 p, q;
         if (proj(l[i - 1], p) && proj(l[i], q)) dl->AddLine(p, q, c);
