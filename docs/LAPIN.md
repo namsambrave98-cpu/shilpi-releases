@@ -15,7 +15,7 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 | `SendToLapin` (drawn walls, slabs, columns into BIM elements) | `link/src/lapin_commands.cpp` |
 | Services: connect, sizes, boards (docs/BIM_MEP.md); families with sizes; Revit families | `lapin-addon/patches/0003-mep-families.patch` |
 | Revit libraries: folders of families in BIM's lists, a template's types (docs/BIM_FAMILIES.md) | `ai/src/revit.cpp`, `app/src/bim_addon.cpp`, `lapin-addon/patches/0004-revit-libraries.patch` |
-| Services drafting: layers per view, pipe and duct types with fittings, risers, isometric, check (docs/BIM_MEP.md) | `lapin-addon/patches/0005-mep-drafting.patch` |
+| Services drafting: layers per view, pipe and duct types with fittings, risers, isometric, check; the ribbon laid out as Revit's (docs/BIM_MEP.md) | `lapin-addon/patches/0005-mep-drafting.patch` |
 | Revit files (`ImportRVT`) | `ai/src/revit.cpp`, `tools/rvt/` |
 | 3D solids from the model | `core/src/bim_view.cpp` |
 | Plan lines from the model (2D background) | `core/src/bim_plans.cpp` |

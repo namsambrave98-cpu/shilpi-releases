@@ -94,7 +94,7 @@ A folder of Revit families, such as the library Revit has for India or the US, i
 - **Walls, pipes, conduits and cable trays are not family files in Revit.** They are in its templates. Wall types come from there with
   their layers, and floor and roof types where the reader gives their layers; pipe, conduit and tray types do not. BIM's own pipe,
   conduit and tray tools and the BIM library's Indian sizes are for those, and BIM makes their elbows and tees itself.
-- A Revit fixture comes as a shape with its sizes, without its pipe and wire connections, so **Connect fixtures** does not see it. Use
+- A Revit fixture comes as a shape with its sizes, without its pipe and wire connections, so **Generate Layout** does not see it. Use
   BIM's own fixture where it has to be piped.
 - Some of a template's materials come under a general name (Steel, Insulation), as the reader gives no better one.
 - Autodesk's packs come under Autodesk's terms. They are for people with a right to use them; do not pass the files on with a project.
