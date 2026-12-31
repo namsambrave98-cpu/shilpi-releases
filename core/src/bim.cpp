@@ -1,4 +1,8 @@
 // Akriti core: levels and IFC4 export (written directly as STEP physical file text).
+#include <akriti/steel/assembly.hpp>
+#include <akriti/steel/geometry.hpp>
+#include <akriti/steel/numbering.hpp>
+#include <akriti/steel/steel.hpp>
 #include <TopExp_Explorer.hxx>
 #include <akriti/bim.hpp>
 #include <akriti/bim_view.hpp>
@@ -199,7 +203,15 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
     for (auto id : ids)
       if (auto o = doc.get(id); o && exportable(*o) && !o->userText.count(kViewKey)) objs.push_back(o);
   }
+  // Of the steel, only what is built: members, plates and bolts (not joint marks, grids or lines).
+  std::erase_if(objs, [](const ObjectPtr& o) {
+    return o->steel && !o->steel->as<steel::PartData>() && !o->steel->as<steel::BoltData>();
+  });
   if (objs.empty()) throw std::runtime_error("nothing to export: IFC takes solids, surfaces and meshes");
+  std::map<ObjectId, steel::Marks> steelMarks;
+  if (std::any_of(objs.begin(), objs.end(), [](const ObjectPtr& o) { return o->steel != nullptr; })) steelMarks = steel::marks(doc);
+  std::map<ObjectId, int> elementOf;                   // steel object -> its element
+  std::map<ObjectId, std::string> storeyOfElement;
 
   // Stable GlobalIds: from the stored one, or derived from the document seed and object id.
   std::uint64_t seed = 0;
@@ -284,9 +296,13 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
     int epl = placement(storeyPlacement.count(level) ? storeyPlacement[level] : bldPl, 0);
 
     std::string cls = o->bim ? o->bim->ifcClass : "IfcBuildingElementProxy";
+    const steel::PartData* sp = o->steel ? o->steel->as<steel::PartData>() : nullptr;
+    const steel::BoltData* sb = o->steel ? o->steel->as<steel::BoltData>() : nullptr;
+    if (sp) cls = sp->form == steel::PartData::PlateForm ? "IfcPlate" : sp->type == "Column" ? "IfcColumn" : sp->type == "Beam" ? "IfcBeam" : "IfcMember";
+    if (sb) cls = "IfcMechanicalFastener";
     auto known = ifcClasses();
     std::string objectType = "$";
-    if (std::find(known.begin(), known.end(), cls) == known.end()) {
+    if (!sb && !(sp && (cls == "IfcPlate" || cls == "IfcMember")) && std::find(known.begin(), known.end(), cls) == known.end()) {
       objectType = ifcStr(cls);
       cls = "IfcBuildingElementProxy";
     }
@@ -294,13 +310,23 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
     std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) { return char(std::toupper(c)); });
     std::string guid = (o->bim && o->bim->globalId.size() == 22) ? o->bim->globalId : newGuid(0x1000000ull + o->id);
     std::string name = o->name.empty() ? cls.substr(3) + " " + std::to_string(o->id) : o->name;
+    if (o->steel) {
+      std::uint64_t key = 14695981039346656037ull;
+      for (char ch : o->steel->guid) key = (key ^ static_cast<unsigned char>(ch)) * 1099511628211ull;
+      guid = compressGuid(mix(key), mix(key * 31 + 7));
+    }
+    if (sp) name = sp->name, objectType = ifcStr(sp->profile);
+    if (sb) name = steel::boltName(*sb, o->steel->boltLength), objectType = ifcStr(sb->standard);
     std::string head = upper + "(" + ifcStr(guid) + ",$," + ifcStr(name) + ",$," + objectType + "," + Writer::ref(epl) + "," +
                        Writer::ref(pds) + "," + ifcStr("#" + std::to_string(o->id));
     std::string tail = attributeCount(cls) == 13 ? ",$,$,.NOTDEFINED.,.NOTDEFINED.,$)" : ",.NOTDEFINED.)";
+    if (sb) tail = ",$," + real(sb->size) + "," + real(o->steel->boltLength) + ",.BOLT.)";
     int el = w.add(head + tail);
     byStorey[level].push_back(el);
     ++rep.elements;
     if (o->bim && !o->bim->material.empty()) byMaterial[o->bim->material].push_back(el);
+    if (sp) byMaterial[sp->material].push_back(el);
+    if (o->steel) elementOf[o->id] = el, storeyOfElement[o->id] = level;
 
     // Properties: BIM properties and user text, one set each.
     auto pset = [&](const std::string& setName, const std::map<std::string, std::string>& kv) {
@@ -313,9 +339,40 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
     };
     if (o->bim) pset(AK_APP_NAME "_Properties", o->bim->properties);
     pset(AK_APP_NAME "_UserText", o->userText);
+    if (sp) {
+      std::map<std::string, std::string> kv{{"Profile", sp->profile}, {"Material", sp->material}, {"Class", std::to_string(sp->klass)},
+                                            {"Phase", std::to_string(o->steel->phase)},
+                                            {"Weight", real(std::round(steel::weightOf(*o->steel) * 100) / 100)},
+                                            {"Length", real(std::round(steel::cutLength(*o->steel)))}};
+      if (const auto m = steelMarks.find(o->id); m != steelMarks.end()) {
+        if (!m->second.part.empty()) kv["PartMark"] = m->second.shownPart();
+        if (!m->second.assembly.empty()) kv["AssemblyMark"] = m->second.shownAssembly();
+      }
+      pset(AK_APP_NAME "_Steel", kv);
+    }
   }
+  // Steel assemblies: the pieces hang under one element, which sits on the storey in their place.
+  if (!steelMarks.empty())
+    for (const steel::Assembly& a : steel::assemblies(doc)) {
+      std::vector<int> held;
+      std::vector<ObjectId> ids = a.parts;
+      ids.insert(ids.end(), a.bolts.begin(), a.bolts.end());
+      for (ObjectId id : ids)
+        if (elementOf.count(id)) held.push_back(elementOf[id]);
+      if (held.size() < 2 || !elementOf.count(a.main)) continue;
+      const std::string level = storeyOfElement[a.main];
+      for (ObjectId id : ids)
+        if (elementOf.count(id)) std::erase(byStorey[storeyOfElement[id]], elementOf[id]);
+      const auto m = steelMarks.find(a.main);
+      const std::string mark = m == steelMarks.end() || m->second.assembly.empty() ? "Assembly" : m->second.shownAssembly();
+      const int pl = placement(storeyPlacement.count(level) ? storeyPlacement[level] : bldPl, 0);
+      const int whole = w.add("IFCELEMENTASSEMBLY(" + ifcStr(newGuid(0x2000000ull + a.main)) + ",$," + ifcStr(mark) + ",$,$," +
+                              Writer::ref(pl) + ",$,$,.FACTORY.,.NOTDEFINED.)");
+      byStorey[level].push_back(whole);
+      w.add("IFCRELAGGREGATES(" + relGuid() + ",$,$,$," + Writer::ref(whole) + "," + Writer::list(held) + ")");
+    }
   for (auto& [level, els] : byStorey)
-    w.add("IFCRELCONTAINEDINSPATIALSTRUCTURE(" + relGuid() + ",$,$,$," + Writer::list(els) + "," +
+    if (!els.empty()) w.add("IFCRELCONTAINEDINSPATIALSTRUCTURE(" + relGuid() + ",$,$,$," + Writer::list(els) + "," +
           Writer::ref(storeyId.count(level) ? storeyId[level] : building) + ")");
   for (auto& [mat, els] : byMaterial) {
     int mt = w.add("IFCMATERIAL(" + ifcStr(mat) + ",$,$)");

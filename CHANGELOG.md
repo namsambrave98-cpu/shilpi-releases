@@ -1,5 +1,62 @@
 # Changes
 
+## 0.7.0 (31 Dec 2026)
+
+- Added: **Split Bent** on the Nesting screen's Parts tab. Strongly bent strips are cut in two where it saves most sheet, with
+  an arrow and a notch as joint, and named a and b. You set how many, and the shortest piece. *Join Again* puts them back.
+  Its tests pass on Windows; the button itself has not been tried there by hand yet.
+- Nesting, ribbons: each spot is offered twice as many waiting parts, and more is tried in the same time.
+- Nesting: the last sheet is pushed to one end also on a busy or slow computer.
+- Fixed: on the Nesting screen, *Use as Sheet* on several parts closed the program. The row of buttons under the tabs is no longer
+  cut off, and areas are in square metres.
+- Mesh to STEP (the Wrap tab): a dense scan is followed much closer unless you give a tolerance, thin tongues, lips and tips get
+  patches of their own, and no patch is thrown far off the form. Patches stay joined where a stray point is brought back.
+  Curved plates keep to their mesh as closely as asked, their edges too.
+- Fixed: Wrap closed the program on some dense scans (one with 1.2 million triangles).
+- BIM's ribbon is laid out as Revit's: its tabs, panels, tool names and two-letter keys, a Modify tab for what is selected, an options bar and
+  a view control bar. View, User Interface, Interface… puts the old tabs back. The icons are Lapin's own.
+- BIM, services: layers for each plan, pipe and duct types with their fittings, risers, an isometric, checks and take-offs
+  (docs/BIM_MEP.md). Water pipes run indoors and enter once; circuit names and room names keep clear of the drawing and of each other.
+- The AI assistant and AI apps reach all of Structural mode: every cut, joint setting, assembly, numbering and drawing
+  call; a summary of the steel with what needs checking; pictures of a joint, assembly, elevation or plan, and part
+  marks on 3D pictures. In the AI tab: starters, what is picked in words, **Ask AI** on a right click, and a click on
+  what was done shows it. AI apps get five ready commands. See docs/AI.md.
+- Fixed: in the window the AI could not place steel columns or beams, or export cutting files into an existing folder.
+- Fixed: an AI app allowed only to look could still change numbering, drawings, pages or materials.
+- Fixed: typing more bolt rows than a section holds was not reported.
+- Structural mode, a first version: a fifth screen for steel detailing, set out for people who use Tekla Structures.
+  Grids, columns, beams, braces and plates from Indian, European and American section tables; bolts, welds and cuts;
+  numbered connection components (end plate, shear plate, clip angle, gusset, splice, haunch, base plate and more)
+  that follow their members, each with a dialog, picture and saved settings; Tekla's keys, selection switches,
+  drag handles, a small toolbar by the pick and views along grid lines; equal pieces numbered alike; single part, assembly, connection and general arrangement
+  drawings; DSTV and DXF cutting files, lists and IFC. Scripts and AI apps have `steel.*`, the terminal
+  `design-studio-cli steel`. New pieces are IS2062 and joints start with M16 8.8 bolts. It does no design checks.
+  See docs/STRUCTURAL.md.
+- Fixed: on Windows an ellipsoid, and other free-form shapes, could be measured a little short (39.83 mm for 40).
+- Fixed: a script whose command failed could close the program instead of showing the error.
+- Fixed: a value with spaces typed for a command option (such as a list of spacings) is taken whole.
+
+Large files, step 1 of making them light and quick. Nothing changes in how you draw or model.
+- Changed: `.ish` files are packed and several times smaller. Older `.ish` files open as before. Design Studio 0.6.3 and
+  older cannot open the packed ones: *Save as* has a kind for them (`.akr`), which holds the same.
+- STEP files with many objects are written much faster: the time no longer grows with the square of the number.
+- Repeated blocks, and repeated parts in STEP files, share one shape on the screen, turned ones too, so each more takes very
+  little memory. Not yet: scaled or mirrored uses, polygon meshes, and what *Copy* and *Array* make.
+- Every object keeps its screen triangles once in memory instead of twice.
+- Very large drawings: what is near the cursor is found with a search tree, also while the drawing changes.
+- Fixed: picking a block with a lasso, fence or brush in window mode took it when only one of its parts was inside.
+- Text of a drawing in 3D keeps each letter once: in a test a short text takes about 7 KB instead of 400 KB and is made
+  more than ten times faster, also after the file is opened again.
+- Every object in 3D takes much less memory: its record went from 2.8 KB to 0.6 KB, so a line in 3D takes 1.4 KB
+  instead of 3.5.
+- A large 2D drawing takes about 30 % less memory, and after an edit only what changed is sent to the graphics again.
+- Fixed: hiding one object of a 2D drawing while showing another could leave the screen as it was.
+- Large models save about twice as fast and open sooner: shapes are written and read on several processor cores.
+- The safety copy of unsaved work holds up the window less: it is packed and written while you go on.
+- Close up on a large model, what lies beside the view is no longer drawn. With 20,000 small solids a picture close up
+  took half the time on the test computer. Not yet: repeated blocks.
+- For developers: `akriti_speed` measures large files, and `ctest` runs a small one as the test `speed`.
+
 ## 0.6.3 (30 Dec 2026)
 - Sculpt: strokes can wrap round the other polygroups instead of passing through them (Wrap, on the Sculpt tab), with a
   gap you can set. It works between separate pieces, groups of one surface, thin sheets and mirrored halves.

@@ -232,3 +232,16 @@ TEST_CASE("A round solid's base can be fitted to points") {
   REQUIRE(made.size() == 1);
   CHECK(geom::volume(d.get(made[0])->shape) == doctest::Approx(3.14159265358979 * 100 * 20).epsilon(1e-4));
 }
+
+TEST_CASE("The exact box of a free-form face, straight and turned") {
+  Document d;
+  const auto whole = one(d, "Ellipsoid 0,0 20 10 5");
+  const BBox b = geom::boundingBox(d.get(whole)->shape, true);
+  CHECK((b.min - Vec3{-20, -10, -5}).length() < 1e-4);
+  CHECK((b.max - Vec3{20, 10, 5}).length() < 1e-4);
+  // turned, too: the farthest places are then nowhere near a knot
+  const auto t = geom::rotate({d.get(whole)->shape, {}}, {0, 0, 0}, {0, 0, 1}, 30);
+  const Vec3 half = geom::boundingBox(t.shape, true).size() * 0.5;
+  CHECK(half.x == doctest::Approx(std::hypot(20 * std::cos(kPi / 6), 10 * std::sin(kPi / 6))).epsilon(1e-6));
+  CHECK(half.y == doctest::Approx(std::hypot(20 * std::sin(kPi / 6), 10 * std::cos(kPi / 6))).epsilon(1e-6));
+}

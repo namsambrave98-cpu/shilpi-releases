@@ -26,6 +26,7 @@ add_library(akriti_ai STATIC
   src/toolbox.cpp
   src/toolbox_graph.cpp
   src/toolbox_draft.cpp
+  src/toolbox_steel.cpp
   src/toolbox_check.cpp
   src/toolbox_script.cpp
   src/bim.cpp

@@ -21,6 +21,8 @@ struct SkinOptions {
   double memory = 6e9;           // bytes it may take
   int knots = 0;                 // give up before any fitting when the form ties more knots than this in the layout; 0 = never
   bool draft = false;            // only the first fit, which gives `knots` and `bare`
+  double judged = 0;             // the tolerance folds and poor patches are judged by, where coarser than the fit's; 0 = the same
+  double broad = 0;              // the smoothing of the broad strokes and of repairs, where more than the detail's; 0 = the same
 };
 
 class SplineSkin {
@@ -67,6 +69,7 @@ class SplineSkin {
     std::vector<int> off;        // others that stand more than four times the limit off the mesh somewhere
     double farthest = 0, away = 0;
   };
+  void stitch();  // after control points were moved patch by patch: what two patches share is made one again
   std::pair<Vec3, double> spot(int face) const;  // the middle of a patch, and how far it reaches
   int knots = 0;  // after fit: triangles of the form that lie wrong on the patches, where there are many together
   int bare = 0;   // and patches that stood far off the form after the first fit

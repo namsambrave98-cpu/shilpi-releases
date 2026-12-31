@@ -160,6 +160,43 @@ void NestingScreen::changed() {
   }
 }
 
+// ---- bent parts cut in two ----------------------------------------------------------------------------
+bool NestingScreen::splitBent() {
+  nj::SplitOptions o = split_;
+  if (splitSelected_) o.only = parts_;
+  std::vector<nj::Part> before = job_.parts;
+  const std::vector<nj::BentSplit> got = nj::splitBent(job_, o);
+  if (got.empty()) return false;
+  for (std::size_t i = 0; i + 1 < got.size(); i += 2)
+    for (nj::Part& p : before)
+      if (p.name == got[i].from) {
+        joined_.push_back({std::move(p), got[i].name, got[i + 1].name});
+        p.name.clear();                         // the next one of the same name has pieces of its own
+        break;
+      }
+  parts_.clear();
+  changed();
+  message_ = std::to_string(got.size() / 2) + (got.size() == 2 ? " part is" : " parts are") + " cut in two. Join Again puts them back.";
+  return true;
+}
+// Those whose two pieces are both still in the job.
+void NestingScreen::joinAgain() {
+  auto at = [&](const std::string& name) {
+    return std::find_if(job_.parts.begin(), job_.parts.end(), [&](const nj::Part& p) { return p.name == name; });
+  };
+  while (!joined_.empty()) {
+    Joined j = std::move(joined_.back());
+    joined_.pop_back();
+    const auto a = at(j.a), b = at(j.b);
+    if (a == job_.parts.end() || b == job_.parts.end()) continue;
+    j.whole.quantity = std::max(a->quantity, b->quantity);
+    *a = std::move(j.whole);
+    job_.parts.erase(b);
+  }
+  parts_.clear();
+  changed();
+}
+
 // ---- running ----------------------------------------------------------------------------------------
 void NestingScreen::start() {
   if (run_) return;
@@ -291,7 +328,7 @@ void NestingScreen::frame(ImVec2 pos, ImVec2 size, float scale) {
   }
   ImGui::NewLine();
   ImGui::Separator();
-  ribbon(52 * k_);
+  ribbon(2 * ImGui::GetFrameHeightWithSpacing() + 8 * k_);   // a title and a row of buttons, whole
   ImGui::Separator();
   const float status = ImGui::GetFrameHeight() + 4 * k_;
   ImVec2 body = ImGui::GetContentRegionAvail();
@@ -350,6 +387,8 @@ void NestingScreen::ribbon(float height) {
     if (button("Multiply Quantity", idle && some)) number_ = 2, ask_ = "Quantity Multiply";
     if (detailed_ && button("Edit Rotation", idle && some)) number_ = rotationIndex(job_.parts[*parts_.begin()].rotation), ask_ = "Edit Allowed Rotation";
     if (detailed_ && button("Edit Tilt", idle && some)) value_ = job_.parts[*parts_.begin()].tilt, ask_ = "Tilt Edit";
+    if (button("Split Bent", idle && !job_.parts.empty(), "Cuts strongly bent strips in two, so that they nest tighter")) splitNote_.clear(), ask_ = "Split Bent Parts";
+    if (button("Join Again", idle && !joined_.empty(), "Puts the split parts back as they were")) joinAgain();
     endGroup();
     group("Export");
     if (button("CSV Part Data", !job_.parts.empty())) exportText("Part data", "partdata.csv", "csv", nj::partDataCsv(job_), false);
@@ -436,6 +475,7 @@ void NestingScreen::partsPage(ImVec2 size) {
   const float side = std::min(320 * k_, size.x * 0.33f);
   const float footer = ImGui::GetTextLineHeightWithSpacing();
   ImGui::BeginGroup();
+  bool toSheets = false;                        // done after the table, which is still walking the rows
   if (tickTable("parts", detailed_ ? 9 : 5, {size.x - side - 8 * k_, size.y - footer - 4 * k_})) {
     if (detailed_)
       header({{"Name", 0}, {"Dim X", 66}, {"Dim Y", 66}, {"Quantity", 72}, {"Allowed Rotation", 112}, {"Tilt", 62}, {"Mirror", 48}, {"Priority", 96}, {"Preview", 80}});
@@ -445,7 +485,6 @@ void NestingScreen::partsPage(ImVec2 size) {
     clip.Begin(static_cast<int>(job_.parts.size()), rowHeight + 2 * ImGui::GetStyle().CellPadding.y);
     while (clip.Step())
       for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
-        nj::Part& p = job_.parts[i];
         ImGui::PushID(i);
         ImGui::TableNextRow(0, rowHeight);
         ImGui::TableNextColumn();
@@ -473,20 +512,10 @@ void NestingScreen::partsPage(ImVec2 size) {
           }
           if (ImGui::MenuItem("Rotate/Mirror Selected", nullptr, false, !run_)) value_ = 90, ask_ = "Modify Orientation";
           if (ImGui::MenuItem("Delete Selected", nullptr, false, !run_)) ask_ = "Delete Parts";
-          if (ImGui::MenuItem("Use as Sheet", nullptr, false, !run_)) {
-            for (int k : parts_) job_.sheets.push_back({job_.parts[k].name, job_.parts[k].width(), job_.parts[k].height(), job_.parts[k].quantity});
-            for (auto k = parts_.rbegin(); k != parts_.rend(); ++k) job_.parts.erase(job_.parts.begin() + *k);
-            parts_.clear();
-            changed();
-          }
+          if (ImGui::MenuItem("Use as Sheet", nullptr, false, !run_)) toSheets = true;
           ImGui::EndPopup();
         }
-        if (i >= static_cast<int>(job_.parts.size())) {       // the row went
-          ImGui::PopID();
-          break;
-        }
-        nj::Part& q = job_.parts[i];
-        (void)p;
+        nj::Part& q = job_.parts[i];            // again: cloning moves the parts in memory
         ImGui::SetCursorPos(at);
         ImGui::TextUnformatted(q.name.c_str());
         cell(num(q.width(), 1));
@@ -518,6 +547,12 @@ void NestingScreen::partsPage(ImVec2 size) {
       }
     ImGui::EndTable();
   }
+  if (toSheets) {
+    for (int k : parts_) job_.sheets.push_back({job_.parts[k].name, job_.parts[k].width(), job_.parts[k].height(), job_.parts[k].quantity});
+    for (auto k = parts_.rbegin(); k != parts_.rend(); ++k) job_.parts.erase(job_.parts.begin() + *k);
+    parts_.clear();
+    changed();
+  }
   ImGui::Text("Unique Parts = %d      Total for Nesting = %d", static_cast<int>(job_.parts.size()), job_.totalQuantity());
   ImGui::EndGroup();
   ImGui::SameLine();
@@ -544,7 +579,9 @@ void NestingScreen::partsPage(ImVec2 size) {
       for (int i = 0; i < 3; ++i) cell(num(v[i], 0));
     };
     line("Parts", count);
-    line("Area (mm2)", area);
+    ImGui::TableNextRow();                      // in square metres: square millimetres do not fit the column
+    cell("Area (m2)");
+    for (int i = 0; i < 3; ++i) cell(num(area[i] / 1e6, 2));
     line("Cut Distance (mm)", cut);
     line("No of Pierces", pierce);
     ImGui::EndTable();
@@ -884,6 +921,29 @@ void NestingScreen::dialogs() {
       parts_.clear();
       changed();
     }
+    ImGui::EndPopup();
+  }
+  if (modal("Split Bent Parts")) {
+    ImGui::TextUnformatted("Strips with tight bends are cut in two where it saves most sheet.\nThe joint is an arrow and a notch. The two parts get a and b after their name.");
+    wide();
+    ImGui::InputInt("Pieces to cut at most", &split_.most, 0);
+    wide();
+    ImGui::InputDouble("Shortest piece, along its middle (mm)", &split_.shortest, 0, 0, "%.0f");
+    wide();
+    ImGui::InputDouble("Leave strips whole that are wider than (mm)", &split_.widest, 0, 0, "%.0f");
+    ImGui::BeginDisabled(parts_.empty());
+    ImGui::Checkbox("Only the selected parts", &splitSelected_);
+    ImGui::EndDisabled();
+    if (!splitNote_.empty()) ImGui::TextUnformatted(splitNote_.c_str());
+    ImGui::Separator();
+    ImGui::BeginDisabled(!(split_.most > 0 && split_.shortest >= 50 && split_.widest >= 0));
+    if (ImGui::Button("Split", {100 * k_, 0})) {
+      if (splitBent()) ImGui::CloseCurrentPopup();
+      else splitNote_ = "No strip here can be cut this way.";
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", {100 * k_, 0}) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
   }
   if (modal("Modify Orientation")) {
@@ -1228,6 +1288,7 @@ void NestingScreen::newJob() {
   job_.sheets.push_back({"2440x1220", 2440, 1220, 100});
   path_.clear();
   parts_.clear();
+  joined_.clear();
   sheets_.clear();
   results_.clear();
   graph_.clear();

@@ -191,8 +191,9 @@ void App::gumballFrame(const ViewPanel& v, Vec3& centre, Vec3 (&axes)[3]) {
       for (auto id : doc_.selection()) {
         auto e = cache_.entries().find(id);
         const bool world = std::abs(std::abs(ax[0].x) - 1) < 1e-9 && std::abs(std::abs(ax[2].z) - 1) < 1e-9;
-        if (!world && e != cache_.entries().end() && e->second.mesh && !(doc_.get(id) && doc_.get(id)->annotation)) {
-          const auto& m = *e->second.mesh;
+        if (!world && e != cache_.entries().end() && e->second.ready && !(doc_.get(id) && doc_.get(id)->annotation)) {
+          const auto whole = cache_.mesh(e->second);
+          const auto& m = *whole;
           for (auto* all : {&m.positions, &m.edgePoints})
             for (std::size_t i = 0; i + 2 < all->size(); i += 3) take(m.origin + Vec3{(*all)[i], (*all)[i + 1], (*all)[i + 2]});
           for (auto& p : m.vertices) take(p);
@@ -350,7 +351,7 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
     const int was = g.hover;
     g.hover = Gumball::None;
     g.parts = gumballOnParts();
-    if (!gumballOn_ || busy || (doc_.selection().empty() && !gumballOnParts()) || dragButton_ >= 0 || materialsUi_->handles().on()) return;
+    if (!gumballOn_ || persona_ == Persona::Structural || busy || (doc_.selection().empty() && !gumballOnParts()) || dragButton_ >= 0 || materialsUi_->handles().on()) return;
     gumballPlace(v);
     if (!g.box.valid()) return;
     g.hover = was;
@@ -1053,7 +1054,7 @@ std::vector<render::OverlayLine> App::gumballPreview(int index) {
 void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                       std::uint32_t ph) {
   const Gumball& g = gumball_;
-  bool show = gumballOn_ && !materialsUi_->handles().on() && session_.status() != CommandSession::Status::Collecting && (!doc_.selection().empty() || (g.parts && !(subSel_.empty() && cpSel_.empty())));
+  bool show = gumballOn_ && persona_ != Persona::Structural && !materialsUi_->handles().on() && session_.status() != CommandSession::Status::Collecting && (!doc_.selection().empty() || (g.parts && !(subSel_.empty() && cpSel_.empty())));
   if (!show || (g.active >= 0 && g.view != index) || g.size <= 0) return;
   auto proj = [&](const Vec3& p, ImVec2& out) {
     double sx, sy;

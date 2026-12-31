@@ -11,10 +11,10 @@ permissions:
   actions: read
 
 env:
-  TAG: v0.6.3
-  TARGET: 36811109d54ed59c81db630ef7282ff8cf6cb147    # what the setups were built from: the tag goes here
-  BUILD_RUN: '52705639685'    # Release build: both setups and their update lists
-  MAC_RUN: '52705638016'      # Mac app: the disk image (left out if empty, or if that run made none)
+  TAG: v0.7.0
+  TARGET: 2d380040640ae62c987e79ab6601c325a9ab67dc    # what the setups were built from: the tag goes here
+  BUILD_RUN: '53006048090'    # Release build: both setups and their update lists
+  MAC_RUN: '53010245840'      # Mac app: the disk image (left out if empty, or if that run made none)
   LIBRARY_RUN: '52250227172'  # BIM library: the zip the Library button fetches
   GH_TOKEN: ${{ github.token }}
 

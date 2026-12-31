@@ -79,6 +79,7 @@ struct BarLayout {
 };
 
 BarLayout standardBars(bool bim, bool named = false);
+BarLayout structuralBars(bool named);
 std::string sideOf(const std::string& tab);          // the set that goes with a tab, "" for most
 std::string tabOf(const std::string& set, bool named = false);   // and the other way round
 bool isSideSet(const std::string& name);

@@ -1,6 +1,7 @@
 // The built-in command set. Names follow the habits of NURBS modellers people
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
+#include <akriti/steel/commands.hpp>
 #include <TopLoc_Location.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
@@ -3373,6 +3374,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerPrimitiveCommands(r);
   registerReviewCommands(r);
   registerCPlaneCommands(r);
+  steel::registerSteelCommands(r);
   addOutputOptions(r);
 }
 

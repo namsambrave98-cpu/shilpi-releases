@@ -189,6 +189,20 @@ if check("the window is reached, and nobody was asked", reached):
         check("Sketch: over a view of the model", lambda: b.run("sketch.over('top'); sketch.objects({type:'picture'}).length>=1", file="B.ish"))
         check("Sketch: undo", lambda: bool(b.run("undo()", file="B.ish") or True) and b.run("sketch.objects({type:'picture'}).length", file="B.ish") == 0)
 
+    frame = ("steel.grid({x:'0 6000', y:'0 6000', z:'0 4000'}); const l = steel.column([0,0], {top:4000}), r = steel.column([6000,0], {top:4000}); "
+             "const m = steel.beam([0,0,4000], [6000,0,4000], {profile:'ISMB250', depth:'Behind'}); steel.connect(144, l, m); steel.number(); steel.joints().length")
+    steel = check("Steel: a frame, a joint, numbers", lambda: c.run(frame, file="C.ish") == 1)
+    if steel:
+        def summary():
+            ok, text, _ = c.call("get_model", file="C.ish")
+            return ok and '"144 End plate":1' in text.replace(": ", ":") or text[-300:]
+        check("Steel: the summary", summary)
+        check("Steel: a joint and an elevation as drawings", lambda: c.picture("joint", view="joint:#" + str(c.run("Number(steel.joints()[0].id.slice(1))", file="C.ish")), file="C.ish")
+              and c.picture("elevation", view="elevation:A", file="C.ish"))
+        check("Steel: part marks on a 3D picture", lambda: c.picture("marks", view="Perspective", marks=True, file="C.ish"))
+        check("Steel: cutting files into a folder", lambda: (work / "nc").mkdir(exist_ok=True) or c.run(f"steel.exportNc({path('nc')}); 1", file="C.ish") == 1
+              and len(list((work / "nc").glob("*.nc1"))) > 0)
+
     wall = "bim.architecture.addWall({storeyId:bim.model().storeys.find(s=>s.name=='Ground floor').id,x1:0,y1:%d,x2:%d,y2:%d}); bim.objects({class:'IfcWall'}).length"
     walls = check("BIM: a wall", lambda: a.run(wall % (0, 5, 0), file="A.ish") == 1, "bim")
     if walls:

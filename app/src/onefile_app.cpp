@@ -338,7 +338,9 @@ void App::showFromAbove() {
 
 // ---- files --------------------------------------------------------------------------------
 
-std::string App::akrText(Document& doc) {
+std::string App::akrText(Document& doc) { return io::toAkrString(doc, akrExtras()); }
+
+std::map<std::string, std::string> App::akrExtras() {
   std::map<std::string, std::string> extras;
   if (Drawing* k = draft_->find(project_)) {
     extras["drawing"] = draft::writeDrawing(k->db);
@@ -348,7 +350,7 @@ std::string App::akrText(Document& doc) {
       if (auto bytes = readWhole(u8path(k->source)); bytes && bytes->size() < 64u * 1024 * 1024)
         extras["source"] = pack(*bytes), extras["sourceKind"] = endingOf(k->source);
   }
-  return io::toAkrString(doc, extras);
+  return extras;
 }
 
 bool App::writeDrawingFile(const std::string& path) {
@@ -368,7 +370,7 @@ bool App::writeModelFile(const std::string& path) {
     k->db.updateFields(true);
     if (!graph_.nodes().empty()) doc_.setNote("akriti.graph", graph_.toJson());
     if (endingOf(path) != ".3dm") {
-      if (!writeWhole(u8path(path), akrText(doc_))) throw std::runtime_error("could not write " + path);
+      if (!writeWhole(u8path(path), io::fileText(path, akrText(doc_)))) throw std::runtime_error("could not write " + path);
     } else {
       std::map<std::string, std::string> extras{{"doc", akrText(doc_)}};
       // The .dwg that goes with it, as it is now: opening either one brings up both.
@@ -487,9 +489,9 @@ bool App::saveDocument(bool saveAs) {
     return whole;
   };
   if (!saveAs && !mine.empty()) return write(mine);
-  const FileFilter rhino{"Rhino 7 and newer", {"3dm"}}, akr{AK_APP_NAME, {"ish", "akr"}}, dwg{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}},
+  const FileFilter rhino{"Rhino 7 and newer", {"3dm"}}, akr{AK_APP_NAME, {"ish"}}, older{AK_APP_NAME " 0.6.3 and older", {"akr"}}, dwg{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}},
       dxf{"DXF", {"dxf"}};
-  const std::vector<FileFilter> filters = drafting ? std::vector<FileFilter>{dwg, dxf, rhino, akr} : std::vector<FileFilter>{rhino, akr, dwg, dxf};
+  const std::vector<FileFilter> filters = drafting ? std::vector<FileFilter>{dwg, dxf, rhino, akr, older} : std::vector<FileFilter>{rhino, akr, older, dwg, dxf};
   // A file with a BIM model is offered as .ish, the one kind made to hold it.
   const char* ending = drafting ? ".dwg" : doc_.bimModel() ? ".ish" : ".3dm";
   const std::string from = !mine.empty() ? mine : !files_.model.empty() ? files_.model : !files_.drawing.empty() ? files_.drawing : currentPath_;

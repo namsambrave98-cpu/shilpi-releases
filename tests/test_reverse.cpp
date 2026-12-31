@@ -142,6 +142,22 @@ TEST_CASE("The edges of a plate stay sharp and in place, and it is a solid") {
   CHECK(worst < 0.3);
 }
 
+TEST_CASE("Control points that belong off the mesh are not pulled back to it") {
+  // over the bends of this plate they stand well off it, and the surface follows it all the same
+  Mesh m = sheet(8.5, 40, 168);
+  for (auto& p : m.v) p = {p.x * std::cos(0.37) - p.y * std::sin(0.37), p.x * std::sin(0.37) + p.y * std::cos(0.37), p.z};
+  reverse::AutoOptions o;
+  o.fit.tolerance = 0.1;
+  const auto r = reverse::autoSurface(m, o);
+  CHECK(r.solid);
+  CHECK(r.valid);
+  double over = 0;
+  const auto d = reverse::deviation(m, r.shape, 0.1, nullptr, &over);
+  CHECK(d.within > 0.998);
+  CHECK(d.max < 0.5);
+  CHECK(over < 0.6);
+}
+
 TEST_CASE("Joining patches leaves the form as it is") {
   const Mesh m = sheet(0);
   const Mesh net = reverse::layout(m, {60, 0.1, 35, 0.4});

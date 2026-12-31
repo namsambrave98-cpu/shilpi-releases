@@ -38,6 +38,7 @@
 #include <filesystem>
 #include <optional>
 #include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -187,6 +188,8 @@ struct AppCommand {
 
 const std::vector<std::string>& fontFamilies();  // for lists of fonts (annotation_panel.cpp)
 
+// The Structural screen's own keys: {chord, command line}.
+
 class App {
   friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
   friend class LayoutsUi;  // layout_view.cpp draws the page through the same views
@@ -236,9 +239,11 @@ class App {
   // the frame round the views (shell.cpp)
   void menuBar();
   // toolbars that can be moved and changed (toolbars_ui.cpp)
-  BarLayout bars_[4];                                 // of the 3D and the BIM screen: classic, then with names
+  BarLayout bars_[6];                                 // of the 3D, BIM and Structural screens: classic, then with names
   bool named_ = true;                                 // the ribbon with names; off, the classic toolbars
-  std::string barsSaved_[4];                          // as they stand in their files
+  std::string barsSaved_[6];                          // as they stand in their files
+  int barSet() const;
+  static BarLayout standardOf(int set);
   BarLayout& bars();
   const BarLayout& bars() const;
   void loadBars();
@@ -683,6 +688,48 @@ class App {
   void sculptColumn(ImVec2 pos, ImVec2 size);
   void propertiesPanel();
   void schedulePanel();
+  // the Structural screen (steel_ui.cpp)
+  void steelStayOn();
+  bool steelCommand(const std::string& line);   // what the Structural screen answers itself: its panels
+  void steelComponentsPanel();
+  void steelDrawingsPanel();
+  bool steelDrawingArea(const ImVec2& pos, const ImVec2& size);   // a drawing in place of the views
+  void steelOverlay(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph) const;   // grid names
+  struct SteelUi;
+  std::shared_ptr<SteelUi> steel_;
+  SteelUi& steelUi();
+  // steel/keys.cpp
+  bool steelKeyPress(bool otherBox, bool cmdFree);   // the Tekla keys, ahead of the program's own
+  bool steelKeyRun(const std::string& line);
+  bool steelKeyCommand(const std::string& line);     // the Steel... commands those keys run
+  void steelFrame();                                 // Quick Launch and the box beside the pointer
+  void steelSwitchRow();                             // steel/switches.cpp: what a click takes
+  double middleAt_ = 0;                              // when a lone middle click is to repeat the command
+  // steel/toolbar.cpp
+  void steelContextToolbar();                        // beside a pick (Ctrl+K)
+  void steelView(const std::string& what, const std::string& axis, int index);
+  void steelViewsMenu();
+  // steel/handles.cpp: direct modification
+  bool steelHandles(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
+  void steelHandlesDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph) const;
+  bool steelLengthDimension(const ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
+  void steelLengthBox();
+  bool steelMovePicked();                            // Move with handles picked moves only those
+  void steelDragDone();
+  // steel/dialog.cpp: a component's dialog
+  bool steelOpenDialog(int number);                  // 0: of the picked component; false when none
+  void steelDialog();
+  void steelDialogGet();
+  void steelDialogApply(const std::vector<std::string>& keys);
+  std::vector<ObjectId> steelPickedJoints(int number) const;
+  void steelHoverLines(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph, std::vector<render::OverlayLine>& out);
+  void steelCommandClicked();                        // the command line was clicked: type there
+  bool steelCreating() const;                        // a command that makes a piece is waiting
+  std::size_t steelHandleCount() const;              // the handles picked
+  bool steelOpenNumbering();                         // the numbering setup window
+  void steelNumberingDialog();
+  void steelHoldAxes(Vec3& point) const;             // X, Y, Z held
+  const Vec3* steelPivot() const;                    // what V set the view to turn about
   void pythonPanel();
   void nodesPanel();
   void aboutWindow();
@@ -735,6 +782,7 @@ class App {
   std::filesystem::file_time_type bimSaved_{};
   double bimNext_ = 0;
   void runCommandLine(const std::string& line);
+  void askAssistant(const std::string& words);   // the AI tab, with these words in its box
   void toggleHistory();  // the Record History pane and menu item
   void startCommand(const std::string& name);
   void submitInput();
@@ -1088,6 +1136,10 @@ class App {
   double autosaveMinutes_ = 10;                       // 0 = off
   double autosaveAt_ = 0;
   std::optional<std::pair<std::filesystem::path, std::uint64_t>> autosaved_;
+  // The safety copy being written beside the window: whether it worked, and what it will be.
+  std::future<bool> copying_;
+  std::pair<std::filesystem::path, std::uint64_t> copyingAs_;
+  void finishCopy();                                  // waits for it; nothing to do without one
   std::uint64_t copiedContent_ = 0;                  // the model as the kept copy has it
   double copyTook_ = 0;                               // seconds the last copy took
   std::map<std::string, std::string> macros_;
@@ -1176,6 +1228,7 @@ class App {
   bool modelChanged(std::uint64_t drawing) const;
   bool projectDirty(std::uint64_t drawing) const;
   std::string akrText(Document& doc);         // a model with its drawing, as kept in a .akr
+  std::map<std::string, std::string> akrExtras();   // what of the drawing goes with it
   bool changedOnDisk(const std::string& path) const;   // the open file, saved by somebody else since
   bool writeProject(const std::string& path);   // save under this name, and bring the other file along
   bool writeDrawingFile(const std::string& path);

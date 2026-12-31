@@ -199,7 +199,7 @@ void Headless::write(const std::string& path) {
     const std::string bytes = slurp(original_);
     if (bytes.size() < 64u * 1024 * 1024) extras["source"] = pack(bytes), extras["sourceKind"] = "." + extensionOf(original_);
   }
-  spill(path, io::toAkrString(doc_, extras));
+  spill(path, io::fileText(path, io::toAkrString(doc_, extras)));
   path_ = path, disk_ = onDisk(path);
   annotation::setFileName(path);
   saved_ = seen_ = {doc_.contentCounter(), db_.change()};

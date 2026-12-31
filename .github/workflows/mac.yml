@@ -36,6 +36,7 @@ jobs:
         with:
           path: vcpkg-cache
           key: mac-vcpkg-${{ hashFiles('vcpkg.json', 'cmake/triplets/arm64-osx-dynamic.cmake') }}
+          restore-keys: mac-vcpkg-   # vcpkg.json changes with every version, the libraries do not: an hour saved
       - name: Configure (builds the libraries the first time)
         id: configure
         run: VCPKG_ROOT="$HOME/vcpkg" cmake --preset macos-arm64

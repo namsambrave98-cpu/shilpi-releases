@@ -174,3 +174,21 @@ TEST_CASE("AI panel: addresses and keys") {
   b.address = "https://other.example/v1";
   CHECK(a.keyName() != b.keyName());
 }
+
+TEST_CASE("AI panel: with steel about, the assistant is told how to work on it, and what not to claim") {
+  Setup s;
+  s.chat.service = {Service::Compatible, "http://localhost:11434/v1/", "some-model", "", true};
+  auto reply = [] { return HttpReply{200, json{{"choices", json::array({{{"message", {{"role", "assistant"}, {"content", "Ok."}}}}})}}.dump(), ""}; };
+  s.replies = {reply(), reply()};
+  bool steel = false;
+  s.chat.hasSteel = [&] { return steel; };
+  s.chat.say("hello");
+  s.run();
+  CHECK(s.body(0)["messages"][0]["content"].get<std::string>().find("steel.check()") == std::string::npos);
+  steel = true;
+  s.chat.say("connect the beams");
+  s.run();
+  const std::string told = s.body(1)["messages"][0]["content"].get<std::string>();
+  CHECK(told.find("steel.check()") != std::string::npos);
+  CHECK(told.find("an engineer must check") != std::string::npos);
+}

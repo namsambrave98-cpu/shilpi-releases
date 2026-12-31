@@ -6,6 +6,7 @@
 // millimetres on paper too, so a dash measures the same on every detail whatever its scale.
 #pragma once
 
+#include <akriti/maybe.hpp>
 #include <akriti/types.hpp>
 
 #include <map>
@@ -90,7 +91,7 @@ struct PlotAttributes {
   std::optional<Color> printColor;              // empty = by layer (unless by display)
   std::optional<double> printWidth;             // empty = by layer
   bool sectionByPlane = false;                  // use the clipping plane's own style
-  std::optional<SectionStyle> section;          // empty = by layer (unless by plane)
+  Maybe<SectionStyle> section;                  // empty = by layer (unless by plane)
   std::string display;                          // shown this way in every view: Wireframe, Shaded, Ghosted, Rendered; empty = as the view
   int drawOrder = 0;                            // flat things: higher is drawn over lower
   bool operator==(const PlotAttributes&) const = default;

@@ -1,6 +1,7 @@
 // Akriti core: reading and writing files.
 //
-//   .akr   Akriti's own document (JSON with exact B-rep geometry; keeps every component)
+//   .ish   Design Studio's own document (JSON with exact B-rep geometry; keeps every component), packed as gzip does
+//   .akr   the same as plain text, as every version up to 0.6.3 reads it
 //   .3dm   Rhino files through openNURBS (curves, surfaces, polysurfaces, layers, names, user text)
 //   .skp   SketchUp files, rebuilt as surfaces, solids, curves, blocks and layers (import only)
 //   .step  .stp  .iges  .igs   exchange with other CAD through OpenCASCADE
@@ -50,12 +51,21 @@ ImportReport importFile(Document& doc, const std::string& path, const SkpOptions
 // Pick the writer by extension. Throws std::runtime_error on failure.
 void exportFile(const Document& doc, const std::string& path, const ExportOptions& opt = {});
 
-// Native format.
+// Native format. Both kinds are read by either name.
 void saveAkr(const Document& doc, const std::string& path);
 void loadAkr(Document& doc, const std::string& path);  // replaces the document contents
 // `extras` are kept in the file beside the model, outside the model and its undo history.
 std::string toAkrString(const Document& doc, const std::map<std::string, std::string>& extras = {});
-void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras = nullptr);
+void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras = nullptr);  // packed or not
+// What the file at `path` would hold, as a function still to be run. The model is read now; turning what was
+// read into text and packing it touch nothing of the model, so that part may run on another thread.
+std::function<std::string()> akrFileLater(const Document& doc, const std::string& path, const std::map<std::string, std::string>& extras = {});
+// What a file of that name holds: packed for .ish, as it is for any other.
+std::string fileText(const std::string& path, const std::string& text);
+// gzip, on several threads. What is not packed is unpacked to itself; a damaged file throws std::runtime_error.
+std::string packText(const std::string& text);
+std::string unpackText(const std::string& bytes);
+bool isPacked(const std::string& bytes);
 
 // Individual formats.
 // DWG and DXF are read by the program's converter, which the app hands to the core here.

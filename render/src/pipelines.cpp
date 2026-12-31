@@ -103,7 +103,7 @@ Pipelines::~Pipelines() {
   wgpuDeviceRelease(device_);
 }
 
-Pipelines::Key Pipelines::keyOf(Pipe p, int msaa) { return {p, p == Pipe::MeshPick || p == Pipe::EdgePick || p == Pipe::Shadow || p == Pipe::Add || p == Pipe::Mean || p == Pipe::ManyMeshPick || p == Pipe::ManyEdgePick ? 1 : msaa}; }
+Pipelines::Key Pipelines::keyOf(Pipe p, int msaa) { return {p, p == Pipe::MeshPick || p == Pipe::EdgePick || p == Pipe::Shadow || p == Pipe::Add || p == Pipe::Mean || p == Pipe::ManyMeshPick || p == Pipe::ManyEdgePick || p == Pipe::SameMeshPick || p == Pipe::SameEdgePick ? 1 : msaa}; }
 
 WGPURenderPipeline Pipelines::get(Pipe p, int msaa) {
   const Key k = keyOf(p, msaa);
@@ -205,11 +205,13 @@ WGPURenderPipeline Pipelines::makePicture(Pipe pipe, WGPUShaderModule sm) {
 }
 
 WGPURenderPipeline Pipelines::make(Key key) {
-  const auto [pipe, s] = key;
-  static const char* names[kPipeCount] = {"faces", "edges", "overlay", "overlay on top", "wide edges", "hidden edges", "see-through faces", "cut faces", "picking faces", "picking edges", "shadows", "outlines", "adding pictures", "their average", "materials", "glass", "many faces", "many see-through faces", "many edges", "picking many faces", "picking many edges"};
+  auto [pipe, s] = key;
+  static const char* names[kPipeCount] = {"faces", "edges", "overlay", "overlay on top", "wide edges", "hidden edges", "see-through faces", "cut faces", "picking faces", "picking edges", "shadows", "outlines", "adding pictures", "their average", "materials", "glass", "many faces", "many see-through faces", "many edges", "picking many faces", "picking many edges", "faces of one shape", "see-through faces of one shape", "edges of one shape", "picking faces of one shape", "picking edges of one shape"};
   const trace::Step step(std::string("shader for ") + names[int(pipe)] + " (" + std::to_string(s) + " samples)");
   const WGPUShaderModule sm = module(pipe >= Pipe::ManyMesh ? 2 : pipe >= Pipe::Render ? 1 : pipe >= Pipe::Add ? 3 : 0);
   if (pipe == Pipe::Add || pipe == Pipe::Mean) return makePicture(pipe, sm);
+  const bool same = pipe >= Pipe::SameMesh;   // like those for many objects, but the seat comes by the object, not by the corner
+  if (same) pipe = Pipe(int(pipe) - int(Pipe::SameMesh) + int(Pipe::ManyMesh));
 
   // Vertex layouts.
   WGPUVertexAttribute meshAttr[3];
@@ -242,6 +244,7 @@ WGPURenderPipeline Pipelines::make(Key key) {
   WGPUVertexAttribute seatAttr = WGPU_VERTEX_ATTRIBUTE_INIT;
   seatAttr.format = WGPUVertexFormat_Uint32, seatAttr.offset = 0;
   WGPUVertexBufferLayout seatVbl[2] = {WGPU_VERTEX_BUFFER_LAYOUT_INIT, WGPU_VERTEX_BUFFER_LAYOUT_INIT};
+  seatVbl[1].stepMode = same ? WGPUVertexStepMode_Instance : WGPUVertexStepMode_Vertex;
   seatVbl[1].arrayStride = 4, seatVbl[1].attributeCount = 1, seatVbl[1].attributes = &seatAttr;
 
   WGPUVertexAttribute ovAttr[2];

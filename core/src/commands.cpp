@@ -256,6 +256,7 @@ const char* personaName(Persona p) {
     case Persona::Draft: return "Draft";
     case Persona::Model: return "Model";
     case Persona::Bim: return "BIM";
+    case Persona::Structural: return "Structural";
     default: return "All";
   }
 }
@@ -1212,6 +1213,14 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
     return advance();
   }
   if (toks.empty()) return enter();
+  // So is a line typed for an option that takes words: X "0 3*6000".
+  if (wantsOptionText() && toks.size() > 1 && text.find('"') == std::string::npos) {
+    const std::string name = wantOption_;
+    wantOption_.clear();
+    const auto from = text.find_first_not_of(" \t"), to = text.find_last_not_of(" \t");
+    setOption(name, text.substr(from, to - from + 1));
+    return advance();
+  }
   wordsFollow_ = scripted_;
   feedTokens(toks, 0);
   if (toks.size() > 1 && lineAnswersAll()) return enter();
@@ -1838,6 +1847,17 @@ void CommandSession::meshNewShapes() {
 }
 
 CommandSession::Status CommandSession::execute() {
+  if (beforeRun && !replaying_) {
+    std::vector<std::pair<std::string, std::string>> words;
+    for (std::size_t i = 0; i < values_.size(); ++i)
+      if (const auto* t = std::get_if<std::string>(&values_[i]))
+        words.push_back({def_->next ? (i < keys_.size() ? keys_[i] : std::string())
+                                    : i < def_->inputs.size() ? def_->inputs[i].prompt + " " + def_->inputs[i].key : std::string(),
+                         *t});
+    for (const auto& [name, value] : options_)
+      if (!name.empty() && name[0] != '\x01') words.push_back({name, value});
+    beforeRun(*def_, words);
+  }
   CommandContext ctx(doc_, workPlane(), values_, print_);
   if (def_->next) ctx.setFlow(keys_, options_, startCPlane_, view);
   else ctx.setPicks(options_), ctx.setView(view);

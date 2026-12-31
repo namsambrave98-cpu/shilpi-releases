@@ -65,6 +65,8 @@ render::DisplayOptions App::styled(const ViewPanel& v) const {
 void App::styleBackground(ViewPanel& v) {
   const ModeStyle& s = styleOf(v);
   v.opt.background = background(s.background == 0 ? prefs_.colBack : s.background == 1 ? s.solid : s.top);
+  // The Structural screen's views are light, so class colours and black lines read.
+  if (persona_ == Persona::Structural && s.background <= 1 && s.solid == ModeStyle{}.solid) v.opt.background = background({232, 236, 242});  // unless a colour was chosen
   v.opt.selection = asColor(prefs_.colSelected);
 }
 
@@ -78,8 +80,9 @@ void App::drawBackground(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, ImVec2 s
 
 // Turning a view, about the gumball when that is asked for.
 void App::orbitView(ViewPanel& v, double dx, double dy) {
-  if (!gumballOrbit_ || !gumballOn_ || doc_.selection().empty() || !gumball_.box.valid()) return v.cam.orbit(dx, dy);
-  const Vec3 pivot = gumball_.centre;
+  const Vec3* set = steelPivot();
+  if (!set && (!gumballOrbit_ || !gumballOn_ || doc_.selection().empty() || !gumball_.box.valid())) return v.cam.orbit(dx, dy);
+  const Vec3 pivot = set ? *set : gumball_.centre;
   v.cam.orbit(0, 0);  // a flat view becomes a perspective one first
   const Vec3 rel = v.cam.target - pivot;
   const double a = rel.dot(v.cam.right()), b = rel.dot(v.cam.up()), c = rel.dot(v.cam.forward());

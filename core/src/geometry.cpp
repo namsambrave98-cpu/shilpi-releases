@@ -37,6 +37,11 @@
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBndLib.hxx>
+#include <TopAbs_State.hxx>
+#include <GeomAbs_Shape.hxx>
+#include <Precision.hxx>
+#include <BRepTopAdaptor_FClass2d.hxx>
+#include <BRepTools.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -121,6 +126,7 @@
 #include <gp_Trsf.hxx>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <sstream>
 
@@ -1486,6 +1492,68 @@ NamedShape mirror(const NamedShape& s, const Vec3& p, const Vec3& normal) {
 
 // ---- analysis -------------------------------------------------------------------------
 
+namespace {
+
+// Open CASCADE 8 can miss the farthest place of a free-form face (an ellipsoid of 40 came out as 39.83). Where its
+// control points say that a face may reach past the box, the farthest place is looked for on the face itself.
+void reachFarthest(const TopoDS_Shape& s, Bnd_Box& box) {
+  constexpr double kSame = 1e-6;
+  for (TopExp_Explorer x(s, TopAbs_FACE); x.More(); x.Next()) {
+    const TopoDS_Face face = TopoDS::Face(x.Current());
+    if (BRep_Tool::Surface(face).IsNull()) continue;
+    const BRepAdaptor_Surface on(face, false);
+    if (const auto kind = on.GetType(); kind <= GeomAbs_Torus) continue;  // plane, cylinder, cone, ball, ring: exact already
+    Bnd_Box hull;
+    BRepBndLib::Add(face, hull, false);
+    if (hull.IsVoid() || hull.IsOpen()) continue;
+    std::array<double, 6> now{}, may{};
+    auto corners = [](const Bnd_Box& b, std::array<double, 6>& c) { b.Get(c[0], c[1], c[2], c[3], c[4], c[5]); };
+    corners(box, now), corners(hull, may);
+    auto beyond = [&](double value, int side) { return side < 3 ? now[size_t(side)] - value : value - now[size_t(side)]; };
+    bool any = false;
+    for (int side = 0; side < 6; ++side) any = any || beyond(may[size_t(side)], side) > kSame;
+    if (!any) continue;
+    double u0, u1, v0, v1;
+    BRepTools::UVBounds(face, u0, u1, v0, v1);
+    if (!(u1 > u0) || !(v1 > v0) || Precision::IsInfinite(u0) || Precision::IsInfinite(u1) || Precision::IsInfinite(v0) || Precision::IsInfinite(v1)) continue;
+    // a few places in every span, within reason
+    const int nu = std::clamp(4 * on.NbUIntervals(GeomAbs_CN), 8, 64), nv = std::clamp(4 * on.NbVIntervals(GeomAbs_CN), 8, 64);
+    auto valueAt = [&](double u, double v, int side) { return on.Value(u, v).Coord(side % 3 + 1) * (side < 3 ? -1 : 1); };
+    std::array<double, 6> best;
+    std::array<std::pair<double, double>, 6> at;
+    best.fill(-1e300);
+    for (int j = 0; j <= nv; ++j)
+      for (int i = 0; i <= nu; ++i) {
+        const double u = u0 + (u1 - u0) * i / nu, v = v0 + (v1 - v0) * j / nv;
+        const gp_Pnt p = on.Value(u, v);
+        for (int side = 0; side < 6; ++side)
+          if (const double value = p.Coord(side % 3 + 1) * (side < 3 ? -1 : 1); value > best[size_t(side)]) best[size_t(side)] = value, at[size_t(side)] = {u, v};
+      }
+    for (int side = 0; side < 6; ++side) {
+      if (beyond(may[size_t(side)], side) <= kSame) continue;
+      auto [u, v] = at[size_t(side)];
+      double value = best[size_t(side)], du = (u1 - u0) / nu, dv = (v1 - v0) / nv;
+      for (int halved = 0; halved < 26;) {
+        bool moved = false;
+        for (int step = 0; step < 9; ++step) {
+          const double nextU = std::clamp(u + (step % 3 - 1) * du, u0, u1), nextV = std::clamp(v + (step / 3 - 1) * dv, v0, v1);
+          if (const double next = valueAt(nextU, nextV, side); next > value + 1e-12) value = next, u = nextU, v = nextV, moved = true;
+        }
+        if (!moved) du /= 2, dv /= 2, ++halved;
+      }
+      const double reached = side < 3 ? -value : value;
+      if (beyond(reached, side) <= kSame) continue;
+      // (cut away there? then the face's edges say how far it goes, and those are in the box)
+      BRepTopAdaptor_FClass2d inside(face, Precision::PConfusion());
+      if (inside.Perform(gp_Pnt2d(u, v)) == TopAbs_OUT) continue;
+      box.Add(on.Value(u, v));
+      corners(box, now);
+    }
+  }
+}
+
+}  // namespace
+
 BBox boundingBox(const TopoDS_Shape& s, bool optimal) {
   BBox out;
   if (s.IsNull()) return out;
@@ -1498,6 +1566,7 @@ BBox boundingBox(const TopoDS_Shape& s, bool optimal) {
   if (optimal) BRepBndLib::AddOptimal(s, b, false, false);
   else BRepBndLib::Add(s, b, false);
   if (b.IsVoid()) return out;
+  if (optimal && !b.IsOpen()) reachFarthest(s, b);
   double x0, y0, z0, x1, y1, z1;
   b.Get(x0, y0, z0, x1, y1, z1);
   out.add({x0, y0, z0});

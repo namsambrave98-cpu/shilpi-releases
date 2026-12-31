@@ -734,7 +734,7 @@ Task<> cmdDimoverride(Session& s) {
       if (e.own.empty() && baseStyle(e.style) == e.style) continue;
       e.style = s.tables().dimStyleDef(baseStyle(e.style)).name;
       // The scale it is drawn at and the view it measures through are not something the style knows.
-      std::erase_if(e.own, [](auto& k) { return k.first != "MeasureScale" && k.first != "ModelScale"; });
+      std::erase_if(e.own.held(), [](auto& k) { return k.first != "MeasureScale" && k.first != "ModelScale"; });
       e.block.clear();
     } else for (auto& [a, b] : set) setAny(e, s.tables(), a, b);
     s.db.set(i, e);

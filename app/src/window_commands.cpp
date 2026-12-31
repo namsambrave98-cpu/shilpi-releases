@@ -98,9 +98,10 @@ std::vector<ObjectId> App::shapeSelect(const ViewPanel& v, const std::vector<std
   for (auto& [key, e] : cache_.entries()) {
     const ObjectId id = render::SceneCache::owner(key);
     auto o = doc_.get(id);
-    if (!o || !e.mesh || !selectable(*o)) continue;
+    if (!o || !e.ready || e.part || !selectable(*o)) continue;   // a block goes by all of it, not by each member
     if (kind == K::BrushPoints && o->kind() != GeomKind::Point) continue;
-    const DisplayMesh& m = *e.mesh;
+    const auto whole = cache_.mesh(e);
+    const DisplayMesh& m = *whole;
     bool any = false, all = true, cross = seen.count(id) > 0;
     auto at = [&](const Vec3& p, P2& s) { return v.cam.project(p, pw, ph, s[0], s[1]); };
     auto point = [&](const Vec3& p) {
@@ -319,6 +320,8 @@ std::vector<std::uint8_t> App::pictureOf(ViewPanel& v, double scaleBy, int& pw, 
 
 // ---------------------------------------------------------------- files
 bool App::saveCopy(const fs::path& path, bool withDrawing) {
+  // Never two writing one file. Another name need not wait: a fault must not wait for a thread that may be it.
+  if (copying_.valid() && path == copyingAs_.first) finishCopy();
   Document d;
   d.editState("Copy", [&](Document::State& s) { s = doc_.committed(); });
   if (!graph_.nodes().empty()) d.setNote("akriti.graph", graph_.toJson());
@@ -336,14 +339,12 @@ bool App::saveCopy(const fs::path& path, bool withDrawing) {
       print(e.what());
       return false;
     }
-  } else if (withDrawing) {
+  } else {
     std::ofstream f(part, std::ios::binary);
-    const std::string text = akrText(d);
+    const std::string text = io::fileText(end, withDrawing ? akrText(d) : io::toAkrString(d));
     f.write(text.data(), std::streamsize(text.size()));
     f.close();
     if (!f) return false;
-  } else {
-    io::saveAkr(d, part.string());
   }
   fs::rename(part, path, ec);
   if (ec) fs::remove(path, ec), fs::rename(part, path, ec);
@@ -352,11 +353,26 @@ bool App::saveCopy(const fs::path& path, bool withDrawing) {
 fs::path App::autosavePath(const std::string& mark) const {
   return autosaveFolder() / ((currentPath_.empty() ? std::string("Untitled") : fs::path(currentPath_).stem().string()) + mark + ".ish");
 }
+void App::finishCopy() {
+  if (!copying_.valid()) return;
+  bool ok = false;
+  try {
+    ok = copying_.get();
+    if (!ok) print("Autosave: the copy could not be written");
+  } catch (const std::exception& e) {
+    print(std::string("Autosave: ") + e.what());
+  }
+  if (ok) autosaved_ = copyingAs_;
+  else copiedContent_ = 0;                            // try again
+}
+
 // Every frame: keep a copy while there is unsaved work, and take it away once it is saved.
 void App::autosave() {
   sculptRest();
   const double now = ImGui::GetTime();
+  if (copying_.valid() && copying_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) finishCopy();
   if (!unsaved()) {
+    finishCopy();
     if (autosaved_) {
       std::error_code ec;
       fs::remove(autosaved_->first, ec);
@@ -365,7 +381,7 @@ void App::autosave() {
     autosaveAt_ = now;
     return;
   }
-  if (autosaveMinutes_ <= 0 || scripted_ || ImGui::IsAnyMouseDown() || doc_.inTransaction()) return;
+  if (autosaveMinutes_ <= 0 || scripted_ || ImGui::IsAnyMouseDown() || doc_.inTransaction() || copying_.valid()) return;
   // Every so many minutes, and also soon after a change once the hands rest: a fault or a force
   // stop then costs seconds of work. A large model that takes long to write is copied less often.
   const bool due = now - autosaveAt_ >= autosaveMinutes_ * 60;
@@ -377,7 +393,32 @@ void App::autosave() {
   try {
     const fs::path p = autosavePath();
     const double began = trace::Timer::now();
-    if (saveCopy(p, true)) autosaved_ = {p, doc_.changeCounter()}, copiedContent_ = doc_.contentCounter();
+    // The model is read here; turning that into text, packing and writing go on beside the window.
+    Document d;
+    d.editState("Copy", [&](Document::State& s) { s = doc_.committed(); });
+    if (!graph_.nodes().empty()) d.setNote("akriti.graph", graph_.toJson());
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
+    const auto u = p.u8string();
+    auto bytes = io::akrFileLater(d, std::string(u.begin(), u.end()), akrExtras());
+    const std::pair<fs::path, std::uint64_t> as{p, doc_.changeCounter()};
+    const auto content = doc_.contentCounter();
+    copying_ = std::async(std::launch::async, [bytes = std::move(bytes), p] {
+      fs::path part = p;
+      part += ".part";
+      {
+        std::ofstream f(part, std::ios::binary);
+        const std::string text = bytes();
+        f.write(text.data(), std::streamsize(text.size()));
+        f.close();
+        if (!f) return false;
+      }
+      std::error_code failed;
+      fs::rename(part, p, failed);
+      if (failed) fs::remove(p, failed), fs::rename(part, p, failed);
+      return !failed;
+    });
+    copyingAs_ = as, copiedContent_ = content;        // only now that it is under way
     copyTook_ = (trace::Timer::now() - began) / 1000;
   } catch (const std::exception& e) {
     print(std::string("Autosave: ") + e.what());
@@ -645,6 +686,7 @@ bool App::moreCommand(const std::string& line) {
   }
   if (h == "propertiespage") return windowCommand("Properties", false), true;
   if (h == "displayproperties") return rightBar_ = true, showSideTab_ = 2, true;
+  if (h == "aiassistant" || h == "ai") return rightBar_ = true, showSideTab_ = 6, true;
   if (h == "documenttext" || h == "notes") return (h == "notes" ? showNotes_ : showDocText_) = true, true;
   if (h == "macroeditor" || h == "macros") return showMacros_ = true, true;
   if (h == "commandaliases" || h == "aliases") return optionsAt("Aliases"), true;
@@ -724,10 +766,12 @@ bool App::moreCommand(const std::string& line) {
         fs::path best;
         fs::file_time_type t{};
         std::error_code ec;
+        finishCopy();                                 // one still being written would turn up after the look
         for (auto& f : fs::directory_iterator(autosaveFolder(), ec))
           if ((f.path().extension() == ".ish" || f.path().extension() == ".akr") && (best.empty() || f.last_write_time() > t)) best = f.path(), t = f.last_write_time();
         if (best.empty()) return say("Nothing was kept");
         askThen([this, best] {
+          finishCopy();
           // Kept until it has really opened: it may be the only copy.
           if (!openProject(best.string(), true)) return print("The kept copy was not opened; it is still there.");
           std::error_code e;

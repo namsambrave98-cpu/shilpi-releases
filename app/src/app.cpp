@@ -241,6 +241,7 @@ void App::goodbye() {
   if (sketch_) sketch_->finish();
   if (lapin_) lapin_->finish();
   std::error_code ec;
+  finishCopy();
   if (autosaved_) std::filesystem::remove(autosaved_->first, ec);
   savePrefs();
   draft_->goodbye();
@@ -286,6 +287,8 @@ void App::forceStop(const std::string& what) {
   else if (!currentPath_.empty()) arguments = {currentPath_};
   savePrefs();
   if (!startAgain(arguments)) return trace::note("could not start again, so " + what + " goes on");
+  // A copy still being written would come back after the older one is taken away; give it a moment.
+  if (copying_.valid() && copying_.wait_for(std::chrono::seconds(5)) == std::future_status::ready) finishCopy();
   // The older copy goes only once the new one is seen to read back.
   if (changed && autosaved_) {
     try {
@@ -373,7 +376,9 @@ void App::setPersona(Persona p) {
   ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;  // arrows, Tab and Alt have Rhino's meanings here
   if (from2d && p == Persona::Model) return;  // the views are as they were left
   for (auto& v : views_) v.opt = render::DisplayOptions{};
-  if (p == Persona::Bim) {
+  if (p == Persona::Structural)
+    for (auto& v : views_) v.opt.grid = false;   // the steel grid is the reference here
+  if (p == Persona::Bim || p == Persona::Structural) {  // one 3D view to start with, as Tekla opens
     maximized_ = 3;
     activeView_ = 3;
   } else {
@@ -815,6 +820,7 @@ void App::runCommands(const std::string& list, bool more) {
 
 void App::setPersonaByName(const std::string& n) {
   if (n == "Draft" || n == "draft") setPersona(Persona::Draft);
+  else if (n == "Structural" || n == "structural") setPersona(Persona::Structural);
   else if (n == "BIM" || n == "Bim" || n == "bim") setPersona(Persona::Bim);
   else setPersona(Persona::Model);
 }
@@ -880,6 +886,7 @@ void App::frame() {
   sceneFrame();
   noticeActivity();
   if (session_.status() == CommandSession::Status::Done && !matchPairs().empty()) matchPerspective();
+  steelStayOn();
   // A new control shows its points straight away.
   if (session_.command() && session_.command()->name == "CageEdit" && session_.status() == CommandSession::Status::Done && !doc_.lastCreated().empty() && doc_.lastCreated()[0] != cageShown_) {
     cageShown_ = doc_.lastCreated()[0];
@@ -896,6 +903,11 @@ void App::frame() {
   } long_{*this, doc_.contentCounter()};
   shortcutTaken_ = false;
   if (!asked_ && !turn_) handleKeys();
+  steelFrame();
+  if (middleAt_ > 0 && ImGui::GetTime() >= middleAt_) {
+    middleAt_ = 0;
+    if (session_.status() != CommandSession::Status::Collecting) repeatLast();
+  }
   extraFrame();
   prefsFrame();
   renderFrame();
@@ -1127,6 +1139,7 @@ void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
     sheetPreview(pos, size);
     if (sheetPreview_ >= 0) return;
   }
+  if (persona_ == Persona::Structural && steelDrawingArea(pos, size)) return;
   if (layoutsUi_->area(pos, size)) return;  // a layout page in place of the views
   if (maximized_ >= 0) {
     views_[maximized_].pos = pos;
@@ -1254,7 +1267,9 @@ void App::viewport(ViewPanel& v, int index) {
   if (!passive && shape_.kind == ShapePick::None) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool mappingBusy = !passive && dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
   const bool shaping = !passive && modelView(index) && shapeUpdate(v, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = sculptTook || ppTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
+  const bool steelTook = !passive && modelView(index) &&
+                         (steelHandles(v, index, p0, scale, pw, ph, hovered) | steelLengthDimension(v, index, p0, scale, pw, ph, hovered));
+  const bool gumballBusy = steelTook || sculptTook || ppTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
   if (hovered) {
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
@@ -1284,6 +1299,7 @@ void App::viewport(ViewPanel& v, int index) {
       }
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model && modelView(index))
       maximized_ = maximized_ < 0 ? index : -1;
+    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Structural) middleAt_ = 0, activeView_ = index, runMacro("Zoom Extents");
   }
   if (activeView_ == index && dragButton_ >= 0) {
     ImVec2 d = io.MouseDelta;
@@ -1328,6 +1344,7 @@ void App::viewport(ViewPanel& v, int index) {
         }
       } else if (dragButton_ == ImGuiMouseButton_Middle) {
         if (!v.locked && pushPulling() && !io.KeyShift) ppOrbit(v, d.x, d.y, scale, ph);  // SketchUp: middle orbits, Shift slides
+        else if (!v.locked && persona_ == Persona::Structural && io.KeyCtrl) orbitView(v, d.x, d.y);
         else if (!v.locked) v.cam.pan(d.x * scale, d.y * scale, ph);
       } else if (dragButton_ == ImGuiMouseButton_Left) {
         if (objDrag_.armed) {
@@ -1395,7 +1412,7 @@ void App::viewport(ViewPanel& v, int index) {
             }
             // Several under the click: a small list to choose from.
             const bool parts = part != Part::None || (io.KeyCtrl && io.KeyShift) || (wanted && (wanted->acceptEdges || wanted->acceptFaces || wanted->acceptSegments));
-            if (hit && !parts && offerChoice(v, mx, my, pw, ph, m)) {
+            if (hit && !parts && persona_ != Persona::Structural && offerChoice(v, mx, my, pw, ph, m)) {
             } else if (commandWantsObjects()) {
               if (hit) {
                 // Inputs that take edges get the picked edge of a surface or solid, as in Rhino's edge picking.
@@ -1450,6 +1467,8 @@ void App::viewport(ViewPanel& v, int index) {
               else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
               else if (ImGui::IsKeyDown(ImGuiMod_Shift)) for (auto id : ids) doc_.select(id, true);
               else doc_.selectOnly(ids);
+              // A second click on a component, or anything it made, opens its dialog.
+              if (persona_ == Persona::Structural && io.MouseClickedLastCount[0] == 2) steelOpenDialog(0);
             } else if (!ImGui::IsKeyDown(ImGuiMod_Shift)) {
               subSel_.clear();
               doc_.clearSelection();
@@ -1457,12 +1476,20 @@ void App::viewport(ViewPanel& v, int index) {
           }
         } else if (dragButton_ == ImGuiMouseButton_Right) {
           // Right click = Enter: finish the input, or repeat the last command.
-          if (asking_) answerAsking("");
+          if (persona_ == Persona::Structural) menuWanted_ = index;   // Interrupt first, as in Tekla
+          else if (asking_) answerAsking("");
           else if (pushPulling() && session_.status() != CommandSession::Status::Collecting) ppEnter();
           else if (sculpting()) sculpt_->menu = true, sculpt_->menuAt = m;
           else if (acceptHeldPoint()) {
           } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
           else repeatLast();
+        } else if (dragButton_ == ImGuiMouseButton_Middle && persona_ == Persona::Structural) {
+          // Middle click: finish a multiple pick, or run the last command again.
+          // Between commands a double click is Zoom Extents, so one click waits to see that it is alone.
+          if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) || io.MouseClickedLastCount[2] > 1) middleAt_ = 0;
+          else if (acceptHeldPoint()) {
+          } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
+          else middleAt_ = ImGui::GetTime() + io.MouseDoubleClickTime;
         } else if (dragButton_ == ImGuiMouseButton_Middle && !pushPulling()) {
           if (prefs_.middleButton == 1 && !prefs_.middleBar.empty()) popupBar_ = prefs_.middleBar, popupBarNew_ = true;
           else if (prefs_.middleButton == 2) runMacro(prefs_.middleMacro);
@@ -1509,6 +1536,7 @@ void App::viewport(ViewPanel& v, int index) {
   auto t1 = std::make_optional<trace::Timer>("view: lines to show");
   overlay = previewLines(v);  // in every view, as Rhino does
   if (choice_.hover != kNoObject) addMoved(overlay, {choice_.hover}, [](const Vec3& p) { return p; }, asColor(prefs_.colMenuHighlight));
+  if (persona_ == Persona::Structural && hovered && !passive && !dragging_ && !pointWanted()) steelHoverLines(v, mx, my, pw, ph, overlay);
   if (prefs_.snapHighlight && pointWanted() && hoverValid_ && hoverSnap_.snapped && hoverSnap_.object != kNoObject)
     addMoved(overlay, {hoverSnap_.object}, [](const Vec3& p) { return p; }, asColor(prefs_.colSelected));
   const Color dragged = prefs_.colFeedback != Prefs{}.colFeedback ? asColor(prefs_.colFeedback) : Color{230, 120, 30};
@@ -1577,6 +1605,8 @@ void App::viewport(ViewPanel& v, int index) {
     ppOverlay(v, index, dl, p0, scale, pw, ph);
   }
   // Axes in the corner, active frame, cursor, window-selection rectangle.
+  if (persona_ == Persona::Structural && modelView(index))
+    steelOverlay(v, dl, p0, scale, pw, ph), steelHandlesDraw(v, index, dl, p0, scale, pw, ph);
   if (modelView(index)) drawAxisIcon(v, dl, {p0.x, p0.y + avail.y});
   if (activeView_ == index && maximized_ < 0 && modelView(index))
     dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);

@@ -37,6 +37,7 @@ git -C "$SRC" rev-parse --short HEAD > "$S/commit.txt"
 # Licences of what is inside.
 L=$S/licenses
 cp "$SRC"/packaging/windows/licenses/* "$L/"
+mkdir -p "$L/steel-section-tables" && cp "$SRC"/library/steel/*GPL-*.txt "$L/steel-section-tables/"   # their data is in the program
 rm -f "$L"/GCC* "$L"/mingw* "$L"/llvm* "$L"/webview2*
 cp "$B/vcpkg_installed/arm64-osx-dynamic/share/opencascade/copyright" "$L/OpenCASCADE-LICENSE.txt"
 D=$B/_deps

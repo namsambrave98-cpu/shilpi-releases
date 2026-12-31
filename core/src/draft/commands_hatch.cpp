@@ -283,7 +283,7 @@ struct Filling {
     int around = 0;
     for (std::size_t i = 0; i < h.loops.size(); ++i) around += int(i) != at && insideLoop(h.loops[i], pointInside(gone));
     if (around % 2 == 1) h.loops.erase(h.loops.begin() + at);
-    else std::erase_if(h.loops, [&](auto& l) { return l == gone || insideLoop(gone, pointInside(l)); });
+    else std::erase_if(h.loops.held(), [&](auto& l) { return l == gone || insideLoop(gone, pointInside(l)); });
     if (h.loops.empty()) return s.print("A hatch keeps at least one area.");
     h.sources.clear(), h.fit.clear();
     picked[id].clear();

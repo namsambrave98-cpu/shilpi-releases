@@ -27,8 +27,8 @@ bool sameAs(const Vec3& a, const Vec3& b) { return (a - b).length() < 1e-9; }
 std::vector<Vec3> App::tangentsNear(const Vec3& p) const {
   std::vector<Vec3> out;
   for (auto& [id, e] : cache_.entries()) {
-    if (!e.mesh || !e.mesh->box.valid()) continue;
-    const BBox& b = e.mesh->box;
+    if (!e.ready || !e.box.valid()) continue;
+    const BBox& b = e.box;
     const double pad = 1e-6 + 1e-3 * b.diagonal();
     if (p.x < b.min.x - pad || p.x > b.max.x + pad || p.y < b.min.y - pad || p.y > b.max.y + pad || p.z < b.min.z - pad || p.z > b.max.z + pad) continue;
     auto o = doc_.get(id);

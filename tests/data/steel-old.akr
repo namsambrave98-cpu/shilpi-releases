@@ -1,0 +1,984 @@
+{
+ "absoluteTolerance": 0.001,
+ "currentLayer": 0,
+ "extras": {
+  "drawing": "AKRITI-DRAWING\t1\nU\t2\t2\t0\t0\tMillimeters\t1\t2.5\t0\t0\t0\tStandard\tDefault\t256\t-\tByLayer\t-1\t1\t1\t0\nT\tContinuous\t\tSolid line\nT\tDASHED\t12.7,-6.35\tDashed\nT\tDASHED2\t6.35,-3.175\tDashed, half size\nT\tDASHEDX2\t25.4,-12.7\tDashed, double size\nT\tHIDDEN\t6.35,-3.175\tHidden edges\nT\tHIDDEN2\t3.175,-1.5875\tHidden edges, half size\nT\tHIDDENX2\t12.7,-6.35\tHidden edges, double size\nT\tCENTER\t31.75,-6.35,6.35,-6.35\tCentre line\nT\tCENTER2\t19.049999999999997,-3.175,3.175,-3.175\tCentre line, half size\nT\tCENTERX2\t63.5,-12.7,12.7,-12.7\tCentre line, double size\nT\tDASHDOT\t12.7,-6.35,0,-6.35\tDash dot\nT\tDOT\t0,-6.35\tDots\nT\tPHANTOM\t31.75,-6.35,6.35,-6.35,6.35,-6.35\tPhantom\nT\tDIVIDE\t12.7,-6.35,0,-6.35,0,-6.35\tDash dot dot\nT\tBORDER\t12.7,-6.35,12.7,-6.35,0,-6.35\tBorder\nL\t0\t7\t-\tContinuous\t-3\t1\t0\t0\t1\t0\t\nL\tSteel\t7\t5926540\tContinuous\t-3\t1\t0\t0\t1\t0\t\nS\tStandard\tsimplex.shx\t0\t1\t0\nS\tArial\tArial.ttf\t0\t1\t0\nD\tDefault\tArial\t1\t3\t3.5\t1.2\t1.4\t1.75\t1\t8\t2\t1\t\t\tTriangle\t1\t1\t0\t\t\t\nP\tLayout1\t420\t297\t5\tA3\tColour\t1\t0\t0\nP\tLayout2\t420\t297\t5\tA3\tColour\t1\t0\t0\nG\t0\t0\t420\t297\tSTANDARD\t\nM\tSTANDARD\t\t0.5,256,ByLayer;-0.5,256,ByLayer\t0\n",
+  "links": "{\"count\":0,\"items\":[],\"layers\":[[0,\"0\",\"#000000\",true,false],[1,\"Steel\",\"#5a6e8c\",true,false]]}"
+ },
+ "format": "akriti",
+ "layers": [
+  {
+   "color": "#000000",
+   "id": 0,
+   "locked": false,
+   "name": "Default",
+   "printColor": "#000000",
+   "visible": true
+  },
+  {
+   "color": "#5a6e8c",
+   "id": 1,
+   "locked": false,
+   "name": "Steel",
+   "printColor": "#000000",
+   "visible": true
+  }
+ ],
+ "notes": {},
+ "objects": [
+  {
+   "color": "#c44e42",
+   "faceNames": [],
+   "id": 1,
+   "layer": 1,
+   "mapping": {
+    "frame": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ]
+    ]
+   },
+   "name": "COLUMN",
+   "steel": {
+    "assemblyMark": [
+     "C",
+     1,
+     "8771755990168940553"
+    ],
+    "assemblySeries": [
+     "C",
+     1
+    ],
+    "class": 2,
+    "cuts": [
+     {
+      "fitting": 0,
+      "id": 2,
+      "key": "fit",
+      "kind": 0,
+      "normal": [
+       -0.0,
+       -0.0,
+       -1.0
+      ],
+      "owner": 7,
+      "point": [
+       0.0,
+       0.0,
+       25.0
+      ]
+     }
+    ],
+    "form": 0,
+    "guid": "8c0cb067-22ae-42c4-9234-f477c105a43e",
+    "is": "part",
+    "material": "E250BR",
+    "name": "COLUMN",
+    "partMark": [
+     "c",
+     1001,
+     "2132471736958945082"
+    ],
+    "partSeries": [
+     "c",
+     1001
+    ],
+    "planeNormal": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "points": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      4000.0
+     ]
+    ],
+    "position": [
+     0,
+     0.0,
+     0,
+     0.0,
+     0,
+     0.0
+    ],
+    "profile": "ISMB300",
+    "type": "Column"
+   }
+  },
+  {
+   "color": "#56945c",
+   "faceNames": [],
+   "id": 2,
+   "layer": 1,
+   "mapping": {
+    "frame": [
+     [
+      162.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      2.220446049250313e-16
+     ]
+    ]
+   },
+   "name": "BEAM",
+   "steel": {
+    "assemblyMark": [
+     "B",
+     1,
+     "17671499826496821172"
+    ],
+    "assemblySeries": [
+     "B",
+     1
+    ],
+    "class": 3,
+    "cuts": [
+     {
+      "fitting": 0,
+      "id": 1,
+      "key": "fit",
+      "kind": 0,
+      "normal": [
+       -1.0,
+       0.0,
+       0.0
+      ],
+      "owner": 3,
+      "point": [
+       162.0,
+       0.0,
+       3875.0
+      ]
+     }
+    ],
+    "form": 0,
+    "guid": "0b8b05b6-e6f9-4499-b7a1-55e45a3ef6a5",
+    "is": "part",
+    "material": "E250BR",
+    "name": "BEAM",
+    "partMark": [
+     "b",
+     1001,
+     "9627640414054953840"
+    ],
+    "partSeries": [
+     "b",
+     1001
+    ],
+    "planeNormal": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "points": [
+     [
+      0.0,
+      0.0,
+      4000.0
+     ],
+     [
+      3000.0,
+      0.0,
+      4000.0
+     ]
+    ],
+    "position": [
+     0,
+     0.0,
+     1,
+     0.0,
+     2,
+     0.0
+    ],
+    "profile": "ISMB250",
+    "type": "Beam"
+   }
+  },
+  {
+   "color": "#46a050",
+   "faceNames": [],
+   "id": 3,
+   "layer": 1,
+   "mapping": {
+    "frame": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ]
+    ]
+   },
+   "name": "End plate",
+   "steel": {
+    "guid": "1dfe2553-aa29-456e-a120-7db6358e05eb",
+    "inputs": [
+     1,
+     2
+    ],
+    "is": "joint",
+    "name": "End plate",
+    "number": 144,
+    "picks": [
+     [
+      0.0,
+      0.0,
+      3875.0
+     ]
+    ],
+    "state": 0,
+    "up": [
+     0.0,
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "color": "#d6aa3e",
+   "faceNames": [],
+   "id": 4,
+   "layer": 1,
+   "mapping": {
+    "frame": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ]
+    ]
+   },
+   "name": "END_PLATE",
+   "steel": {
+    "assemblyMark": [
+     "B",
+     1,
+     "17671499826496821172"
+    ],
+    "assemblySeries": [
+     "P",
+     1
+    ],
+    "class": 6,
+    "form": 1,
+    "guid": "7606a2c4-d29e-41f2-ade9-bc70dd5eb0cf",
+    "is": "part",
+    "key": "plate",
+    "material": "E250BR",
+    "name": "END_PLATE",
+    "owner": 3,
+    "partMark": [
+     "p",
+     1002,
+     "17090177918010823021"
+    ],
+    "partSeries": [
+     "p",
+     1001
+    ],
+    "planeNormal": [
+     1.0,
+     -0.0,
+     -0.0
+    ],
+    "points": [
+     [
+      156.0,
+      -70.0,
+      3805.0
+     ],
+     [
+      156.0,
+      70.0,
+      3805.0
+     ],
+     [
+      156.0,
+      70.0,
+      3945.0
+     ],
+     [
+      156.0,
+      -70.0,
+      3945.0
+     ]
+    ],
+    "position": [
+     0,
+     0.0,
+     1,
+     0.0,
+     0,
+     0.0
+    ],
+    "profile": "PL12",
+    "type": "Plate"
+   }
+  },
+  {
+   "color": "#5c6068",
+   "faceNames": [],
+   "id": 5,
+   "layer": 1,
+   "mapping": {
+    "frame": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ]
+    ]
+   },
+   "name": "BOLT",
+   "steel": {
+    "boltTo": 4,
+    "count": 4,
+    "cutLength": 42.2,
+    "diameter": 200.0,
+    "dx": [
+     60.0
+    ],
+    "dy": [
+     60.0
+    ],
+    "extraLength": 0.0,
+    "guid": "79f6fd5d-cb5c-4f20-ade2-4ca84b7cc155",
+    "is": "bolts",
+    "key": "bolts",
+    "normal": [
+     1.0,
+     -0.0,
+     -0.0
+    ],
+    "origin": [
+     150.0,
+     0.0,
+     3905.0
+    ],
+    "others": [
+     1
+    ],
+    "owner": 3,
+    "set": [
+     true,
+     true,
+     false,
+     false,
+     true,
+     false
+    ],
+    "shape": 0,
+    "site": true,
+    "size": 20.0,
+    "slot": [
+     0.0,
+     0.0,
+     0
+    ],
+    "standard": "IS1364-8.8",
+    "startDx": 0.0,
+    "sub": false,
+    "thread": true,
+    "tolerance": 2.0,
+    "xDir": [
+     -0.0,
+     -0.0,
+     -1.0
+    ]
+   }
+  },
+  {
+   "color": "#d6aa3e",
+   "faceNames": [],
+   "id": 6,
+   "layer": 1,
+   "mapping": {
+    "frame": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ]
+    ]
+   },
+   "name": "WELD",
+   "steel": {
+    "above": [
+     10,
+     5.0,
+     0.0,
+     0.0
+    ],
+    "around": false,
+    "below": [
+     10,
+     5.0,
+     0.0,
+     0.0
+    ],
+    "guid": "8419c555-0987-49b6-8950-230217ec3b8f",
+    "is": "weld",
+    "key": "weld",
+    "main": 2,
+    "others": [
+     4
+    ],
+    "owner": 3,
+    "path": [
+     [
+      [
+       162.0,
+       -3.45,
+       3775.5
+      ],
+      [
+       162.0,
+       -3.45,
+       3974.5
+      ]
+     ],
+     [
+      [
+       162.0,
+       3.45,
+       3775.5
+      ],
+      [
+       162.0,
+       3.45,
+       3974.5
+      ]
+     ],
+     [
+      [
+       162.0,
+       62.5,
+       4000.0
+      ],
+      [
+       162.0,
+       -62.5,
+       4000.0
+      ]
+     ],
+     [
+      [
+       162.0,
+       62.5,
+       3762.5
+      ],
+      [
+       162.0,
+       -62.5,
+       3762.5
+      ]
+     ],
+     [
+      [
+       162.0,
+       62.5,
+       3987.5
+      ],
+      [
+       162.0,
+       -62.5,
+       3987.5
+      ]
+     ],
+     [
+      [
+       162.0,
+       62.5,
+       3750.0
+      ],
+      [
+       162.0,
+       -62.5,
+       3750.0
+      ]
+     ]
+    ],
+    "site": false
+   }
+  },
+  {
+   "color": "#46a050",
+   "faceNames": [],
+   "id": 7,
+   "layer": 1,
+   "mapping": {
+    "frame": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ]
+    ]
+   },
+   "name": "Base plate",
+   "steel": {
+    "guid": "f2bbe11e-7dfa-4787-b801-24570a72ca55",
+    "inputs": [
+     1
+    ],
+    "is": "joint",
+    "name": "Base plate",
+    "number": 1004,
+    "picks": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "state": 0,
+    "up": [
+     0.0,
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "color": "#d6aa3e",
+   "faceNames": [],
+   "id": 8,
+   "layer": 1,
+   "mapping": {
+    "frame": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ]
+    ]
+   },
+   "name": "BASE_PLATE",
+   "steel": {
+    "assemblyMark": [
+     "C",
+     1,
+     "8771755990168940553"
+    ],
+    "assemblySeries": [
+     "P",
+     1
+    ],
+    "class": 6,
+    "form": 1,
+    "guid": "31430d28-fb65-4061-80c0-3b2bedd077dd",
+    "is": "part",
+    "key": "plate",
+    "material": "E250BR",
+    "name": "BASE_PLATE",
+    "owner": 7,
+    "partMark": [
+     "p",
+     1001,
+     "15707709836110536443"
+    ],
+    "partSeries": [
+     "p",
+     1001
+    ],
+    "planeNormal": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "points": [
+     [
+      250.0,
+      170.0,
+      12.5
+     ],
+     [
+      250.0,
+      -170.0,
+      12.5
+     ],
+     [
+      -250.0,
+      -170.0,
+      12.5
+     ],
+     [
+      -250.0,
+      170.0,
+      12.5
+     ]
+    ],
+    "position": [
+     0,
+     0.0,
+     1,
+     0.0,
+     0,
+     0.0
+    ],
+    "profile": "PL25",
+    "type": "Plate"
+   }
+  },
+  {
+   "color": "#5c6068",
+   "faceNames": [],
+   "id": 9,
+   "layer": 1,
+   "mapping": {
+    "frame": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ]
+    ]
+   },
+   "name": "BOLT",
+   "steel": {
+    "boltTo": 8,
+    "count": 4,
+    "cutLength": 37.0,
+    "diameter": 200.0,
+    "dx": [
+     -205.0,
+     205.0,
+     205.0,
+     -205.0
+    ],
+    "dy": [
+     125.0,
+     125.0,
+     -125.0,
+     -125.0
+    ],
+    "extraLength": 0.0,
+    "guid": "773b8709-5230-498e-a70c-75eac912ec9d",
+    "is": "bolts",
+    "key": "anchors",
+    "normal": [
+     -0.0,
+     -0.0,
+     -1.0
+    ],
+    "origin": [
+     0.0,
+     0.0,
+     12.5
+    ],
+    "others": [],
+    "owner": 7,
+    "set": [
+     true,
+     false,
+     true,
+     false,
+     true,
+     false
+    ],
+    "shape": 2,
+    "site": true,
+    "size": 24.0,
+    "slot": [
+     0.0,
+     0.0,
+     0
+    ],
+    "standard": "ANCHOR-IS5624",
+    "startDx": 0.0,
+    "sub": false,
+    "thread": true,
+    "tolerance": 6.0,
+    "xDir": [
+     -1.0,
+     0.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "color": "#d6aa3e",
+   "faceNames": [],
+   "id": 10,
+   "layer": 1,
+   "mapping": {
+    "frame": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ]
+    ]
+   },
+   "name": "WELD",
+   "steel": {
+    "above": [
+     10,
+     6.0,
+     0.0,
+     0.0
+    ],
+    "around": false,
+    "below": [
+     10,
+     6.0,
+     0.0,
+     0.0
+    ],
+    "guid": "1c898388-95e8-4099-a3cc-5703ee99e9a3",
+    "is": "weld",
+    "key": "weld",
+    "main": 1,
+    "others": [
+     8
+    ],
+    "owner": 7,
+    "path": [
+     [
+      [
+       150.0,
+       70.0,
+       25.0
+      ],
+      [
+       -150.0,
+       70.0,
+       25.0
+      ]
+     ],
+     [
+      [
+       -150.0,
+       70.0,
+       25.0
+      ],
+      [
+       -150.0,
+       -70.0,
+       25.0
+      ]
+     ],
+     [
+      [
+       -150.0,
+       -70.0,
+       25.0
+      ],
+      [
+       150.0,
+       -70.0,
+       25.0
+      ]
+     ],
+     [
+      [
+       150.0,
+       -70.0,
+       25.0
+      ],
+      [
+       150.0,
+       70.0,
+       25.0
+      ]
+     ],
+     [
+      [
+       136.9,
+       -3.85,
+       25.0
+      ],
+      [
+       -136.9,
+       -3.85,
+       25.0
+      ]
+     ],
+     [
+      [
+       136.9,
+       3.85,
+       25.0
+      ],
+      [
+       -136.9,
+       3.85,
+       25.0
+      ]
+     ]
+    ],
+    "site": false
+   }
+  }
+ ],
+ "plot": {
+  "defaultWidth": 0.25,
+  "hatchScale": 1.0,
+  "linetypeScale": 1.0
+ },
+ "steel": {
+  "drawings": [],
+  "nextCut": 3,
+  "numbering": {
+   "beamOrientation": false,
+   "bolts": true,
+   "columnOrientation": false,
+   "holes": true,
+   "name": false,
+   "reuseOld": false,
+   "separator": "/",
+   "tolerance": 1.0,
+   "welds": false
+  },
+  "numbers": [
+   [
+    "p|1001",
+    1001,
+    "15707709836110536443",
+    false
+   ],
+   [
+    "c|1001",
+    1001,
+    "2132471736958945082",
+    false
+   ],
+   [
+    "p|1001",
+    1002,
+    "17090177918010823021",
+    false
+   ],
+   [
+    "b|1001",
+    1001,
+    "9627640414054953840",
+    false
+   ],
+   [
+    "C|1",
+    1,
+    "8771755990168940553",
+    true
+   ],
+   [
+    "B|1",
+    1,
+    "17671499826496821172",
+    true
+   ]
+  ],
+  "settings": {},
+  "version": 1
+ },
+ "textureSizes": "mm",
+ "units": "mm",
+ "version": 1
+}

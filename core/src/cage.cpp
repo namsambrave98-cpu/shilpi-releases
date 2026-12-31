@@ -263,7 +263,7 @@ void capture(Document& doc, ObjectId captive, ObjectId control, bool local, doub
   }
   if (!c->cage && !(c->kind() == GeomKind::Curve || c->kind() == GeomKind::Surface)) throw GeometryError("the control has to be a cage, a curve or a single surface");
   auto k = std::make_shared<CaptiveLink>();
-  k->control = control, k->shape = o->shape, k->rest = c->shape, k->grid = c->cage, k->local = local, k->falloff = falloff, k->made = o->shape;
+  k->control = control, k->shape = o->shape, k->rest = c->shape, k->grid = c->cage.get(), k->local = local, k->falloff = falloff, k->made = o->shape;
   warp(k->rest, k->rest, *k);  // says now if it cannot work
   Object n = *o;
   n.captive = k, n.history.reset();

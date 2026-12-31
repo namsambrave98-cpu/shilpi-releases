@@ -1,0 +1,5 @@
+{"pack": "uk-ub", "title": "British universal beams", "unit": "mm", "source": "freecad@225df54", "items": [
+{"name": "UB838*292*176", "kind": "I", "h": 834.9, "b": 291.7, "tw": 14.0, "tf": 18.8, "mass": 173.721, "area": 221.301},
+{"name": "UB838*292*194", "kind": "I", "h": 840.7, "b": 292.4, "tw": 14.7, "tf": 21.7, "mass": 191.622, "area": 244.105},
+{"name": "UB838*292*226", "kind": "I", "h": 850.9, "b": 293.8, "tw": 16.1, "tf": 26.8, "mass": 224.386, "area": 285.842}
+]}

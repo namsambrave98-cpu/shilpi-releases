@@ -122,6 +122,7 @@ add_library(akriti_core
   src/snapgeom.cpp
   src/builtin_commands.cpp
   src/io.cpp
+  src/packed.cpp
   src/io_3dm.cpp
   src/on_convert_in.cpp
   src/on_convert_out.cpp
@@ -143,6 +144,7 @@ add_library(akriti_core
   src/draft/commands_constrain.cpp
   src/draft/geom2d.cpp
   src/draft/db.cpp
+  src/draft/box_tree.cpp
   src/draft/text.cpp
   src/draft/shx.cpp
   src/draft/dims.cpp
@@ -165,7 +167,7 @@ add_library(akriti_core
   src/draft/commands_ref.cpp
   src/draft/commands_shape.cpp
   src/draft/commands_extra.cpp
-  src/draft/commands_nest.cpp src/draft/nest_job.cpp
+  src/draft/commands_nest.cpp src/draft/nest_job.cpp src/draft/nest_split.cpp
   src/nesting.cpp
   src/nesting_curves.cpp
   src/draft/commands_pdf.cpp
@@ -195,8 +197,45 @@ add_library(akriti_core
   src/sculpt/deform.cpp
   src/sculpt/in_model.cpp
   src/sculpt/bridge.cpp
+  # Parts: the one engine for beams and plates (steel, 3D and BIM).
+  src/parts/region.cpp
+  src/parts/section.cpp
+  src/parts/light.cpp
+  src/parts/solid.cpp
+  # Structural mode: steel members, plates, bolts, welds, joints and their output.
+  src/steel/geometry.cpp
+  src/steel/follow.cpp
+  src/steel/json.cpp
+  src/steel/commands.cpp
+  src/steel/joint_settings.cpp
+  src/steel/keys.cpp
+  src/steel/picture.cpp
+  src/steel/select.cpp
+  src/steel/handles.cpp
+  src/steel/component.cpp
+  src/steel/numbering.cpp
+  src/steel/nc.cpp
+  src/steel/drawing.cpp
+  src/steel/drawing_view.cpp
+  src/steel/drawing_sheet.cpp
+  src/steel/report.cpp
+  src/steel/components/joint_helpers.cpp
+  src/steel/components/plates.cpp
+  src/steel/components/columns.cpp
+  src/steel/components/splices.cpp
+  src/steel/components/braces.cpp
 )
 add_library(akriti::core ALIAS akriti_core)
+# The steel section packs, built into the program.
+file(GLOB AKRITI_STEEL_PACKS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../library/steel/profiles-*.json")
+add_custom_command(
+  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/steel_sections.cpp"
+  COMMAND ${CMAKE_COMMAND} "-DFOLDER=${CMAKE_CURRENT_SOURCE_DIR}/../library/steel"
+          "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/steel_sections.cpp"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/EmbedSteelLibrary.cmake"
+  DEPENDS ${AKRITI_STEEL_PACKS} "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/EmbedSteelLibrary.cmake"
+  VERBATIM)
+target_sources(akriti_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/steel_sections.cpp")
 target_include_directories(akriti_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
@@ -208,6 +247,8 @@ target_link_libraries(akriti_core
   PRIVATE nlohmann_json::nlohmann_json)
 find_package(Threads REQUIRED)
 target_link_libraries(akriti_core PRIVATE Threads::Threads akriti_skp)
+# miniz, which akriti_skp is built with, packs .ish files too.
+set_source_files_properties(src/packed.cpp PROPERTIES INCLUDE_DIRECTORIES "${skp_miniz_SOURCE_DIR}")
 if(AKRITI_WITH_3DM)
   # openNURBS's bundled zlib calls back into openNURBS for memory, so on GNU-style
   # linkers the two static libraries must be scanned as a group.

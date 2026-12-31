@@ -2,6 +2,7 @@
 // picked), window and crossing selection, and the remembered snap, filter and gumball
 // settings.
 #include "app.hpp"
+#include "steel/ui.hpp"
 #include "scenes_panel.hpp"
 #include "settings.hpp"
 
@@ -25,6 +26,13 @@ bool App::showHiddenNow() const {
   return false;
 }
 
+namespace {
+// The order the switches are saved in.
+constexpr bool steel::Switches::*kSteelKinds[] = {&steel::Switches::parts, &steel::Switches::joints, &steel::Switches::bolts,
+                                                  &steel::Switches::welds, &steel::Switches::grids,  &steel::Switches::lines,
+                                                  &steel::Switches::other};
+}  // namespace
+
 bool App::selectable(const Object& o) const {
   // Hidden and locked objects are never picked, except by ShowSelected and UnlockSelected.
   auto* in = session_.currentInput();
@@ -33,6 +41,11 @@ bool App::selectable(const Object& o) const {
     if (!in->filter || !in->filter(o)) return false;
   } else if (!doc_.isSelectable(o)) {
     return false;
+  }
+  // Structural has its own switches; a command that asks for objects still gets what it asks for.
+  if (persona_ == Persona::Structural) {
+    if (steel_ && !(in && in->kind == InputKind::Objects)) return steel::allowed(doc_, o.id, steel_->pick);
+    return true;
   }
   const SelectionFilter& f = selFilter_;
   if (!f.on) return true;
@@ -84,8 +97,24 @@ std::vector<ObjectId> App::rectSelect(const ViewPanel& v, double x0, double y0, 
   // ... and, from the geometry, what lies inside or crosses it, hidden or not.
   for (auto& [id, e] : cache_.entries()) {
     auto o = doc_.get(id);
-    if (!o || !e.mesh || !(doc_.isVisible(*o) || (o->hidden && showHiddenNow()))) continue;
-    const DisplayMesh& m = *e.mesh;
+    if (!o || !e.ready || !(doc_.isVisible(*o) || (o->hidden && showHiddenNow()))) continue;
+    // Its box on the screen first: outside the window or inside it says all, and most objects end there.
+    if (e.box.valid()) {
+      double bx0 = 1e300, by0 = 1e300, bx1 = -1e300, by1 = -1e300;
+      bool seen = true;
+      for (int i = 0; i < 8 && seen; ++i) {
+        double sx, sy;
+        seen = v.cam.project({i & 1 ? e.box.max.x : e.box.min.x, i & 2 ? e.box.max.y : e.box.min.y, i & 4 ? e.box.max.z : e.box.min.z}, pw, ph, sx, sy);
+        bx0 = std::min(bx0, sx), by0 = std::min(by0, sy), bx1 = std::max(bx1, sx), by1 = std::max(by1, sy);
+      }
+      if (seen && (bx1 < x0 || bx0 > x1 || by1 < y0 || by0 > y1)) continue;
+      if (seen && bx0 >= x0 && bx1 <= x1 && by0 >= y0 && by1 <= y1) {
+        out.insert(id);
+        continue;
+      }
+    }
+    const auto whole = cache_.mesh(e);
+    const DisplayMesh& m = *whole;
     bool anyIn = false, allIn = true, any = false;
     auto test = [&](const Vec3& p) {
       double sx, sy;
@@ -129,6 +158,10 @@ std::vector<ObjectId> App::rectSelect(const ViewPanel& v, double x0, double y0, 
 
 std::vector<ObjectId> App::withGroups(const std::vector<ObjectId>& ids) const {
   auto out = doc_.withGroups(ids);
+  if (persona_ == Persona::Structural && steel_) {
+    // A click takes the component or assembly the switches say; Alt takes the whole assembly.
+    return steel::pickedInWindow(doc_, out, steel_->pick, ImGui::GetIO().KeyAlt, &steel_->index);
+  }
   std::erase_if(out, [&](ObjectId id) {  // the selection filter holds for the rest of the group too
     auto o = doc_.get(id);
     return o && !selectable(*o) && std::find(ids.begin(), ids.end(), id) == ids.end();
@@ -192,19 +225,21 @@ bool App::offerChoice(const ViewPanel& v, double mx, double my, std::uint32_t pw
   struct Near { ObjectId id; double depth, last; };   // of the lines within reach, the front one and the one at the back
   std::vector<Near> found;
   for (auto& [id, e] : cache_.entries()) {
-    if (!e.mesh || !e.mesh->box.valid()) continue;
-    const DisplayMesh& m = *e.mesh;
+    if (!e.ready || !e.box.valid()) continue;
+    const BBox& b = e.box;
     // Its box on the screen first: most objects end there.
     double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
     bool behind = false;
     for (int i = 0; i < 8 && !behind; ++i) {
       double sx, sy;
-      if (!v.cam.project({i & 1 ? m.box.max.x : m.box.min.x, i & 2 ? m.box.max.y : m.box.min.y, i & 4 ? m.box.max.z : m.box.min.z}, pw, ph, sx, sy)) behind = true;
+      if (!v.cam.project({i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z}, pw, ph, sx, sy)) behind = true;
       else x0 = std::min(x0, sx), y0 = std::min(y0, sy), x1 = std::max(x1, sx), y1 = std::max(y1, sy);
     }
     if (!behind && (mx < x0 - reach || mx > x1 + reach || my < y0 - reach || my > y1 + reach)) continue;
     auto o = doc_.get(id);
     if (!o || !selectable(*o) || !(doc_.isVisible(*o) || (o->hidden && showHiddenNow()))) continue;
+    const auto lines = cache_.lines(e);
+    const DisplayMesh& m = *lines;
     double depth = 1e300, last = -1e300;
     bool hit = false;
     auto near = [&](const Vec3& a, double ax, double ay, const Vec3& b, double bx, double by) {
@@ -389,6 +424,11 @@ void App::useValues(const std::map<std::string, std::string>& s) {
         stacks_ = all;
       }
     }
+    if (k == "steel.off") {
+      const int off = std::atoi(v.c_str());
+      for (int i = 0; i < 7; ++i) steelUi().pick.*kSteelKinds[i] = !(off >> i & 1);
+    }
+    if (k == "steel.level") steelUi().pick.level = steel::Switches::Level(std::clamp(std::atoi(v.c_str()), 0, 3));
     if (k == "export.dxf") dxfScheme_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k == "import.skp") skpBits_ = std::atoi(v.c_str()) & 127;
     if (k == "ui.look") look_ = std::clamp(std::atoi(v.c_str()), 0, kLooks - 1);
@@ -515,6 +555,12 @@ std::map<std::string, std::string> App::prefValues() const {
     std::string t;
     for (char c : v) t += c == '\n' ? std::string("\\n") : c == '\\' ? std::string("\\\\") : c == '\r' ? std::string() : std::string(1, c);
     s["macro." + k] = t;
+  }
+  if (steel_) {
+    int off = 0;
+    for (int i = 0; i < 7; ++i) off |= int(!(steel_->pick.*kSteelKinds[i])) << i;
+    s["steel.off"] = std::to_string(off);
+    s["steel.level"] = std::to_string(int(steel_->pick.level));
   }
   b("filter.on", selFilter_.on);
   b("filter.points", selFilter_.points);

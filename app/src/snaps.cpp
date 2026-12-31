@@ -1,5 +1,7 @@
 #include "snaps.hpp"
 
+#include <akriti/steel/model.hpp>
+
 #include <akriti/snapgeom.hpp>
 
 #include <algorithm>
@@ -13,15 +15,14 @@ namespace ak::app {
 namespace {
 
 // Does a ray hit any shaded triangle before distance `tMax`?
-bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMax, double eps) {
+bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMax, double eps, ObjectId own = kNoObject) {
   for (auto& [id, e] : cache.entries()) {
-    if (!e.mesh || e.mesh->indices.empty()) continue;
-    const auto& m = *e.mesh;
+    if (!e.ready || !(e.indexCount || e.taken) || (own != kNoObject && id == own)) continue;
     // slab test against the object's box
     double t0 = 0, t1 = tMax;
     const double o[3] = {ray.origin.x, ray.origin.y, ray.origin.z}, d[3] = {ray.dir.x, ray.dir.y, ray.dir.z};
-    const double lo[3] = {m.box.min.x - eps, m.box.min.y - eps, m.box.min.z - eps};
-    const double hi[3] = {m.box.max.x + eps, m.box.max.y + eps, m.box.max.z + eps};
+    const double lo[3] = {e.box.min.x - eps, e.box.min.y - eps, e.box.min.z - eps};
+    const double hi[3] = {e.box.max.x + eps, e.box.max.y + eps, e.box.max.z + eps};
     bool miss = false;
     for (int k = 0; k < 3 && !miss; ++k) {
       if (std::abs(d[k]) < 1e-15) {
@@ -36,6 +37,8 @@ bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMa
     }
     if (miss) continue;
     // Möller–Trumbore against each triangle, in the mesh's local frame.
+    const auto whole = cache.mesh(e);
+    const auto& m = *whole;
     Vec3 org = ray.origin - m.origin;
     auto P = [&](std::uint32_t i) {
       return Vec3{m.positions[3 * i], m.positions[3 * i + 1], m.positions[3 * i + 2]};
@@ -96,8 +99,9 @@ const Pieces& piecesOf(const std::shared_ptr<const DisplayMesh>& m) {
 
 std::optional<Vec3> hitObject(const render::SceneCache& cache, const render::Ray& ray, ObjectId id) {
   auto it = cache.entries().find(id);
-  if (it == cache.entries().end() || !it->second.mesh || it->second.mesh->indices.empty()) return std::nullopt;
-  const auto& m = *it->second.mesh;
+  if (it == cache.entries().end() || !it->second.ready) return std::nullopt;
+  const auto whole = cache.mesh(it->second);
+  const auto& m = *whole;
   Vec3 org = ray.origin - m.origin;
   auto P = [&](std::uint32_t i) { return Vec3{m.positions[3 * i], m.positions[3 * i + 1], m.positions[3 * i + 2]}; };
   double best = 1e300;
@@ -205,24 +209,30 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
   };
   for (auto& [id, e] : cache.entries()) {
     auto o = doc.get(id);
-    if (!o || !doc.isVisible(*o) || !e.mesh || (s.skip && s.skip->count(id)) || (!s.locked && doc.isLocked(*o)) || (!s.meshes && o->kind() == GeomKind::Mesh) || (!s.subd && o->subd)) continue;
+    if (!o || !doc.isVisible(*o) || !e.ready || (s.skip && s.skip->count(id)) || (!s.locked && doc.isLocked(*o)) || (!s.meshes && o->kind() == GeomKind::Mesh) || (!s.subd && o->subd)) continue;
     if ((s.only && !s.only->count(id)) || (s.wanted && !s.wanted(*o))) continue;
     now = id;
-    const auto& m = *e.mesh;
     // Skip objects whose box is far from the cursor on screen.
-    if (m.box.valid()) {
+    if (const BBox& b = e.box; b.valid()) {
       double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
       bool all = true;
       for (int k = 0; k < 8 && all; ++k) {
         double sx, sy;
-        all = look.project({k & 1 ? m.box.max.x : m.box.min.x, k & 2 ? m.box.max.y : m.box.min.y, k & 4 ? m.box.max.z : m.box.min.z}, sx, sy);
+        all = look.project({k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z}, sx, sy);
         lo[0] = std::min(lo[0], sx), lo[1] = std::min(lo[1], sy), hi[0] = std::max(hi[0], sx), hi[1] = std::max(hi[1], sy);
       }
       // (A centre can lie outside an arc's box, so keep a wide margin when Cen is on.)
       double pad = s.radiusPx + (s.center ? std::max(hi[0] - lo[0], hi[1] - lo[1]) : 0);
       if (all && (px < lo[0] - pad || px > hi[0] + pad || py < lo[1] - pad || py > hi[1] + pad)) continue;
     }
-    const Pieces& pieces = piecesOf(e.mesh);
+    const auto lines = cache.lines(e);
+    const auto& m = *lines;
+    const Pieces& pieces = piecesOf(lines);
+    // A steel piece's reference points (what it was placed by) come before the corners of its
+    // shape, and are snapped to although they lie inside it.
+    if (s.references && o->steel && (s.end || s.point))
+      if (const auto* part = o->steel->as<steel::PartData>())
+        for (const Vec3& v : part->points) consider(v, "Reference", -1);
     if (o->annotation) {  // the points it was made from, not the corners of its letters
       if (s.end || s.point)
         for (auto& v : o->annotation->points) consider(v, "Point");
@@ -329,7 +339,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
   });
   double sceneSize = 0;
   for (auto& [id, e] : cache.entries())
-    if (e.mesh) sceneSize = std::max(sceneSize, e.mesh->box.diagonal());
+    if (e.ready) sceneSize = std::max(sceneSize, e.box.diagonal());
   int tested = 0;
   // Points one above another are the same place on the screen (the corners of a box seen from
   // the top): the one nearest the construction plane is taken, so drawing stays on it.
@@ -347,7 +357,8 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
       render::Ray rr = cam.rayAt(seen.sx, seen.sy, w, h);
       double tp = (seen.p - rr.origin).dot(rr.dir);
       double eps = 1e-4 * std::max(1.0, sceneSize);
-      if (tp > eps && blocked(cache, rr, tp, eps)) continue;
+      // A reference point lies inside its own piece: only something else can hide it.
+      if (tp > eps && blocked(cache, rr, tp, eps, seen.rank == -1 ? seen.id : kNoObject)) continue;
     }
     const Cand c = lowest(seen);
     r.point = c.p;

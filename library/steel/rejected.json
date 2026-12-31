@@ -1,0 +1,37 @@
+[
+ {
+  "pack": "is808-beams",
+  "name": "WPB280X280X284.13",
+  "why": "area from the sizes 131.36 cm2 does not match 361.95 cm2"
+ },
+ {
+  "pack": "is808-beams",
+  "name": "WPB340X300X290.64",
+  "why": "mass 290.64 does not match area 315.00 cm2 (247.28 kg/m)"
+ },
+ {
+  "pack": "is808-beams",
+  "name": "WPB360X300X91.04",
+  "why": "mass 91.04 does not match area 106.00 cm2 (83.21 kg/m)"
+ },
+ {
+  "pack": "is808-beams",
+  "name": "WPB360X300X125.81",
+  "why": "mass 125.81 does not match area 142.00 cm2 (111.47 kg/m)"
+ },
+ {
+  "pack": "is808-beams",
+  "name": "WPB360X300X163.0",
+  "why": "mass 163.00 does not match area 180.00 cm2 (141.30 kg/m)"
+ },
+ {
+  "pack": "is808-channels",
+  "name": "ISMC175*",
+  "why": "mass 22.70 does not match area 27.30 cm2 (21.43 kg/m)"
+ },
+ {
+  "pack": "is808-channels",
+  "name": "ISMC225*",
+  "why": "mass 30.70 does not match area 38.70 cm2 (30.38 kg/m)"
+ }
+]

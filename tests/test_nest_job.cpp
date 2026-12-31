@@ -5,6 +5,7 @@
 #include <akriti/draft/nest_job.hpp>
 
 #include <cmath>
+#include <set>
 
 using namespace ak;
 using namespace ak::draft;
@@ -154,4 +155,89 @@ TEST_CASE("nest job: a table of parts and sheets, turning and priorities") {
   CHECK(job.parts[0].height() == doctest::Approx(200));
   job.set.left = 600;
   CHECK_FALSE(nj::cannotRun(job).empty());
+}
+
+namespace {
+double areaOf(const nest::Poly& p) {
+  double a = 0;
+  for (std::size_t i = 0; i < p.size(); ++i) a += p[i].x * p[(i + 1) % p.size()].y - p[(i + 1) % p.size()].x * p[i].y;
+  return std::abs(a) / 2;
+}
+bool isIn(const nest::Poly& p, P2 q) {
+  bool in = false;
+  for (std::size_t i = 0, j = p.size() - 1; i < p.size(); j = i++)
+    if ((p[i].y > q.y) != (p[j].y > q.y) && q.x < p[i].x + (q.y - p[i].y) / (p[j].y - p[i].y) * (p[j].x - p[i].x)) in = !in;
+  return in;
+}
+// A strip 40 wide around a middle line of two straight legs joined by a bend of `degrees` (radius 90 in the middle).
+nj::Part strip(const std::string& name, double leg, double other, double degrees, bool slots = false) {
+  std::vector<P2> left, right;
+  const double turn = degrees * kPi / 180;
+  left.push_back({0, 20}), right.push_back({0, -20});
+  if (slots)
+    for (double x = 200; x < leg - 100; x += 150)
+      for (P2 q : {P2{x, -20}, P2{x, 0}, P2{x + 6, 0}, P2{x + 6, -20}}) right.push_back(q);
+  for (int i = 0; i <= 24; ++i) {
+    const double a = turn * i / 24;
+    left.push_back(P2{leg, 90} + P2{std::sin(a), -std::cos(a)} * 70), right.push_back(P2{leg, 90} + P2{std::sin(a), -std::cos(a)} * 110);
+  }
+  const P2 way{std::cos(turn), std::sin(turn)};
+  left.push_back(left.back() + way * other), right.push_back(right.back() + way * other);
+  std::vector<P2> all = right;
+  all.insert(all.end(), left.rbegin(), left.rend());
+  nj::Part p;
+  p.name = name;
+  for (P2 q : all) p.outline.push_back({q.x, q.y});
+  Entity cut = makePolyline(all, true), mark = makeLine({100, -5}, {100, 5}), words = makeText({150, -9}, name, 18);
+  cut.props.layer = "Lasercut profiles", mark.props.layer = words.props.layer = "lasercut etching";
+  p.objects = {cut, mark, words};
+  return p;
+}
+}  // namespace
+
+TEST_CASE("nest job: strongly bent strips are cut in two") {
+  nj::Job job;
+  job.parts = {strip("STRIP-6", 520, 480, 170), strip("STRIP-5a", 500, 470, 160), strip("FRAME-1", 800, 700, 170, true),
+               strip("STRIP-1", 700, 600, 4),   strip("STRIP-2", 250, 220, 170),  strip("STRIP-7", 510, 480, 165)};
+  job.parts[5].quantity = 3;
+  const nj::Job whole = job;
+  const auto got = nj::splitBent(job, {.most = 2});
+  REQUIRE(got.size() == 4);
+  REQUIRE(job.parts.size() == 8);
+  std::set<std::string> names;
+  for (const auto& p : job.parts) names.insert(p.name);
+  // One name ends in a letter already. Three copies would be more cuts than asked for; the slotted, the straight and the short one stay whole.
+  CHECK(names == std::set<std::string>{"STRIP-6a", "STRIP-6b", "STRIP-5a1", "STRIP-5a2", "FRAME-1", "STRIP-1", "STRIP-2", "STRIP-7"});
+  for (const auto& g : got) CHECK(g.run >= 400);
+  for (int i = 0; i < 2; ++i) {
+    const nj::Part &a = job.parts[2 * i], &b = job.parts[2 * i + 1];
+    CHECK(areaOf(a.outline) + areaOf(b.outline) == doctest::Approx(areaOf(whole.parts[i].outline)).epsilon(1e-6));
+    int marks = 0;
+    for (const nj::Part* p : {&a, &b}) {
+      int cut = 0;
+      for (const Entity& e : p->objects) {
+        if (e.type == EType::Text) {
+          CHECK(e.text == p->name);
+          CHECK(e.props.layer == "lasercut etching");
+          CHECK(isIn(p->outline, e.p()));
+        } else if (e.closed) {
+          ++cut;
+          CHECK(e.props.layer == "Lasercut profiles");
+          CHECK(e.v.size() == p->outline.size());
+        } else {
+          ++marks;
+          CHECK(isIn(p->outline, (e.p(0) + e.p(1)) / 2));
+        }
+      }
+      CHECK(cut == 1);
+    }
+    CHECK(marks == 1);                          // the etched line went with one of them
+  }
+  // With more cuts allowed the three copies are cut too. The pieces are too short to be cut again.
+  CHECK(nj::splitBent(job, {.most = 3}).size() == 2);
+  CHECK(job.totalQuantity() == whole.totalQuantity() + 5);
+  CHECK(nj::splitBent(job, {.most = 100}).empty());
+  nj::Job some = whole;
+  CHECK(nj::splitBent(some, {.most = 100, .only = {1, 3}}).size() == 2);
+  CHECK(some.parts[0].name == "STRIP-6");
 }

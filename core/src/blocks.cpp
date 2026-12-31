@@ -1,4 +1,6 @@
 // Blocks: definitions, their uses, and the shapes the uses show.
+#include <akriti/steel/geometry.hpp>
+#include <akriti/steel/steel.hpp>
 #include <akriti/blocks.hpp>
 
 #include <akriti/annotation.hpp>
@@ -157,6 +159,11 @@ bool contains(const Document& doc, int outer, int inner) {
 Object placed(const Document& doc, const Object& src, const Matrix& m) {
   const xf::Map f = mapOf(m);
   Object o = src;
+  if (o.steel) {
+    o.steel = std::make_shared<const steel::Entity>(steel::mapped(*o.steel, f.m, f.t));
+    o.shape = steel::displayShape(*o.steel);
+    return o;
+  }
   if (o.block) {
     o.block->at = then(o.block->at, m);
     std::vector<Object> parts;

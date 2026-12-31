@@ -97,3 +97,22 @@ TEST_CASE("draft drawing in memory: undo holds only what changed, spaces keep ap
   d.space = "";
   CHECK(d.order() == std::vector<Id>{b});
 }
+
+TEST_CASE("drafting screen: only what changed in the list of pieces is sent again") {
+  using ak::draft::Span;
+  using Runs = std::vector<std::pair<std::size_t, std::size_t>>;
+  const std::vector<Span> was = {{1, 1, 0, 3}, {2, 1, 3, 2}, {3, 1, 5, 4}, {4, 1, 9, 0}, {5, 1, 9, 1}};
+  CHECK(changedRuns(was, was).empty());
+  CHECK(changedRuns({}, was) == Runs{{0, 10}});
+  auto now = was;
+  now[1].rev = 2;                                                    // one changed, as long as before
+  CHECK(changedRuns(was, now) == Runs{{3, 2}});
+  now = was;
+  now.push_back({6, 1, 10, 5});                                      // a new one at the end
+  CHECK(changedRuns(was, now) == Runs{{10, 5}});
+  now = {{1, 1, 0, 3}, {3, 1, 3, 4}, {4, 1, 7, 0}, {5, 1, 7, 1}};    // one gone: all after it moved
+  CHECK(changedRuns(was, now) == Runs{{3, 5}});
+  now = was;
+  now.erase(now.begin() + 3);                                        // gone, but it drew nothing
+  CHECK(changedRuns(was, now).empty());
+}

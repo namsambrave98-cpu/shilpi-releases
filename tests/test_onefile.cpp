@@ -6,6 +6,10 @@
 #include <doctest.h>
 
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRep_Tool.hxx>
+#include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 
 #include <filesystem>
 #include <fstream>
@@ -251,4 +255,55 @@ TEST_CASE("one file: the .3dm the 3D side saves keeps everything, for Rhino 7 an
   io::export3dm(plain, path, {});
   CHECK(io::read3dmExtras(path).empty());
   std::filesystem::remove(path);
+}
+
+TEST_CASE("one file: letters are kept once, also after the file is opened again") {
+  MemDb db;
+  Document doc;
+  onefile::Links links;
+  const auto a = put(db, draft::makeText({0, 0}, "HH", 5));
+  const auto b = put(db, draft::makeText({100, 40}, "H", 5));
+  Entity turned = draft::makeText({0, 80}, "H", 5);
+  turned.rotation = 0.6;
+  const auto c = put(db, turned);
+  onefile::sync(db, doc, links, Side::Drawing);
+  auto edges = [](const Document& d, ObjectId id) {
+    std::vector<TopoDS_Edge> out;
+    for (TopExp_Explorer e(d.get(id)->shape, TopAbs_EDGE); e.More(); e.Next()) out.push_back(TopoDS::Edge(e.Current()));
+    return out;
+  };
+  // Every letter stands where the drawing says: its ends moved by exactly the difference of the two places.
+  auto check = [&](const Document& d, const onefile::Links& l) {
+    const auto first = edges(d, objectOf(l, a)), second = edges(d, objectOf(l, b)), third = edges(d, objectOf(l, c));
+    REQUIRE(!second.empty());
+    REQUIRE(first.size() == 2 * second.size());
+    REQUIRE(third.size() == second.size());
+    const double mm = onefile::modelPerUnit(db, d);
+    for (std::size_t i = 0; i < second.size(); ++i) {
+      CHECK(first[i].IsPartner(second[i]));                  // one letter, twice
+      CHECK(first[i + second.size()].IsPartner(second[i]));
+      CHECK_FALSE(third[i].IsPartner(second[i]));            // turned is another
+      const gp_Pnt p = BRep_Tool::Pnt(TopExp::FirstVertex(first[i])), q = BRep_Tool::Pnt(TopExp::FirstVertex(second[i]));
+      CHECK(q.X() - p.X() == doctest::Approx(100 * mm));
+      CHECK(q.Y() - p.Y() == doctest::Approx(40 * mm));
+    }
+  };
+  check(doc, links);
+
+  const std::string akr = io::toAkrString(doc, {{"drawing", draft::writeDrawing(db)}, {"links", onefile::writeLinks(links, db)}});
+  Document doc2;
+  MemDb db2;
+  std::map<std::string, std::string> extras;
+  io::fromAkrString(doc2, akr, &extras);
+  std::string why;
+  REQUIRE(draft::readDrawing(extras["drawing"], db2, why));
+  onefile::Links links2;
+  onefile::readLinks(links2, extras["links"], db2, doc2);
+  REQUIRE(links2.items.size() == 3);
+  CHECK_FALSE(doc2.canUndo());
+  const auto x = edges(doc2, links2.items[0].obj), y = edges(doc2, links2.items[1].obj);
+  CHECK(x[0].IsPartner(y[0]));
+  const auto r = onefile::sync(db2, doc2, links2, Side::Drawing);
+  CHECK_FALSE(r.model());
+  CHECK_FALSE(r.drawing());
 }

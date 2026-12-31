@@ -1,9 +1,11 @@
+#include "steel/json.hpp"
 #include "note_json.hpp"
 #include "plot_json.hpp"
 #include "texture_json.hpp"
 
 #include <cstring>
 #include <map>
+#include <unordered_map>
 #include <filesystem>
 #include <akriti/units.hpp>
 #include <akriti/onefile.hpp>
@@ -19,6 +21,8 @@
 #include <akriti/subd.hpp>
 #include "mesh_io.hpp"
 #include <akriti/layouts.hpp>
+
+#include "in_parallel.hpp"
 #include <akriti/sheets.hpp>
 #include <akriti/tessellate.hpp>
 
@@ -356,7 +360,12 @@ std::optional<CageGrid> gridFrom(const json& j) {
     if (p < 1 || p >= n) return {};
   return g;
 }
-json objectJson(const ObjectPtr& o) {
+// Whether the object's shape goes into the file as OpenCASCADE's own text. A use of a block keeps only where
+// it stands: its shape comes from the definition.
+bool keptAsText(const Object& o) { return !o.block && !o.subd && !mesh::of(o.shape); }
+
+// `brep`: the shape's text, where it was already written.
+json objectJson(const ObjectPtr& o, std::string* brep = nullptr) {
   json jo;
   jo["id"] = o->id;
   jo["name"] = o->name;
@@ -390,6 +399,7 @@ json objectJson(const ObjectPtr& o) {
     jo["bim"] = {{"ifcClass", o->bim->ifcClass}, {"globalId", o->bim->globalId}, {"level", o->bim->level},
                  {"material", o->bim->material}, {"properties", o->bim->properties}};
   if (o->parametric) jo["parametric"] = {{"nodeId", o->parametric->nodeId}};
+  if (o->steel) { steel::writeObject(jo, *o); return jo; }  // its shape is made from the numbers
   if (o->annotation) {
     jo["annotation"] = notejson::annotation(*o->annotation);
   }
@@ -414,7 +424,7 @@ json objectJson(const ObjectPtr& o) {
   }
   if (o->subd) {
   } else if (auto m = mesh::of(o->shape)) jo["mesh"] = meshio::toJson(*m);
-  else jo["brep"] = shapeToText(o->shape);
+  else jo["brep"] = brep ? std::move(*brep) : shapeToText(o->shape);
   if (o->light) {
     const auto& l = *o->light;
     jo["light"] = {{"kind", int(l.kind)}, {"on", l.on}, {"color", l.color.toHex()}, {"power", l.power}, {"reach", l.reach}, {"hardness", l.hardness}, {"shadow", l.shadow}};
@@ -431,7 +441,8 @@ json objectJson(const ObjectPtr& o) {
   return jo;
 }
 
-Object objectFrom(const Document& doc, const json& jo) {
+// `shape`: what jo["brep"] says, where it was already read.
+Object objectFrom(const Document& doc, const json& jo, const TopoDS_Shape* shape = nullptr) {
   Object o;
   o.id = jo.value("id", ObjectId(0));
   o.name = jo.value("name", "");
@@ -486,6 +497,7 @@ Object objectFrom(const Document& doc, const json& jo) {
     o.bim = b;
   }
   if (jo.contains("parametric")) o.parametric = ParametricComponent{jo["parametric"].value("nodeId", std::uint64_t(0))};
+  if (jo.contains("steel")) { steel::readObject(jo, o); return o; }  // follow() makes the shape
   if (jo.contains("block")) {
     BlockRef r;
     r.block = jo["block"].value("id", 0);
@@ -493,7 +505,7 @@ Object objectFrom(const Document& doc, const json& jo) {
     o.block = r;   // its shape comes from the definition, once every block has been read
     return o;
   }
-  if (!jo.contains("subd")) o.shape = jo.contains("mesh") ? mesh::toShape(meshio::fromJson(jo["mesh"])) : shapeFromText(jo.value("brep", ""));
+  if (!jo.contains("subd")) o.shape = jo.contains("mesh") ? mesh::toShape(meshio::fromJson(jo["mesh"])) : shape ? *shape : shapeFromText(jo.value("brep", ""));
   if (jo.contains("annotation")) {
     Annotation a = notejson::annotation(jo["annotation"]);
     a.measureScale = jo.value("measureScale", 1.0);
@@ -568,7 +580,8 @@ std::string fromB64(const std::string& s) {
 }
 }  // namespace
 
-std::string toAkrString(const Document& doc, const std::map<std::string, std::string>& extras) {
+namespace {
+json akrJson(const Document& doc, const std::map<std::string, std::string>& extras) {
   const auto& st = doc.state();
   json j;
   j["format"] = "akriti";
@@ -580,25 +593,40 @@ std::string toAkrString(const Document& doc, const std::map<std::string, std::st
   for (auto& l : st.layers) j["layers"].push_back(plotjson::layer(l));
   plotjson::writeState(j, st);
   texjson::writeState(j, st);
+  // Writing the shapes is most of the work, and each is by itself: they are written on several threads.
+  std::vector<const Object*> all;
+  for (auto& b : st.blocks)
+    for (auto& m : b->objects) all.push_back(m.get());
+  for (auto& [id, o] : st.objects) all.push_back(o.get());
+  std::vector<std::string> texts(all.size());
+  inParallel(all.size(), [&](std::size_t i) {
+    if (keptAsText(*all[i])) texts[i] = shapeToText(all[i]->shape);
+  });
+  std::size_t next = 0;
   for (auto& b : st.blocks) {
     json jb = {{"id", b->id}, {"name", b->name}, {"description", b->description}, {"url", b->url}, {"file", b->file}, {"reference", b->reference}, {"objects", json::array()}};
-    for (auto& m : b->objects) jb["objects"].push_back(objectJson(m));
+    for (auto& m : b->objects) jb["objects"].push_back(objectJson(m, &texts[next++]));
     j["blocks"].push_back(std::move(jb));
   }
   if (st.blockEdit)
     j["blockEdit"] = {{"block", st.blockEdit->block}, {"use", objectJson(st.blockEdit->use)}, {"members", st.blockEdit->members}, {"first", st.blockEdit->first}, {"left", st.blockEdit->left}};
   j["objects"] = json::array();
   for (auto& [id, o] : st.objects) {
-    j["objects"].push_back(objectJson(o));
+    j["objects"].push_back(objectJson(o, &texts[next++]));
   }
   notejson::writeState(j, doc.state());
+  steel::writeState(j, doc.state());
   if (!extras.empty()) j["extras"] = extras;
   if (doc.bimModel()) j["bim"] = toB64(*doc.bimModel());
-  return j.dump(1, ' ', false, json::error_handler_t::replace);
+  return j;
 }
+std::string akrDump(const json& j) { return j.dump(1, ' ', false, json::error_handler_t::replace); }
+}  // namespace
+
+std::string toAkrString(const Document& doc, const std::map<std::string, std::string>& extras) { return akrDump(akrJson(doc, extras)); }
 
 void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras) {
-  json j = json::parse(text);
+  json j = isPacked(text) ? json::parse(unpackText(text)) : json::parse(text);
   if (j.value("format", "") != "akriti") throw std::runtime_error("not an " AK_APP_NAME " document");
   doc.setBimModel(j.contains("bim") && j["bim"].is_string() ? fromB64(j["bim"].get<std::string>()) : std::string());
   if (extras) *extras = j.value("extras", std::map<std::string, std::string>{});
@@ -609,31 +637,52 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
   plotjson::readState(j, doc);
   notejson::readState(j, doc);
   texjson::readState(j, doc);
+  steel::readState(j, doc);
   std::string u = j.value("units", "mm");
   for (auto lu : {LengthUnit::Millimetre, LengthUnit::Centimetre, LengthUnit::Metre, LengthUnit::Inch, LengthUnit::Foot})
     if (u == unitName(lu)) doc.setUnits(lu);
   const json notes = j.value("notes", json::object());  // kept: items() only points into it
   for (auto& [k, v] : notes.items()) doc.setNote(k, v.get<std::string>());
+  // Reading the shapes is most of the work, and each is by itself: they are read on several threads first.
+  std::vector<const json*> kept;
+  auto want = [&](const json& list) {
+    for (auto& jo : list)
+      if (jo.contains("brep") && !jo.contains("subd") && !jo.contains("mesh") && !jo.contains("block")) kept.push_back(&jo);
+  };
+  if (j.contains("blocks"))
+    for (auto& jb : j["blocks"])
+      if (jb.contains("objects")) want(jb["objects"]);
+  if (j.contains("objects")) want(j["objects"]);
+  std::vector<TopoDS_Shape> shapes(kept.size());
+  inParallel(kept.size(), [&](std::size_t i) { shapes[i] = shapeFromText((*kept[i])["brep"].get_ref<const std::string&>()); });
+  std::unordered_map<const json*, const TopoDS_Shape*> ready;
+  for (std::size_t i = 0; i < kept.size(); ++i) ready.emplace(kept[i], &shapes[i]);
+  auto read = [&](const json& jo) {
+    const auto at = ready.find(&jo);
+    return objectFrom(doc, jo, at == ready.end() ? nullptr : at->second);
+  };
   if (j.contains("blocks")) {
     std::vector<BlockPtr> all;
     for (auto& jb : j["blocks"]) {
       auto b = std::make_shared<BlockDef>();
       b->id = jb.value("id", 0), b->name = jb.value("name", ""), b->description = jb.value("description", "");
       b->url = jb.value("url", ""), b->file = jb.value("file", ""), b->reference = jb.value("reference", false);
-      for (auto& jo : jb.value("objects", json::array())) b->objects.push_back(std::make_shared<const Object>(objectFrom(doc, jo)));
+      if (jb.contains("objects"))
+        for (auto& jo : jb["objects"]) b->objects.push_back(std::make_shared<const Object>(read(jo)));
       all.push_back(b);
     }
     doc.editState("Open", [&](Document::State& s) { s.blocks = all; });
   }
-  for (auto& jo : j.value("objects", json::array())) {
-    Object o = objectFrom(doc, jo);
-    if (o.block) {
-      if (!blocks::find(doc, o.block->block)) continue;
-      const Object at = blocks::use(doc, o.block->block, o.block->at);
-      o.shape = at.shape;
+  if (j.contains("objects"))
+    for (auto& jo : j["objects"]) {
+      Object o = read(jo);
+      if (o.block) {
+        if (!blocks::find(doc, o.block->block)) continue;
+        const Object at = blocks::use(doc, o.block->block, o.block->at);
+        o.shape = at.shape;
+      }
+      doc.add(std::move(o));
     }
-    doc.add(std::move(o));
-  }
   if (j.contains("blockEdit")) {
     BlockEditing e;
     e.block = j["blockEdit"].value("block", 0);
@@ -654,7 +703,12 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
 }
 
 
-void saveAkr(const Document& doc, const std::string& path) { writeAll(path, toAkrString(doc)); }
+std::string fileText(const std::string& path, const std::string& text) { return extOf(path) == "ish" ? packText(text) : text; }
+std::function<std::string()> akrFileLater(const Document& doc, const std::string& path, const std::map<std::string, std::string>& extras) {
+  const auto read = std::make_shared<const json>(akrJson(doc, extras));
+  return [read, path] { return fileText(path, akrDump(*read)); };
+}
+void saveAkr(const Document& doc, const std::string& path) { writeAll(path, fileText(path, toAkrString(doc))); }
 void loadAkr(Document& doc, const std::string& path) { fromAkrString(doc, readAll(path)); }
 
 // ---- STEP / IGES / STL -------------------------------------------------------------------
@@ -850,9 +904,11 @@ void exportStep(const Document& doc, const std::string& path, const ExportOption
   STEPControl_Writer w;
   Interface_Static::SetCVal("write.step.unit", "MM");
   Interface_Static::SetCVal("write.step.schema", "AP214IS");
-  for (auto& o : objs)
-    if (w.Transfer(o->shape, STEPControl_AsIs) != IFSelect_RetDone)
-      throw std::runtime_error("could not convert object #" + std::to_string(o->id) + " to STEP");
+  // The writer looks through all it holds after each object, unless told not to: with many objects that
+  // took longer and longer. Once, after the last, is enough.
+  for (std::size_t i = 0; i < objs.size(); ++i)
+    if (w.Transfer(objs[i]->shape, STEPControl_AsIs, i + 1 == objs.size()) != IFSelect_RetDone)
+      throw std::runtime_error("could not convert object #" + std::to_string(objs[i]->id) + " to STEP");
   if (w.Write(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not write " + path);
 }
 
