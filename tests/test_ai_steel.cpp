@@ -342,6 +342,14 @@ TEST_CASE("AI: an app that may only look changes no steel, by any call") {
   CHECK(h.doc().objectCount() == objects);
   CHECK(h.doc().undoLabel() == step);
   CHECK(steel::project(h.doc()) == project);
+  // Reading stays allowed.
+  for (const char* code : {"steel.parts().length", "steel.joints()", "steel.assemblies()", "steel.count()", "steel.check()", "steel.report('material')",
+                           "steel.drawings()", "steel.numbering()", "steel.project()", "steel.savedSettings(144)", "steel.get(steel.joints()[0].id)",
+                           "steel.component(144)", "steel.profiles('ISMB')", "steel.number({preview: true})"}) {
+    CAPTURE(std::string(code));
+    CHECK(refusal(t, code, false) == "");
+  }
+  CHECK(t.call("get_model", json::object(), claude, {}, false).data.contains("steel"));
 }
 
 TEST_CASE("AI: one script is one undo, and a failed one leaves nothing, numbers included") {
