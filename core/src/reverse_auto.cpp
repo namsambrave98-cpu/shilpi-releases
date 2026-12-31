@@ -134,7 +134,7 @@ struct Made {
 
 // No control point may stand far off the mesh. A surface that follows the mesh has its control points close to it,
 // by no more than the bend over one cell; one that has swung away has not. It is brought back to the nearest place,
-// which for a point shared by two patches is the same from both, so their borders stay together.
+// and what patches share is then made one again, so their borders stay together.
 void rein(const Skin& on, SplineSkin& skin, double tolerance) {
   inParallel(skin.f.size(), [&](size_t from, size_t to) {
     for (size_t p = from; p < to; ++p) {
@@ -150,6 +150,8 @@ void rein(const Skin& on, SplineSkin& skin, double tolerance) {
       }
     }
   });
+  // (how far is too far goes by the patch, so of a shared point the one patch may have brought it back and not the other)
+  skin.stitch();
 }
 
 Made finished(const Skin& on, Try& t, const FitOptions& how, const Progress& progress) {
