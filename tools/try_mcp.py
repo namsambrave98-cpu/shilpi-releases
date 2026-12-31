@@ -58,6 +58,10 @@ if old:
 else:
     print("connected:", ask("server/discover")["result"]["supportedVersions"])
 print("tools:", ", ".join(t["name"] for t in ask("tools/list")["result"]["tools"]))
+offered = ask("prompts/list")["result"]["prompts"]
+print("prompts:", ", ".join(x["title"] for x in offered))
+for x in offered:
+    assert ask("prompts/get", {"name": x["name"]})["result"]["messages"][0]["content"]["text"]
 pictures = 0
 for tool, a in zip(calls[::2], calls[1::2]):
     r = ask("tools/call", {"name": tool, "arguments": json.loads(a)})

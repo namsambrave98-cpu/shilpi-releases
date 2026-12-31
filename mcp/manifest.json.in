@@ -4,7 +4,7 @@
   "display_name": "@AK_APP_NAME@",
   "version": "@PROJECT_VERSION@",
   "description": "Lets Claude look at and work in the drawing and model open in @AK_APP_NAME@ on this computer.",
-  "long_description": "Ask Claude about the drawing or model that is open in @AK_APP_NAME@, or ask it to draft in 2D, model in 3D, work in the BIM model with its plumbing and electrical, make pages, measure and build node graphs.\n\n@AK_APP_NAME@ has to be open. A connected app has full access to what you are working on; AI tab > Other apps in @AK_APP_NAME@ makes it ask you first. Every script Claude runs is one Undo in @AK_APP_NAME@. The connection stays on this computer.",
+  "long_description": "Ask Claude about the drawing or model that is open in @AK_APP_NAME@, or ask it to draft in 2D, model in 3D, work in the BIM model with its plumbing and electrical, model structural steel with its joints and shop drawings, make pages, measure and build node graphs.\n\n@AK_APP_NAME@ has to be open. A connected app has full access to what you are working on; AI tab > Other apps in @AK_APP_NAME@ makes it ask you first. Every script Claude runs is one Undo in @AK_APP_NAME@. The connection stays on this computer.",
   "author": { "name": "@AK_APP_NAME@" },
   "server": {
     "type": "binary",
@@ -24,7 +24,8 @@
   "tools": [
 @AKRITI_MCPB_TOOLS@
   ],
-  "keywords": ["CAD", "2D", "3D", "BIM", "modelling"],
+  "prompts_generated": true,
+  "keywords": ["CAD", "2D", "3D", "BIM", "structural steel", "modelling"],
   "license": "Apache-2.0",
   "compatibility": { "platforms": ["win32"] }
 }

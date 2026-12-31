@@ -57,6 +57,28 @@ const ToolInfo* findTool(const std::string& name) {
   return nullptr;
 }
 
+const std::vector<Prompt>& prompts() {
+  static const std::vector<Prompt> p{
+      {"model_steel_frame", "Model a steel frame", "Lay out a steel frame from its sizes",
+       "Model a steel frame in " AK_APP_NAME ". If I have not given them, first ask me for the length, width and eave height, the number of bays, the "
+       "roof shape and the column and rafter sections, or say which you will assume. Then make the grid, columns, rafters or beams and bracing with "
+       "steel calls, look once, and tell me what you made and its main sizes."},
+      {"connect_and_check", "Connect and check the steel", "Join open member ends and report what needs checking",
+       "Connect the open member ends of the steel in this " AK_APP_NAME " model, then run steel.check(). Tell me what needs checking and why, joint by "
+       "joint, and what you would change. Joints are sized by rules of thumb: do not call any of them safe, and say that an engineer must check them."},
+      {"shop_drawings", "Make shop drawings and cutting files", "Number the model, make the drawings, write the cutting files",
+       "Make shop drawings and cutting files for the steel in this " AK_APP_NAME " model. First ask me which folder the files go in. Then number the "
+       "model, make assembly, single part, connection and general arrangement drawings, and write the drawings, the NC1 files and the plate DXF "
+       "files. Tell me what was written and anything that could not be."},
+      {"explain_selected", "Explain what is selected", "Say what the picked things are and how they are joined",
+       "Explain what is selected in " AK_APP_NAME ": what it is, its sizes, what it is joined to, and anything wrong with it. Change nothing."},
+      {"tidy_drawing", "Tidy this drawing", "Find gaps, doubled lines and unused things in the 2D drawing",
+       "Check the 2D drawing open in " AK_APP_NAME " for gaps in outlines, doubled lines, stray objects and unused layers and blocks. Tell me what you "
+       "found, and ask before you change or delete anything."},
+  };
+  return p;
+}
+
 const std::string& instructions() {
   static const std::string s =
       AK_APP_NAME " is a CAD program for sketching, 2D drafting, 3D modelling, BIM and structural steel. The tools work in what is open on the person's screen. "
