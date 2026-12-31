@@ -709,6 +709,12 @@ class App {
   void steelLengthBox();
   bool steelMovePicked();                            // Move with handles picked moves only those
   void steelDragDone();
+  // steel/dialog.cpp: a component's dialog
+  bool steelOpenDialog(int number);                  // 0: of the picked component; false when none
+  void steelDialog();
+  void steelDialogGet();
+  void steelDialogApply(const std::vector<std::string>& keys);
+  std::vector<ObjectId> steelPickedJoints(int number) const;
   void steelHoverLines(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph, std::vector<render::OverlayLine>& out);
   void steelCommandClicked();                        // the command line was clicked: type there
   void steelHoldAxes(Vec3& point) const;             // X, Y, Z held

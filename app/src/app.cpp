@@ -1460,6 +1460,8 @@ void App::viewport(ViewPanel& v, int index) {
               else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
               else if (ImGui::IsKeyDown(ImGuiMod_Shift)) for (auto id : ids) doc_.select(id, true);
               else doc_.selectOnly(ids);
+              // A second click on a component, or anything it made, opens its dialog.
+              if (persona_ == Persona::Structural && io.MouseClickedLastCount[0] == 2) steelOpenDialog(0);
             } else if (!ImGui::IsKeyDown(ImGuiMod_Shift)) {
               subSel_.clear();
               doc_.clearSelection();

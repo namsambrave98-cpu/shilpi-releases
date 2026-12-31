@@ -23,20 +23,20 @@ std::string dialogTab(const std::string& fieldTab, const std::string& key) {
 
 std::vector<std::string> pictureSample(int number) {
   const std::string column = "SteelColumn Profile=ISMB300 Top=900 Bottom=0 0,0,0 enter";
-  const std::string beam = "SteelBeam Profile=ISMB250 Depth=Behind 0,0,650 750,0,650";
-  const std::string main = "SteelBeam Profile=ISMB400 Depth=Behind 0,-500,600 0,500,600";
-  const std::string side = "SteelBeam Profile=ISMB250 Depth=Behind 0,0,600 700,0,600";
+  const std::string beam = "SteelBeam Profile=ISMB250 Depth=Behind 0,0,650 550,0,650";
+  const std::string main = "SteelBeam Profile=ISMB400 Depth=Behind 0,-220,600 0,220,600";
+  const std::string side = "SteelBeam Profile=ISMB250 Depth=Behind 0,0,600 380,0,600";
   const std::string n = std::to_string(number);
   switch (number) {
     case 144: return {column, beam, "SteelConnect 144 #1 #2"};
     case 146:
     case 141: return {main, side, "SteelConnect " + n + " #1 #2"};
     case 142:
-    case 143: return {main, side, "SteelBeam Profile=ISMB250 Depth=Behind 0,0,600 -700,0,600", "SteelConnect " + n + " #1 #2 #3 enter"};
-    case 77: return {"SteelBeam Profile=ISMB300 -600,0,0 0,0,0", "SteelBeam Profile=ISMB300 0,0,0 600,0,0", "SteelConnect 77 #1 #2"};
+    case 143: return {main, side, "SteelBeam Profile=ISMB250 Depth=Behind 0,0,600 -380,0,600", "SteelConnect " + n + " #1 #2 #3 enter"};
+    case 77: return {"SteelBeam Profile=ISMB300 -420,0,0 0,0,0", "SteelBeam Profile=ISMB300 0,0,0 420,0,0", "SteelConnect 77 #1 #2"};
     case 14:
     case 106:
-      return {"SteelBeam Profile=ISMB300 Depth=Behind -900,0,0 0,0,180", "SteelBeam Profile=ISMB300 Depth=Behind 0,0,180 900,0,0",
+      return {"SteelBeam Profile=ISMB300 Depth=Behind -600,0,0 0,0,120", "SteelBeam Profile=ISMB300 Depth=Behind 0,0,120 600,0,0",
               "SteelConnect " + n + " #1 #2"};
     case 42: return {"SteelColumn Profile=ISMB300 Top=600 Bottom=0 0,0,0 enter", "SteelColumn Profile=ISMB300 Top=1200 Bottom=600 0,0,0 enter",
                      "SteelConnect 42 #1 #2"};
@@ -270,6 +270,11 @@ std::vector<Picture> pictures(int number) {
     if (a.dimension) byTab["Picture"].push_back(p);
     if (tab != "Picture" && std::find(tabs.begin(), tabs.end(), tab) == tabs.end()) tabs.push_back(tab);
   }
+  // The tabs in the order Tekla users know them.
+  static const std::vector<std::string> kOrder{"Picture", "Plates", "Stiffeners", "Haunch", "Notch", "Bolts", "Welds", "General"};
+  std::stable_sort(tabs.begin(), tabs.end(), [&](const std::string& a, const std::string& b) {
+    return std::find(kOrder.begin(), kOrder.end(), a) < std::find(kOrder.begin(), kOrder.end(), b);
+  });
   // Boxes in a column each side, in the order of what they point at, never one over another.
   std::vector<Picture> out;
   for (const std::string& tab : tabs) {

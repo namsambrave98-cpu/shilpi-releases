@@ -5,6 +5,8 @@
 
 #include <akriti/steel/drawing.hpp>
 #include <akriti/steel/handles.hpp>
+#include <akriti/steel/joint_settings.hpp>
+#include <akriti/steel/picture.hpp>
 #include <akriti/steel/numbering.hpp>
 #include <akriti/steel/select.hpp>
 
@@ -71,6 +73,19 @@ struct App::SteelUi {
   bool lengthFresh = false, startLeft = true;
   int lengthEnd = 1;                         // 0 the start moves, 1 the end, 2 both
   ImVec2 lengthAt{0, 0};
+  // a component's dialog (steel/dialog.cpp)
+  struct Dialog {
+    bool open = false, focus = false;
+    int number = 0;
+    steel::JointValues values;
+    std::set<std::string> ticked, varies, edited;
+    std::map<std::string, std::string> used;
+    std::uint64_t usedAt = 0;
+    std::vector<ObjectId> got;
+    std::vector<steel::Picture> pictures;
+    std::string setting = "standard", saveAs, wantTab;
+  } dialog;
+  std::map<int, steel::JointValues> nextValues;   // set with nothing picked: for the next made
   bool typing = false;                   // the command line was clicked: letters are text there
   bool hold[3] = {false, false, false};  // X, Y, Z held at the last point's value
   char typedMode = 0;                    // 'r' from the last point, 'w' in the model, 0 the work plane

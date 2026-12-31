@@ -78,6 +78,24 @@ bool App::steelCommand(const std::string& line) {
     return true;
   }
   if (steelKeyCommand(line)) return true;
+  if (low == "steelconnect" || low == "steeldetail") {
+    // Shift and a component's button opens its dialog. What was set there with nothing picked
+    // goes into the next ones made.
+    const int number = line.size() > head.size() ? std::atoi(line.c_str() + head.size()) : 0;
+    if (number && line.find_first_not_of("0123456789", head.size() + 1) == std::string::npos) {
+      if (ImGui::GetIO().KeyShift) return steelOpenDialog(number);
+      const auto it = steelUi().nextValues.find(number);
+      if (it != steelUi().nextValues.end() && !it->second.empty()) {
+        std::string set;
+        for (const auto& [key, value] : it->second)
+          if (value.find_first_of("; ") == std::string::npos) set += (set.empty() ? "" : ";") + key + ":" + value;
+        if (!set.empty()) {
+          startCommand(line + " Set=" + set);
+          return true;
+        }
+      }
+    }
+  }
   if ((low == "move" || low == "copy") && line == head && steelMovePicked()) return true;
   if (line != head) return false;
   if (low == "steeldrawings" || low == "drawinglist" || low == "documentmanager") return showPanel("Drawings"), true;

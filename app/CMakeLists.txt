@@ -34,6 +34,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/motion.cpp
   src/ribbon.cpp
   src/steel_ui.cpp
+  src/steel/dialog.cpp
   src/steel/handles.cpp
   src/steel/keys.cpp
   src/steel/switches.cpp

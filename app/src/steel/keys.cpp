@@ -326,7 +326,10 @@ bool App::steelKeyCommand(const std::string& line) {
     at = at == n ? (by > 0 ? 0 : n - 1) : (at + by + n) % n;
     ui.open = pr.drawings[std::size_t(at)].id, ui.zoom = 1, ui.pan = {0, 0};
   } else if (head == "steelpropertiesdialog") {
-    windowCommand("Properties", false);
+    if (!steelOpenDialog(0)) windowCommand("Properties", false);
+  } else if (head == "steeljointdialog") {
+    if (!steelOpenDialog(a.size() > 1 ? std::atoi(a[1].c_str()) : 0)) print("Pick a component, or name its number");
+    else if (a.size() > 2) ui.dialog.wantTab = a[2];
   } else
     return false;
   return true;
@@ -336,6 +339,7 @@ void App::steelFrame() {
   if (persona_ != Persona::Structural) return;
   SteelUi& ui = steelUi();
   steelLengthBox();
+  steelDialog();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float u = uiPx();
 
