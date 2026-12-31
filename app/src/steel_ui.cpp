@@ -59,7 +59,7 @@ std::vector<std::string> choicesOf(const std::string& key) {
   if (key == "rotation") return {"Front", "Top", "Back", "Below"};
   if (key == "depth") return {"Middle", "Front", "Behind"};
   if (key == "type") return {"site", "workshop"};
-  if (key == "material") return {"IS2062", "E250BR", "E250A", "E350BR", "E450BR", "S235JR", "S275JR", "S355JR", "A36", "A992", "A572-50"};
+  if (key == "material") return steel::materialNames();
   if (key.rfind("washer", 0) == 0 || key.rfind("nut", 0) == 0) return {"yes", "no"};
   return {};
 }

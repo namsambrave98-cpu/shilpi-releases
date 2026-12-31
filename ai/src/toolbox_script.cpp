@@ -133,17 +133,38 @@ const steel = {
   brace: (a, b, o) => one(cmd('SteelBrace', a, b, opts(o))),
   polybeam: (points, o) => one(cmd('SteelPolyBeam', ...points, null, opts(o))),
   plate: (points, o) => one(cmd('SteelPlate', ...points, null, opts(o))),
-  bolts: (main, others, at, dir, o) => one(cmd('SteelBolt', main, [].concat(others), null, at, dir, opts(o))),
-  weld: (main, others, o) => one(cmd('SteelWeld', main, [].concat(others), null, opts(o))),
+  bolts: (main, others, at, dir, o) => one(cmd('SteelBolt', main, [].concat(others), at, dir, opts(o))),
+  weld: (main, others, o) => one(cmd('SteelWeld', main, [].concat(others), opts(o))),
   connect: (number, main, others, o) => {
-    const many2 = Array.isArray(others) && others.length > 1;
-    const made = many(cmd('SteelConnect', number, main, ...(many2 ? [others, null] : [].concat(others)), settings(o)));
+    const many2 = Array.isArray(others) && others.length > 1;   // a list ends itself
+    const made = many(cmd('SteelConnect', number, main, many2 ? others : [].concat(others)[0], settings(o)));
     return q('get', {object: made[0].id});
   },
-  autoConnect: objects => { cmd('SteelAutoConnect', ...(objects ? [[].concat(objects), null] : [null])); return q('joints'); },
+  autoConnect: objects => { cmd('SteelAutoConnect', objects ? [].concat(objects) : null); return q('joints'); },
   detail: (number, part, at, o) => q('get', {object: many(cmd('SteelDetail', number, part, at, settings(o)))[0].id}),
-  set: (objects, values) => { for (const [k, v] of Object.entries(values)) cmd('SteelModify', [].concat(objects), null, k === 'klass' ? 'class' : k, String(v)); },
+  set: (objects, values) => { for (const [k, v] of Object.entries(values)) cmd('SteelModify', [].concat(objects), k === 'klass' ? 'class' : k, String(v)); },
+  setJoint: (joints, values) => { cmd('SteelJointSettings', [].concat(joints), typeof values === 'string' ? {Settings: values} : settings(values)); },
+  savedSettings: number => q('savedSettings', {number}),
+  saveSettings: (number, name, joint) => { if (q('get', {object: joint}).component !== number) throw Error('that is not a component ' + number); cmd('SteelSaveSettings', joint, name); },
+  fit: (part, a, b) => cmd('SteelFit', part, a, b),
+  lineCut: (part, a, b, side) => cmd('SteelLineCut', part, a, b, side),
+  polygonCut: (part, points) => cmd('SteelPolygonCut', part, ...points, null),
+  partCut: (part, cutter, o) => cmd('SteelPartCut', part, cutter, opts(o)),
+  chamfer: (plate, corner, size) => cmd('SteelChamfer', plate, corner, size),
+  removeCuts: parts => cmd('SteelRemoveCuts', [].concat(parts)),
+  split: (part, at) => one(cmd('SteelSplit', part, at)),
+  combine: (a, b) => { cmd('SteelCombine', [a, b]); return wrap(String(a.id || a)); },
+  swapEnds: parts => cmd('SteelSwapEnds', [].concat(parts)),
+  line: (a, b) => one(cmd('SteelLine', a, b)),
+  assembly: (main, parts) => cmd('SteelMakeAssembly', main, [].concat(parts)),
+  explode: joints => cmd('SteelExplode', [].concat(joints)),
+  moveHandles: (part, names, by) => cmd('SteelMoveHandle', part, [].concat(names).join(','), [0, 0, 0], by),
+  pick: o => { const ids = q('pick', o).map(wrap); globalThis.select(ids); return ids; },
+  materials: () => q('materials'),
+  boltStandards: () => q('boltStandards'),
+  project: o => { if (o) cmd('SteelProject', null, {Project: String(o.name || ''), Client: String(o.client || ''), Job: String(o.number || o.job || '')}); return q('project'); },
   get: object => q('get', {object}),
+  count: (filter, by) => q('count', {...(filter || {}), by: by || 'profile'}),
   handles: object => q('handles', {object}),
   moveEnd: (part, end, to) => {
     const h = q('handles', {object: part}).find(x => x.name === end);
@@ -158,8 +179,20 @@ const steel = {
   report: kind => q('report', {kind: kind || 'assembly'}),
   drawings: () => q('drawings'),
   check: () => q('check'),
-  number: (o = {}) => o.preview ? cmd('NumberPreview') : cmd('NumberModified'),
+  number: (o = {}) => o.preview ? cmd('NumberPreview') : o.only ? cmd('NumberSelected', [].concat(o.only)) : cmd('NumberModified'),
+  changeNumber: (part, number, o) => cmd('ChangeNumber', part, number, {Assembly: (o || {}).assembly ? 'Yes' : 'No'}),
+  clearNumbers: () => cmd('ClearNumbers'),
+  numbering: o => {
+    const known = {tolerance: 'tolerance', separator: 'separator', holes: 'holes', name: 'name', names: 'name', partName: 'name', welds: 'welds', bolts: 'bolts', reuseOld: 'reuseOld', beamOrientation: 'beamOrientation', columnOrientation: 'columnOrientation'};
+    for (const [k, v] of Object.entries(o || {})) {
+      if (!known[k]) throw Error("steel.numbering has no '" + k + "'. It has: " + Object.keys(known).join(', '));
+      cmd('NumberingSettings', known[k], typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v));
+    }
+    return q('numbering');
+  },
   draw: type => cmd('SteelCreateDrawings', type || 'All'),
+  issue: (numbers, revision) => cmd('SteelIssueDrawings', numbers === undefined ? 'all' : [].concat(numbers).join(','), String(revision || 'A')),
+  deleteDrawings: numbers => cmd('SteelDeleteDrawings', numbers === undefined ? 'all' : [].concat(numbers).join(',')),
   exportDrawings: (folder, how) => cmd('SteelExportDrawings', folder, {Format: 'pdf', ...(typeof how === 'string' ? {Format: how} : opts(how))}),
   exportNc: folder => cmd('ExportNC', folder),
   exportPlates: folder => cmd('ExportPlateDXF', folder),
@@ -952,7 +985,7 @@ class Script {
                "{op:'connect',from:'w',output:'value',to:'b',input:'x size'} {op:'set',node:'b',inputs:{..},show:false,label:'..'} "
                "{op:'disconnect',node:'b',input:'x size'} {op:'remove',node:'b'}. Values: number, text, [x,y,z], {list:[..]}. nodes('words') gives types and ports";
       if (q == "sketch" || q.rfind("sketch ", 0) == 0) return kSketchHelp;
-      if (q == "steel" || q.rfind("steel ", 0) == 0 || q == "structural") return kSteelHelp;
+      if (q == "steel" || q.rfind("steel ", 0) == 0 || q == "structural") return steelHelp(q.size() > 6 && q.rfind("steel ", 0) == 0 ? q.substr(6) : "");
       std::string found = findCommands(q, d);
       // Lapin's own commands too, when the file has a BIM model or the words ask for them.
       if (d.bimModel() || q.find("bim") != std::string::npos) {

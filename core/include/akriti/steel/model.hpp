@@ -82,6 +82,16 @@ inline std::string boltStandard(const std::string& typed) {
   return typed;
 }
 
+// The grades and bolt standards offered. Any other text may be typed: they are labels.
+inline const std::vector<std::string>& materialNames() {
+  static const std::vector<std::string> all{"IS2062", "E250BR", "E250A", "E350BR", "E450BR", "S235JR", "S275JR", "S355JR", "A36", "A992", "A572-50"};
+  return all;
+}
+inline const std::vector<std::string>& boltStandardNames() {
+  static const std::vector<std::string> all{"IS1364-8.8", "IS1364-4.6", "IS1364-10.9", "IS3757-8.8", "IS3757-10.9"};
+  return all;
+}
+
 struct BoltData {
   ObjectId boltTo = kNoObject;
   std::vector<ObjectId> others;

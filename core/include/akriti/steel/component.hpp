@@ -64,6 +64,9 @@ struct JointOutput {
   }
 };
 
+// The bolt a beam joint starts with when none is typed (base plate anchors have their own).
+inline constexpr double kJointBoltSize = 16;
+
 struct Field {
   std::string key, label, tab, fallback;   // fallback: what a blank field means
   std::vector<std::string> choices = {};

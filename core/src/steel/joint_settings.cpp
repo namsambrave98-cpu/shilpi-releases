@@ -32,8 +32,9 @@ bool goodName(const std::string& name) {
 std::vector<std::string> savedSettings(const std::string& folder, const Document& doc, int number) {
   std::set<std::string> names;
   std::error_code error;
-  for (const auto& f : fs::directory_iterator(folderOf(folder, number), error))
-    if (f.path().extension() == ".json") names.insert(text(f.path().stem()));
+  if (!folder.empty())   // none: only what the model keeps
+    for (const auto& f : fs::directory_iterator(folderOf(folder, number), error))
+      if (f.path().extension() == ".json") names.insert(text(f.path().stem()));
   const std::string head = std::to_string(number) + "/";
   for (const auto& [key, values] : project(doc).jointSettings)
     if (key.rfind(head, 0) == 0) names.insert(key.substr(head.size()));
@@ -47,8 +48,9 @@ JointValues loadSettings(const std::string& folder, const Document& doc, int num
   if (name == "standard") return {};
   if (!goodName(name)) throw GeometryError("That is not a name for saved settings.");
   // The person's own file first, so that what they changed since is what they get.
-  std::ifstream in(folderOf(folder, number) / utf8(name + ".json"), std::ios::binary);
-  if (in) {
+  std::ifstream in;
+  if (!folder.empty()) in.open(folderOf(folder, number) / utf8(name + ".json"), std::ios::binary);
+  if (in.is_open()) {
     const auto j = nlohmann::json::parse(in, nullptr, false);
     if (!j.is_object()) throw GeometryError("The saved settings '" + name + "' cannot be read.");
     JointValues out;

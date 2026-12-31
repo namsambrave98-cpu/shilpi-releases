@@ -66,6 +66,6 @@ void draftSpace(Host& h, const std::string& name);
 json steelQuery(Document& d, const std::string& what, const json& args);
 json steelSummary(const Document& d);                          // for get_model; null when there is no steel
 std::vector<std::uint8_t> steelPicture(Document& d, const std::string& mark, int width);
-extern const char* const kSteelHelp;
+std::string steelHelp(const std::string& words);             // find('steel ...')
 
 }  // namespace ak::ai::detail

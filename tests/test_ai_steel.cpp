@@ -78,3 +78,131 @@ TEST_CASE("AI: steel files are written by the script, and a wrong call says what
   CHECK(why.find("Format can be") != std::string::npos);
   std::filesystem::remove_all(dir);
 }
+
+TEST_CASE("AI: cuts, assemblies, joint settings, numbering and drawings are all callable") {
+  Headless h;
+  ToolBox t(h);
+  run(t, kFrame);
+  auto r = run(t, R"(
+    const beam = steel.parts({type: 'Beam'})[0].id;
+    const extra = steel.beam([0, 3000, 0], [3000, 3000, 0], {profile: 'ISMB200', depth: 'Middle'});
+    steel.fit(extra, [2800, 2900, 0], [2800, 3100, 0]);
+    steel.lineCut(extra, [1000, 2900, 0], [1000, 3100, 0], [500, 3000, 0]);
+    const short = steel.get(extra).length_mm;
+    steel.removeCuts(extra);
+    const whole = steel.get(extra).length_mm;
+    const half = steel.split(extra, [1500, 3000, 0]);
+    steel.combine(extra, half);
+    steel.swapEnds(extra);
+    const pl = steel.plate([[0, 5000, 0], [200, 5000, 0], [200, 5200, 0], [0, 5200, 0]], {profile: 'PL10'});
+    steel.chamfer(pl, [0, 5000, 0], 25);
+    steel.polygonCut(pl, [[80, 5080, 0], [120, 5080, 0], [120, 5120, 0]]);
+    steel.partCut(pl, extra, {clearance: 2});
+    steel.line([0, 0, 0], [0, 1000, 0]);
+    steel.assembly(extra, [pl]);
+    ({short, whole, together: steel.assemblies().some(a => a.parts.includes(pl.toString()) && a.parts.includes(extra.toString()))}))");
+  CHECK(r["result"]["whole"].get<int>() == 3000);
+  CHECK(r["result"]["short"].get<int>() < 3000);
+  CHECK(r["result"]["together"] == true);
+
+  r = run(t, R"(
+    const plates = steel.joints().filter(j => j.component === 144).map(j => j.id);
+    steel.setJoint(plates, {tp: 16, rows: 2});
+    steel.saveSettings(144, 'office', plates[0]);
+    const after = steel.get(plates[0]);
+    steel.setJoint(plates, {tp: ''});
+    const blank = steel.get(plates[0]);
+    steel.setJoint(plates, 'office');
+    ({after: after.settings.tp, used: blank.used.tp, again: steel.get(plates[0]).settings.tp, saved: steel.savedSettings(144),
+      bolt: steel.get(plates[0]).used.d}))");
+  CHECK(r["result"]["after"] == "16");
+  CHECK(r["result"]["again"] == "16");
+  CHECK_FALSE(r["result"]["used"].get<std::string>().empty());
+  CHECK(r["result"]["saved"].size() == 2);
+  CHECK(r["result"]["bolt"] == "16");
+
+  r = run(t, R"(
+    steel.number();
+    const b = steel.parts({type: 'Beam'})[0];
+    steel.changeNumber(b.id, 1042);
+    const changed = steel.get(b.id).mark;
+    steel.clearNumbers();
+    const n = steel.numbering({tolerance: 2, name: false});
+    steel.number({only: [b.id]});
+    const one = steel.get(b.id).mark;
+    steel.number();
+    steel.project({name: 'Shed', client: 'Works', number: 'J-7'});
+    steel.draw('W');
+    const all = steel.drawings();
+    steel.issue([all[0].number], 'B');
+    steel.deleteDrawings([all[1].number]);
+    ({changed, one, n, left: steel.drawings().length, was: all.length, rev: steel.drawings()[0].revision, project: steel.project(),
+      beams: steel.count({type: 'Beam'}, 'profile'), page: steel.parts({limit: 2}), picked: steel.pick({level: 'assemblies', of: b.id}).length,
+      materials: steel.materials()[0], bolts: steel.boltStandards()[0]}))");
+  CHECK(r["result"]["changed"] == "b/1042");
+  CHECK(r["result"]["n"]["tolerance"] == 2);
+  CHECK(r["result"]["n"]["name"] == false);
+  CHECK(r["result"]["one"] != "(?)");
+  CHECK(r["result"]["left"].get<int>() == r["result"]["was"].get<int>() - 1);
+  CHECK(r["result"]["rev"] == "B");
+  CHECK(r["result"]["project"]["project"] == "Shed");
+  CHECK(r["result"]["beams"]["all"]["count"].get<int>() >= 2);
+  CHECK(r["result"]["page"]["shown"] == 2);
+  CHECK(r["result"]["page"]["total"].get<int>() > 2);
+  CHECK(r["result"]["picked"].get<int>() > 1);
+  CHECK(r["result"]["materials"] == "IS2062");
+
+  r = run(t, "steel.explode(steel.joints().filter(j => j.component === 146)[0].id); steel.joints().length");
+  CHECK(r["result"] == 2);
+}
+
+TEST_CASE("AI: find answers the words asked, and a wrong name says the right ones") {
+  Headless h;
+  ToolBox t(h);
+  auto find = [&](const std::string& what) { return run(t, "find('" + what + "')")["result"].get<std::string>(); };
+  const std::string front = find("steel");
+  CHECK(front.size() < 900);
+  CHECK(front.find("cut:") != std::string::npos);
+  CHECK(find("steel cut").find("steel.partCut") != std::string::npos);
+  CHECK(find("steel cut").find("steel.grid") == std::string::npos);
+  CHECK(find("steel gusset").find("11 Bolted gusset") != std::string::npos);
+  CHECK(find("steel 144").find("tp:") != std::string::npos);
+  CHECK(find("steel changeNumber").find("steel.changeNumber") != std::string::npos);
+  CHECK(find("steel 144").find("by beam depth") != std::string::npos);
+  CHECK(find("steel connect").find("M16 IS1364-8.8") != std::string::npos);
+  auto why = [&](const std::string& code) -> std::string {
+    try {
+      run(t, code);
+    } catch (const std::exception& e) {
+      return e.what();
+    }
+    return "";
+  };
+  run(t, kFrame);
+  CHECK(why("steel.connect(145, steel.parts({type: 'Column'})[0].id, steel.parts({type: 'Beam'})[0].id)").find("144 End plate") != std::string::npos);
+  CHECK(why("steel.component(145)").find("144 End plate") != std::string::npos);
+  CHECK(why("steel.setJoint(steel.joints()[0].id, {tpp: 3})").find("Its settings:") != std::string::npos);
+  CHECK(why("steel.setJoint(steel.joints()[0].id, {type: 'round'})").find("partial") != std::string::npos);
+  CHECK(why("steel.set(steel.parts()[0].id, {profile: 'ISMB31'})").find("Close:") != std::string::npos);
+}
+
+TEST_CASE("AI: change, bolt, weld, auto connect and a two sided joint go through") {
+  Headless h;
+  ToolBox t(h);
+  auto r = run(t, R"(
+    const b = steel.beam([0, 0, 0], [3000, 0, 0]);
+    const c = steel.beam([0, 0, 500], [3000, 0, 500]);
+    steel.set(b, {class: 5});
+    steel.set([b, c], {profile: 'ISMB300', name: 'R'});
+    steel.bolts(b, [c], [500, 0, 0], [600, 0, 0]);
+    steel.weld(b, [c], {size: 6});
+    steel.autoConnect([b]);
+    const s = steel.beam([0, 3000, 0], [3000, 3000, 0], {profile: 'ISMB400'});
+    const x = steel.beam([0, 3000, 0], [0, 4500, 0]), y = steel.beam([0, 3000, 0], [0, 1500, 0]);
+    const j = steel.connect(142, s, [x, y]);
+    ({class: steel.get(b).class, profile: steel.get(c).profile, name: steel.get(b).name, inputs: j.inputs.length}))");
+  CHECK(r["result"]["class"] == "5");
+  CHECK(r["result"]["profile"] == "ISMB300");
+  CHECK(r["result"]["name"] == "R");
+  CHECK(r["result"]["inputs"] == 3);
+}

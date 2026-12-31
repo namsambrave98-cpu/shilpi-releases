@@ -190,13 +190,13 @@ std::vector<std::pair<Vec3, Vec3>> rectPath(const Vec3& centre, const Vec3& u, c
 // M16 8.8 at every depth, as a Tekla user's components start (Options > Components); the
 // spacing and the plate still go by the depth. Anchors have their own size.
 Defaults defaultsFor(double h) {
-  if (h <= 150) return {16, 50, 30, 8, 10, 2};
-  if (h <= 225) return {16, 60, 35, 8, 10, 2};
-  if (h <= 300) return {16, 60, 40, 10, 12, 3};
-  if (h <= 400) return {16, 70, 40, 10, 12, 4};
-  if (h <= 500) return {16, 70, 40, 10, 16, 5};
-  if (h <= 600) return {16, 75, 50, 12, 20, 6};
-  return {16, 80, 50, 12, 20, 9};
+  if (h <= 150) return {kJointBoltSize, 50, 30, 8, 10, 2};
+  if (h <= 225) return {kJointBoltSize, 60, 35, 8, 10, 2};
+  if (h <= 300) return {kJointBoltSize, 60, 40, 10, 12, 3};
+  if (h <= 400) return {kJointBoltSize, 70, 40, 10, 12, 4};
+  if (h <= 500) return {kJointBoltSize, 70, 40, 10, 16, 5};
+  if (h <= 600) return {kJointBoltSize, 75, 50, 12, 20, 6};
+  return {kJointBoltSize, 80, 50, 12, 20, 9};
 }
 
 void fitRows(Defaults& d, double clear, JointOutput& out) {

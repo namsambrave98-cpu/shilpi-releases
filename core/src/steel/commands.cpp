@@ -9,6 +9,7 @@
 #include <akriti/steel/component.hpp>
 #include <akriti/steel/drawing.hpp>
 #include <akriti/steel/geometry.hpp>
+#include <akriti/steel/joint_settings.hpp>
 #include <akriti/steel/nc.hpp>
 #include <akriti/steel/numbering.hpp>
 #include <akriti/steel/report.hpp>
@@ -191,7 +192,11 @@ bool setProperty(Entity& e, const std::string& keyIn, const std::string& value) 
         if (lowered(f.key) == k) {
           if (!f.choices.empty() && !value.empty() &&
               std::none_of(f.choices.begin(), f.choices.end(), [&](const std::string& c) { return lowered(c) == lowered(value); }))
-            throw GeometryError(f.label + ": '" + value + "' is not one of the choices.");
+          {
+            std::string has;
+            for (const auto& c : f.choices) has += (has.empty() ? "" : ", ") + c;
+            throw GeometryError(f.label + ": '" + value + "' is not one of the choices (" + has + ").");
+          }
           if (value.empty()) j->values.erase(f.key);
           else j->values[f.key] = value;
           return true;
@@ -386,11 +391,38 @@ int nearerEnd(const PartData& p, const Vec3& q) {
   return (q - f.origin).length() <= (q - (f.origin + f.x * len)).length() ? 0 : 1;
 }
 
+std::string noComponent(int number) {
+  std::string all;
+  for (const ComponentDef& d : components()) all += (all.empty() ? "" : ", ") + std::to_string(d.number) + " " + d.name;
+  return "There is no component number " + std::to_string(number) + ". There are: " + all + ".";
+}
+std::string noSetting(const ComponentDef& def, const std::string& key) {
+  std::string all;
+  for (const Field& f : def.fields) all += (all.empty() ? "" : ", ") + f.key;
+  return def.name + " has no setting '" + key + "'. Its settings: " + all + ".";
+}
+// "tp:12;rows:3" as fields and values. A key with nothing after it goes back to the default.
+JointValues jointValues(const std::string& set) {
+  JointValues out;
+  std::stringstream ss(set);
+  std::string item;
+  while (std::getline(ss, item, ';')) {
+    const auto colon = item.find(':');
+    if (colon != std::string::npos) out[item.substr(0, colon)] = item.substr(colon + 1);
+  }
+  return out;
+}
+// Puts them on one joint, refusing a field the component has not got or a value it would not take.
+void putValues(Entity& e, const ComponentDef& def, const JointValues& values) {
+  for (const auto& [key, value] : values)
+    if (!setProperty(e, key, value)) throw GeometryError(noSetting(def, key));
+}
+
 void jointCommandRun(CommandContext& c, bool detail) {
   const Answers a = c.a();
   const int number = int(a.number("number"));
   const ComponentDef* cd = componentByNumber(number);
-  if (!cd) throw GeometryError("There is no component number " + std::to_string(number) + ". SteelComponents lists them.");
+  if (!cd) throw GeometryError(noComponent(number));
   JointData j;
   j.number = number;
   j.name = cd->name;
@@ -408,16 +440,9 @@ void jointCommandRun(CommandContext& c, bool detail) {
   }
   Entity e;
   e.data = j;
-  std::string set = a.opt("Set");
-  // "tp:12;rows:3"
-  std::stringstream ss(set);
-  std::string item;
-  while (std::getline(ss, item, ';')) {
-    const auto colon = item.find(':');
-    if (colon == std::string::npos) continue;
-    if (!setProperty(e, item.substr(0, colon), item.substr(colon + 1)))
-      throw GeometryError(cd->name + " has no setting '" + item.substr(0, colon) + "'.");
-  }
+  // Saved settings first, then what is set here.
+  if (const std::string saved = a.opt("Settings"); !saved.empty()) putValues(e, *cd, loadSettings("", c.doc(), number, saved));
+  putValues(e, *cd, jointValues(a.opt("Set")));
   // The joint's place: where the first secondary meets the main part, or the picked point.
   if (!detail) {
     const PartData* m = partOf(c.doc(), j.inputs[0]);
@@ -1160,7 +1185,7 @@ void registerSteelCommands(CommandRegistry& r) {
   // ---- components
   r.add(def("SteelConnect", {"SConnect"}, "Connection component by number: main part, then secondaries. Set=tp:12;rows:3",
             [](const Answers& a) -> std::optional<InputSpec> {
-              const std::vector<OptionSpec> o{text("Set", "")};
+              const std::vector<OptionSpec> o{text("Set", ""), text("Settings", "")};
               if (!a.has("number")) return numberSpec("number", "Component number (144 end plate, 146 shear plate, 141 clip angle...)", "144", o);
               if (!a.has("main")) return objectSpec("main", "Pick the main part", 1, o, true);
               if (!a.has("secondary")) {
@@ -1174,7 +1199,7 @@ void registerSteelCommands(CommandRegistry& r) {
             [](CommandContext& c) { jointCommandRun(c, false); }));
   r.add(def("SteelDetail", {"SDetail"}, "Detail component by number: a part, then a point (1004 base plate, 1003 stiffeners, 1002 cap)",
             [](const Answers& a) -> std::optional<InputSpec> {
-              const std::vector<OptionSpec> o{text("Set", "")};
+              const std::vector<OptionSpec> o{text("Set", ""), text("Settings", "")};
               if (!a.has("number")) return numberSpec("number", "Component number (1004 base plate, 1003 stiffeners, 1002 cap plate)", "1004", o);
               if (!a.has("part")) return objectSpec("part", "Pick the part", 1, o, true);
               if (!a.has("at")) return pointSpec("at", "Pick the position on the part", false, 1, o);
@@ -1301,6 +1326,63 @@ void registerSteelCommands(CommandRegistry& r) {
                 }
                 c.doc().remove(j);
               }
+            }));
+  r.add(def("SteelJointSettings", {"JointSettings"}, "Change components' settings in one step: Set=tp:12;rows:4, Settings=a saved name",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              const std::vector<OptionSpec> o{text("Set", ""), text("Settings", "")};
+              if (!a.has("objects")) return anySteel("objects", "Pick components or their objects", o);
+              return std::nullopt;
+            },
+            [](CommandContext& c) {
+              std::vector<ObjectId> joints;
+              for (ObjectId id : partsAmong(c, "objects")) {
+                const Entity* e = entityOf(c.doc(), id);
+                const ObjectId j = e->as<JointData>() ? id : e->owner;
+                if (j != kNoObject && std::find(joints.begin(), joints.end(), j) == joints.end()) joints.push_back(j);
+              }
+              if (joints.empty()) throw GeometryError("Pick a component.");
+              const std::string saved = c.a().opt("Settings");
+              const JointValues typed = jointValues(c.a().opt("Set"));
+              if (saved.empty() && typed.empty()) throw GeometryError("Give Set=key:value;key:value or Settings=name.");
+              int changed = 0;
+              for (ObjectId id : joints) {
+                Entity e = *entityOf(c.doc(), id);
+                const int number = e.as<JointData>()->number;
+                const ComponentDef* cd = componentByNumber(number);
+                if (!cd) continue;
+                // Saved settings stand for the whole dialog: what they leave blank goes back to the default.
+                if (!saved.empty()) e.as<JointData>()->values.clear(), putValues(e, *cd, loadSettings("", c.doc(), number, saved));
+                putValues(e, *cd, typed);
+                if (!(e == *entityOf(c.doc(), id))) update(c.doc(), id, e), ++changed;
+              }
+              c.resultMessage = std::to_string(changed) + " of " + std::to_string(joints.size()) + " components changed";
+            }));
+  r.add(def("SteelSaveSettings", {}, "Keep a component's settings under a name, in the model",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (!a.has("object")) return anySteel("object", "Pick a component", {});
+              if (!a.has("name")) return textSpec("name", "Name for these settings", "");
+              return std::nullopt;
+            },
+            [](CommandContext& c) {
+              const Entity* e = entityOf(c.doc(), refObject(c.a().objects("object").front()));
+              const Entity* j = e && !e->as<JointData>() && e->owner != kNoObject ? entityOf(c.doc(), e->owner) : e;
+              if (!j || !j->as<JointData>()) throw GeometryError("Pick a component.");
+              const std::string name = c.a().text("name");
+              if (name.empty() || name == "standard") throw GeometryError("Give a name other than 'standard'.");
+              rememberSettings(c.doc(), j->as<JointData>()->number, name, j->as<JointData>()->values);
+            }));
+  r.add(def("SteelProject", {}, "What the title blocks and cutting files say: Project=, Client=, Job=",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (a.has("ok")) return std::nullopt;
+              InputSpec s = textSpec("ok", "Project details: set the options, then Enter", "ok");
+              s.options = {text("Project", ""), text("Client", ""), text("Job", "")};
+              return s;
+            },
+            [](CommandContext& c) {
+              Project pr = project(c.doc());
+              for (const auto& [option, key] : {std::pair{"Project", "project"}, {"Client", "client"}, {"Job", "job"}})
+                if (const std::string v = c.a().opt(option); !v.empty()) pr.settings[key] = v;
+              setProject(c.doc(), pr);
             }));
   r.add(def("SteelComponents", {}, "List the components and their numbers",
             [](const Answers&) -> std::optional<InputSpec> { return std::nullopt; },
