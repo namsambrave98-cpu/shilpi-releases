@@ -57,6 +57,7 @@ class PropertiesUi {
   void userTextPage(const Picked& p);
   void bimPage(const Picked& p);
   void steelPage(const Picked& p);   // steel_ui.cpp
+  bool modifyBar(bool waiting);      // Modify and Reset; true when Modify is to be done
   bool bimElement(const Picked& p);  // what a picked solid of the BIM model is; true when one is
   void layoutPage();
   void filePage();

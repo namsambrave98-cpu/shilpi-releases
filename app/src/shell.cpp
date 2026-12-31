@@ -1263,6 +1263,12 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   std::string info;
   switch (infoPane_ % 4) {
     case 0:
+      if (persona_ == Persona::Structural) {   // as Tekla's status bar counts
+        const std::size_t objects = doc_.selection().size(), handles = steelHandleCount();
+        info = std::to_string(objects) + (objects == 1 ? " object and " : " objects and ") + std::to_string(handles) +
+               (handles == 1 ? " handle selected" : " handles selected");
+        break;
+      }
       info = doc_.selection().empty() ? doc_.summary()
                                       : std::to_string(doc_.selection().size()) + " object" + (doc_.selection().size() == 1 ? "" : "s") + " selected";
       break;

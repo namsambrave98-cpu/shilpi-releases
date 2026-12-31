@@ -360,6 +360,7 @@ void App::steelFrame() {
   SteelUi& ui = steelUi();
   steelLengthBox();
   steelDialog();
+  steelNumberingDialog();
   steelContextToolbar();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float u = uiPx();

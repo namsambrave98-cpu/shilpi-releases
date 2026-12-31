@@ -8,6 +8,8 @@
 #include "materials_panel.hpp"
 #include "prop_rows.hpp"
 #include "render_tools.hpp"
+#include "ribbon.hpp"
+#include "steel/ui.hpp"
 
 #include <akriti/steel/steel.hpp>
 #include <akriti/sculpt/bridge.hpp>
@@ -204,6 +206,7 @@ void PropertiesUi::finishTyping() {
 
 std::vector<PropertiesUi::Page> PropertiesUi::pages(const Picked& p) const {
   std::vector<Page> out;
+  if (a_.steelCreating()) return {{"Steel", "SteelBeam"}};
   if (p.objs.empty()) {
     if (!a_.subSel_.empty()) return {{"Object", "Properties"}, {"Material", "Materials"}};
     if (a_.doc_.view().layout && !a_.doc_.view().detail) out.push_back({"Layout", "Layout"});
@@ -260,6 +263,10 @@ void PropertiesUi::tabs(const std::vector<Page>& list) {
 }
 
 void PropertiesUi::header(const Picked& p) {
+  if (page_ == "Steel" && a_.steelCreating()) {
+    ImGui::Text("New  ·  %s", toolName(a_.session_.command()->name, "Steel").c_str());
+    return;
+  }
   if (p.objs.size() == 1) {
     const Object& o = *p.objs[0];
     // A steel piece is named as what it is (Beam, Connection), not as the mesh that shows it.
@@ -293,6 +300,13 @@ void PropertiesUi::draw() {
   // On the Structural screen a newly picked steel object shows its steel page first.
   if (a_.persona_ == Persona::Structural && !list.empty() && std::string(list.front().name) == "Steel" && p.ids != lastPicked_) page_ = "Steel";
   lastPicked_ = p.ids;
+  // A creation command turns the pane to what it will make, once.
+  if (a_.steelCreating()) {
+    const std::string now = a_.session_.command()->name;
+    if (a_.steelUi().creating != now) a_.steelUi().creating = now, page_ = "Steel";
+  } else if (a_.persona_ == Persona::Structural && a_.session_.status() != CommandSession::Status::Collecting) {
+    a_.steelUi().creating.clear();
+  }
   const std::string wanted = page_;
   const bool there = std::any_of(list.begin(), list.end(), [&](const Page& x) { return page_ == x.name; });
   if (!there) page_ = list.front().name;

@@ -110,6 +110,62 @@ void App::steelDialogApply(const std::vector<std::string>& keys) {
   }
 }
 
+// Numbering setup: what two pieces are compared by, as Tekla's dialog of that name asks.
+bool App::steelOpenNumbering() {
+  SteelUi& ui = steelUi();
+  ui.numbering = steel::project(doc_).numbering;
+  ui.numberingOpen = true;
+  return true;
+}
+
+void App::steelNumberingDialog() {
+  if (persona_ != Persona::Structural || !steel_ || !steel_->numberingOpen) return;
+  SteelUi& ui = *steel_;
+  steel::NumberingSettings& n = ui.numbering;
+  const float u = uiPx();
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
+  if (!ImGui::Begin("Numbering setup###numbering", &ui.numberingOpen,
+                    ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings))
+    return void(ImGui::End());
+  ImGui::SeparatorText("Numbers already given");
+  ImGui::Checkbox("Re-use old numbers", &n.reuseOld);
+  ImGui::SeparatorText("Pieces get one mark when these are equal");
+  ImGui::Checkbox("Holes", &n.holes);
+  ImGui::Checkbox("Part name", &n.name);
+  ImGui::Checkbox("Welds", &n.welds);
+  ImGui::Checkbox("Bolts in assemblies", &n.bolts);
+  ImGui::Checkbox("Beam orientation", &n.beamOrientation);
+  ImGui::Checkbox("Column orientation", &n.columnOrientation);
+  ImGui::SeparatorText("Numbers");
+  ImGui::SetNextItemWidth(110 * u);
+  ImGui::InputDouble("Tolerance (mm)", &n.tolerance, 0, 0, "%.2f");
+  n.tolerance = std::clamp(n.tolerance, 0.01, 50.0);
+  ImGui::SetNextItemWidth(110 * u);
+  ImGui::InputText("Separator", &n.separator);
+  auto apply = [&] {
+    try {
+      steel::Project p = steel::project(doc_);
+      if (p.numbering == n) return;
+      p.numbering = n;
+      Transaction tx(doc_, "Numbering setup");
+      steel::setProject(doc_, p);
+    } catch (const std::exception& e) {
+      print(e.what());
+    }
+  };
+  ImGui::Separator();
+  if (ImGui::Button("OK", {70 * u, 0})) apply(), ui.numberingOpen = false;
+  ImGui::SameLine();
+  if (ImGui::Button("Apply", {70 * u, 0})) apply();
+  ImGui::SameLine();
+  if (ImGui::Button("Perform numbering")) apply(), runCommandLine("NumberModified");
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel", {70 * u, 0}) ||
+      (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive()))
+    ui.numberingOpen = false;
+  ImGui::End();
+}
+
 void App::steelDialog() {
   if (persona_ != Persona::Structural || !steel_ || !steel_->dialog.open) return;
   SteelUi& ui = *steel_;

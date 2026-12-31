@@ -127,9 +127,10 @@ const std::vector<Tab>& structuralTabs() {
         "Bolts and welds: *SteelBolt, *SteelWeld",
         "Connections: *SteelConnect 144, *SteelConnect 146, *SteelConnect 141, *SteelDetail 1004, SteelConnect 142, SteelConnect 77, SteelConnect 40, "
         "SteelConnect 11, SteelDetail 1003, SteelDetail 1002, SteelConnect, SteelDetail, SteelAutoConnect, SteelComponents, SteelExplode",
-        "Detailing: *SteelFit, SteelLineCut, SteelPolygonCut, SteelPartCut, SteelChamfer, SteelRemoveCuts, SteelSplit, SteelCombine, SteelSwapEnds, SteelMakeAssembly"}},
+        "Detailing: *SteelMakeAssembly, SteelChamfer, SteelRemoveCuts, SteelSwapEnds"}},
       {"Edit", "Edit",
-       {"Change: *Move, *Copy, *SteelModify, Rotate~Rotate3D, Mirror, Array~ArrayPolar, Delete, Undo~Redo",
+       {"Cuts and fittings: *SteelPolygonCut, *SteelLineCut, *SteelPartCut, *SteelFit, SteelSplit, SteelCombine",
+        "Change: *Move, *Copy, *SteelModify, Rotate~Rotate3D, Mirror, Array~ArrayPolar, Delete, Undo~Redo",
         "Select: *SelAll~SelNone, Invert, SelLast, SelPrev, SelName",
         "Show and hide: *Hide~Show, *Isolate~Unisolate, ShowSelected, Lock~Unlock",
         "Measure: *Distance, Angle, Area, Volume"}},

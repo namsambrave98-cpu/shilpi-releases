@@ -106,6 +106,7 @@ bool App::steelCommand(const std::string& line) {
           break;
         }
   if (line != head) return false;
+  if (low == "numberingsettings") return steelOpenNumbering(), true;
   if (low == "steeldrawings" || low == "drawinglist" || low == "documentmanager") return showPanel("Drawings"), true;
   if (low == "steelcomponents") return showPanel("Components"), true;
   return false;
@@ -150,8 +151,44 @@ void App::steelStayOn() {
 
 // ---- properties -------------------------------------------------------------------------------
 
+std::size_t App::steelHandleCount() const { return steel_ ? steel_->grips.size() : 0; }
+
+// A command that makes something is waiting: the pane then shows what it will make.
+bool App::steelCreating() const {
+  if (persona_ != Persona::Structural || session_.status() != CommandSession::Status::Collecting) return false;
+  static const std::set<std::string> kMakes{"SteelColumn", "SteelBeam", "SteelBrace", "SteelPolyBeam",
+                                            "SteelPlate",  "SteelBolt", "SteelWeld",  "SteelGrid"};
+  const CommandDef* c = session_.command();
+  return c && kMakes.count(c->name) && !session_.options().empty();
+}
+
+// The footer of Tekla's property pane: nothing typed there touches the model until Modify.
+bool PropertiesUi::modifyBar(bool waiting) {
+  App::SteelUi& ui = a_.steelUi();
+  const float u = props::px();
+  // Enabled also while a box still holds what was just typed: the click on Modify leaves the box.
+  ImGui::BeginDisabled(!waiting && !(typing_.id && typing_.now != typing_.was));
+  const bool apply = ImGui::Button("Modify", {90 * u, 0});
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Put what was changed here on what is picked");
+  ImGui::SameLine();
+  if (ImGui::Button("Reset")) ui.pending.clear(), typing_ = {};
+  ImGui::EndDisabled();
+  return apply && !ui.pending.empty();
+}
+
 void PropertiesUi::steelPage(const Picked& p) {
   App::SteelUi& ui = a_.steelUi();
+  if (a_.steelCreating()) {
+    ImGui::TextWrapped("%s", a_.promptText().c_str());
+    if (props::section("Defaults for the next one"))
+      for (OptionSpec o : a_.session_.options()) {
+        std::string key = o.name;
+        key[0] = char(std::tolower(static_cast<unsigned char>(key[0])));
+        if (const std::string said = nameOf(key); said != key) o.label = said;   // the pane's own words
+        if (a_.optionWidget(o, ImGui::GetContentRegionAvail().x)) break;   // the list may have changed
+      }
+    return;
+  }
   std::vector<const steel::Entity*> picked;
   for (auto& o : p.objs)
     if (o->steel) picked.push_back(o->steel.get());
@@ -170,6 +207,32 @@ void PropertiesUi::steelPage(const Picked& p) {
     }
   }
 
+  if (ui.pendingFor != ids) ui.pending.clear(), ui.pendingFor = ids;
+  // Keeps a typed value until Modify; typing the value that is there takes it off again.
+  auto stage = [this](const std::string& key, const std::string& v, const std::string& was) {
+    App::SteelUi& s = a_.steelUi();
+    if (v == was) s.pending.erase(key);
+    else s.pending[key] = v;
+  };
+  auto modify = [&](const std::function<void(steel::Entity&)>& put) {
+    try {
+      Transaction tx(a_.doc_, "Modify");   // all of it is one step to undo
+      for (ObjectId id : ids)
+        if (auto o = a_.doc_.get(id); o && o->steel) {
+          Object n = *o;
+          steel::Entity e = *o->steel;
+          put(e);
+          if (e == *o->steel) continue;
+          n.steel = std::make_shared<const steel::Entity>(std::move(e));
+          a_.doc_.replace(id, n);
+        }
+      ui.pending.clear();
+    } catch (const std::exception& e) {
+      a_.print(e.what());
+    }
+  };
+  auto changedColour = [] { ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.85f, 0.45f, 0.10f, 0.28f)); };
+
   // ---- a component: its settings, by tab
   if (picked.size() == 1) {
     if (const steel::JointData* j = picked[0]->as<steel::JointData>()) {
@@ -180,6 +243,14 @@ void PropertiesUi::steelPage(const Picked& p) {
       ImGui::TextColored(ok ? ImVec4(0.3f, 0.75f, 0.35f, 1) : j->state == steel::JointData::Problem ? ImVec4(0.95f, 0.75f, 0.2f, 1) : ImVec4(0.95f, 0.35f, 0.3f, 1),
                          ok ? "OK" : j->state == steel::JointData::Problem ? "Check this connection" : "Failed");
       for (auto& n : j->notes) ImGui::TextWrapped("%s", n.c_str());
+      if (modifyBar(!ui.pending.empty()))
+        return modify([&](steel::Entity& e) {
+          auto* joint = e.as<steel::JointData>();
+          if (!joint) return;
+          for (const auto& [key, v] : ui.pending)
+            if (v.empty()) joint->values.erase(key);
+            else joint->values[key] = v;
+        });
       std::vector<std::string> tabs;
       for (auto& f : def->fields)
         if (std::find(tabs.begin(), tabs.end(), f.tab) == tabs.end()) tabs.push_back(f.tab);
@@ -190,27 +261,23 @@ void PropertiesUi::steelPage(const Picked& p) {
           props::row(f.label.c_str());
           ImGui::PushID(f.key.c_str());
           const auto it = j->values.find(f.key);
-          const std::string now = it == j->values.end() ? "" : it->second;
-          auto set = [this, key = f.key, label = f.label](const std::string& v, const Ids& ids) {
-            change(ids, label.c_str(), [&](Object& o) {
-              if (!o.steel || !o.steel->as<steel::JointData>()) return;
-              steel::Entity e = *o.steel;
-              auto& values = e.as<steel::JointData>()->values;
-              if (v.empty()) values.erase(key);
-              else values[key] = v;
-              o.steel = std::make_shared<const steel::Entity>(std::move(e));
-            });
-          };
+          const std::string stored = it == j->values.end() ? "" : it->second;
+          const auto held = ui.pending.find(f.key);
+          const bool waiting = held != ui.pending.end();
+          const std::string now = waiting ? held->second : stored;
+          if (waiting) changedColour();
+          auto set = [stage, key = f.key, stored](const std::string& v, const Ids&) { stage(key, v, stored); };
           if (!f.choices.empty()) {
             if (ImGui::BeginCombo("##c", now.empty() ? f.fallback.c_str() : now.c_str())) {
-              if (ImGui::Selectable(("Default: " + f.fallback).c_str(), now.empty())) attempt([&] { set("", ids); });
+              if (ImGui::Selectable(("Default: " + f.fallback).c_str(), now.empty())) set("", ids);
               for (auto& c : f.choices)
-                if (ImGui::Selectable(c.c_str(), now == c)) attempt([&] { set(c, ids); });
+                if (ImGui::Selectable(c.c_str(), now == c)) set(c, ids);
               ImGui::EndCombo();
             }
           } else {
             text("##v", now, f.fallback.c_str(), ids, set);   // blank shows what the component picks
           }
+          if (waiting) ImGui::PopStyleColor();
           ImGui::PopID();
         }
         props::end();
@@ -230,16 +297,20 @@ void PropertiesUi::steelPage(const Picked& p) {
     }
   }
 
-  auto set = [this](const std::string& key) {
-    return [this, key](const std::string& v, const Ids& ids) {
-      change(ids, nameOf(key).c_str(), [&](Object& o) {
-        if (!o.steel) return;
-        steel::Entity e = *o.steel;
-        if (!steel::setProperty(e, key, v)) return;
-        if (!(e == *o.steel)) o.steel = std::make_shared<const steel::Entity>(std::move(e));
+  // A value that the piece would refuse is said at once and not kept.
+  auto set = [&](const std::string& key, const std::string& was) {
+    return [this, stage, key, was, first = picked[0]](const std::string& v, const Ids&) {
+      attempt([&] {
+        steel::Entity trial = *first;
+        if (v != was) steel::setProperty(trial, key, v);
+        stage(key, v, was);
       });
     };
   };
+  if (modifyBar(!ui.pending.empty()))
+    return modify([&](steel::Entity& e) {
+      for (const auto& [key, v] : ui.pending) steel::setProperty(e, key, v);
+    });
 
   if (picked[0]->as<steel::PartData>() && picked.size() == 1) {
     if (ui.marksAt != a_.doc_.contentCounter()) ui.marks = steel::marks(a_.doc_), ui.marksAt = a_.doc_.contentCounter();
@@ -272,32 +343,37 @@ void PropertiesUi::steelPage(const Picked& p) {
   if (!props::section("Attributes") || !props::begin("steel")) return;
   for (std::size_t r = 0; r < rows.size(); ++r) {
     const std::string& key = rows[r].first;
-    const std::string shown = same[r] ? rows[r].second : "";
+    const std::string stored = same[r] ? rows[r].second : "";
+    const auto held = ui.pending.find(key);
+    const bool waiting = held != ui.pending.end(), mixed = !same[r] && !waiting;
+    const std::string shown = waiting ? held->second : stored;
     props::row(nameOf(key).c_str());
     ImGui::PushID(key.c_str());
+    if (waiting) changedColour();
     if (key == "profile" && part) {
       // Plates take any thickness typed in; members pick from the library.
       const bool plate = picked[0]->as<steel::PartData>()->form == steel::PartData::PlateForm;
-      if (plate) text("##v", shown, same[r] ? "" : "varies", p.ids, set(key));
-      else if (ImGui::BeginCombo("##profile", same[r] ? shown.c_str() : "varies", ImGuiComboFlags_HeightLargest)) {
+      if (plate) text("##v", shown, mixed ? "varies" : "", p.ids, set(key, stored));
+      else if (ImGui::BeginCombo("##profile", mixed ? "varies" : shown.c_str(), ImGuiComboFlags_HeightLargest)) {
         if (ImGui::IsWindowAppearing()) ui.profileFilter.clear(), ImGui::SetKeyboardFocusHere();
         ImGui::SetNextItemWidth(-FLT_MIN);
         const bool enter = ImGui::InputTextWithHint("##find", "search or type: ISMB300, IPE200, PL10*200", &ui.profileFilter, ImGuiInputTextFlags_EnterReturnsTrue);
         if (enter && parts::Catalogue::instance().find(ui.profileFilter))
-          attempt([&] { set(key)(ui.profileFilter, p.ids); }), ImGui::CloseCurrentPopup();
+          set(key, stored)(ui.profileFilter, p.ids), ImGui::CloseCurrentPopup();
         for (const std::string& name : parts::Catalogue::instance().search(ui.profileFilter, 300))
-          if (ImGui::Selectable(name.c_str(), name == shown)) attempt([&] { set(key)(name, p.ids); });
+          if (ImGui::Selectable(name.c_str(), name == shown)) set(key, stored)(name, p.ids);
         ImGui::EndCombo();
       }
     } else if (const auto choices = choicesOf(key); !choices.empty()) {
-      if (ImGui::BeginCombo("##c", same[r] ? shown.c_str() : "varies")) {
+      if (ImGui::BeginCombo("##c", mixed ? "varies" : shown.c_str())) {
         for (auto& c : choices)
-          if (ImGui::Selectable(c.c_str(), shown == c)) attempt([&] { set(key)(c, p.ids); });
+          if (ImGui::Selectable(c.c_str(), shown == c)) set(key, stored)(c, p.ids);
         ImGui::EndCombo();
       }
     } else {
-      text("##v", shown, same[r] ? "" : "varies", p.ids, set(key));
+      text("##v", shown, mixed ? "varies" : "", p.ids, set(key, stored));
     }
+    if (waiting) ImGui::PopStyleColor();
     ImGui::PopID();
   }
   props::end();

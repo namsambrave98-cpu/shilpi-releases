@@ -6,6 +6,7 @@
 #include <akriti/steel/drawing.hpp>
 #include <akriti/steel/handles.hpp>
 #include <akriti/steel/joint_settings.hpp>
+#include <akriti/steel/model.hpp>
 #include <akriti/steel/picture.hpp>
 #include <akriti/steel/numbering.hpp>
 #include <akriti/steel/select.hpp>
@@ -91,6 +92,12 @@ struct App::SteelUi {
     std::string setting = "standard", saveAs, wantTab;
   } dialog;
   std::map<int, steel::JointValues> nextValues;   // set with nothing picked: for the next made
+  // typed in the property pane and not yet put on the pieces: Modify does that
+  std::map<std::string, std::string> pending;
+  std::vector<ObjectId> pendingFor;
+  std::string creating;                  // the creation command the pane last turned to
+  bool numberingOpen = false;            // the numbering setup window
+  steel::NumberingSettings numbering;
   bool typing = false;                   // the command line was clicked: letters are text there
   bool hold[3] = {false, false, false};  // X, Y, Z held at the last point's value
   char typedMode = 0;                    // 'r' from the last point, 'w' in the model, 0 the work plane

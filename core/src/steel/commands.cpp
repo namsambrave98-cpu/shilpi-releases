@@ -537,8 +537,8 @@ void registerSteelCommands(CommandRegistry& r) {
   r.add(def("SteelBeam", {"SBeam"}, "Steel beam between two points",
             [](const Answers& a) -> std::optional<InputSpec> {
               const auto o = memberOptions("ISMB300", "3", "Behind", "Top", "BEAM");
-              if (!a.has("from")) return pointSpec("from", "Pick the start point of the beam", false, 1, o);
-              if (!a.has("to")) return pointSpec("to", "Pick the end point of the beam", false, 1, o);
+              if (!a.has("from")) return pointSpec("from", "Pick the start point for the beam", false, 1, o);
+              if (!a.has("to")) return pointSpec("to", "Pick the end point for the beam", false, 1, o);
               return std::nullopt;
             },
             [](CommandContext& c) {
@@ -555,8 +555,8 @@ void registerSteelCommands(CommandRegistry& r) {
   r.add(def("SteelBrace", {"SBrace"}, "Steel brace between two points (middle of the section on the points)",
             [](const Answers& a) -> std::optional<InputSpec> {
               const auto o = memberOptions("ISA75X75X8", "4", "Middle", "Top", "BRACE");
-              if (!a.has("from")) return pointSpec("from", "Pick the start point of the brace", false, 1, o);
-              if (!a.has("to")) return pointSpec("to", "Pick the end point of the brace", false, 1, o);
+              if (!a.has("from")) return pointSpec("from", "Pick the start point for the brace", false, 1, o);
+              if (!a.has("to")) return pointSpec("to", "Pick the end point for the brace", false, 1, o);
               return std::nullopt;
             },
             [](CommandContext& c) {
@@ -585,7 +585,7 @@ void registerSteelCommands(CommandRegistry& r) {
             }));
   r.add(def("SteelPlate", {"SPlate", "ContourPlate"}, "Contour plate: pick its corners",
             [](const Answers& a) -> std::optional<InputSpec> {
-              if (!a.has("pts")) return pointSpec("pts", "Pick the corners of the plate. Enter when done", true, 3,
+              if (!a.has("pts")) return pointSpec("pts", "Pick the first corner point for the plate, then the others. Middle click when done", true, 3,
                                                   {text("Profile", "PL10"), text("Material", "IS2062"), text("Class", "6"),
                                                    list("Depth", kDepths, "Middle"), text("DepthOffset", "0"), text("Chamfer", "0"),
                                                    text("Name", "PLATE"), text("Finish", "")});
@@ -721,8 +721,8 @@ void registerSteelCommands(CommandRegistry& r) {
             [](const Answers& a) -> std::optional<InputSpec> {
               const std::vector<OptionSpec> o{text("Size", "6"), text("Below", "6"), text("Type", "10"), OptionSpec::toggle("Site", false),
                                               OptionSpec::toggle("Around", false)};
-              if (!a.has("main")) return objectSpec("main", "Pick the main part", 1, o);
-              if (!a.has("others")) return objectSpec("others", "Pick the secondary parts. Enter when done", 0, o, true);
+              if (!a.has("main")) return objectSpec("main", "Select the part to weld to", 1, o);
+              if (!a.has("others")) return objectSpec("others", "Select the parts to be welded to it. Enter when done", 0, o, true);
               return std::nullopt;
             },
             [](CommandContext& c) {

@@ -723,6 +723,10 @@ class App {
   std::vector<ObjectId> steelPickedJoints(int number) const;
   void steelHoverLines(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph, std::vector<render::OverlayLine>& out);
   void steelCommandClicked();                        // the command line was clicked: type there
+  bool steelCreating() const;                        // a command that makes a piece is waiting
+  std::size_t steelHandleCount() const;              // the handles picked
+  bool steelOpenNumbering();                         // the numbering setup window
+  void steelNumberingDialog();
   void steelHoldAxes(Vec3& point) const;             // X, Y, Z held
   const Vec3* steelPivot() const;                    // what V set the view to turn about
   void pythonPanel();
