@@ -70,7 +70,10 @@ void solve77(JointContext& c, JointOutput& out) {
   // Flange plates outside.
   const int flangeCols = std::max(1, int(c.num("flangeCols", s.h >= 400 ? 3 : 2)));
   const double flangeT = c.num("tf", stockPlate(std::max(10.0, s.tf)));
-  const double gauge = c.num("gauge", std::max(s.tw + 2 * (boltSize(d.bolt).flats / 2 + 12), std::round(s.b * 0.55 / 5) * 5));
+  // Two bolt lines as wide as usual, pulled in where the flange edge needs it.
+  const double widest = std::floor((s.b - 3 * (d.bolt + 2)) / 5) * 5;
+  const double clearOfWeb = s.tw + 2 * (boltSize(d.bolt).flats / 2 + 12);
+  const double gauge = c.num("gauge", std::max(clearOfWeb, std::min(widest, std::round(s.b * 0.55 / 5) * 5)));
   const double flangeL = 2 * (e + (flangeCols - 1) * px + e) + gap;
   if ((s.b - gauge) / 2 < 1.5 * (d.bolt + 2)) out.problem("The flanges are narrow for two bolt lines.");
   for (int side : {1, -1}) {

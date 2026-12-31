@@ -259,8 +259,10 @@ ClipMade clipOne(JointContext& c, JointOutput& out, const InputPart& main, const
   const double gap = c.num("gap", 10);
   const double height = (d.rows - 1) * d.pitch + 2 * d.edge;
   const Vec3 sz = unit(s.frame.z - n * s.frame.z.dot(n), f.across);
-  const double gaugeS = c.num("gaugeWeb", std::round(angle->h * 0.57 / 5) * 5);
-  const double gaugeM = c.num("gaugeMain", std::round(angle->b * 0.57 / 5) * 5);
+  // The bolt line from the heel: as far out as the leg's edge distance allows.
+  const double edgeMin = 1.5 * (d.bolt + 2);
+  const double gaugeS = c.num("gaugeWeb", std::floor((angle->h - edgeMin) / 5) * 5);
+  const double gaugeM = c.num("gaugeMain", std::floor((angle->b - edgeMin) / 5) * 5);
   const bool channel = t.shape == parts::Shape::Channel;
   const double webZ = channel ? -t.b / 2 + t.tw / 2 : 0;
   std::vector<ObjectId> sides;

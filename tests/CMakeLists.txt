@@ -58,7 +58,8 @@ add_executable(akriti_tests
   test_picking.cpp
   test_preview_options.cpp
   test_work.cpp test_trace.cpp
-  test_parts.cpp)
+  test_parts.cpp
+  test_steel_model.cpp test_steel_joints.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_link_libraries(akriti_tests PRIVATE akriti::core akriti::ai akriti_skp)
 target_compile_definitions(akriti_tests PRIVATE AKRITI_SKP_SAMPLES="${openskp_SOURCE_DIR}/packages/cpp/tests/fixtures")

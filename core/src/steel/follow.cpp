@@ -332,7 +332,22 @@ ObjectId ownedBy(const Document& doc, ObjectId joint, const std::string& key) {
   return kNoObject;
 }
 
-void follow(Document& doc, const Document::State& before) {
+// The sides a drilled hole is drawn with, by how large the model is; 0 leaves holes off the screen.
+int holeSidesFor(const Document& doc) {
+  const Project pr = project(doc);
+  const auto it = pr.settings.find("holes");
+  if (it != pr.settings.end() && it->second == "off") return 0;
+  if (it != pr.settings.end() && it->second == "on") return 12;
+  std::size_t count = 0;
+  for (auto& [id, o] : doc.state().objects)
+    if (o->steel && o->steel->as<PartData>()) ++count;
+  return count > kHolesDrawnUpTo ? 0 : 12;
+}
+
+void follow(Document& doc, const Document::State& started) {
+  // A copy (cheap: objects are shared): each change made below opens a step of its own inside the
+  // caller's, which may move the state this refers to.
+  const Document::State before = started;
   auto beforeOf = [&](ObjectId id) -> const Entity* {
     auto it = before.objects.find(id);
     return it == before.objects.end() || !it->second->steel ? nullptr : it->second->steel.get();
@@ -340,7 +355,8 @@ void follow(Document& doc, const Document::State& before) {
   std::set<ObjectId> changed;
   for (ObjectId id : doc.changedInTransaction())
     if (entityOf(doc, id) || beforeOf(id)) changed.insert(id);
-  if (changed.empty()) return;
+  const bool projectChanged = before.steel != doc.state().steel;
+  if (changed.empty() && !projectChanged) return;
 
   // ---- what was deleted takes its dependents with it
   std::set<ObjectId> gone;
@@ -514,13 +530,24 @@ void follow(Document& doc, const Document::State& before) {
   // ---- shapes of what changed
   for (ObjectId id : doc.changedInTransaction())
     if (entityOf(doc, id)) changed.insert(id);
+  const int sides = holeSidesFor(doc);
+  // When the model crosses the size where holes stop being drawn, every drilled part is drawn again.
+  std::size_t beforeCount = 0;
+  for (auto& [id, o] : before.objects)
+    if (o->steel && o->steel->as<PartData>()) ++beforeCount;
+  std::set<ObjectId> redraw;
+  if (projectChanged || (beforeCount > kHolesDrawnUpTo) != (sides == 0)) {
+    for (auto& [id, o] : doc.state().objects)
+      if (o->steel && !o->steel->holes.empty()) redraw.insert(id);
+    changed.insert(redraw.begin(), redraw.end());
+  }
   for (ObjectId id : changed) {
     const ObjectPtr o = doc.get(id);
     if (!o || !o->steel) continue;
     const Entity* old = beforeOf(id);
-    if (old && *old == *o->steel && !o->shape.IsNull()) continue;
+    if (old && *old == *o->steel && !o->shape.IsNull() && !redraw.count(id)) continue;
     Object n = *o;
-    n.shape = displayShape(*o->steel);
+    n.shape = displayShape(*o->steel, sides);
     n.names = {};
     doc.replace(id, n);
   }

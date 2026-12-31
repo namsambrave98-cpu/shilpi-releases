@@ -32,7 +32,9 @@ parts::Frame plateFrame(const PartData& p);
 std::vector<Placed> placedParts(const Entity& e);
 
 // The light shape of any steel object, in model coordinates. Null for what is not seen.
-TopoDS_Shape displayShape(const Entity& e);
+TopoDS_Shape displayShape(const Entity& e, int holeSides = 12);
+// Above this many parts the screen leaves bolt holes out (they stay in drawings and exports).
+inline constexpr std::size_t kHolesDrawnUpTo = 4000;
 // The exact shape of a member, plate or bolt group, in model coordinates.
 TopoDS_Shape exactShape(const Entity& e);
 

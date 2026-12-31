@@ -26,6 +26,7 @@ struct Slab {
 std::vector<Slab> slabs(const Part& part, int holeSides = 12);
 
 // The mesh in part coordinates. Faces that are one flat or round face are grouped (ngons).
-Mesh lightMesh(const Part& part);
+// `holeSides` 0 leaves the holes out: very large models show them only in drawings and exports.
+Mesh lightMesh(const Part& part, int holeSides = 12);
 
 }  // namespace ak::parts

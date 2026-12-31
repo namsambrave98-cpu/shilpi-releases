@@ -19,7 +19,7 @@ void solve1004(JointContext& c, JointOutput& out) {
   const Vec3 up = e.toMain * -1.0;  // from the foot into the column
   if (std::fabs(up.z) < 0.5) out.problem("The column lies flat: check the base plate's direction.");
   const double tp = c.num("tp", t.h <= 200 ? 20 : t.h <= 300 ? 25 : 32);
-  const double over = c.num("overhang", 75);
+  const double over = c.num("overhang", 100);
   const double L = c.num("l", std::round((t.h + 2 * over) / 10) * 10), B = c.num("b", std::round((t.b + 2 * over) / 10) * 10);
   const Vec3 y = unit(col.frame.y - up * col.frame.y.dot(up)), z = unit(up.cross(y));
   Entity pl = plate(e.point + up * (tp / 2), y, z, up, L, B, tp, c.text("material", col.part.material), "BASE_PLATE",
@@ -27,7 +27,7 @@ void solve1004(JointContext& c, JointOutput& out) {
   const ObjectId plateId = out.add("plate", pl);
   out.cuts.push_back({col.id, fitting(col, e, e.point + up * tp, up * -1.0, "fit")});
   const double d = c.num("d", t.h <= 200 ? 20 : 24);
-  const double edge = c.num("edge", std::max(40.0, std::ceil(1.7 * (d + 6) / 5) * 5));
+  const double edge = c.num("edge", std::max(40.0, std::ceil(1.5 * (d + 6) / 5) * 5));
   const int count = int(c.num("anchors", 4));
   BoltData an;
   an.boltTo = plateId;
@@ -212,7 +212,7 @@ void solve40(JointContext& c, JointOutput& out) {
 void addColumnComponents(std::vector<ComponentDef>& all) {
   all.push_back({1004, "Base plate", "Column base", "the column, then its foot", 0, 0, true,
                  {{"tp", "Plate thickness", "Plates", "by column depth"},
-                  {"overhang", "Overhang", "Plates", "75"},
+                  {"overhang", "Overhang", "Plates", "100"},
                   {"l", "Plate length", "Plates", "section + overhang"},
                   {"b", "Plate width", "Plates", "section + overhang"},
                   {"anchors", "Anchors", "Bolts", "4", {"2", "4", "6", "8"}},

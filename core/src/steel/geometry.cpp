@@ -348,15 +348,24 @@ void addPrism(Mesh& m, const Vec3& centre, const Vec3& u, const Vec3& v, const V
       m.v.push_back(centre + u * (r * std::cos(a)) + v * (r * std::sin(a)) + axis * at);
     }
   std::vector<int> wall, cap0, cap1;
+  const bool smooth = sides > 8;
   for (int i = 0; i < sides; ++i) {
     const int j = (i + 1) % sides;
+    int a = base + i, b = base + j, c = base + sides + j, d = base + sides + i;
+    if (!smooth) {  // a hexagon's flats are lit flat
+      const int s = int(m.v.size());
+      for (int k : {a, b, c, d}) m.v.push_back(m.v[std::size_t(k)]);
+      a = s, b = s + 1, c = s + 2, d = s + 3;
+    }
     wall.push_back(int(m.f.size()));
-    m.f.push_back({base + i, base + j, base + sides + j, base + sides + i});
+    m.f.push_back({a, b, c, d});
   }
-  if (sides > 8) m.ngons.push_back(wall);
+  if (smooth) m.ngons.push_back(wall);
+  const int ends = int(m.v.size());
+  for (int i = 0; i < 2 * sides; ++i) m.v.push_back(m.v[std::size_t(base + i)]);
   for (int i = 1; i + 1 < sides; ++i) {
-    cap0.push_back(int(m.f.size())), m.f.push_back({base, base + i + 1, base + i});
-    cap1.push_back(int(m.f.size())), m.f.push_back({base + sides, base + sides + i, base + sides + i + 1});
+    cap0.push_back(int(m.f.size())), m.f.push_back({ends, ends + i + 1, ends + i});
+    cap1.push_back(int(m.f.size())), m.f.push_back({ends + sides, ends + sides + i, ends + sides + i + 1});
   }
   m.ngons.push_back(cap0), m.ngons.push_back(cap1);
 }
@@ -421,14 +430,15 @@ std::vector<std::pair<Vec3, Vec3>> gridLines(const GridData& g) {
 }
 }  // namespace
 
-TopoDS_Shape displayShape(const Entity& e) {
+TopoDS_Shape displayShape(const Entity& e, int holeSides) {
   if (e.as<PartData>()) {
     std::vector<TopoDS_Shape> all;
     for (auto& one : placedParts(e)) {
+      if (holeSides <= 0) one.part.holes.clear();
       // Equal parts share one mesh, moved into place.
       static std::mutex lock;
       static std::map<std::uint64_t, TopoDS_Shape> kept;
-      const auto key = parts::geometryKey(one.part);
+      const auto key = parts::geometryKey(one.part) + std::uint64_t(one.part.holes.empty() ? 0 : holeSides) * 0x9E3779B97F4A7C15ull;
       TopoDS_Shape s;
       {
         std::lock_guard<std::mutex> g(lock);
@@ -436,7 +446,7 @@ TopoDS_Shape displayShape(const Entity& e) {
         if (it != kept.end()) s = it->second;
       }
       if (s.IsNull()) {
-        Mesh m = parts::lightMesh(one.part);
+        Mesh m = parts::lightMesh(one.part, holeSides);
         if (m.f.empty()) continue;
         s = mesh::toShape(std::move(m));
         std::lock_guard<std::mutex> g(lock);
@@ -471,14 +481,14 @@ TopoDS_Shape displayShape(const Entity& e) {
     // A cone at the joint's place, as detailers know it.
     const Vec3 at = j->picks.empty() ? Vec3{} : j->picks.front();
     Mesh m;
-    const double r = 40, h = 90;
+    const double r = 22, h = 55, lift = 170;  // just above the joint, clear of the steel
     const int sides = 12;
     for (int i = 0; i < sides; ++i) {
       const double a = 2 * kPi * i / sides;
-      m.v.push_back(at + Vec3{r * std::cos(a), r * std::sin(a), h});
+      m.v.push_back(at + Vec3{r * std::cos(a), r * std::sin(a), lift + h});
     }
-    m.v.push_back(at);
-    m.v.push_back(at + Vec3{0, 0, h});
+    m.v.push_back(at + Vec3{0, 0, lift});
+    m.v.push_back(at + Vec3{0, 0, lift + h});
     std::vector<int> side, top;
     for (int i = 0; i < sides; ++i) {
       const int k = (i + 1) % sides;

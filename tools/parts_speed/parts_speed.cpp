@@ -1,6 +1,6 @@
 // How the parts engine holds up on a very large model: N beams, each a different length,
 // each with 16 holes. Prints the times and the memory used.
-//   parts_speed [count] [exact]
+//   parts_speed [count] [hole sides, 0 = no holes drawn | exact]
 #include <akriti/mesh.hpp>
 #include <akriti/parts/light.hpp>
 #include <akriti/parts/solid.hpp>
@@ -40,6 +40,7 @@ static parts::Part beam(int i) {
 int main(int argc, char** argv) {
   const int n = argc > 1 ? std::atoi(argv[1]) : 10000;
   const bool exact = argc > 2 && !std::strcmp(argv[2], "exact");
+  const int sides = argc > 2 && !exact ? std::atoi(argv[2]) : 12;
   using clock = std::chrono::steady_clock;
   const auto ms = [](clock::time_point a) { return std::chrono::duration<double, std::milli>(clock::now() - a).count(); };
   const double base = residentMb();
@@ -63,7 +64,9 @@ int main(int argc, char** argv) {
   shapes.reserve(n);
   std::size_t verts = 0;
   for (int i = 0; i < n; ++i) {
-    Mesh m = parts::lightMesh(all[i]);
+    parts::Part drawnPart = all[i];
+    if (sides == 0) drawnPart.holes.clear();
+    Mesh m = parts::lightMesh(drawnPart, sides);
     verts += m.v.size();
     shapes.push_back(mesh::toShape(std::move(m)));
   }

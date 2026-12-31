@@ -238,15 +238,29 @@ void addPlate(Mesh& m, const Slab& sl, const Piece& piece) {
   for (auto& tri : t.tris) bottom.push_back(int(m.f.size())), face(base + n + tri[0], base + n + tri[2], base + n + tri[1]);
   m.ngons.push_back(std::move(top));
   m.ngons.push_back(std::move(bottom));
+  // The walls have corners of their own, so that flat faces are lit flat; a drilled hole's wall
+  // shares them round the hole, so that it is lit round.
   for (std::size_t li = 0; li < t.loops.size(); ++li) {
     const auto& loop = t.loops[li];
     const bool round = li > 0 && li - 1 < piece.round.size() && piece.round[li - 1];
     std::vector<int> wall;
-    for (std::size_t i = 0; i < loop.size(); ++i) {
-      const int a = base + loop[i], b = base + loop[(i + 1) % loop.size()];
+    const int first = int(m.v.size()), count = int(loop.size());
+    if (round)
+      for (int k : loop) m.v.push_back(m.v[std::size_t(base + k)]), m.v.push_back(m.v[std::size_t(base + n + k)]);
+    for (int i = 0; i < count; ++i) {
+      int a, at, b, bt;  // the corner on top and below, then the next corner
+      if (round) {
+        const int j = (i + 1) % count;
+        a = first + 2 * i, at = first + 2 * i + 1, b = first + 2 * j, bt = first + 2 * j + 1;
+      } else {
+        const int s = int(m.v.size()), k = loop[std::size_t(i)], l = loop[std::size_t((i + 1) % count)];
+        m.v.push_back(m.v[std::size_t(base + k)]), m.v.push_back(m.v[std::size_t(base + n + k)]);
+        m.v.push_back(m.v[std::size_t(base + l)]), m.v.push_back(m.v[std::size_t(base + n + l)]);
+        a = s, at = s + 1, b = s + 2, bt = s + 3;
+      }
       wall.push_back(int(m.f.size()));
-      if (mirrored) m.f.push_back({a, b, b + n, a + n});
-      else m.f.push_back({a, a + n, b + n, b});
+      if (mirrored) m.f.push_back({a, b, bt, at});
+      else m.f.push_back({a, at, bt, b});
     }
     if (round) m.ngons.push_back(std::move(wall));
   }
@@ -277,6 +291,7 @@ void addRound(Mesh& m, const Part& p) {
     return first;
   };
   const int o0 = ring(ro, 0), o1 = ring(ro, 1);
+  const int e0 = ring(ro, 0), e1 = ring(ro, 1);  // corners of the ends, apart from the round wall's
   std::vector<int> outside, inside;
   for (int i = 0; i < sides; ++i) {
     const int j = (i + 1) % sides;
@@ -292,31 +307,37 @@ void addRound(Mesh& m, const Part& p) {
       m.f.push_back({i0 + i, i1 + i, i1 + j, i0 + j});
     }
     m.ngons.push_back(inside);
+    const int f0 = ring(ri, 0), f1 = ring(ri, 1);
     std::vector<int> a, b;
     for (int i = 0; i < sides; ++i) {
       const int j = (i + 1) % sides;
-      a.push_back(int(m.f.size())), m.f.push_back({o0 + i, i0 + i, i0 + j, o0 + j});
-      b.push_back(int(m.f.size())), m.f.push_back({o1 + i, o1 + j, i1 + j, i1 + i});
+      a.push_back(int(m.f.size())), m.f.push_back({e0 + i, f0 + i, f0 + j, e0 + j});
+      b.push_back(int(m.f.size())), m.f.push_back({e1 + i, e1 + j, f1 + j, f1 + i});
     }
     m.ngons.push_back(a), m.ngons.push_back(b);
   } else {
     std::vector<int> a, b;
     for (int i = 1; i + 1 < sides; ++i) {
-      a.push_back(int(m.f.size())), m.f.push_back({o0, o0 + i, o0 + i + 1});
-      b.push_back(int(m.f.size())), m.f.push_back({o1, o1 + i + 1, o1 + i});
+      a.push_back(int(m.f.size())), m.f.push_back({e0, e0 + i, e0 + i + 1});
+      b.push_back(int(m.f.size())), m.f.push_back({e1, e1 + i + 1, e1 + i});
     }
     m.ngons.push_back(a), m.ngons.push_back(b);
   }
 }
 }  // namespace
 
-Mesh lightMesh(const Part& p) {
+Mesh lightMesh(const Part& p, int holeSides) {
   Mesh m;
   if (p.form == Part::Member && (p.section.shape == Shape::Pipe || p.section.shape == Shape::Rod)) {
     addRound(m, p);
     return m;
   }
-  for (const Slab& sl : slabs(p))
+  if (holeSides <= 0 && !p.holes.empty()) {
+    Part plain = p;
+    plain.holes.clear();
+    return lightMesh(plain, 12);
+  }
+  for (const Slab& sl : slabs(p, holeSides))
     for (const Piece& piece : sl.pieces) addPlate(m, sl, piece);
   return m;
 }

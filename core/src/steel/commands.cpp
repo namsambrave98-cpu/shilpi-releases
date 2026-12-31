@@ -272,6 +272,7 @@ InputSpec objectSpec(const std::string& key, const std::string& prompt, int maxC
   s.prompt = prompt;
   s.minCount = 1;
   s.maxCount = maxCount;
+  s.repeat = maxCount != 1;  // picks add up until Enter or the count is reached
   s.fresh = fresh;
   s.options = opts;
   s.filter = [](const Object& o) { return o.steel && o.steel->as<PartData>(); };
