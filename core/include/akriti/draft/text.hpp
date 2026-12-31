@@ -52,17 +52,24 @@ struct TextLayout {
   Box2 box;                                                       // in the text's own axes
   Xform place;                                                    // own axes to the drawing
 
-  // Every letter: f(run, letter, at), where at(p) takes a point of the letter to the drawing.
+  // Every letter: f(run, letter, x), where x is where it starts along its line, in the text's own axes.
   template <class F>
-  void letters(F f) const {
+  void starts(F f) const {
     for (auto& l : lines)
       for (auto& r : l.runs) {
         double x = r.x;
         for (char32_t c : r.s) {
-          f(r, c, [&](P2 g) { return place(P2{x + g.x * r.wide + g.y * r.lean, r.y + g.y * r.height}); });
+          f(r, c, x);
           x += r.font->advance(c) * r.wide * r.spread;
         }
       }
+  }
+  // Every letter: f(run, letter, at), where at(p) takes a point of the letter to the drawing.
+  template <class F>
+  void letters(F f) const {
+    starts([&](const Run& r, char32_t c, double x) {
+      f(r, c, [&](P2 g) { return place(P2{x + g.x * r.wide + g.y * r.lean, r.y + g.y * r.height}); });
+    });
   }
 };
 // The letters of a dimension with a font of its own name the font in place of a style.

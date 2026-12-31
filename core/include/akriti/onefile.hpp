@@ -79,7 +79,8 @@ std::vector<ObjectId> modelOnly(const Document& doc, const Links& links);
 
 // The links as text to keep in the file, by the place of each entity in the drawing.
 std::string writeLinks(const Links& links, const draft::MemDb& db);
-// Call with the drawing and model just read from the same file.
-void readLinks(Links& links, const std::string& text, const draft::MemDb& db, const Document& doc);
+// Call with the drawing and model just read from the same file, before anything is undone to: the
+// model's text gets back the letters it shares with the drawing's, and the undo list is emptied.
+void readLinks(Links& links, const std::string& text, const draft::MemDb& db, Document& doc);
 
 }  // namespace ak::onefile
