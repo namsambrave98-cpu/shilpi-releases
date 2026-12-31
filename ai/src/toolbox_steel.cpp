@@ -6,6 +6,7 @@
 #include <akriti/layouts.hpp>
 #include <akriti/parts/section.hpp>
 #include <akriti/pictures.hpp>
+#include <akriti/steel/handles.hpp>
 #include <akriti/steel/assembly.hpp>
 #include <akriti/steel/commands.hpp>
 #include <akriti/steel/component.hpp>
@@ -127,6 +128,12 @@ json checkJson(const Document& d) {
 
 json steelQuery(Document& d, const std::string& what, const json& a) {
   if (what == "get") return objectJson(d, idOf(d, a.at("object")), steel::marks(d));
+  if (what == "handles") {
+    json out = json::array();
+    for (const steel::Grip& g : steel::handlesOf(*steel::entityOf(d, idOf(d, a.at("object"))), true))
+      out.push_back({{"name", g.name}, {"at", {g.at.x, g.at.y, g.at.z}}});
+    return out;
+  }
   if (what == "parts") {
     const auto marks = steel::marks(d);
     const std::string profile = str(a, "profile"), type = lower(str(a, "type")), mark = str(a, "mark"), material = str(a, "material");

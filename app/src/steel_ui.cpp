@@ -78,6 +78,7 @@ bool App::steelCommand(const std::string& line) {
     return true;
   }
   if (steelKeyCommand(line)) return true;
+  if ((low == "move" || low == "copy") && line == head && steelMovePicked()) return true;
   if (line != head) return false;
   if (low == "steeldrawings" || low == "drawinglist" || low == "documentmanager") return showPanel("Drawings"), true;
   if (low == "steelcomponents") return showPanel("Components"), true;

@@ -144,6 +144,11 @@ const steel = {
   detail: (number, part, at, o) => q('get', {object: many(cmd('SteelDetail', number, part, at, settings(o)))[0].id}),
   set: (objects, values) => { for (const [k, v] of Object.entries(values)) cmd('SteelModify', [].concat(objects), null, k === 'klass' ? 'class' : k, String(v)); },
   get: object => q('get', {object}),
+  handles: object => q('handles', {object}),
+  moveEnd: (part, end, to) => {
+    const h = q('handles', {object: part}).find(x => x.name === end);
+    cmd('SteelMoveHandle', part, end, h ? h.at : to, to);
+  },
   parts: f => q('parts', f),
   joints: () => q('joints'),
   assemblies: () => q('assemblies'),

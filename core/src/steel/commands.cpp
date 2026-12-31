@@ -1190,17 +1190,62 @@ void registerSteelCommands(CommandRegistry& r) {
             },
             [](CommandContext& c) { autoConnect(c); }));
   {
-    // Origin and destination, as Move asks them: the handle goes by the difference.
-    auto grip = [](CommandContext& c) {
-      const ObjectId id = partsAmong(c, "object").front();
-      const Entity* e = entityOf(c.doc(), id);
-      const std::string name = c.a().text("handle");
-      for (const Grip& g : handlesOf(*e, true))
-        if (g.name == name) return std::make_pair(id, g.at);
-      moveHandle(*e, name, {});  // throws with the reason
-      throw GeometryError("It has no such handle.");
+    // Origin and destination, as Move asks them: the handles go by the difference. Several are
+    // given as "start,end", and those of other pieces as "12:end".
+    using Picked = std::vector<std::pair<ObjectId, Grip>>;
+    auto grips = [](CommandContext& c) {
+      const ObjectId first = partsAmong(c, "object").front();
+      Picked out;
+      const std::string all = c.a().text("handle") + ",";
+      for (std::size_t from = 0, comma; (comma = all.find(',', from)) != std::string::npos; from = comma + 1) {
+        std::string name = all.substr(from, comma - from);
+        if (name.empty()) continue;
+        ObjectId id = first;
+        if (const auto colon = name.find(':'); colon != std::string::npos)
+          id = ObjectId(std::stoul(name.substr(0, colon))), name = name.substr(colon + 1);
+        const Entity* e = entityOf(c.doc(), id);
+        if (!e) throw GeometryError("Object " + std::to_string(id) + " is not a steel piece.");
+        const auto has = handlesOf(*e, true);
+        const auto g = std::find_if(has.begin(), has.end(), [&](const Grip& x) { return x.name == name; });
+        if (g == has.end()) moveHandle(*e, name, {});  // throws with the reason
+        if (g == has.end()) throw GeometryError("It has no such handle.");
+        out.push_back({id, *g});
+      }
+      if (out.empty()) throw GeometryError("Name a handle.");
+      return out;
     };
-    CommandDef move = def("SteelMoveHandle", {"MoveHandle"}, "Move a handle: start, end, p3, middle, edge2, origin",
+    // The pieces as they would be. Handles of one piece are moved one after another, each
+    // from where it was, so two ends moved together keep their distance.
+    auto moved = [](CommandContext& c, const Picked& picked, const Vec3& by) {
+      std::map<ObjectId, Entity> out;
+      std::map<ObjectId, std::vector<const Grip*>> per;
+      for (const auto& [id, g] : picked) per[id].push_back(&g);
+      for (const auto& [id, list] : per) {
+        const Entity& was = *entityOf(c.doc(), id);
+        if (list.size() == 1) {
+          out.emplace(id, moveHandle(was, list.front()->name, list.front()->at + by));
+          continue;
+        }
+        Entity n = was;
+        if (PartData* p = n.as<PartData>()) {
+          std::set<std::size_t> points;
+          for (const Grip* g : list) {
+            const std::size_t count = p->points.size();
+            auto at = [&](const std::string& digits) { return std::size_t(std::stoul(digits)) - 1; };
+            if (g->name == "start") points.insert(0);
+            else if (g->name == "end") points.insert(1);
+            else if (g->name == "middle")
+              for (std::size_t i = 0; i < count; ++i) points.insert(i);
+            else if (g->name.rfind("edge", 0) == 0) points.insert(at(g->name.substr(4))), points.insert((at(g->name.substr(4)) + 1) % count);
+            else points.insert(at(g->name.substr(1)));
+          }
+          for (std::size_t i : points) p->points[i] += by;
+        }
+        out.emplace(id, std::move(n));
+      }
+      return out;
+    };
+    CommandDef move = def("SteelMoveHandle", {"MoveHandle"}, "Move handles: start, end, p3, middle, edge2, origin",
                           [](const Answers& a) -> std::optional<InputSpec> {
                             if (!a.has("object")) return objectSpec("object", "Pick the part", 1, {}, false);
                             if (!a.has("handle")) return textSpec("handle", "Handle: start, end, p1, middle, edge1", "end");
@@ -1208,25 +1253,27 @@ void registerSteelCommands(CommandRegistry& r) {
                             if (!a.has("to")) return pointSpec("to", "Pick the new place", false, 1, {});
                             return std::nullopt;
                           },
-                          [grip](CommandContext& c) {
-                            const auto [id, at] = grip(c);
-                            const Entity n = moveHandle(*entityOf(c.doc(), id), c.a().text("handle"), at + (c.a().point("to") - c.a().point("from")));
-                            update(c.doc(), id, n);
-                            c.doc().selectOnly({id});
+                          [grips, moved](CommandContext& c) {
+                            const auto all = moved(c, grips(c), c.a().point("to") - c.a().point("from"));
+                            std::vector<ObjectId> ids;
+                            for (const auto& [id, n] : all) update(c.doc(), id, n), ids.push_back(id);
+                            c.doc().selectOnly(ids);
                           });
     // The piece's line as it would be, with its new length and how far the handle goes.
-    move.preview = [grip](CommandContext& c, CommandPreview& out) {
+    move.preview = [grips, moved](CommandContext& c, CommandPreview& out) {
       if (!c.a().has("to")) return;
-      const auto [id, at] = grip(c);
       const Vec3 by = c.a().point("to") - c.a().point("from");
-      const Entity n = moveHandle(*entityOf(c.doc(), id), c.a().text("handle"), at + by);
+      const Picked picked = grips(c);
       std::string text;
-      if (const PartData* p = n.as<PartData>()) {
-        const bool ring = p->form == PartData::PlateForm;
-        for (std::size_t i = 0; i + (ring ? 0 : 1) < p->points.size(); ++i)
-          out.lines.push_back({p->points[i], p->points[(i + 1) % p->points.size()]});
-        if (!ring && p->points.size() == 2) text = "L " + std::to_string(std::llround((p->points[1] - p->points[0]).length())) + "   ";
+      for (const auto& [id, n] : moved(c, picked, by)) {
+        if (const PartData* p = n.as<PartData>()) {
+          const bool ring = p->form == PartData::PlateForm;
+          for (std::size_t i = 0; i + (ring ? 0 : 1) < p->points.size(); ++i)
+            out.lines.push_back({p->points[i], p->points[(i + 1) % p->points.size()]});
+          if (!ring && p->points.size() == 2) text = "L " + std::to_string(std::llround((p->points[1] - p->points[0]).length())) + "   ";
+        }
       }
+      const Vec3 at = picked.front().second.at;
       out.lines.push_back({at, at + by});
       char b[96];
       std::snprintf(b, sizeof b, "dx %.0f  dy %.0f  dz %.0f  (%.0f)", by.x, by.y, by.z, by.length());

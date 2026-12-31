@@ -4,6 +4,7 @@
 #include "../app.hpp"
 
 #include <akriti/steel/drawing.hpp>
+#include <akriti/steel/handles.hpp>
 #include <akriti/steel/numbering.hpp>
 #include <akriti/steel/select.hpp>
 
@@ -41,6 +42,35 @@ struct App::SteelUi {
   ImVec2 hoverMouse{-1, -1};             // where the pointer was when hoverIds were found
   std::uint64_t hoverChange = 0;
   std::vector<ObjectId> hoverIds;        // what a click there would take
+  // direct modification (steel/handles.cpp)
+  struct Shown {
+    ObjectId id;
+    steel::Grip grip;
+    ImVec2 screen;
+  };
+  std::map<int, std::vector<Shown>> shown;   // by view
+  std::pair<ObjectId, std::string> hot{kNoObject, ""};
+  std::set<std::pair<ObjectId, std::string>> grips;   // picked handles
+  struct Drag {
+    bool on = false, moved = false, snapOff = false, osnap = true;
+    int view = 0;
+    ObjectId id = kNoObject;
+    std::string name;
+    Vec3 from;
+    ImVec2 press{0, 0};
+    std::optional<Plane> plane;              // the view's own, to be put back
+  } drag;
+  struct Dimension {
+    bool on = false, hot = false;
+    ImVec2 a, b, c, d, at;
+    std::string text;
+  };
+  std::map<int, Dimension> dims;
+  ObjectId lengthOf = kNoObject;             // the member whose length is being typed
+  std::string lengthText;
+  bool lengthFresh = false, startLeft = true;
+  int lengthEnd = 1;                         // 0 the start moves, 1 the end, 2 both
+  ImVec2 lengthAt{0, 0};
   bool typing = false;                   // the command line was clicked: letters are text there
   bool hold[3] = {false, false, false};  // X, Y, Z held at the last point's value
   char typedMode = 0;                    // 'r' from the last point, 'w' in the model, 0 the work plane

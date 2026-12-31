@@ -1260,7 +1260,9 @@ void App::viewport(ViewPanel& v, int index) {
   if (!passive && shape_.kind == ShapePick::None) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool mappingBusy = !passive && dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
   const bool shaping = !passive && modelView(index) && shapeUpdate(v, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = sculptTook || ppTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
+  const bool steelTook = !passive && modelView(index) &&
+                         (steelHandles(v, index, p0, scale, pw, ph, hovered) | steelLengthDimension(v, index, p0, scale, pw, ph, hovered));
+  const bool gumballBusy = steelTook || sculptTook || ppTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
   if (hovered) {
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
@@ -1593,7 +1595,8 @@ void App::viewport(ViewPanel& v, int index) {
     ppOverlay(v, index, dl, p0, scale, pw, ph);
   }
   // Axes in the corner, active frame, cursor, window-selection rectangle.
-  if (persona_ == Persona::Structural && modelView(index)) steelOverlay(v, dl, p0, scale, pw, ph);
+  if (persona_ == Persona::Structural && modelView(index))
+    steelOverlay(v, dl, p0, scale, pw, ph), steelHandlesDraw(v, index, dl, p0, scale, pw, ph);
   if (modelView(index)) drawAxisIcon(v, dl, {p0.x, p0.y + avail.y});
   if (activeView_ == index && maximized_ < 0 && modelView(index))
     dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);

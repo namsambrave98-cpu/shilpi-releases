@@ -702,6 +702,13 @@ class App {
   bool steelKeyCommand(const std::string& line);     // the Steel... commands those keys run
   void steelFrame();                                 // Quick Launch and the box beside the pointer
   void steelSwitchRow();                             // steel/switches.cpp: what a click takes
+  // steel/handles.cpp: direct modification
+  bool steelHandles(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
+  void steelHandlesDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph) const;
+  bool steelLengthDimension(const ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
+  void steelLengthBox();
+  bool steelMovePicked();                            // Move with handles picked moves only those
+  void steelDragDone();
   void steelHoverLines(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph, std::vector<render::OverlayLine>& out);
   void steelCommandClicked();                        // the command line was clicked: type there
   void steelHoldAxes(Vec3& point) const;             // X, Y, Z held

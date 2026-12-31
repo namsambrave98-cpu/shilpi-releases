@@ -78,7 +78,7 @@ bool App::steelKeyPress(bool otherBox, bool cmdFree) {
   if (input_.empty() && !cmdActive_) ui.typing = false;
   if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ui.typing = false;
   // The box beside the pointer and Quick Launch have the keys while they are up.
-  if (ui.numberOpen || ui.quickOpen) {
+  if (ui.numberOpen || ui.quickOpen || ui.lengthOf != kNoObject) {
     focusInput_ = false;
     return true;
   }
@@ -335,6 +335,7 @@ bool App::steelKeyCommand(const std::string& line) {
 void App::steelFrame() {
   if (persona_ != Persona::Structural) return;
   SteelUi& ui = steelUi();
+  steelLengthBox();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float u = uiPx();
 
