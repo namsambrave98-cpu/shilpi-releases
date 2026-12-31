@@ -6,6 +6,7 @@
 
 #include <akriti/steel/assembly.hpp>
 #include <akriti/steel/component.hpp>
+#include <akriti/steel/drawing.hpp>
 #include <akriti/steel/geometry.hpp>
 #include <akriti/steel/nc.hpp>
 #include <akriti/steel/numbering.hpp>
@@ -971,6 +972,92 @@ void registerSteelCommands(CommandRegistry& r) {
               if (!out.good()) throw GeometryError("Could not write " + file);
               c.resultMessage = "Wrote " + std::to_string(t.rows.size()) + " rows to " + file;
             }, false));
+
+  // ---- drawings
+  auto idList = [](const std::string& s) {
+    std::vector<int> out;
+    std::string word;
+    std::istringstream in(s);
+    while (std::getline(in, word, ','))
+      if (!word.empty() && word != "all" && word != "All") out.push_back(std::atoi(word.c_str()));
+    return out;
+  };
+  r.add(def("SteelCreateDrawings", {"CreateDrawings"}, "Make drawings: W single parts, A assemblies, J connections, G plans and elevations",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (!a.has("type")) {
+                InputSpec s = textSpec("type", "Drawing type: W, A, J, G or All", "All");
+                s.options = {OptionSpec::toggle("Selected", false)};
+                return s;
+              }
+              return std::nullopt;
+            },
+            [](CommandContext& c) {
+              std::string type = c.a().text("type");
+              for (char& ch : type) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+              std::vector<ObjectId> only;
+              if (c.a().on("Selected")) {
+                for (ObjectId id : c.doc().selection())
+                  if (entityOf(c.doc(), id)) only.push_back(id);
+                if (only.empty()) throw GeometryError("Select steel objects first.");
+              }
+              std::size_t n = 0;
+              std::string skipped;
+              if (type == "ALL")
+                for (char t : {'W', 'A', 'J', 'G'}) {
+                  try {
+                    n += createDrawings(c.doc(), t, only).size();
+                  } catch (const std::exception& e) {
+                    if (std::string(e.what()) != "There is nothing to draw.") skipped = e.what();
+                  }
+                }
+              else if (type.size() == 1) n = createDrawings(c.doc(), type[0], only).size();
+              else throw GeometryError("Drawing type: W, A, J, G or All.");
+              c.resultMessage = std::to_string(n) + (n == 1 ? " drawing" : " drawings") + (skipped.empty() ? "" : ". " + skipped);
+            }));
+  r.add(def("SteelDrawings", {"DrawingList", "DocumentManager"}, "List the drawings and whether they are up to date",
+            [](const Answers&) -> std::optional<InputSpec> { return std::nullopt; },
+            [](CommandContext& c) {
+              const Project pr = project(c.doc());
+              std::ostringstream os;
+              for (const DrawingRecord& d : pr.drawings)
+                os << d.id << "  " << d.type << "  " << d.mark << "  " << d.name << "  " << drawingState(c.doc(), d)
+                   << (d.issued ? "  issued rev " + d.revision : "") << "\n";
+              os << pr.drawings.size() << (pr.drawings.size() == 1 ? " drawing" : " drawings");
+              c.resultMessage = os.str();
+            },
+            false));
+  r.add(def("SteelExportDrawings", {"ExportDrawings", "PrintDrawings"}, "Write drawings as pdf, dxf or svg. Drawings: all, or numbers like 1,3",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (!a.has("folder")) {
+                InputSpec s = textSpec("folder", "Folder for the drawings", "Drawings");
+                s.options = {list("Format", {"pdf", "dxf", "svg", "png"}, "pdf"), text("Drawings", "all")};
+                return s;
+              }
+              return std::nullopt;
+            },
+            [idList](CommandContext& c) {
+              const auto files = exportDrawings(c.doc(), idList(c.a().opt("Drawings")), c.a().text("folder"), c.a().opt("Format"));
+              c.resultMessage = "Wrote " + std::to_string(files.size()) + " to " + c.a().text("folder");
+            },
+            false));
+  r.add(def("SteelDeleteDrawings", {}, "Delete drawings by number (locked ones stay)",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (!a.has("numbers")) return textSpec("numbers", "Drawing numbers, like 1,3, or all", "");
+              return std::nullopt;
+            },
+            [idList](CommandContext& c) {
+              std::vector<int> ids = idList(c.a().text("numbers"));
+              if (ids.empty())
+                for (const auto& d : project(c.doc()).drawings) ids.push_back(d.id);
+              deleteDrawings(c.doc(), ids);
+            }));
+  r.add(def("SteelIssueDrawings", {"IssueDrawings"}, "Mark drawings as issued, with a revision",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (!a.has("numbers")) return textSpec("numbers", "Drawing numbers, or all", "all");
+              if (!a.has("revision")) return textSpec("revision", "Revision", "A");
+              return std::nullopt;
+            },
+            [idList](CommandContext& c) { issueDrawings(c.doc(), idList(c.a().text("numbers")), c.a().text("revision")); }));
 
   // ---- properties
   r.add(def("SteelModify", {"SModify"}, "Change properties of steel objects: SteelModify ids key value",
