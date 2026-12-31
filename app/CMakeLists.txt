@@ -126,7 +126,7 @@ if(WIN32)
   install(FILES "${AKRITI_WEBVIEW2_LOADER}" DESTINATION bin)
   install(FILES "${AKRITI_WEBVIEW2_LICENSE}" DESTINATION share/${AK_APP_SLUG}/licenses RENAME webview2-LICENSE.txt)
   # The command-line tool is in here as well, instead of a second program of the same size.
-  target_sources(akriti PRIVATE ${CMAKE_SOURCE_DIR}/cli/main.cpp ${CMAKE_SOURCE_DIR}/cli/script.cpp)
+  target_sources(akriti PRIVATE ${CMAKE_SOURCE_DIR}/cli/main.cpp ${CMAKE_SOURCE_DIR}/cli/script.cpp ${CMAKE_SOURCE_DIR}/cli/steel.cpp)
   target_compile_definitions(akriti PRIVATE AKRITI_CLI_IN_APP=1 AKRITI_HAVE_RENDER=1)
   target_link_libraries(akriti PRIVATE comdlg32 winspool)
   # Keep a console-free GUI app but still use main().
