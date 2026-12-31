@@ -1,5 +1,6 @@
 // Command, or toolbar/command, and what its button says. Short enough for two lines of about nine letters.
       {"SteelColumn", "Column"},
+      {"AiAssistant", "AI assistant"},
       {"SteelBeam", "Beam"},
       {"SteelBrace", "Brace"},
       {"SteelPolyBeam", "Polybeam"},

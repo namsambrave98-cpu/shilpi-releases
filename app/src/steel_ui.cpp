@@ -458,6 +458,14 @@ void App::steelDrawingsPanel() {
         else ui.chosen.insert(d.id);
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) ui.open = d.id, ui.zoom = 1, ui.pan = {0, 0};
       }
+      if (ImGui::BeginPopupContextItem("row")) {
+        if (ImGui::MenuItem("Open")) ui.open = d.id, ui.zoom = 1, ui.pan = {0, 0};
+        const bool fine = ui.states[i] == "Up to date";
+        if (ImGui::MenuItem(fine ? "Ask AI about this drawing" : "Ask AI why it is out of date"))
+          askAssistant(fine ? "About drawing " + d.mark + " (" + d.name + "): "
+                            : "Why does drawing " + d.mark + " (" + d.name + ") say \"" + ui.states[i] + "\", and can you bring it up to date?");
+        ImGui::EndPopup();
+      }
       ImGui::PopID();
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(d.name.c_str());

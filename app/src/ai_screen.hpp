@@ -28,6 +28,7 @@ class AiScreen : public ai::Host {
   void draw();   // questions and windows, on top of either screen
   void tab();    // the AI tab of the side panel
   void openSetup();   // the window that connects AI apps (ai_connect.cpp)
+  void fill(const std::string& words);   // puts words in the box of the AI tab, for the person to send or change
 
   // ai::Host
   Document& doc() override;
@@ -68,6 +69,7 @@ class AiScreen : public ai::Host {
   void setupWindow();
   void outsideApps();
   void conversation();
+  void showTouched(const std::string& touched);
   void serviceSettings();
   void useService(int i);
   void loadSettings();
@@ -89,6 +91,11 @@ class AiScreen : public ai::Host {
   std::array<ai::Service, 3> services_;
   int which_ = 0;
   std::string words_, newKey_;
+  // what is picked, in words, as last worked out
+  std::string picked_;
+  std::uint64_t pickedAt_ = 0, pickedHash_ = 0;
+  bool wordsWanted_ = false;       // the box takes the keyboard when next drawn
+  bool caretToEnd_ = false;
   bool hasKey_ = false;
   int openTab_ = -1;
   std::uint64_t seen_ = 0;       // chat changes already scrolled to

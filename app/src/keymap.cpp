@@ -447,6 +447,8 @@ const std::vector<AppCommand>& App::appCommands() {
       {"Minimize", "Put the window away", "", {}, ""},
       {"Restore", "Window back to its size", "", {}, ""},
       {"EditPythonScript", "Python panel", "", {}, ""},
+      {"AiAssistant", "The AI assistant beside the model: ask for things in your own words", "", {}, ""},
+      {"AI", "The AI assistant beside the model", "", {}, ""},
       {"ScriptEditor", "Python panel", "", {}, ""},
       {"EditScript", "Python panel", "", {}, ""},
       {"RunPythonScript", "Run a Python file", "", {}, ""},

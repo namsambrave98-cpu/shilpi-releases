@@ -240,3 +240,14 @@ TEST_CASE("AI: the summary, words for a pick and the drawn views") {
   CHECK(px[0] == 128);
   CHECK(std::count(px.begin(), px.end(), std::uint8_t(255)) > 500);
 }
+
+TEST_CASE("AI: steel members are made when the app is not one that needs no asking") {
+  // In the window the AI panel and outside apps are not "trusted": a command that uses a file
+  // asks first, and "Profile" must not count as a file.
+  struct Asked : Headless {
+    bool trusted() const override { return false; }
+  } h;
+  ToolBox t(h);
+  const json r = run(t, "steel.column([0, 0], {profile: 'ISMB300', top: 4000, bottom: 0}); steel.beam([0, 0, 4000], [5000, 0, 4000], {profile: 'ISMB250'}); steel.parts().length");
+  CHECK(r["result"] == 2);
+}

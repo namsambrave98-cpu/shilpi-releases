@@ -11,6 +11,7 @@
 #include "materials_panel.hpp"
 #include "layout_view.hpp"
 
+#include <akriti/ai/toolbox.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
@@ -593,6 +594,10 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
       menuCommand("Copy", "Copy");
       menuCommand("Move", "Move");
       menuCommand("Delete", "Delete");
+    }
+    if (!running && !doc_.selection().empty() && doc_.selection().size() <= 2000 && ImGui::MenuItem("Ask AI about this")) {
+      const std::string words = ai::steelWords(doc_, {doc_.selection().begin(), doc_.selection().end()});
+      askAssistant(words.empty() ? "About what is picked: " : "About the " + words + ": ");
     }
     ImGui::Separator();
   }

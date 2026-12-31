@@ -756,8 +756,7 @@ class Script {
   // Words that name a file may only pass with a yes, whichever command asks for them.
   void guardText(const CommandDef& def, const std::string& prompt, const std::string& t) {
     if (h_.trusted()) return;
-    const std::string p = lower(prompt);
-    const bool asks = p.find("file") != std::string::npos || p.find("path") != std::string::npos || p.find("folder") != std::string::npos;
+    const bool asks = namesFile(prompt);
     const bool looks = (t.size() > 2 && std::isalpha((unsigned char)t[0]) && t[1] == ':' && (t[2] == '\\' || t[2] == '/')) || t.rfind("\\\\", 0) == 0 ||
                        t.rfind("//", 0) == 0 || (t.size() > 1 && t[0] == '/' && t.find('/', 1) != std::string::npos) || t.rfind("~/", 0) == 0;
     if (!asks && !looks) return;

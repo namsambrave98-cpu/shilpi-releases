@@ -136,6 +136,21 @@ FileUse fileUse(bool write, const std::string& path) {
 }
 
 // ---- commands
+bool namesFile(const std::string& prompt) {
+  // By whole words: "Profile" is not a file.
+  std::string word;
+  for (const char ch : lower(prompt) + " ") {
+    if (std::isalpha(static_cast<unsigned char>(ch))) {
+      word += ch;
+      continue;
+    }
+    for (const char* w : {"file", "files", "filename", "filepath", "path", "folder", "folders"})
+      if (word == w) return true;
+    word.clear();
+  }
+  return false;
+}
+
 Kind kindOf(const CommandDef& d, std::string& why) {
   const std::string n = lower(d.name);
   auto starts = [&](std::initializer_list<const char*> l) {
@@ -158,11 +173,7 @@ Kind kindOf(const CommandDef& d, std::string& why) {
       n.find("fromfile") != std::string::npos)
     return Kind::File;
   for (auto& in : d.inputs)
-    if (in.kind == InputKind::Text) {
-      std::string p = lower(in.prompt);
-      if (p.find("file") != std::string::npos || p.find("path") != std::string::npos || p.find("folder") != std::string::npos)
-        return Kind::File;
-    }
+    if (in.kind == InputKind::Text && namesFile(in.prompt)) return Kind::File;
   return d.group == "View" ? Kind::View : Kind::Model;
 }
 

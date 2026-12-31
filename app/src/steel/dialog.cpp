@@ -254,6 +254,13 @@ void App::steelDialog() {
       // A click on a note brings the component to the screen.
       if (ImGui::Selectable(n.c_str())) runShortcut("Zoom Selected");
     }
+    if (!notes.empty() && ImGui::SmallButton("Ask AI to fix this")) {
+      std::vector<ObjectId> wrong;
+      for (ObjectId id : ids)
+        if (steel::entityOf(doc_, id)->as<steel::JointData>()->state != steel::JointData::Ok) wrong.push_back(id);
+      doc_.selectOnly(wrong.empty() ? ids : wrong);
+      askAssistant("Component " + std::to_string(d.number) + " as picked says: \"" + notes.front() + "\". Fix it, or tell me what would.");
+    }
   }
 
   // ---- the tabs, each the joint's picture with that tab's boxes

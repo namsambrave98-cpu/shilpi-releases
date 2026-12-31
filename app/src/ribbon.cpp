@@ -146,7 +146,7 @@ const std::vector<Tab>& structuralTabs() {
       {"Manage", "Manage",
        {"File: *New, *Open~Import, Save~SaveAs, Export",
         "Model: *SteelComponents, Properties",
-        "Help: *Help"}},
+        "Help: *AiAssistant, Help"}},
   };
   return t;
 }

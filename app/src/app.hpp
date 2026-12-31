@@ -782,6 +782,7 @@ class App {
   std::filesystem::file_time_type bimSaved_{};
   double bimNext_ = 0;
   void runCommandLine(const std::string& line);
+  void askAssistant(const std::string& words);   // the AI tab, with these words in its box
   void toggleHistory();  // the Record History pane and menu item
   void startCommand(const std::string& name);
   void submitInput();
