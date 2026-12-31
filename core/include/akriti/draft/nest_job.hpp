@@ -115,6 +115,23 @@ Part ringPart(const std::string& name, double outer, double inner, int quantity)
 void turnPart(Part& p, double degrees);    // the shape itself, about its own box
 void flipPart(Part& p, bool horizontal);
 
+// Strongly bent strips take a lot of sheet, as nothing gets into their bends. Cuts the ones where it saves most
+// in two, at the best place, with a right-angled arrow and a notch for it as joint. The two parts are named
+// after the one with a and b (1 and 2 when the name ends in a letter already), on the metal too. Parts with
+// holes, plates, and frame parts with slots stay whole.
+struct SplitOptions {
+  int most = 50;                            // so many pieces are cut, copies counted
+  double shortest = 400;                    // mm along the middle that each piece keeps
+  double widest = 60;                       // mm: wider strips stay whole; 0 = any width
+  std::set<int> only;                       // parts to choose from; empty = all
+};
+struct BentSplit {
+  std::string name, from;
+  double run = 0;                           // mm along its middle
+  double saves = 0;                         // mm2 of pocket its cut opens; on the first of the two
+};
+std::vector<BentSplit> splitBent(Job& job, const SplitOptions& o = {});
+
 // Parts and sheets from a table: Type, Name, Quantity, Rotation, Tilt, CanMirror, Priority, IsSheet, Value1, Value2.
 // `file` opens a drawing named by a "File" line. Lines that could not be used are written to `notes`.
 using OpenDrawing = std::function<bool(const std::string& path, MemDb& db, std::string& why)>;

@@ -10,6 +10,7 @@ order of the work: **Parts**, **Sheets**, **Nesting**, **Export**, with **File**
   importer each layer is marked **Cut** (outlines and holes), **Attach** (etching and names, which
   travel with their part) or **Ignore**. The detailed grid sets each part's allowed rotation (0, 180,
   90 or Any), tilt, mirror and priority.
+  **Split Bent** cuts strongly bent strips in two so that they nest tighter (below); **Join Again** puts them back.
 - **Sheets**: any number of sizes, each with a quantity.
 - **Nesting**: part spacing, edge spacing, mode (below), direction, run time; Start and Stop. Each better layout is
   listed as it is found.
@@ -52,6 +53,23 @@ runs in the background and has a Stop button.
 | Automatic | picks one of the three by the shapes and the time given | |
 
 A job that Ribbons or Surfaces cannot take is nested the General way, whichever is chosen.
+
+## Splitting strongly bent strips
+
+Nothing else gets into a tight bend, so a few hooked strips cost a lot of sheet. **Parts > Split Bent** cuts the ones in
+two where it saves most, up to the number of pieces you give:
+
+- The joint is a right-angled arrow with its tip on the middle line, and a notch of the same shape. There is no gap
+  between them: allow for the weld as for any other joint.
+- `A5` becomes `A5a` and `A5b`, on the metal too. A name that ends in a letter already, `A5a`, becomes `A5a1` and
+  `A5a2`, so no other part changes its name.
+- Each piece runs at least 400 mm along its middle, or what you set. Strips wider than 60 mm, or what you set, stay
+  whole, and so do parts with holes, plates, and frame parts with slots for others.
+- Each cut is a weld more. Every place across a strip is looked at, and what counts is how much pocket (where a disc of
+  120 mm radius does not get in) the cut opens. A strip that would give less than 20 cm² is left alone.
+
+Whether a cut is allowed where it lies, for strength or looks, the program does not know: look through the list first.
+Measured on two real jobs of 800 to 860 ribbons, 2 minutes on 4 cores: 100 cuts took about half a sheet of 14.
 
 ## How it works, and how well
 

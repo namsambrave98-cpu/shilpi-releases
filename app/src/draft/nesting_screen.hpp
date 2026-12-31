@@ -86,6 +86,17 @@ class NestingScreen {
   int number_ = 1;
   double value_ = 0, length_ = 2440, width_ = 1220, shapeX_ = 200, shapeY_ = 100;
   int shapeCount_ = 1;
+  // Bent parts cut in two, and what they were before.
+  struct Joined {
+    draft::nesting::Part whole;
+    std::string a, b;
+  };
+  draft::nesting::SplitOptions split_;
+  bool splitSelected_ = false;
+  std::string splitNote_;
+  std::vector<Joined> joined_;
+  bool splitBent();
+  void joinAgain();
   int quantity_ = 100, editSheet_ = -1;
   char name_[96] = "";
   std::string ask_;                                           // which dialog to open next

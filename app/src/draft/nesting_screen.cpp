@@ -160,6 +160,43 @@ void NestingScreen::changed() {
   }
 }
 
+// ---- bent parts cut in two ----------------------------------------------------------------------------
+bool NestingScreen::splitBent() {
+  nj::SplitOptions o = split_;
+  if (splitSelected_) o.only = parts_;
+  std::vector<nj::Part> before = job_.parts;
+  const std::vector<nj::BentSplit> got = nj::splitBent(job_, o);
+  if (got.empty()) return false;
+  for (std::size_t i = 0; i + 1 < got.size(); i += 2)
+    for (nj::Part& p : before)
+      if (p.name == got[i].from) {
+        joined_.push_back({std::move(p), got[i].name, got[i + 1].name});
+        p.name.clear();                         // the next one of the same name has pieces of its own
+        break;
+      }
+  parts_.clear();
+  changed();
+  message_ = std::to_string(got.size() / 2) + (got.size() == 2 ? " part is" : " parts are") + " cut in two. Join Again puts them back.";
+  return true;
+}
+// Those whose two pieces are both still in the job.
+void NestingScreen::joinAgain() {
+  auto at = [&](const std::string& name) {
+    return std::find_if(job_.parts.begin(), job_.parts.end(), [&](const nj::Part& p) { return p.name == name; });
+  };
+  while (!joined_.empty()) {
+    Joined j = std::move(joined_.back());
+    joined_.pop_back();
+    const auto a = at(j.a), b = at(j.b);
+    if (a == job_.parts.end() || b == job_.parts.end()) continue;
+    j.whole.quantity = std::max(a->quantity, b->quantity);
+    *a = std::move(j.whole);
+    job_.parts.erase(b);
+  }
+  parts_.clear();
+  changed();
+}
+
 // ---- running ----------------------------------------------------------------------------------------
 void NestingScreen::start() {
   if (run_) return;
@@ -350,6 +387,8 @@ void NestingScreen::ribbon(float height) {
     if (button("Multiply Quantity", idle && some)) number_ = 2, ask_ = "Quantity Multiply";
     if (detailed_ && button("Edit Rotation", idle && some)) number_ = rotationIndex(job_.parts[*parts_.begin()].rotation), ask_ = "Edit Allowed Rotation";
     if (detailed_ && button("Edit Tilt", idle && some)) value_ = job_.parts[*parts_.begin()].tilt, ask_ = "Tilt Edit";
+    if (button("Split Bent", idle && !job_.parts.empty(), "Cuts strongly bent strips in two, so that they nest tighter")) splitNote_.clear(), ask_ = "Split Bent Parts";
+    if (button("Join Again", idle && !joined_.empty(), "Puts the split parts back as they were")) joinAgain();
     endGroup();
     group("Export");
     if (button("CSV Part Data", !job_.parts.empty())) exportText("Part data", "partdata.csv", "csv", nj::partDataCsv(job_), false);
@@ -884,6 +923,29 @@ void NestingScreen::dialogs() {
     }
     ImGui::EndPopup();
   }
+  if (modal("Split Bent Parts")) {
+    ImGui::TextUnformatted("Strips with tight bends are cut in two where it saves most sheet.\nThe joint is an arrow and a notch. The two parts get a and b after their name.");
+    wide();
+    ImGui::InputInt("Pieces to cut at most", &split_.most, 0);
+    wide();
+    ImGui::InputDouble("Shortest piece, along its middle (mm)", &split_.shortest, 0, 0, "%.0f");
+    wide();
+    ImGui::InputDouble("Leave strips whole that are wider than (mm)", &split_.widest, 0, 0, "%.0f");
+    ImGui::BeginDisabled(parts_.empty());
+    ImGui::Checkbox("Only the selected parts", &splitSelected_);
+    ImGui::EndDisabled();
+    if (!splitNote_.empty()) ImGui::TextUnformatted(splitNote_.c_str());
+    ImGui::Separator();
+    ImGui::BeginDisabled(!(split_.most > 0 && split_.shortest >= 50 && split_.widest >= 0));
+    if (ImGui::Button("Split", {100 * k_, 0})) {
+      if (splitBent()) ImGui::CloseCurrentPopup();
+      else splitNote_ = "No strip here can be cut this way.";
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", {100 * k_, 0}) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
   if (modal("Modify Orientation")) {
     wide();
     ImGui::InputDouble("Rot. Increment \xc2\xb0", &value_, 0, 0, "%.1f");
@@ -1226,6 +1288,7 @@ void NestingScreen::newJob() {
   job_.sheets.push_back({"2440x1220", 2440, 1220, 100});
   path_.clear();
   parts_.clear();
+  joined_.clear();
   sheets_.clear();
   results_.clear();
   graph_.clear();

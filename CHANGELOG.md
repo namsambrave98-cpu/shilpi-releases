@@ -2,6 +2,10 @@
 
 ## Next
 
+- Added: **Split Bent** on the Nesting screen's Parts tab. Strongly bent strips are cut in two where it saves most sheet, with
+  an arrow and a notch as joint, and named a and b. You set how many, and the shortest piece. *Join Again* puts them back.
+  Not yet tried on Windows.
+
 Large files, step 1 of making them light and quick. Nothing changes in how you draw or model.
 - Changed: `.ish` files are packed and several times smaller. Older `.ish` files open as before. Design Studio 0.6.3 and
   older cannot open the packed ones: *Save as* has a kind for them (`.akr`), which holds the same.

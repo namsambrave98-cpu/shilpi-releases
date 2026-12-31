@@ -167,7 +167,7 @@ add_library(akriti_core
   src/draft/commands_ref.cpp
   src/draft/commands_shape.cpp
   src/draft/commands_extra.cpp
-  src/draft/commands_nest.cpp src/draft/nest_job.cpp
+  src/draft/commands_nest.cpp src/draft/nest_job.cpp src/draft/nest_split.cpp
   src/nesting.cpp
   src/nesting_curves.cpp
   src/draft/commands_pdf.cpp
