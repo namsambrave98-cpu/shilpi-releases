@@ -187,6 +187,9 @@ struct AppCommand {
 
 const std::vector<std::string>& fontFamilies();  // for lists of fonts (annotation_panel.cpp)
 
+// The Structural screen's own keys: {chord, command line}.
+const std::vector<std::pair<std::string, std::string>>& steelKeys();
+
 class App {
   friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
   friend class LayoutsUi;  // layout_view.cpp draws the page through the same views
@@ -686,6 +689,7 @@ class App {
   void propertiesPanel();
   void schedulePanel();
   // the Structural screen (steel_ui.cpp)
+  void steelStayOn();
   bool steelCommand(const std::string& line);   // what the Structural screen answers itself: its panels
   void steelComponentsPanel();
   void steelDrawingsPanel();

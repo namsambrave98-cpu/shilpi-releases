@@ -9,6 +9,7 @@
 #include "prop_rows.hpp"
 #include "render_tools.hpp"
 
+#include <akriti/steel/steel.hpp>
 #include <akriti/sculpt/bridge.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/bim_view.hpp>
@@ -261,7 +262,14 @@ void PropertiesUi::tabs(const std::vector<Page>& list) {
 void PropertiesUi::header(const Picked& p) {
   if (p.objs.size() == 1) {
     const Object& o = *p.objs[0];
-    ImGui::Text("%s  ·  %s", page_.c_str(), typeName(o).c_str());
+    // A steel piece is named as what it is (Beam, Connection), not as the mesh that shows it.
+    std::string what = typeName(o);
+    if (page_ == "Steel")
+      if (const steel::Entity* e = steel::entityOf(a_.doc_, o.id)) {
+        if (const auto* part = e->as<steel::PartData>()) what = part->type;
+        else what = e->as<steel::JointData>() ? "Connection" : e->as<steel::BoltData>() ? "Bolt group" : e->as<steel::WeldData>() ? "Weld" : "Grid";
+      }
+    ImGui::Text("%s  ·  %s", page_.c_str(), what.c_str());
   } else if (p.objs.size() > 1) {
     std::map<std::string, int> kinds;
     for (auto& o : p.objs) ++kinds[typeName(*o)];

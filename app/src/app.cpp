@@ -883,6 +883,7 @@ void App::frame() {
   sceneFrame();
   noticeActivity();
   if (session_.status() == CommandSession::Status::Done && !matchPairs().empty()) matchPerspective();
+  steelStayOn();
   // A new control shows its points straight away.
   if (session_.command() && session_.command()->name == "CageEdit" && session_.status() == CommandSession::Status::Done && !doc_.lastCreated().empty() && doc_.lastCreated()[0] != cageShown_) {
     cageShown_ = doc_.lastCreated()[0];

@@ -42,6 +42,9 @@ struct App::SteelUi {
   std::map<ObjectId, steel::Marks> marks;
   std::uint64_t listAt = 0;
   std::vector<std::string> states;
+  // the command that stays on, and how many objects there were when it began
+  std::string stayName;
+  std::size_t stayMark = 0;
 };
 
 App::SteelUi& App::steelUi() {
@@ -97,6 +100,46 @@ bool App::steelCommand(const std::string& line) {
   if (low == "steeldrawings" || low == "drawinglist" || low == "documentmanager") return showPanel("Drawings"), true;
   if (low == "steelcomponents") return showPanel("Components"), true;
   return false;
+}
+
+// ---- habits of the Tekla screen ---------------------------------------------------------------
+
+// A command that makes a piece starts again after each one, with the same settings, until Esc
+// (or Enter before anything is picked).
+void App::steelStayOn() {
+  if (persona_ != Persona::Structural) return;
+  static const std::set<std::string> kStays{"SteelColumn", "SteelBeam",    "SteelBrace",   "SteelPolyBeam", "SteelPlate",
+                                            "SteelBolt",   "SteelWeld",    "SteelConnect", "SteelDetail"};
+  const CommandDef* c = session_.command();
+  if (!c || !kStays.count(c->name)) {
+    if (steel_) steel_->stayName.clear();
+    return;
+  }
+  SteelUi& ui = steelUi();
+  if (session_.status() == CommandSession::Status::Collecting) {
+    if (ui.stayName != c->name) ui.stayName = c->name, ui.stayMark = doc_.objectCount();
+  } else if (!ui.stayName.empty()) {
+    const bool made = session_.status() == CommandSession::Status::Done && ui.stayName == c->name && doc_.objectCount() > ui.stayMark;
+    ui.stayName.clear();
+    if (!made) return;
+    if (c->name != "SteelConnect" && c->name != "SteelDetail") return repeatLast();
+    // A component comes back with its number, so the next pick is the next pair of parts.
+    int number = 0;
+    ObjectId newest = kNoObject;
+    for (ObjectId id : steel::steelObjects(doc_))
+      if (const auto* e = steel::entityOf(doc_, id))
+        if (const auto* j = e->as<steel::JointData>(); j && id > newest) newest = id, number = j->number;
+    if (number) runCommandLine(c->name + " " + std::to_string(number));
+  }
+}
+
+// The keys a Tekla user's hands know, in front of the program's own while this screen is up.
+const std::vector<std::pair<std::string, std::string>>& steelKeys() {
+  static const std::vector<std::pair<std::string, std::string>> keys{
+      {"Ctrl+C", "Copy"},           {"Ctrl+M", "Move"},          {"Ctrl+F", "SteelComponents"},  {"Ctrl+L", "SteelDrawings"},
+      {"Ctrl+B", "SteelReport"},    {"Home", "Zoom All Extents"}, {"End", "UndoView"},           {"Shift+Space", "Zoom All Selected"},
+      {"Alt+Enter", "Properties"}};
+  return keys;
 }
 
 // ---- properties -------------------------------------------------------------------------------

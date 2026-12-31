@@ -703,8 +703,17 @@ void App::handleKeys() {
     return ImGui::IsKeyPressed(c.key, false);
   };
   bool took = false;
+  // Keys the person has set themselves stay theirs.
+  if (persona_ == Persona::Structural)
+    for (auto& [chord, command] : steelKeys())
+      if (!keyOverrides_.count(chord) && pressed({chord, command, ""})) {
+        took = true;
+        shortcutTaken_ = io.KeyCtrl;
+        runMacro(command);
+        break;
+      }
   for (auto& s : shortcuts())
-    if (!s.command.empty() && pressed(s)) {
+    if (!took && !s.command.empty() && pressed(s)) {
       took = true;
       shortcutTaken_ = io.KeyCtrl;  // else Ctrl+V pastes text into the command line as well as objects
       if (pp_ && pp_->switched) ppSwitch(), pp_->switched = false;  // that Ctrl was for the shortcut
