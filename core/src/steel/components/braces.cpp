@@ -59,7 +59,7 @@ void gusset(JointContext& c, JointOutput& out, int kind) {
                               : (m.shape == parts::Shape::I ? m.tw / 2 : m.b / 2);
   const double clear = c.num("clearance", 20);
   const double plateT = c.num("tp", stockPlate(10));
-  const double bolt = c.num("d", 20);
+  const double bolt = c.num("d", 16);
   const double e1 = c.num("e1", std::ceil(2 * bolt / 5) * 5), pitch = c.num("pitch", std::ceil(3 * bolt / 5) * 5);
   const std::string material = c.text("material", main.part.material);
 
@@ -198,7 +198,7 @@ void solve10(JointContext& c, JointOutput& out) { gusset(c, out, 10); }
 
 void addBraceComponents(std::vector<ComponentDef>& all) {
   const std::vector<Field> fields = {{"tp", "Gusset thickness", "Plates", "10"},          {"clearance", "Clearance", "Parts", "20"},
-                                     {"d", "Bolt size", "Bolts", "20"},                  {"bolts", "Bolts per brace", "Bolts", "by size"},
+                                     {"d", "Bolt size", "Bolts", "16"},                  {"bolts", "Bolts per brace", "Bolts", "by size"},
                                      {"e1", "End distance", "Bolts", "2 d"},             {"pitch", "Bolt pitch", "Bolts", "3 d"},
                                      {"weldLength", "Weld length on brace", "Welds", "2 x depth"},
                                      {"weld", "Weld to main", "Welds", "by thickness"},  {"braceWeld", "Weld to brace", "Welds", "6"},

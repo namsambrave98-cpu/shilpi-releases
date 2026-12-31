@@ -58,7 +58,7 @@ struct Cut {
 struct PartData {
   enum Form { Beam, PlateForm };
   Form form = Beam;
-  std::string profile, material = "E250BR", finish, name = "BEAM";
+  std::string profile, material = "IS2062", finish, name = "BEAM";
   int klass = 3;
   std::vector<Vec3> points;        // a member: its ends; a polybeam: more; a plate: its corners
   std::vector<double> chamfers;    // a plate corner's chamfer size (0 none), one per point
@@ -73,6 +73,14 @@ struct PartData {
   std::map<std::string, std::string> uda;
   bool operator==(const PartData&) const = default;
 };
+
+// A Tekla user writes a bolt assembly as "8.8XOX": the grade is what matters here.
+inline std::string boltStandard(const std::string& typed) {
+  const auto n = typed.size();
+  if (n > 3 && typed[0] >= '0' && typed[0] <= '9' && (typed.compare(n - 3, 3, "XOX") == 0 || typed.compare(n - 3, 3, "xox") == 0))
+    return "IS1364-" + typed.substr(0, n - 3);
+  return typed;
+}
 
 struct BoltData {
   ObjectId boltTo = kNoObject;
@@ -159,7 +167,7 @@ using EntityPtr = std::shared_ptr<const Entity>;
 struct NumberingSettings {
   double tolerance = 1.0;            // mm
   std::string separator = "/";
-  bool holes = true, name = false, welds = false, bolts = true;
+  bool holes = true, name = true, welds = false, bolts = true;
   bool reuseOld = false;
   bool beamOrientation = false, columnOrientation = false;
   bool operator==(const NumberingSettings&) const = default;

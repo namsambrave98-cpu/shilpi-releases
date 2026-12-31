@@ -90,7 +90,11 @@ TEST_CASE("end plate 144: plate on the flange, beam shortened, bolts drill both"
   CHECK(entity(f.doc, f.left).holes.size() == 4);
   CHECK(entity(f.doc, plate).holes.size() == 4);
   CHECK(entity(f.doc, bolts).grip == doctest::Approx(tp + 13.1));
-  CHECK(entity(f.doc, bolts).boltLength >= entity(f.doc, bolts).grip + 2 * 2.5 + 18 + 3);
+  // M16 8.8 unless a size is typed: two washers, the nut and two threads past the grip.
+  CHECK(entity(f.doc, bolts).as<steel::BoltData>()->size == 16);
+  CHECK(entity(f.doc, bolts).as<steel::BoltData>()->standard == "IS1364-8.8");
+  const steel::BoltSize z = steel::boltSize(16);
+  CHECK(entity(f.doc, bolts).boltLength >= entity(f.doc, bolts).grip + 2 * z.washerT + z.nut + 2 * z.pitch);
 
   SUBCASE("a deeper beam: same objects, more rows") {
     run(f.doc, "SteelModify" + n(f.beam) + " profile ISMB450");

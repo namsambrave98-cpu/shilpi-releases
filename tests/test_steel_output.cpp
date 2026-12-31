@@ -83,7 +83,7 @@ TEST_CASE("cutting files carry the holes and notches of each mark") {
     if (nc.header[7] == "B") {
       ++seen;
       CHECK(nc.holes.size() == 4);
-      for (const auto& h : nc.holes) CHECK(h.d == doctest::Approx(22));
+      for (const auto& h : nc.holes) CHECK(h.d == doctest::Approx(18));  // M16 and 2 mm
     }
   }
   CHECK(seen == 2);

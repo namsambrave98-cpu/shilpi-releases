@@ -151,7 +151,7 @@ bool setProperty(Entity& e, const std::string& keyIn, const std::string& value) 
   }
   if (BoltData* b = e.as<BoltData>()) {
     if (k == "size") b->size = toNumber(value, keyIn);
-    else if (k == "standard") b->standard = value;
+    else if (k == "standard") b->standard = boltStandard(value);
     else if (k == "type" || k == "boltat") b->site = lowered(value) != "workshop";
     else if (k == "x") b->dx = spread(value);
     else if (k == "y") b->dy = spread(value);
@@ -327,7 +327,7 @@ const std::vector<std::string> kPlanes{"Middle", "Left", "Right"}, kDepths{"Midd
 
 std::vector<OptionSpec> memberOptions(const std::string& profile, const std::string& klass, const std::string& depth,
                                       const std::string& rotation, const std::string& name) {
-  return {text("Profile", profile), text("Material", "E250BR"), text("Class", klass), list("Rotation", kTurns, rotation),
+  return {text("Profile", profile), text("Material", "IS2062"), text("Class", klass), list("Rotation", kTurns, rotation),
           text("RotationOffset", "0"), list("OnPlane", kPlanes, "Middle"), text("OnPlaneOffset", "0"),
           list("Depth", kDepths, depth), text("DepthOffset", "0"), text("Name", name), text("Finish", "")};
 }
@@ -586,7 +586,7 @@ void registerSteelCommands(CommandRegistry& r) {
   r.add(def("SteelPlate", {"SPlate", "ContourPlate"}, "Contour plate: pick its corners",
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("pts")) return pointSpec("pts", "Pick the corners of the plate. Enter when done", true, 3,
-                                                  {text("Profile", "PL10"), text("Material", "E250BR"), text("Class", "6"),
+                                                  {text("Profile", "PL10"), text("Material", "IS2062"), text("Class", "6"),
                                                    list("Depth", kDepths, "Middle"), text("DepthOffset", "0"), text("Chamfer", "0"),
                                                    text("Name", "PLATE"), text("Finish", "")});
               return std::nullopt;

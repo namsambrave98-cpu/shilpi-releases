@@ -146,7 +146,7 @@ void solve40(JointContext& c, JointOutput& out) {
   const Vec3 nz = unit(raf.frame.z);
   // The end plate over rafter and haunch.
   Defaults d = defaultsFor(t.h);
-  d.bolt = c.num("d", std::max(d.bolt, 20.0));
+  d.bolt = c.num("d", d.bolt);
   d.pitch = c.num("pitch", 3.5 * d.bolt);
   d.edge = c.num("edge", std::ceil(2 * d.bolt / 5) * 5);
   const double topAbove = half + c.num("topProjection", 10);
@@ -248,7 +248,7 @@ void addColumnComponents(std::vector<ComponentDef>& all) {
                   {"depth", "Haunch depth", "Haunch", "rafter depth"},
                   {"tw", "Haunch web thickness", "Haunch", "rafter web"},
                   {"tf", "Haunch flange thickness", "Haunch", "rafter flange"},
-                  {"d", "Bolt size", "Bolts", "20"},
+                  {"d", "Bolt size", "Bolts", "16"},
                   {"pitch", "Row pitch", "Bolts", "3.5 d"},
                   {"edge", "Edge distance", "Bolts", "2 d"},
                   {"gauge", "Bolt gauge", "Bolts", "by width"},

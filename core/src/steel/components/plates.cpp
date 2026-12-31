@@ -243,7 +243,7 @@ ClipMade clipOne(JointContext& c, JointOutput& out, const InputPart& main, const
   if (out.state == JointData::Failed) return made;
   const parts::Section& t = s.section;
   Defaults d = defaultsFor(t.h);
-  d.bolt = c.num("d", std::min(d.bolt, 20.0));
+  d.bolt = c.num("d", d.bolt);
   d.rows = int(c.num("rows", d.rows));
   d.pitch = c.num("pitch", d.pitch);
   d.edge = c.num("edge", std::min(d.edge, 35.0));
