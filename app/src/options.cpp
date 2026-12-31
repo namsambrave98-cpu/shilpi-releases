@@ -12,6 +12,8 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/render/gpu.hpp>
 
+#include <akriti/steel/keys.hpp>
+
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -482,6 +484,34 @@ void App::keysPage(float k) {
   ImGui::RadioButton("3D and BIM", &screen, 0);
   ImGui::SameLine();
   ImGui::RadioButton("Drafting", &screen, 1);
+  ImGui::SameLine();
+  ImGui::RadioButton("Structural", &screen, 2);
+  if (screen == 2) {
+    // The keys Tekla users know. A key set on the 3D page stays the person's own here too.
+    int letters = prefs_.steelLetters;
+    ImGui::SetNextItemWidth(220 * k);
+    if (ImGui::Combo("In Structural, letters are", &letters, "Tekla shortcuts\0Typed commands\0")) prefs_.steelLetters = letters, savePrefs();
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##steelkeyfind", "Find a key or what it does", &keyFind_);
+    const std::string f = lower(keyFind_);
+    if (ImGui::BeginTable("steelkeys", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) {
+      ImGui::TableSetupScrollFreeze(0, 1);
+      ImGui::TableSetupColumn("Keys", ImGuiTableColumnFlags_WidthStretch, 0.25f);
+      ImGui::TableSetupColumn("What it does", ImGuiTableColumnFlags_WidthStretch, 0.75f);
+      ImGui::TableHeadersRow();
+      for (const steel::Key& key : steel::keys()) {
+        const std::string what = std::string(key.about) + (key.command[0] ? "" : " (not there yet)");
+        if (!f.empty() && lower(key.chord + std::string(" ") + what).find(f) == std::string::npos) continue;
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(key.chord);
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(what.c_str());
+      }
+      ImGui::EndTable();
+    }
+    return;
+  }
   auto& own = screen ? draft_->ownKeys() : keyOverrides_;
   std::vector<Shortcut> all;
   if (screen) {
@@ -573,6 +603,7 @@ void App::keysPage(float k) {
 
 void App::aliasesPage(float k) {
   int& screen = optionsDraft_;
+  if (screen == 2) screen = 0;   // Structural has no short names of its own
   ImGui::RadioButton("3D and BIM", &screen, 0);
   ImGui::SameLine();
   ImGui::RadioButton("Drafting", &screen, 1);

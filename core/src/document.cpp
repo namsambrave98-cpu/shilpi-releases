@@ -1,3 +1,4 @@
+#include <akriti/steel/steel.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/document.hpp>
 #include <akriti/mesh.hpp>
@@ -542,6 +543,10 @@ std::set<ObjectId> Document::changedInTransaction() const {
 void Document::followUp() {
   if (following_ || !txDirty_) return;
   following_ = true;
+  try {
+    steel::follow(*this, txNested_.empty() ? txStart_ : txNested_.back().first);
+  } catch (...) {
+  }
   try {
     annotation::follow(*this, txNested_.empty() ? txStart_ : txNested_.back().first);
   } catch (...) {  // the change itself stands, whatever happens to a dimension of it

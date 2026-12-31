@@ -2,6 +2,17 @@
 
 ## Next
 
+- Structural mode, a first version: a fifth screen for steel detailing, set out for people who use Tekla Structures.
+  Grids, columns, beams, braces and plates from Indian, European and American section tables; bolts, welds and cuts;
+  numbered connection components (end plate, shear plate, clip angle, gusset, splice, haunch, base plate and more)
+  that follow their members, each with a dialog, picture and saved settings; Tekla's keys, selection switches,
+  drag handles, a small toolbar by the pick and views along grid lines; equal pieces numbered alike; single part, assembly, connection and general arrangement
+  drawings; DSTV and DXF cutting files, lists and IFC. Scripts and AI apps have `steel.*`, the terminal
+  `design-studio-cli steel`. New pieces are IS2062 and joints start with M16 8.8 bolts. It does no design checks.
+  See docs/STRUCTURAL.md.
+- Fixed: a script whose command failed could close the program instead of showing the error.
+- Fixed: a value with spaces typed for a command option (such as a list of spacings) is taken whole.
+
 Large files, step 1 of making them light and quick. Nothing changes in how you draw or model.
 - Changed: `.ish` files are packed and several times smaller. Older `.ish` files open as before. Design Studio 0.6.3 and
   older cannot open the packed ones: *Save as* has a kind for them (`.akr`), which holds the same.
@@ -22,6 +33,7 @@ Large files, step 1 of making them light and quick. Nothing changes in how you d
 - Close up on a large model, what lies beside the view is no longer drawn. With 20,000 small solids a picture close up
   took half the time on the test computer. Not yet: repeated blocks.
 - For developers: `akriti_speed` measures large files, and `ctest` runs a small one as the test `speed`.
+
 
 ## 0.6.3 (30 Dec 2026)
 - Sculpt: strokes can wrap round the other polygroups instead of passing through them (Wrap, on the Sculpt tab), with a

@@ -26,5 +26,7 @@ std::string readAll(const std::string& path);   // "-" is standard input
 int see(const std::string& in, const std::string& view, const std::string& out, bool live);
 int model(const std::string& in, bool live);
 int guide(const std::string& words);
+// The `steel ...` verbs; `a` starts at "steel".
+int steel(const std::vector<std::string>& a, const std::vector<std::string>& out, bool json, bool inPlace);
 
 }  // namespace ak::cli

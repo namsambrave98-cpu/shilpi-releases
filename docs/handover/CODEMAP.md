@@ -30,6 +30,7 @@ packaging/windows/  NSIS setup, its tests, zip notes, licences
 | Sculpt | `core/src/sculpt/`, `sculpt_commands.cpp` | `sculpt_app.cpp`, `sculpt_ui.cpp`, `sculpt_visit.cpp` (in and out) |
 | Mesh to STEP (Reverse) | `reverse_*.cpp` | `reverse_panel.cpp` |
 | Nesting | `nesting.cpp` (General), `nesting_curves.cpp` (Ribbons, Surfaces), `draft/nest_job.cpp`, `draft/commands_nest.cpp` | `draft/nesting_screen.cpp` |
+| Structural steel | `parts/` (shared parts engine), `steel/` (model, joints in `steel/components/`, numbering, drawings, NC, reports), packs in `library/steel/` | `steel_ui.cpp`, `ribbon.cpp`; AI `ai/src/toolbox_steel.cpp`, terminal `cli/steel.cpp` |
 | Sketch | | `app/sketch/` (web page), `sketch_screen*.cpp`, `sketch_workspace.cpp` |
 | Rhino shortcuts import | | `rhino_keys.cpp`, `rhino_import.cpp` |
 | Toolbars, menus, panels | | `shell.cpp`, `toolbars*.cpp`, `properties_panel.cpp`, `icons3d.cpp` |

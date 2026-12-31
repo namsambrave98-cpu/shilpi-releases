@@ -53,21 +53,24 @@ static bool barMenuOpen() {
 
 // ---- kept between runs -------------------------------------------------------------------------------
 
-BarLayout& App::bars() { return bars_[(persona_ == Persona::Bim ? 1 : 0) + (named_ ? 2 : 0)]; }
-const BarLayout& App::bars() const { return bars_[(persona_ == Persona::Bim ? 1 : 0) + (named_ ? 2 : 0)]; }
+BarLayout& App::bars() { return bars_[barSet()]; }
+const BarLayout& App::bars() const { return bars_[barSet()]; }
+int App::barSet() const { return (persona_ == Persona::Bim ? 1 : persona_ == Persona::Structural ? 2 : 0) + (named_ ? 3 : 0); }
+BarLayout App::standardOf(int set) { return set % 3 == 2 ? structuralBars(set > 2) : standardBars(set % 3 == 1, set > 2); }
 
-static const char* const kBarFiles[] = {"toolbars.json", "toolbars-bim.json", "ribbon.json", "ribbon-bim.json"};
+static const char* const kBarFiles[] = {"toolbars.json", "toolbars-bim.json", "toolbars-structural.json",
+                                        "ribbon.json",   "ribbon-bim.json",   "ribbon-structural.json"};
 
 void App::loadBars() {
-  for (int i = 0; i < 4; ++i) {
-    bars_[i] = standardBars(i % 2 == 1, i > 1);
-    if (auto t = readText(ownFile(kBarFiles[i]))) bars_[i].read(*t, standardBars(i % 2 == 1, i > 1));
+  for (int i = 0; i < 6; ++i) {
+    bars_[i] = standardOf(i);
+    if (auto t = readText(ownFile(kBarFiles[i]))) bars_[i].read(*t, standardOf(i));
     barsSaved_[i] = bars_[i].text();
   }
 }
 
 void App::saveBars() {
-  for (int i = 0; i < 4; ++i)
+  for (int i = 0; i < 6; ++i)
     if (std::string t = bars_[i].text(); t != barsSaved_[i]) barsSaved_[i] = t, writeText(ownFile(kBarFiles[i]), t);
 }
 
@@ -515,7 +518,7 @@ void App::barContextMenu() {
     ImGui::EndMenu();
   }
   ImGui::MenuItem("Lock them in place", nullptr, &l.locked);
-  if (ImGui::MenuItem("Put everything back as it was")) l = standardBars(persona_ == Persona::Bim, named_);
+  if (ImGui::MenuItem("Put everything back as it was")) l = standardOf(barSet());
   ImGui::Separator();
   if (ImGui::MenuItem("Options...")) optionsAt("");
   ImGui::PopStyleVar(2);

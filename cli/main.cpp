@@ -57,6 +57,7 @@ static int usage() {
                "  " AK_APP_SLUG "-cli eval \"<JavaScript>\" [the same]\n"
                "  " AK_APP_SLUG "-cli draft \"<2D command line>\" ... [the same]     as typed: \"line 0,0 100,0\"\n"
                "      --in-place: -o may be the file from -i; the old one stays as .bak\n"
+               "  " AK_APP_SLUG "-cli steel <verb> ...        steel models: check, number, drawings, nc, dxf, report, components\n"
                "  " AK_APP_SLUG "-cli help [words]           what a script can use, or commands by words\n"
                "  " AK_APP_SLUG "-cli model <file>           what is in a file, as JSON\n"
                "  " AK_APP_SLUG "-cli see <file> <out.png> [view]\n"
@@ -212,6 +213,10 @@ static int run(int argc, char** argv) {
   }
   const std::string cmd = a[0];
   try {
+    if (cmd == "steel") {
+      if (live || !in.empty()) throw std::runtime_error("steel takes the model file as a word, without -i or --live");
+      return cli::steel(a, out, json, inPlace);
+    }
     if (cmd == "batch") {
       if (live || !in.empty() || !out.empty()) throw std::runtime_error("batch takes its files as words, and --out and --to for the results");
       ai::BatchOptions b;

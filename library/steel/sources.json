@@ -1,0 +1,23 @@
+{
+ "osdag": {
+  "title": "Osdag section database",
+  "from": "github.com/osdag-admin/Osdag",
+  "commit": "fd1a7d884d0e2d1c7cf64362418b875bec50fdc8",
+  "licence": "LGPL-3.0",
+  "used for": "Indian sections"
+ },
+ "bolts": {
+  "title": "BOLTS open library of technical specifications",
+  "from": "github.com/boltsparts/BOLTS",
+  "commit": "05a2acd1f77737789a313b4c77f1f8eea35da256",
+  "licence": "LGPL-2.1-or-later (the data files)",
+  "used for": "European sections"
+ },
+ "freecad": {
+  "title": "FreeCAD BIM profile presets",
+  "from": "github.com/FreeCAD/FreeCAD",
+  "commit": "225df545125e28fac37a5c200d3aeefe9f1c8d5c",
+  "licence": "LGPL-2.1-or-later",
+  "used for": "American and British beams and columns"
+ }
+}

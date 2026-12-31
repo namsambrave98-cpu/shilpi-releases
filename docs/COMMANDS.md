@@ -94,6 +94,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ChamferSrf` |  | All | Bevel between two crossing surfaces, trimming them back; SecondDistance gives the second surface its own |
 | `ChangeDegree` |  | All | Change the degree of curves or surfaces |
 | `ChangeLayer` |  | All | Move objects to a layer, named or that of another object (FromObject) |
+| `ChangeNumber` |  | Structural | Give a part's mark (and its equals) another number. Assembly=Yes for the assembly mark |
 | `ChangeSpace` |  | All | Move objects from the model to the page through the active detail, or the other way |
 | `ChangeToCurrentLayer` |  | All | Move objects to the current layer |
 | `Check` |  | All | Check objects for bad geometry: validity, tolerance and open edges |
@@ -102,6 +103,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ClearAllObjectDisplayModes` |  | All | Show every object as the view does |
 | `ClearClippingSections` |  | Model | Stop clipping planes cutting the view being worked in, or every view |
 | `ClearDrawOrder` |  | All | Draw objects in their ordinary order again |
+| `ClearNumbers` |  | Structural | Take all marks off and forget the numbers used |
 | `ClearUndo` |  | All | Forget the steps Undo could take back, to free memory |
 | `ClippingDrawings` |  | All | Drawings of what clipping planes cut, laid flat; UpdateClippingDrawings draws them again |
 | `ClippingPlane` |  | Model | A clipping plane: everything on one side of it is hidden in the views it cuts |
@@ -272,7 +274,9 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExportLayoutUserText` |  | All | Write the words of every layout to a CSV file |
 | `ExportLinkedBlocks` |  | All | Save every linked block as a file in a folder |
 | `ExportMaterial` |  | All | Save a material with its pictures as a file (.akm) |
+| `ExportNC` | NCFiles, CreateNCFiles | Structural | Write DSTV cutting files (.nc1), one for each part mark |
 | `ExportPDF` | PDF | All | Write every drawing sheet to a PDF file |
+| `ExportPlateDXF` | PlateDXF | Structural | Write the outline of each plate mark as a DXF file |
 | `ExportWithOrigin` |  | All | Export objects with a point of your choice as the origin |
 | `Extend` | Ex, ExtendDynamic | All | Make a curve longer: by a length, to a point, or to other objects |
 | `ExtendCrvOnSrf` |  | Model | Make a curve on a surface longer, to the surface's edges |
@@ -507,6 +511,10 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `NewMaterial` | RenderAddMaterial | All | Make a new render material |
 | `NextViewport` |  | All | Make the next view active |
 | `NonmanifoldMerge` |  | All | Join surfaces so that more than two may share an edge |
+| `NumberingSettings` |  | Structural | Numbering settings: tolerance, separator, holes, name, welds, bolts, reuseOld, beamOrientation, columnOrientation |
+| `NumberModified` | Numbering, SteelNumber | Structural | Number every part and assembly that is new or changed |
+| `NumberPreview` |  | Structural | Show what numbering would change, without changing it |
+| `NumberSelected` |  | Structural | Number the picked parts only |
 | `ObjectDisplayQuality` | ApplyMeshSettings | All | How finely the picked surfaces are drawn; File follows the file's DisplayQuality |
 | `Offset` | O | All | Offset a flat curve: click the side, with Distance, Loose, Corner, Trim, ThroughPoint, Tolerance, BothSides, Cap and OutputLayer (a typed negative distance goes the other way) |
 | `OffsetCrvOnSrf` |  | All | Offset a curve that lies on a surface, across the surface (ThroughPoint; Flip: the other side; Number: several, each as far again) |
@@ -859,6 +867,37 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SrfPt` |  | All | Surface from 3 or 4 corner points |
 | `SrfPtGrid` |  | All | A surface through a grid of points, given row by row |
 | `SrfSeam` |  | All | Move the seam of a closed surface (the shape stays) |
+| `SteelAutoConnect` | AutoConnection | Structural | Connect the open ends of beams: end plate on columns, shear plate on beams, splice in line |
+| `SteelBeam` | SBeam | Structural | Steel beam between two points |
+| `SteelBolt` | SBolt | Structural | Bolt group: the part to bolt to, the parts bolted, the first position and the direction |
+| `SteelBrace` | SBrace | Structural | Steel brace between two points (middle of the section on the points) |
+| `SteelChamfer` | ChamferPlate | Structural | Chamfer a plate's corner |
+| `SteelColumn` | SColumn | Structural | Steel column: pick its place; top and bottom levels are options |
+| `SteelCombine` |  | Structural | Make two members in line into one |
+| `SteelComponents` |  | Structural | List the components and their numbers |
+| `SteelConnect` | SConnect | Structural | Connection component by number: main part, then secondaries. Set=tp:12;rows:3 |
+| `SteelCreateDrawings` | CreateDrawings | Structural | Make drawings: W single parts, A assemblies, J connections, G plans and elevations |
+| `SteelDeleteDrawings` |  | Structural | Delete drawings by number (locked ones stay) |
+| `SteelDetail` | SDetail | Structural | Detail component by number: a part, then a point (1004 base plate, 1003 stiffeners, 1002 cap) |
+| `SteelDrawings` | DrawingList, DocumentManager | Structural | List the drawings and whether they are up to date |
+| `SteelExplode` |  | Structural | Explode a component into its own plates, bolts and welds |
+| `SteelExportDrawings` | ExportDrawings, PrintDrawings | Structural | Write drawings as pdf, dxf or svg. Drawings: all, or numbers like 1,3 |
+| `SteelFit` | FitPartEnd | Structural | Fit a part's end to a line: the end nearest the line moves to it |
+| `SteelGrid` | SGrid | Structural | Grid: X and Y as distances (0 4*6000), Z as levels (0 4000 8000) |
+| `SteelIssueDrawings` | IssueDrawings | Structural | Mark drawings as issued, with a revision |
+| `SteelLine` | ConstructionLine | Structural | Construction line between two points |
+| `SteelLineCut` | LineCut | Structural | Cut a part along a line, removing the side you pick |
+| `SteelMakeAssembly` | MakeAssembly | Structural | Join parts to a main part's assembly (as workshop welds) |
+| `SteelModify` | SModify | Structural | Change properties of steel objects: SteelModify ids key value |
+| `SteelPartCut` | PartCut | Structural | Cut one part with another (its box in the cutter's own axes) |
+| `SteelPlate` | SPlate, ContourPlate | Structural | Contour plate: pick its corners |
+| `SteelPolyBeam` |  | Structural | A beam through several points |
+| `SteelPolygonCut` | PolygonCut | Structural | Cut a polygon out of a part |
+| `SteelRemoveCuts` |  | Structural | Remove the hand-made cuts and fittings of parts |
+| `SteelReport` | Report | Structural | A list from the model: assembly, assemblyparts, part, material, bolt, weld, connection, drawing. File=list.csv writes it |
+| `SteelSplit` |  | Structural | Split a member at a point |
+| `SteelSwapEnds` |  | Structural | Swap the start and end of members |
+| `SteelWeld` | SWeld | Structural | Weld parts to a main part |
 | `STEPTree` |  | All | List the parts and assemblies in a STEP file |
 | `StepUnitsAndTolerance` |  | All | Tell the units and the tolerance a STEP file is written in |
 | `Stitch` |  | Model | Join two rows of open edges, meeting half way |

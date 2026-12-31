@@ -115,6 +115,13 @@ connect. It needs the BIM add-on installed.
 - `exportTo('house.ifc')` writes Lapin's IFC when the file holds a BIM model and no BIM objects of Design Studio's
   own; `{from:'bim'}` asks for it in any case.
 
+## Structural steel
+
+In the Structural mode's scripts `steel.*` makes and reads steel: grids, members, plates, bolts, welds,
+numbered connections, numbering, drawings, reports and cutting files, in millimetres. `find('steel')`
+lists the calls, `get_model` summarises the steel, and `see_view` shows a drawing
+(`view: 'drawing:B/1'`). Writing files follows the same rules as other exports. See docs/STRUCTURAL.md.
+
 ## Without the window: headless slots
 
 An AI app can also work on files that are not on the screen. `open_slot` opens a file, or an empty

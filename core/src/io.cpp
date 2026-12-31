@@ -1,3 +1,4 @@
+#include "steel/json.hpp"
 #include "note_json.hpp"
 #include "plot_json.hpp"
 #include "texture_json.hpp"
@@ -398,6 +399,7 @@ json objectJson(const ObjectPtr& o, std::string* brep = nullptr) {
     jo["bim"] = {{"ifcClass", o->bim->ifcClass}, {"globalId", o->bim->globalId}, {"level", o->bim->level},
                  {"material", o->bim->material}, {"properties", o->bim->properties}};
   if (o->parametric) jo["parametric"] = {{"nodeId", o->parametric->nodeId}};
+  if (o->steel) { steel::writeObject(jo, *o); return jo; }  // its shape is made from the numbers
   if (o->annotation) {
     jo["annotation"] = notejson::annotation(*o->annotation);
   }
@@ -495,6 +497,7 @@ Object objectFrom(const Document& doc, const json& jo, const TopoDS_Shape* shape
     o.bim = b;
   }
   if (jo.contains("parametric")) o.parametric = ParametricComponent{jo["parametric"].value("nodeId", std::uint64_t(0))};
+  if (jo.contains("steel")) { steel::readObject(jo, o); return o; }  // follow() makes the shape
   if (jo.contains("block")) {
     BlockRef r;
     r.block = jo["block"].value("id", 0);
@@ -612,6 +615,7 @@ json akrJson(const Document& doc, const std::map<std::string, std::string>& extr
     j["objects"].push_back(objectJson(o, &texts[next++]));
   }
   notejson::writeState(j, doc.state());
+  steel::writeState(j, doc.state());
   if (!extras.empty()) j["extras"] = extras;
   if (doc.bimModel()) j["bim"] = toB64(*doc.bimModel());
   return j;
@@ -633,6 +637,7 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
   plotjson::readState(j, doc);
   notejson::readState(j, doc);
   texjson::readState(j, doc);
+  steel::readState(j, doc);
   std::string u = j.value("units", "mm");
   for (auto lu : {LengthUnit::Millimetre, LengthUnit::Centimetre, LengthUnit::Metre, LengthUnit::Inch, LengthUnit::Foot})
     if (u == unitName(lu)) doc.setUnits(lu);

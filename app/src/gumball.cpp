@@ -351,7 +351,7 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
     const int was = g.hover;
     g.hover = Gumball::None;
     g.parts = gumballOnParts();
-    if (!gumballOn_ || busy || (doc_.selection().empty() && !gumballOnParts()) || dragButton_ >= 0 || materialsUi_->handles().on()) return;
+    if (!gumballOn_ || persona_ == Persona::Structural || busy || (doc_.selection().empty() && !gumballOnParts()) || dragButton_ >= 0 || materialsUi_->handles().on()) return;
     gumballPlace(v);
     if (!g.box.valid()) return;
     g.hover = was;
@@ -1054,7 +1054,7 @@ std::vector<render::OverlayLine> App::gumballPreview(int index) {
 void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                       std::uint32_t ph) {
   const Gumball& g = gumball_;
-  bool show = gumballOn_ && !materialsUi_->handles().on() && session_.status() != CommandSession::Status::Collecting && (!doc_.selection().empty() || (g.parts && !(subSel_.empty() && cpSel_.empty())));
+  bool show = gumballOn_ && persona_ != Persona::Structural && !materialsUi_->handles().on() && session_.status() != CommandSession::Status::Collecting && (!doc_.selection().empty() || (g.parts && !(subSel_.empty() && cpSel_.empty())));
   if (!show || (g.active >= 0 && g.view != index) || g.size <= 0) return;
   auto proj = [&](const Vec3& p, ImVec2& out) {
     double sx, sy;

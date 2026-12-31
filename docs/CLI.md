@@ -30,6 +30,21 @@ design-studio-cli help                                                     # wha
 - `--live` with `script`, `eval`, `model` and `see` works in the Design Studio window that is open instead.
   With full access turned off Design Studio asks the person first, as it does for any AI app (docs/AI.md).
 
+## Steel
+
+```sh
+design-studio-cli steel check model.akr [--json]                 # exit code 1 when something needs a look
+design-studio-cli steel number model.akr --in-place              # or -o other.akr
+design-studio-cli steel drawings model.akr --out dir [--types W,A,J,G] [--to pdf|dxf|svg|png]
+design-studio-cli steel nc model.akr --out dir                   # DSTV .nc1, one per part mark
+design-studio-cli steel dxf model.akr --out dir                  # plate outlines
+design-studio-cli steel report model.akr bolt [--to csv] [--out file]
+design-studio-cli steel components "end plate"                   # steel component 144
+```
+
+The model is written only with `-o` or `--in-place`. A folder that already has files, or a report
+file that is there, is left alone unless `--overwrite` is given. See docs/STRUCTURAL.md.
+
 ## BIM
 
 With the BIM add-on installed, scripts have `bim.*` (docs/AI.md, The BIM model), lengths in metres:

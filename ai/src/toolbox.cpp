@@ -468,6 +468,7 @@ std::vector<std::uint8_t> ToolBox::picture(const json& a) {
   static const std::vector<std::string> views{"active", "perspective", "top", "bottom", "front", "back", "left", "right", "draft", "sketch"};
   const bool ofBim = lower(q.view) == "bim" || lower(q.view).rfind("bim:", 0) == 0;
   if (std::find(views.begin(), views.end(), lower(q.view)) != views.end()) q.view = lower(q.view);
+  else if (lower(q.view).rfind("drawing:", 0) == 0) return detail::steelPicture(host_.doc(), q.view.substr(8), int(number(a, "width", 1400, 600, 2400)));
   else if (!ofBim && lower(q.view).rfind("page:", 0) != 0) throw ToolError("\"view\" must be active, perspective, top, bottom, front, back, left, right, draft, sketch, page:NAME or bim:NAME, a floor or a view of the BIM model");
   if (q.style != "shaded" && q.style != "rendered" && q.style != "wireframe" && q.style != "xray") throw ToolError("\"style\" must be shaded, rendered, wireframe or xray");
   if (a.contains("ids")) {
@@ -581,6 +582,7 @@ json ToolBox::getModel() const {
   std::vector<std::uint64_t> sel(d.selection().begin(), d.selection().end());
   if (!sel.empty()) j["selected"] = ranges(sel, '#');
   if (!classes.empty()) j["building"] = classes;
+  if (json st_ = detail::steelSummary(d); !st_.is_null()) j["steel"] = st_;
   if (d.bimModel()) {
     try {
       j["bim"] = bimSummary(const_cast<ToolBox*>(this)->bim().sync->engine());
