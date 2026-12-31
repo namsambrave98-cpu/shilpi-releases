@@ -141,7 +141,7 @@ class SparseText : public Sparse<std::string> {
   explicit SparseText(std::string&& v) : Base(std::move(v)) {}
   SparseText(const char* v) : Base(std::string(v)) {}
   SparseText& operator=(const char* v) {
-    Base::operator=(std::string(v));
+    Base::operator=(std::string(v ? v : ""));         // `text = {}` comes here with nothing
     return *this;
   }
   const std::string& str() const { return get(); }

@@ -320,7 +320,8 @@ std::vector<std::uint8_t> App::pictureOf(ViewPanel& v, double scaleBy, int& pw, 
 
 // ---------------------------------------------------------------- files
 bool App::saveCopy(const fs::path& path, bool withDrawing) {
-  finishCopy();                                       // never two writing at once
+  // Never two writing one file. Another name need not wait: a fault must not wait for a thread that may be it.
+  if (copying_.valid() && path == copyingAs_.first) finishCopy();
   Document d;
   d.editState("Copy", [&](Document::State& s) { s = doc_.committed(); });
   if (!graph_.nodes().empty()) d.setNote("akriti.graph", graph_.toJson());
@@ -400,7 +401,8 @@ void App::autosave() {
     fs::create_directories(p.parent_path(), ec);
     const auto u = p.u8string();
     auto bytes = io::akrFileLater(d, std::string(u.begin(), u.end()), akrExtras());
-    copyingAs_ = {p, doc_.changeCounter()}, copiedContent_ = doc_.contentCounter();
+    const std::pair<fs::path, std::uint64_t> as{p, doc_.changeCounter()};
+    const auto content = doc_.contentCounter();
     copying_ = std::async(std::launch::async, [bytes = std::move(bytes), p] {
       fs::path part = p;
       part += ".part";
@@ -416,6 +418,7 @@ void App::autosave() {
       if (failed) fs::remove(p, failed), fs::rename(part, p, failed);
       return !failed;
     });
+    copyingAs_ = as, copiedContent_ = content;        // only now that it is under way
     copyTook_ = (trace::Timer::now() - began) / 1000;
   } catch (const std::exception& e) {
     print(std::string("Autosave: ") + e.what());
@@ -762,10 +765,12 @@ bool App::moreCommand(const std::string& line) {
         fs::path best;
         fs::file_time_type t{};
         std::error_code ec;
+        finishCopy();                                 // one still being written would turn up after the look
         for (auto& f : fs::directory_iterator(autosaveFolder(), ec))
           if ((f.path().extension() == ".ish" || f.path().extension() == ".akr") && (best.empty() || f.last_write_time() > t)) best = f.path(), t = f.last_write_time();
         if (best.empty()) return say("Nothing was kept");
         askThen([this, best] {
+          finishCopy();
           // Kept until it has really opened: it may be the only copy.
           if (!openProject(best.string(), true)) return print("The kept copy was not opened; it is still there.");
           std::error_code e;

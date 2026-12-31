@@ -359,8 +359,9 @@ std::optional<CageGrid> gridFrom(const json& j) {
     if (p < 1 || p >= n) return {};
   return g;
 }
-// Whether the object's shape goes into the file as OpenCASCADE's own text.
-bool keptAsText(const Object& o) { return !o.subd && !mesh::of(o.shape); }
+// Whether the object's shape goes into the file as OpenCASCADE's own text. A use of a block keeps only where
+// it stands: its shape comes from the definition.
+bool keptAsText(const Object& o) { return !o.block && !o.subd && !mesh::of(o.shape); }
 
 // `brep`: the shape's text, where it was already written.
 json objectJson(const ObjectPtr& o, std::string* brep = nullptr) {
