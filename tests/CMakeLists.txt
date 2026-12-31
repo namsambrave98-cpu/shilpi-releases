@@ -52,6 +52,7 @@ add_executable(akriti_tests
   test_ai_chat.cpp
   test_ai_headless.cpp
   test_ai_bim.cpp test_revit_libraries.cpp
+  test_ai_coverage.cpp
   test_pdf_join.cpp
   test_ai_connect.cpp
   test_properties.cpp
