@@ -232,3 +232,17 @@ TEST_CASE("A round solid's base can be fitted to points") {
   REQUIRE(made.size() == 1);
   CHECK(geom::volume(d.get(made[0])->shape) == doctest::Approx(3.14159265358979 * 100 * 20).epsilon(1e-4));
 }
+
+TEST_CASE("The exact box of free-form faces, whole and cut") {
+  Document d;
+  const auto whole = one(d, "Ellipsoid 0,0 20 10 5");
+  const BBox b = geom::boundingBox(d.get(whole)->shape, true);
+  CHECK((b.min - Vec3{-20, -10, -5}).length() < 1e-4);
+  CHECK((b.max - Vec3{20, 10, 5}).length() < 1e-4);
+  // cut off at one side: what was taken away is not in the box
+  const auto knife = one(d, "Box -30,-30,-30 -10,30,-30 60");
+  const auto left = one(d, "BooleanDifference #" + std::to_string(whole) + " enter #" + std::to_string(knife) + " enter Yes");
+  const BBox c = geom::boundingBox(d.get(left)->shape, true);
+  CHECK(c.min.x == doctest::Approx(-10).epsilon(1e-5));
+  CHECK(c.max.x == doctest::Approx(20).epsilon(1e-5));
+}
