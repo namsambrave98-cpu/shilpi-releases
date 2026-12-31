@@ -592,6 +592,7 @@ Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progre
   // On a scan followed closely the patches are still judged by the usual tolerance for its size (by the close one
   // every patch looks poor, and layout after layout is tried to no end), and smoothing counts for far less.
   const double judged = isScan(s) ? std::max(e.tolerance, autoTolerance(s, on.size)) : e.tolerance;
+  const double usualFairness = fo.fairness;
   if (e.tolerance < judged) fo.fairness /= 6;
   double patches = lay.patches > 0 ? lay.patches : e.patches;
   if (how.maxPatches > 0) patches = std::min<double>(patches, how.maxPatches);
@@ -599,7 +600,7 @@ Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progre
   // As few patches as will do. A layout is judged in broad strokes first. Where patches fold over,
   // there is not enough room for them, and the next one has smaller patches there and nowhere else.
   SkinOptions o = options(fo, e.tolerance, std::sqrt(on.area / std::max(patches, 1.0)));
-  o.judged = judged;
+  o.judged = judged, o.broad = usualFairness;
   std::vector<std::vector<std::pair<Vec3, double>>> tight;
   auto room = [&](double n) {
     if (how.maxPatches > 0 && n > how.maxPatches) return false;
