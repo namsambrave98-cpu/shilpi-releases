@@ -207,6 +207,8 @@ add_library(akriti_core
   src/steel/commands.cpp
   src/steel/component.cpp
   src/steel/numbering.cpp
+  src/steel/nc.cpp
+  src/steel/report.cpp
   src/steel/components/joint_helpers.cpp
   src/steel/components/plates.cpp
   src/steel/components/columns.cpp

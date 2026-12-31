@@ -7,13 +7,17 @@
 #include <akriti/steel/assembly.hpp>
 #include <akriti/steel/component.hpp>
 #include <akriti/steel/geometry.hpp>
+#include <akriti/steel/nc.hpp>
 #include <akriti/steel/numbering.hpp>
+#include <akriti/steel/report.hpp>
 #include <akriti/steel/steel.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 
 namespace ak::steel {
@@ -860,7 +864,7 @@ void registerSteelCommands(CommandRegistry& r) {
             }));
 
   // ---- numbering
-  auto report = [](CommandContext& c, const NumberResult& n, bool preview) {
+  auto tellNumbers = [](CommandContext& c, const NumberResult& n, bool preview) {
     std::ostringstream os;
     for (const NumberChange& k : n.changes) {
       const Entity* e = entityOf(c.doc(), k.id);
@@ -872,16 +876,16 @@ void registerSteelCommands(CommandRegistry& r) {
   };
   r.add(def("NumberModified", {"Numbering", "SteelNumber"}, "Number every part and assembly that is new or changed",
             [](const Answers&) -> std::optional<InputSpec> { return std::nullopt; },
-            [report](CommandContext& c) { report(c, number(c.doc()), false); }));
+            [tellNumbers](CommandContext& c) { tellNumbers(c, number(c.doc()), false); }));
   r.add(def("NumberSelected", {}, "Number the picked parts only",
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("objects")) return anySteel("objects", "Pick parts to number", {});
               return std::nullopt;
             },
-            [report](CommandContext& c) { report(c, number(c.doc(), partsAmong(c, "objects")), false); }));
+            [tellNumbers](CommandContext& c) { tellNumbers(c, number(c.doc(), partsAmong(c, "objects")), false); }));
   r.add(def("NumberPreview", {}, "Show what numbering would change, without changing it",
             [](const Answers&) -> std::optional<InputSpec> { return std::nullopt; },
-            [report](CommandContext& c) { report(c, number(c.doc(), {}, true), true); }, false));
+            [tellNumbers](CommandContext& c) { tellNumbers(c, number(c.doc(), {}, true), true); }, false));
   r.add(def("ChangeNumber", {}, "Give a part's mark (and its equals) another number. Assembly=Yes for the assembly mark",
             [](const Answers& a) -> std::optional<InputSpec> {
               const std::vector<OptionSpec> o{OptionSpec::toggle("Assembly", false)};
@@ -920,6 +924,50 @@ void registerSteelCommands(CommandRegistry& r) {
               else throw GeometryError("No numbering setting '" + c.a().text("key") + "'.");
               setProject(c.doc(), pr);
             }));
+
+  // ---- cutting files and reports
+  auto writeFiles = [](CommandContext& c, const std::vector<OutputFile>& files, const std::string& folder, const char* what) {
+    namespace fs = std::filesystem;
+    if (files.empty()) throw GeometryError(std::string("There are no ") + what + " to write.");
+    const fs::path dir = folder;
+    fs::create_directories(dir);
+    for (const OutputFile& f : files) {
+      std::ofstream out(dir / f.name, std::ios::binary);
+      out.write(f.text.data(), std::streamsize(f.text.size()));
+      if (!out.good()) throw GeometryError("Could not write " + (dir / f.name).string());
+    }
+    c.resultMessage = "Wrote " + std::to_string(files.size()) + " " + what + " to " + folder;
+  };
+  r.add(def("ExportNC", {"NCFiles", "CreateNCFiles"}, "Write DSTV cutting files (.nc1), one for each part mark",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (!a.has("folder")) return textSpec("folder", "Folder for the files", "NC_Files");
+              return std::nullopt;
+            },
+            [writeFiles](CommandContext& c) { writeFiles(c, ncFiles(c.doc()), c.a().text("folder"), "NC files"); }, false));
+  r.add(def("ExportPlateDXF", {"PlateDXF"}, "Write the outline of each plate mark as a DXF file",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (!a.has("folder")) return textSpec("folder", "Folder for the files", "Plates");
+              return std::nullopt;
+            },
+            [writeFiles](CommandContext& c) { writeFiles(c, plateDxfFiles(c.doc()), c.a().text("folder"), "plate DXF files"); }, false));
+  r.add(def("SteelReport", {"Report"}, "A list from the model: assembly, assemblyparts, part, material, bolt, weld, connection, drawing. File=list.csv writes it",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (!a.has("kind")) return textSpec("kind", "Report (assembly, part, material, bolt, weld, connection, drawing)", "assembly");
+              if (!a.has("file")) return textSpec("file", "CSV file, or Enter to show it here", "");
+              return std::nullopt;
+            },
+            [](CommandContext& c) {
+              const Table t = report(c.doc(), c.a().text("kind"));
+              const std::string file = c.a().text("file");
+              if (file.empty()) {
+                c.resultMessage = t.text();
+                return;
+              }
+              std::ofstream out(std::filesystem::path(file), std::ios::binary);
+              out << t.csv();
+              if (!out.good()) throw GeometryError("Could not write " + file);
+              c.resultMessage = "Wrote " + std::to_string(t.rows.size()) + " rows to " + file;
+            }, false));
 
   // ---- properties
   r.add(def("SteelModify", {"SModify"}, "Change properties of steel objects: SteelModify ids key value",
