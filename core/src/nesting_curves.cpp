@@ -65,6 +65,7 @@ struct Shape {
   double turnRadius = 1;            // turning by a / turnRadius moves the outline by about a
   std::vector<P2> pt;               // points along the outline, for finding overlaps
   std::vector<Chunk> ch, seg;       // of pt; of the segments of v
+  std::vector<Chunk> group;         // a few of ch each
   std::vector<P2> hull;
   std::vector<float> square;        // angles worth trying besides an even spread
   int w = 0, h = 0;                 // the picture of distances, less than 0 inside
@@ -93,6 +94,15 @@ struct Shape {
     gx = ((b - a) * (1 - t) + (f - e) * t) * (kStep / kCell);
     gy = (m - l) * (kStep / kCell);
     return (l + (m - l) * t) * kStep;
+  }
+  float at(float x, float y) const {            // the same without the slopes
+    const float u = (x - x0) * (1 / kCell), t = (y - y0) * (1 / kCell);
+    if (!(u >= 0 && t >= 0 && u < static_cast<float>(w - 1) && t < static_cast<float>(h - 1))) return 100;
+    const int i = static_cast<int>(u), j = static_cast<int>(t);
+    const float fu = u - static_cast<float>(i), ft = t - static_cast<float>(j);
+    const std::int16_t* p = &d[static_cast<std::size_t>(j) * w + i];
+    const float a = p[0], b = p[1], e = p[w], f = p[w + 1], l = a + (b - a) * fu, m = e + (f - e) * fu;
+    return (l + (m - l) * ft) * kStep;
   }
   float atLeast(float x, float y) const {       // the distance is not less than this
     const float u = (x - x0) * (1 / kCell), t = (y - y0) * (1 / kCell);
@@ -323,6 +333,15 @@ Shape shapeOf(const Part& part, double scale) {
   }
   s.ch = chunksOf(s.pt, 8, 70, false);
   s.seg = chunksOf(s.v, 12, 40, true);
+  for (int i = 0, all = static_cast<int>(s.ch.size()); i < all; i += 4) {
+    Chunk g{0, 0, 0, i, std::min(all, i + 4)};
+    for (int q = g.from; q < g.to; ++q) g.x += s.ch[static_cast<std::size_t>(q)].x / static_cast<float>(g.to - g.from), g.y += s.ch[static_cast<std::size_t>(q)].y / static_cast<float>(g.to - g.from);
+    for (int q = g.from; q < g.to; ++q) {
+      const Chunk& c = s.ch[static_cast<std::size_t>(q)];
+      g.r = std::max(g.r, std::hypot(c.x - g.x, c.y - g.y) + c.r + 1e-3f);
+    }
+    s.group.push_back(g);
+  }
   measure(s);
   cover(s);
   return s;
@@ -356,11 +375,14 @@ struct Clip {                                   // cells of the picture
 struct Near {
   int i, j, from, to;
   float moved;
+  int here, there, end;                         // in Work::close: chunks of i near j, then of j near i
+  float slack;                                  // the two may still move so far before others can be
 };
 struct Work {                                   // one thread's memory
   Rng r;
   std::vector<Row> rows, before;
   std::vector<Near> near, nearBefore;
+  std::vector<int> close, closeBefore;
   std::vector<std::pair<int, int>> pairs;
   std::vector<int> first;                       // row of each pair
   std::vector<float> moved, diag, off, rhs, x, res, p, ap, z, inv, one;
@@ -396,8 +418,9 @@ struct Habits {
   float liking, coarseLiking;                   // cost of a neighbour being far, exactly and in the first look
   double dearness;                              // how much rather dear parts are laid
   double power;                                 // parts above the usual size count for more
+  std::size_t choice;                           // so many of the waiting parts are tried in a spot
 };
-constexpr Habits kRibbons{1.6, 4, 0.35f, 0.08f, 3, 0}, kSurfaces{0.7, 6, 0.7f, 0.14f, 5, 0.1};
+constexpr Habits kRibbons{1.6, 4, 0.35f, 0.08f, 3, 0, 20}, kSurfaces{0.7, 6, 0.7f, 0.14f, 5, 0.1, 10};
 
 class Bench {                                   // everything done to a single sheet
  public:
@@ -464,9 +487,9 @@ class Bench {                                   // everything done to a single s
     k.near.clear();
     for (int round = 0; round < most; ++round) {
       const bool again = !exact && round > 0;
-      if (again) k.before.swap(k.rows), k.nearBefore.swap(k.near);
+      if (again) k.before.swap(k.rows), k.nearBefore.swap(k.near), k.closeBefore.swap(k.close);
       std::size_t old = 0;
-      k.near.clear(), k.rows.clear(), k.pairs.clear(), k.first.clear();
+      k.near.clear(), k.rows.clear(), k.pairs.clear(), k.first.clear(), k.close.clear();
       const float reach = exact ? 1.0f : 7.0f, box = target_ + reach;
       double least = 1e300;
       for (int i = 0; i < n; ++i) edges(it[static_cast<std::size_t>(i)], i, w, reach, exact ? 0.0105f : 0.03f, k.rows);
@@ -485,13 +508,21 @@ class Bench {                                   // everything done to a single s
             closest(a, i, b, j, k, least);
           } else {
             // Rows of two parts that hardly moved are only brought up to date.
-            float moved = 0;
+            float moved = 0, slack = 0;
             bool kept = false;
+            const int here = static_cast<int>(k.close.size());
+            int there = here;
             while (again && old < k.nearBefore.size() && (k.nearBefore[old].i < i || (k.nearBefore[old].i == i && k.nearBefore[old].j < j))) ++old;
             if (again && old < k.nearBefore.size() && k.nearBefore[old].i == i && k.nearBefore[old].j == j) {
               const Near& z = k.nearBefore[old];
-              moved = z.moved + k.moved[static_cast<std::size_t>(4 * i + 3)] + k.moved[static_cast<std::size_t>(4 * j + 3)];
+              const float by = k.moved[static_cast<std::size_t>(4 * i + 3)] + k.moved[static_cast<std::size_t>(4 * j + 3)];
+              moved = z.moved + by;
               kept = moved < 0.2f;
+              slack = z.slack - 1.3f * by;
+              if (slack > 0) {
+                k.close.insert(k.close.end(), k.closeBefore.begin() + z.here, k.closeBefore.begin() + z.end);
+                there = here + z.there - z.here;
+              }
               for (int q = z.from; kept && q < z.to; ++q) {
                 Row r = k.before[static_cast<std::size_t>(q)];
                 const float *p = &k.moved[static_cast<std::size_t>(4 * r.i)], *o = &k.moved[static_cast<std::size_t>(4 * r.j)];
@@ -499,8 +530,19 @@ class Bench {                                   // everything done to a single s
                 k.rows.push_back(r);
               }
             }
-            if (!kept) moved = 0, pointsIn(a, i, b, j, reach, k.rows), pointsIn(b, j, a, i, reach, k.rows);
-            k.near.push_back({i, j, static_cast<int>(was), static_cast<int>(k.rows.size()), moved});
+            if (!kept) {
+              moved = 0;
+              if (slack > 0) {
+                pointsOf(a, i, b, j, reach, k.close.data() + here, k.close.data() + there, k.rows);
+                pointsOf(b, j, a, i, reach, k.close.data() + there, k.close.data() + k.close.size(), k.rows);
+              } else {
+                slack = kSlack;
+                pointsIn(a, i, b, j, reach, k.rows, &k.close, slack);
+                there = static_cast<int>(k.close.size());
+                pointsIn(b, j, a, i, reach, k.rows, &k.close, slack);
+              }
+            }
+            k.near.push_back({i, j, static_cast<int>(was), static_cast<int>(k.rows.size()), moved, here, there, static_cast<int>(k.close.size()), slack});
           }
           if (k.rows.size() > was) k.pairs.push_back({i, j}), k.first.push_back(static_cast<int>(was));
         }
@@ -706,27 +748,58 @@ class Bench {                                   // everything done to a single s
   float target_ = 0;
   int gw_ = 0, gh_ = 0;
 
-  // Where points of a lie close to b, or in it: the closest of each chunk.
-  void pointsIn(const Item& a, int i, const Item& b, int j, float reach, std::vector<Row>& out) const {
+  static constexpr float kSlack = 14;           // chunks this much farther than need be are remembered for the next rounds
+  struct Between {                              // a in b's own frame
+    float c, s, tx, ty, dx, dy;
+    Between(const Item& a, const Item& b) {
+      dx = static_cast<float>(a.p.x - b.p.x), dy = static_cast<float>(a.p.y - b.p.y);
+      c = a.p.c * b.p.c + a.p.s * b.p.s, s = a.p.s * b.p.c - a.p.c * b.p.s, tx = b.p.c * dx + b.p.s * dy, ty = -b.p.s * dx + b.p.c * dy;
+    }
+  };
+  // Where the points of one chunk of a lie closest to b, or in it.
+  void pointOf(const Shape& A, const Shape& B, int i, const Item& b, int j, const Between& m, int n, float reach, std::vector<Row>& out) const {
+    const Chunk& k = A.ch[static_cast<std::size_t>(n)];
+    float best = target_ + reach, bx = 0, by = 0;
+    bool any = false;
+    for (int q = k.from; q < k.to; ++q) {
+      const P2 p = A.pt[static_cast<std::size_t>(q)];
+      const float px = m.c * p.x - m.s * p.y + m.tx, py = m.s * p.x + m.c * p.y + m.ty;
+      if (const float d = B.at(px, py); d < best) best = d, bx = px, by = py, any = true;
+    }
+    if (!any) return;
+    float gx, gy;
+    B.at(bx, by, gx, gy);
+    const float l = std::sqrt(gx * gx + gy * gy);
+    if (l < 1e-3f) return;
+    gx /= l, gy /= l;
+    const float nx = b.p.c * gx - b.p.s * gy, ny = b.p.s * gx + b.p.c * gy, wx = b.p.c * bx - b.p.s * by, wy = b.p.s * bx + b.p.c * by;
+    out.push_back({i, j, nx, ny, (wx - m.dx) * ny - (wy - m.dy) * nx, wx * ny - wy * nx, target_ - best, 0, n});
+  }
+  // All chunks. Those that would be close enough after moving by `slack` go to `close`.
+  void pointsIn(const Item& a, int i, const Item& b, int j, float reach, std::vector<Row>& out, std::vector<int>* close = nullptr, float slack = 0) const {
     const Shape &A = shape(a), &B = shape(b);
-    const float dx = static_cast<float>(a.p.x - b.p.x), dy = static_cast<float>(a.p.y - b.p.y);
-    const float c = a.p.c * b.p.c + a.p.s * b.p.s, s = a.p.s * b.p.c - a.p.c * b.p.s, tx = b.p.c * dx + b.p.s * dy, ty = -b.p.s * dx + b.p.c * dy;
-    for (std::size_t n = 0; n < A.ch.size(); ++n) {
-      const Chunk& k = A.ch[n];
-      if (B.atLeast(c * k.x - s * k.y + tx, s * k.x + c * k.y + ty) > k.r + target_ + reach) continue;
-      float best = target_ + reach, bx = 0, by = 0, gx = 0, gy = 0;
-      for (int q = k.from; q < k.to; ++q) {
-        const P2 p = A.pt[static_cast<std::size_t>(q)];
-        const float px = c * p.x - s * p.y + tx, py = s * p.x + c * p.y + ty;
-        float ux, uy;
-        const float d = B.at(px, py, ux, uy);
-        if (d < best) best = d, bx = px, by = py, gx = ux, gy = uy;
+    const Between m(a, b);
+    const float far = target_ + reach;
+    for (const Chunk& g : A.group) {
+      if (B.atLeast(m.c * g.x - m.s * g.y + m.tx, m.s * g.x + m.c * g.y + m.ty) > g.r + far + slack) continue;
+      for (int n = g.from; n < g.to; ++n) {
+        const Chunk& k = A.ch[static_cast<std::size_t>(n)];
+        const float d = B.atLeast(m.c * k.x - m.s * k.y + m.tx, m.s * k.x + m.c * k.y + m.ty) - k.r - far;
+        if (d > slack) continue;
+        if (close) close->push_back(n);
+        if (d <= 0) pointOf(A, B, i, b, j, m, n, reach, out);
       }
-      const float l = std::sqrt(gx * gx + gy * gy);
-      if (best >= target_ + reach || l < 1e-3f) continue;
-      gx /= l, gy /= l;
-      const float nx = b.p.c * gx - b.p.s * gy, ny = b.p.s * gx + b.p.c * gy, wx = b.p.c * bx - b.p.s * by, wy = b.p.s * bx + b.p.c * by;
-      out.push_back({i, j, nx, ny, (wx - dx) * ny - (wy - dy) * nx, wx * ny - wy * nx, target_ - best, 0, static_cast<int>(n)});
+    }
+  }
+  // Only the chunks remembered.
+  void pointsOf(const Item& a, int i, const Item& b, int j, float reach, const int* from, const int* to, std::vector<Row>& out) const {
+    if (from == to) return;
+    const Shape &A = shape(a), &B = shape(b);
+    const Between m(a, b);
+    const float far = target_ + reach;
+    for (; from != to; ++from) {
+      const Chunk& k = A.ch[static_cast<std::size_t>(*from)];
+      if (B.atLeast(m.c * k.x - m.s * k.y + m.tx, m.s * k.x + m.c * k.y + m.ty) <= k.r + far) pointOf(A, B, i, b, j, m, *from, reach, out);
     }
   }
   // The two points nearest each edge of the sheet, well apart.
@@ -1252,7 +1325,7 @@ class Search {
       s = sheets_[at], version = version_[at], name = name_[at], heat = heat_;
       ++busy_[at];
       empty = s.it.empty() && busy_[at] == 1 && pool_.size() > 8;
-      mine = some(pool_, empty ? 40 : 10, w.r);
+      mine = some(pool_, empty ? 40 : bench_.habit.choice, w.r);
       if (empty) {
         for (int id : mine) std::erase(pool_, id);
         ++held_;
