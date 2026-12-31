@@ -10,6 +10,7 @@
 // costs one map copy, not a geometry copy.
 #pragma once
 
+#include <akriti/maybe.hpp>
 #include <akriti/naming.hpp>
 #include <akriti/plotting.hpp>
 #include <akriti/types.hpp>
@@ -52,7 +53,7 @@ struct Layer {
   std::string linetype = kContinuous;
   Color printColor{0, 0, 0};
   double printWidth = 0;              // mm; 0 = default, kNoPrint = not printed
-  std::optional<SectionStyle> section;
+  Maybe<SectionStyle> section;
   bool modelOn = true;                // seen in model views (while on)
   bool newDetailOn = true;            // seen in details made from now on
   bool operator==(const Layer&) const = default;
@@ -329,23 +330,23 @@ struct Object {
   std::vector<std::string> groups;    // group names, innermost first; picking one member picks the outermost group
   std::uint8_t hidden = 0;            // 0 shown, 1 hidden (Hide), 2 hidden by Isolate
   std::uint8_t locked = 0;            // 0 free, 1 locked (Lock), 2 locked by IsolateLock: seen and snapped to, not picked
-  std::optional<HistoryRecord> history;  // made with history on: remade when its inputs change
-  std::optional<DraftingComponent> drafting;
-  std::optional<Annotation> annotation;
-  std::optional<BimComponent> bim;
-  std::optional<ParametricComponent> parametric;
+  Maybe<HistoryRecord> history;  // made with history on: remade when its inputs change
+  Maybe<DraftingComponent> drafting;
+  Maybe<Annotation> annotation;
+  Maybe<BimComponent> bim;
+  Maybe<ParametricComponent> parametric;
   PlotAttributes plot;                // linetype, print colour and width, section style
   int isocurves = 0;                  // lines along a surface in the views: 0 none, else Rhino's density
   std::string displayQuality;         // how finely it is drawn (tessellate.hpp); empty = as the file says
   bool castsShadows = true;           // in Rendered views and Render
   bool receivesShadows = true;
   LayoutId space = 0;                 // 0 = in the model, else on this layout's page
-  std::optional<DetailView> detail;   // a detail on a layout
-  std::optional<ClipOptions> clip;    // a clipping plane's settings; empty = cuts everything everywhere
-  std::optional<BlockRef> block;      // one use of a block; `shape` is then all of it together (see blocks.hpp)
-  std::optional<CageGrid> cage;       // a cage: a lattice of points to bend other objects with
+  Maybe<DetailView> detail;   // a detail on a layout
+  Maybe<ClipOptions> clip;    // a clipping plane's settings; empty = cuts everything everywhere
+  Maybe<BlockRef> block;      // one use of a block; `shape` is then all of it together (see blocks.hpp)
+  Maybe<CageGrid> cage;       // a cage: a lattice of points to bend other objects with
   std::shared_ptr<const CaptiveLink> captive;  // bent by a control object
-  std::optional<LightSource> light;
+  Maybe<LightSource> light;
   std::shared_ptr<const SubDForm> subd;        // the cage of a SubD, whose smooth surface is `shape` (subd.hpp)
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
   mutable std::shared_ptr<const Measured> measured;  // what measure::... worked out for this shape already

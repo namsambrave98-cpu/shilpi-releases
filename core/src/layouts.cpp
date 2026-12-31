@@ -501,7 +501,7 @@ int importFrom(Document& doc, const Document& other, const std::vector<LayoutId>
     if (name.empty() || doc.hatch(name)) return;
     if (auto* h = other.hatch(name)) doc.editState("Import layouts", [&](Document::State& s) { s.hatches.push_back(*h); });
   };
-  auto section = [&](const std::optional<SectionStyle>& st) {
+  auto section = [&](const Maybe<SectionStyle>& st) {
     if (st) hatch(st->hatch), linetype(st->boundaryLinetype);
   };
   std::map<std::string, std::string> materials;

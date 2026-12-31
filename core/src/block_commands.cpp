@@ -559,7 +559,7 @@ void registerBlockCommands(CommandRegistry& r) {
         say(n, "annotation style");
       }
       std::set<std::string> lines, hatches;
-      auto style = [&](const std::optional<SectionStyle>& s) {
+      auto style = [&](const Maybe<SectionStyle>& s) {
         if (s) hatches.insert(s->hatch), lines.insert(s->boundaryLinetype);
       };
       for (auto& o : all) {
