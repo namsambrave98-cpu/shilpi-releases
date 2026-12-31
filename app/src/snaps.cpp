@@ -1,5 +1,7 @@
 #include "snaps.hpp"
 
+#include <akriti/steel/model.hpp>
+
 #include <akriti/snapgeom.hpp>
 
 #include <algorithm>
@@ -223,6 +225,11 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
       if (all && (px < lo[0] - pad || px > hi[0] + pad || py < lo[1] - pad || py > hi[1] + pad)) continue;
     }
     const Pieces& pieces = piecesOf(e.mesh);
+    // A steel piece's reference points (what it was placed by) come before the corners of its
+    // shape, and are snapped to although they lie inside it.
+    if (o->steel && (s.end || s.point))
+      if (const auto* part = o->steel->as<steel::PartData>())
+        for (const Vec3& v : part->points) consider(v, "Reference", -1);
     if (o->annotation) {  // the points it was made from, not the corners of its letters
       if (s.end || s.point)
         for (auto& v : o->annotation->points) consider(v, "Point");
@@ -342,7 +349,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     return *best;
   };
   for (auto& seen : cands) {
-    if (s.hideBehind && seen.rank != 1 && tested < 12) {
+    if (s.hideBehind && seen.rank != 1 && seen.rank != -1 && tested < 12) {
       ++tested;
       render::Ray rr = cam.rayAt(seen.sx, seen.sy, w, h);
       double tp = (seen.p - rr.origin).dot(rr.dir);
