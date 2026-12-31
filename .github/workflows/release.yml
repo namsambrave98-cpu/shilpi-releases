@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 env:
-  REF: release/0.6.3            # what is built; the release's tag goes there
+  REF: release/0.7.0            # what is built; the release's tag goes there
   MAC_RUN: ''                   # Mac app: the disk image (left out if empty, or if that run made none)
   LIBRARY_RUN: '52250227172'    # BIM library: the zip the Library button fetches
   GH_TOKEN: ${{ github.token }}
@@ -19,7 +19,7 @@ jobs:
   build:
     uses: ./.github/workflows/release-build.yml
     with:
-      ref: release/0.6.3        # the same as REF above (env is not seen here)
+      ref: release/0.7.0        # the same as REF above (env is not seen here)
       need_icon: true
 
   draft:

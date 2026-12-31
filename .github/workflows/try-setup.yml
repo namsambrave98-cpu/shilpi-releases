@@ -35,10 +35,10 @@ jobs:
       - name: Get the setup
         shell: bash
         run: gh run download "${RUN:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" -n "Design-Studio-setup-${{ matrix.kind }}" -D new
-      - name: Install over 0.6.2
+      - name: Install over 0.6.3
         shell: pwsh
         run: |
-          gh release download v0.6.2 -R $env:GITHUB_REPOSITORY -D old -p "Design-Studio-Setup-0.6.2-${{ matrix.kind }}.exe"
+          gh release download v0.6.3 -R $env:GITHUB_REPOSITORY -D old -p "Design-Studio-Setup-0.6.3-${{ matrix.kind }}.exe"
           if ($LASTEXITCODE) { exit 1 }
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Design Studio'
           $there = "$env:LOCALAPPDATA\Programs\Design Studio"
@@ -46,6 +46,7 @@ jobs:
             $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
             "$($setup.Name) ended with $($p.ExitCode); installed: $((Get-ItemProperty $key).DisplayVersion)"
             if ($p.ExitCode) { exit 1 }
+            if (-not (Test-Path last)) { Copy-Item $there last -Recurse }   # the release before, to try files between the two
           }
           $want = (Get-Content new\latest*.json -Raw | ConvertFrom-Json).version
           if ((Get-ItemProperty $key).DisplayVersion -ne $want) { throw "not $want" }
@@ -59,6 +60,25 @@ jobs:
         run: |
           & "$env:THERE\bin\design-studio-cli.exe" run "$env:THERE\share\design-studio\examples\cabinet.txt" -o cabinet.3dm
           if ($LASTEXITCODE -or -not (Test-Path cabinet.3dm)) { exit 1 }
+      - name: Steel, and files between this version and the last
+        shell: pwsh
+        run: |
+          $cli = "$env:THERE\bin\design-studio-cli.exe"; $was = "$PWD\last\bin\design-studio-cli.exe"
+          & $cli script "$env:THERE\share\design-studio\examples\steel\portal.js" -o portal.ish -o portal.ifc
+          if ($LASTEXITCODE) { throw 'the steel example' }
+          & $cli steel drawings portal.ish --out drawings --types W,A,J,G --to pdf
+          if ($LASTEXITCODE -or -not (Get-ChildItem drawings -Filter *.pdf)) { throw 'the steel drawings' }
+          & $cli steel nc portal.ish --out nc
+          if ($LASTEXITCODE -or -not (Get-ChildItem nc)) { throw 'the cutting files' }
+          & $was run "$PWD\last\share\design-studio\examples\cabinet.txt" -o before.ish
+          & $cli info before.ish
+          if ($LASTEXITCODE) { throw 'a file of the last version does not open' }
+          & $cli convert before.ish now.ish; & $cli convert before.ish now.akr
+          & $was info now.akr
+          if ($LASTEXITCODE) { throw 'the last version does not open .akr' }
+          & $was info now.ish
+          "the last version and a new .ish: ended with $LASTEXITCODE"
+          exit 0
       - name: The installed program, worked in every mode
         shell: pwsh
         run: |

@@ -1,10 +1,18 @@
 # Changes
 
-## Next
+## 0.7.0 (31 Dec 2026)
 
 - Added: **Split Bent** on the Nesting screen's Parts tab. Strongly bent strips are cut in two where it saves most sheet, with
   an arrow and a notch as joint, and named a and b. You set how many, and the shortest piece. *Join Again* puts them back.
   Its tests pass on Windows; the button itself has not been tried there by hand yet.
+- Nesting, ribbons: each spot is offered twice as many waiting parts, and more is tried in the same time.
+- Nesting: the last sheet is pushed to one end also on a busy or slow computer.
+- Fixed: on the Nesting screen, *Use as Sheet* on several parts closed the program. The row of buttons under the tabs is no longer
+  cut off, and areas are in square metres.
+- Mesh to STEP (the Wrap tab): a dense scan is followed much closer unless you give a tolerance, thin tongues, lips and tips get
+  patches of their own, and no patch is thrown far off the form. Patches stay joined where a stray point is brought back.
+  Curved plates keep to their mesh as closely as asked, their edges too.
+- Fixed: Wrap closed the program on some dense scans (one with 1.2 million triangles).
 - BIM's ribbon is laid out as Revit's: its tabs, panels, tool names and two-letter keys, a Modify tab for what is selected, an options bar and
   a view control bar. View, User Interface, Interface… puts the old tabs back. The icons are Lapin's own.
 - BIM, services: layers for each plan, pipe and duct types with their fittings, risers, an isometric, checks and take-offs
@@ -24,6 +32,7 @@
   drawings; DSTV and DXF cutting files, lists and IFC. Scripts and AI apps have `steel.*`, the terminal
   `design-studio-cli steel`. New pieces are IS2062 and joints start with M16 8.8 bolts. It does no design checks.
   See docs/STRUCTURAL.md.
+- Fixed: on Windows an ellipsoid, and other free-form shapes, could be measured a little short (39.83 mm for 40).
 - Fixed: a script whose command failed could close the program instead of showing the error.
 - Fixed: a value with spaces typed for a command option (such as a list of spacings) is taken whole.
 
@@ -47,7 +56,6 @@ Large files, step 1 of making them light and quick. Nothing changes in how you d
 - Close up on a large model, what lies beside the view is no longer drawn. With 20,000 small solids a picture close up
   took half the time on the test computer. Not yet: repeated blocks.
 - For developers: `akriti_speed` measures large files, and `ctest` runs a small one as the test `speed`.
-
 
 ## 0.6.3 (30 Dec 2026)
 - Sculpt: strokes can wrap round the other polygroups instead of passing through them (Wrap, on the Sculpt tab), with a
