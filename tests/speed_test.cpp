@@ -229,7 +229,7 @@ void step(int n) {
 
 #ifdef AKRITI_SPEED_RENDER
 struct Screen {
-  double sync = 0, memory = 0, picture = 0;
+  double sync = 0, memory = 0, picture = 0, close = 0, closeAll = 0;
 };
 Screen screen(render::Gpu& gpu, const Document& d) {
   using namespace ak::render;
@@ -254,6 +254,24 @@ Screen screen(render::Gpu& gpu, const Document& d) {
     s.picture = std::min(s.picture, p.ms());
     gpu.waitIdle();
   }
+  // Close up on one corner, waiting for the graphics to finish: most of the model is beside the picture.
+  Camera close = cam;
+  const BBox all = d.boundingBox();
+  close.target = all.min + (all.max - all.min) * 0.05;
+  close.distance *= 0.05, close.orthoHeight *= 0.05;
+  for (bool cull : {false, true}) {
+    opt.cull = cull;
+    double t = 1e300;
+    for (int i = 0; i < 4; ++i) {
+      close.yawDeg += 1;
+      Watch p;
+      view.render(d, close, opt), gpu.waitIdle();
+      t = std::min(t, p.ms());
+    }
+    (cull ? s.close : s.closeAll) = t;
+  }
+  line("one picture close up, all drawn", s.closeAll, "ms");
+  line("the same without what is beside it", s.close, "ms");
   std::printf("  %zu of %zu shapes on the screen are shared\n", cache.sharing(), cache.entries().size());
   return s;
 }

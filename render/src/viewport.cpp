@@ -830,6 +830,7 @@ void SceneCache::fill(Entry& e, const DisplayMesh& mesh, bool wholeCurves, bool 
       pools_.push_back(std::move(p));
     }
     Pool& p = *pools_.back();
+    p.box.add(e.box);
     e.pool = &p, e.seat = seats_++, ++seated_;
     e.vertex0 = p.vertexCount, e.index0 = p.indexCount, e.edge0 = p.edgeCount;
     p.v.insert(p.v.end(), v.begin(), v.end());
@@ -1510,14 +1511,39 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, const Ob
   }
 }
 
+bool ViewportRenderer::beside(const BBox& box) const {
+  if (!box.valid()) return false;
+  // Wide lines and points stick out of their boxes by some pixels.
+  const double mx = 1 + 128.0 / std::max(w_, 1u), my = 1 + 128.0 / std::max(h_, 1u);
+  unsigned all = 15;                                   // left, right, below, above
+  for (int k = 0; k < 8 && all; ++k) {
+    const Vec3 q = Vec3{k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z} - sidesFrom_;
+    const double x = sides_[0] * q.x + sides_[4] * q.y + sides_[8] * q.z + sides_[12];
+    const double y = sides_[1] * q.x + sides_[5] * q.y + sides_[9] * q.z + sides_[13];
+    const double w = sides_[3] * q.x + sides_[7] * q.y + sides_[11] * q.z + sides_[15];
+    all &= (x < -mx * w ? 1u : 0u) | (x > mx * w ? 2u : 0u) | (y < -my * w ? 4u : 0u) | (y > my * w ? 8u : 0u);
+  }
+  return all != 0;
+}
+
 void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const DisplayOptions& opt) {
   wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
+  // What lies wholly beside the picture is left out: close up on a large model, most of it.
+  leftOut_ = 0;
+  std::vector<char> gone(drawn_.size(), 0);
+  if (opt.cull)
+    for (std::size_t i = 0; i < drawn_.size(); ++i)
+      if (beside(drawn_[i]->box)) gone[i] = 1, ++leftOut_;
   auto together = [&](Pipe p) {   // the small objects, all at once
     wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(p, msaa_));
     wgpuRenderPassEncoderSetBindGroup(pass, 1, rowsGroup_, 0, nullptr);
     const bool edges = p == Pipe::ManyEdge || p == Pipe::ManyEdgePick;
     for (auto& pool : cache_.pools()) {
       if (!(edges ? pool->edgeCount : pool->indexCount)) continue;
+      if (opt.cull && beside(pool->box)) {
+        ++leftOut_;
+        continue;
+      }
       wgpuRenderPassEncoderSetVertexBuffer(pass, 0, edges ? pool->edges : pool->vertices, 0, WGPU_WHOLE_SIZE);
       wgpuRenderPassEncoderSetVertexBuffer(pass, 1, edges ? pool->edgeSeats : pool->seats, 0, WGPU_WHOLE_SIZE);
       if (edges) {
@@ -1549,7 +1575,7 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const Di
       if (many && i == firstLevel_) together(*many), wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(pipe, msaa_));
       if (i == drawn_.size()) break;
       const auto& e = *drawn_[i];
-      if (!e.indexCount || lines_[i].facesMany) continue;
+      if (!e.indexCount || lines_[i].facesMany || gone[i]) continue;
       if (only ? lookAt(i) != *only : lookAt(i) != Look::View) continue;
       // Hidden objects shown for picking are drawn see-through, after everything else.
       if (!pick && (i < ghost_.size() && ghost_[i]) != ghostPass) continue;
@@ -1560,7 +1586,7 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const Di
   };
   auto drawMaterials = [&](bool glass) {
     for (const Draw& d : draws_) {
-      if (d.glass != glass) continue;
+      if (d.glass != glass || (d.slot < gone.size() && gone[d.slot])) continue;
       const auto& e = *drawn_[d.slot];
       bindObject(pass, d.slot);
       wgpuRenderPassEncoderSetBindGroup(pass, 2, d.material, 0, nullptr);
@@ -1616,7 +1642,7 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const Di
       const auto& e = *drawn_[i];
       const Look l = lookAt(i);
       const bool solid = l == Look::Plain || l == Look::Real || (l == Look::View && (opt.shaded || opt.rendered) && !opt.xray);
-      if (!e.indexCount || !solid || ghost_[i]) continue;
+      if (!e.indexCount || !solid || ghost_[i] || gone[i]) continue;
       bindObject(pass, i);
       bindFaces(pass, e);
       wgpuRenderPassEncoderDrawIndexed(pass, e.indexCount, 1, firstFace(e), 0, 0);
@@ -1625,10 +1651,10 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const Di
   if (!pick) {
     if (opt.hiddenLine && opt.hiddenDashed && !opt.rendered)
       for (std::size_t i = 0; i < drawn_.size(); ++i)
-        if (const auto& e = *drawn_[i]; e.edgeVertexCount && e.indexCount) drawWide(pass, e, i, true);
+        if (const auto& e = *drawn_[i]; !gone[i] && e.edgeVertexCount && e.indexCount) drawWide(pass, e, i, true);
     for (std::size_t i = 0; i < drawn_.size(); ++i) {
       const auto& e = *drawn_[i];
-      if (!e.edgeVertexCount || !lines_[i].edges || !lines_[i].wide) continue;
+      if (gone[i] || !e.edgeVertexCount || !lines_[i].edges || !lines_[i].wide) continue;
       drawWide(pass, e, i, false);
     }
     for (auto& c : capSlots_)
@@ -1640,7 +1666,7 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const Di
     if (manyEdges_ && i == firstLevel_) together(pick ? Pipe::ManyEdgePick : Pipe::ManyEdge), wgpuRenderPassEncoderSetPipeline(pass, edgePipe);
     if (i == drawn_.size()) break;
     const auto& e = *drawn_[i];
-    if (!e.edgeVertexCount || lines_[i].edgesMany) continue;
+    if (gone[i] || !e.edgeVertexCount || lines_[i].edgesMany) continue;
     if (!pick && (lines_[i].wide || !lines_[i].edges || !lines_[i].edgeCount)) continue;
     bindObject(pass, i);
     bindEdges(pass, e);
@@ -2032,6 +2058,7 @@ bool ViewportRenderer::drawPicture(const Document& doc, const Camera& cam, const
     wgpuRenderPassEncoderSetIndexBuffer(pass, groundIdx_, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderDrawIndexed(pass, 6, 1, 0, 0, 0);
   }
+  sides_ = vp, sidesFrom_ = cam.target;
   drawScene(pass, false, opt);
   if (opt.live) opt.live->draw(gpu_, pass, pipes_->frameLayout(), frameGroup_, cam, anchor_, msaa_);
   if (!top.empty()) {
@@ -2156,6 +2183,7 @@ void ViewportRenderer::renderIds(const Document& doc, const Camera& cam) {
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
   wgpuRenderPassEncoderSetViewport(pass, 0, 0, float(w_), float(h_), 0, 1);
   wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, w_, h_);
+  sides_ = vp, sidesFrom_ = cam.target;
   drawScene(pass, true, opt);
   pickSlots_ = slotToId_;
   wgpuRenderPassEncoderEnd(pass);

@@ -100,6 +100,7 @@ struct DisplayOptions {
   int msaa = 4;
   float sharpness = 1;               // below 1: fewer pixels, stretched to the view, to stay smooth while it moves
   bool together = true;              // small objects in a few big draws when there are many; false: one by one
+  bool cull = true;                  // leave out what lies wholly beside the view; false: draw it all
   LiveLayer* live = nullptr;
   std::uint64_t liveVersion = 0;
   bool operator==(const DisplayOptions&) const = default;
@@ -139,6 +140,7 @@ class SceneCache {
     WGPUBuffer edges = nullptr, edgeSeats = nullptr, lengths = nullptr;
     std::uint32_t vertexRoom = 0, indexRoom = 0, edgeRoom = 0;
     std::uint32_t vertexCount = 0, indexCount = 0, edgeCount = 0;
+    BBox box;                        // round all that was ever put in; it only grows until they are packed again
     // What waits to be sent to the graphics.
     std::vector<std::uint8_t> v, e;
     std::vector<std::uint32_t> vs, i, es;
@@ -299,6 +301,8 @@ std::vector<std::uint8_t> readPicture(Gpu& gpu, WGPUTexture tex, int w, int h, b
 
 class ViewportRenderer {
  public:
+  // How many objects and groups of small ones the last picture or pick left out as lying beside it.
+  std::size_t leftOut() const { return leftOut_; }
   ViewportRenderer(Gpu& gpu, SceneCache& cache);
   ~ViewportRenderer();
   ViewportRenderer(const ViewportRenderer&) = delete;
@@ -345,6 +349,10 @@ class ViewportRenderer {
   void writeObjectUniforms(const Document& doc, const Camera& cam, const DisplayOptions& opt,
                            bool pick = false);
   void drawScene(WGPURenderPassEncoder pass, bool pickPass, const DisplayOptions& opt);
+  bool beside(const BBox& box) const;          // wholly to one side of the picture being drawn
+  Mat4 sides_{};                               // that picture's view and projection, and what they are about
+  Vec3 sidesFrom_;
+  std::size_t leftOut_ = 0;
   void bindObject(WGPURenderPassEncoder pass, std::size_t slot);
   // Offsets are measured from a point that follows the camera's target only when it has gone far, so that
   // moving the view leaves what is written for each object as it is.
