@@ -2,6 +2,7 @@
 // picked), window and crossing selection, and the remembered snap, filter and gumball
 // settings.
 #include "app.hpp"
+#include "steel/ui.hpp"
 #include "scenes_panel.hpp"
 #include "settings.hpp"
 
@@ -25,6 +26,13 @@ bool App::showHiddenNow() const {
   return false;
 }
 
+namespace {
+// The order the switches are saved in.
+constexpr bool steel::Switches::*kSteelKinds[] = {&steel::Switches::parts, &steel::Switches::joints, &steel::Switches::bolts,
+                                                  &steel::Switches::welds, &steel::Switches::grids,  &steel::Switches::lines,
+                                                  &steel::Switches::other};
+}  // namespace
+
 bool App::selectable(const Object& o) const {
   // Hidden and locked objects are never picked, except by ShowSelected and UnlockSelected.
   auto* in = session_.currentInput();
@@ -33,6 +41,11 @@ bool App::selectable(const Object& o) const {
     if (!in->filter || !in->filter(o)) return false;
   } else if (!doc_.isSelectable(o)) {
     return false;
+  }
+  // Structural has its own switches; a command that asks for objects still gets what it asks for.
+  if (persona_ == Persona::Structural) {
+    if (steel_ && !(in && in->kind == InputKind::Objects)) return steel::allowed(doc_, o.id, steel_->pick);
+    return true;
   }
   const SelectionFilter& f = selFilter_;
   if (!f.on) return true;
@@ -129,6 +142,14 @@ std::vector<ObjectId> App::rectSelect(const ViewPanel& v, double x0, double y0, 
 
 std::vector<ObjectId> App::withGroups(const std::vector<ObjectId>& ids) const {
   auto out = doc_.withGroups(ids);
+  if (persona_ == Persona::Structural && steel_) {
+    // A click takes the component or assembly the switches say; Alt takes the whole assembly.
+    const bool alt = ImGui::GetIO().KeyAlt;
+    std::set<ObjectId> taken;
+    for (ObjectId id : out)
+      for (ObjectId one : steel::picked(doc_, id, steel_->pick, alt)) taken.insert(one);
+    return {taken.begin(), taken.end()};
+  }
   std::erase_if(out, [&](ObjectId id) {  // the selection filter holds for the rest of the group too
     auto o = doc_.get(id);
     return o && !selectable(*o) && std::find(ids.begin(), ids.end(), id) == ids.end();
@@ -389,6 +410,11 @@ void App::useValues(const std::map<std::string, std::string>& s) {
         stacks_ = all;
       }
     }
+    if (k == "steel.off") {
+      const int off = std::atoi(v.c_str());
+      for (int i = 0; i < 7; ++i) steelUi().pick.*kSteelKinds[i] = !(off >> i & 1);
+    }
+    if (k == "steel.level") steelUi().pick.level = steel::Switches::Level(std::clamp(std::atoi(v.c_str()), 0, 3));
     if (k == "export.dxf") dxfScheme_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k == "import.skp") skpBits_ = std::atoi(v.c_str()) & 127;
     if (k == "ui.look") look_ = std::clamp(std::atoi(v.c_str()), 0, kLooks - 1);
@@ -515,6 +541,12 @@ std::map<std::string, std::string> App::prefValues() const {
     std::string t;
     for (char c : v) t += c == '\n' ? std::string("\\n") : c == '\\' ? std::string("\\\\") : c == '\r' ? std::string() : std::string(1, c);
     s["macro." + k] = t;
+  }
+  if (steel_) {
+    int off = 0;
+    for (int i = 0; i < 7; ++i) off |= int(!(steel_->pick.*kSteelKinds[i])) << i;
+    s["steel.off"] = std::to_string(off);
+    s["steel.level"] = std::to_string(int(steel_->pick.level));
   }
   b("filter.on", selFilter_.on);
   b("filter.points", selFilter_.points);

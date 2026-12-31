@@ -124,6 +124,19 @@ void PropertiesUi::steelPage(const Picked& p) {
     if (o->steel) picked.push_back(o->steel.get());
   if (picked.empty()) return;
 
+  // A component picked whole is its joint and all it made: the panel shows the joint.
+  Ids ids = p.ids;
+  if (picked.size() > 1 && picked.size() == p.objs.size()) {
+    std::size_t joints = 0, at = 0;
+    for (std::size_t i = 0; i < picked.size(); ++i)
+      if (picked[i]->as<steel::JointData>()) ++joints, at = i;
+    if (joints == 1) {
+      const ObjectId jid = p.ids[at];
+      if (std::all_of(picked.begin(), picked.end(), [&](const steel::Entity* e) { return e->as<steel::JointData>() || e->owner == jid; }))
+        picked = {picked[at]}, ids = {jid};
+    }
+  }
+
   // ---- a component: its settings, by tab
   if (picked.size() == 1) {
     if (const steel::JointData* j = picked[0]->as<steel::JointData>()) {
@@ -157,13 +170,13 @@ void PropertiesUi::steelPage(const Picked& p) {
           };
           if (!f.choices.empty()) {
             if (ImGui::BeginCombo("##c", now.empty() ? f.fallback.c_str() : now.c_str())) {
-              if (ImGui::Selectable(("Default: " + f.fallback).c_str(), now.empty())) attempt([&] { set("", p.ids); });
+              if (ImGui::Selectable(("Default: " + f.fallback).c_str(), now.empty())) attempt([&] { set("", ids); });
               for (auto& c : f.choices)
-                if (ImGui::Selectable(c.c_str(), now == c)) attempt([&] { set(c, p.ids); });
+                if (ImGui::Selectable(c.c_str(), now == c)) attempt([&] { set(c, ids); });
               ImGui::EndCombo();
             }
           } else {
-            text("##v", now, f.fallback.c_str(), p.ids, set);   // blank shows what the component picks
+            text("##v", now, f.fallback.c_str(), ids, set);   // blank shows what the component picks
           }
           ImGui::PopID();
         }

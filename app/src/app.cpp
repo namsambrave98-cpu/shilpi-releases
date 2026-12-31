@@ -1403,7 +1403,7 @@ void App::viewport(ViewPanel& v, int index) {
             }
             // Several under the click: a small list to choose from.
             const bool parts = part != Part::None || (io.KeyCtrl && io.KeyShift) || (wanted && (wanted->acceptEdges || wanted->acceptFaces || wanted->acceptSegments));
-            if (hit && !parts && offerChoice(v, mx, my, pw, ph, m)) {
+            if (hit && !parts && persona_ != Persona::Structural && offerChoice(v, mx, my, pw, ph, m)) {
             } else if (commandWantsObjects()) {
               if (hit) {
                 // Inputs that take edges get the picked edge of a surface or solid, as in Rhino's edge picking.
@@ -1524,6 +1524,7 @@ void App::viewport(ViewPanel& v, int index) {
   auto t1 = std::make_optional<trace::Timer>("view: lines to show");
   overlay = previewLines(v);  // in every view, as Rhino does
   if (choice_.hover != kNoObject) addMoved(overlay, {choice_.hover}, [](const Vec3& p) { return p; }, asColor(prefs_.colMenuHighlight));
+  if (persona_ == Persona::Structural && hovered && !passive && !dragging_ && !pointWanted()) steelHoverLines(v, mx, my, pw, ph, overlay);
   if (prefs_.snapHighlight && pointWanted() && hoverValid_ && hoverSnap_.snapped && hoverSnap_.object != kNoObject)
     addMoved(overlay, {hoverSnap_.object}, [](const Vec3& p) { return p; }, asColor(prefs_.colSelected));
   const Color dragged = prefs_.colFeedback != Prefs{}.colFeedback ? asColor(prefs_.colFeedback) : Color{230, 120, 30};

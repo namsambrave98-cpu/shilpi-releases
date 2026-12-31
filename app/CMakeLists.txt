@@ -35,6 +35,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/ribbon.cpp
   src/steel_ui.cpp
   src/steel/keys.cpp
+  src/steel/switches.cpp
   src/toolbars.cpp
   src/rhino_keys.cpp
   src/rhino_import.cpp

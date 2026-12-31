@@ -701,6 +701,8 @@ class App {
   bool steelKeyPress(bool otherBox, bool cmdFree);   // the Tekla keys, ahead of the program's own
   bool steelKeyCommand(const std::string& line);     // the Steel... commands those keys run
   void steelFrame();                                 // Quick Launch and the box beside the pointer
+  void steelSwitchRow();                             // steel/switches.cpp: what a click takes
+  void steelHoverLines(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph, std::vector<render::OverlayLine>& out);
   void steelCommandClicked();                        // the command line was clicked: type there
   void steelHoldAxes(Vec3& point) const;             // X, Y, Z held
   const Vec3* steelPivot() const;                    // what V set the view to turn about

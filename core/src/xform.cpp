@@ -198,11 +198,10 @@ ObjectId place(CommandContext& c, ObjectId id, const Map& f, const char* copyTag
     moved.steel = std::make_shared<const steel::Entity>(steel::mapped(*src->steel, f.m, f.t));
     if (copyTag) {
       steel::Entity e = *moved.steel;
-      e.guid = steel::newGuid(), e.owner = kNoObject, e.key.clear();
-      if (auto* p = e.as<steel::PartData>()) {
-        p->partMark = {}, p->assemblyMark = {};
-        std::erase_if(p->cuts, [](const steel::Cut& k) { return k.owner != kNoObject; });
-      }
+      // Marked as a copy of the original: at the end of the undo step the copies made
+      // together are joined to each other (steel/follow.cpp), and get identities of their own.
+      e.guid = steel::kCopyMark + e.guid;
+      if (auto* p = e.as<steel::PartData>()) p->partMark = {}, p->assemblyMark = {};
       moved.steel = std::make_shared<const steel::Entity>(std::move(e));
       moved.id = kNoObject, moved.revision = 0, moved.shape = steel::displayShape(*moved.steel);
       return c.doc().add(std::move(moved));

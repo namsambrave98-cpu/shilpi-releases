@@ -22,6 +22,8 @@ void update(Document& doc, ObjectId id, const Entity& e);
 Project project(const Document& doc);
 void setProject(Document& doc, const Project& p);
 std::string newGuid();
+// In front of the guid of a copy until the undo step ends: the rest is the original's.
+inline const std::string kCopyMark = "=";
 
 // Called by the document when a step is committed: joints solve again, bolts drill their
 // holes, and the shapes of what changed are made again.

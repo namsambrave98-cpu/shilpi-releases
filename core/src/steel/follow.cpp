@@ -159,6 +159,82 @@ void removeJointCuts(Document& doc, ObjectId part, ObjectId joint) {
   if (n.as<PartData>()->cuts.size() != was) update(doc, part, n);
 }
 
+// A copy of a steel object keeps the original's identity, which is how it is known for one.
+// Its references are turned to the copies made with it, and a component copied without all its
+// members does not come along.
+void rejoinCopies(Document& doc, const Document::State& before, std::set<ObjectId>& changed) {
+  std::map<std::string, ObjectId> original;
+  for (auto& [id, o] : before.objects)
+    if (o->steel) original[o->steel->guid] = id;
+  std::map<ObjectId, std::vector<ObjectId>> copies;  // original -> its copies, in the order made
+  std::vector<ObjectId> loose;                       // copies whose original is not there
+  for (ObjectId id : changed) {
+    if (before.objects.count(id)) continue;
+    const Entity* e = entityOf(doc, id);
+    if (!e || e->guid.rfind(kCopyMark, 0) != 0) continue;
+    const auto it = original.find(e->guid.substr(e->guid.find_first_not_of(kCopyMark)));
+    if (it != original.end() && entityOf(doc, it->second)) copies[it->second].push_back(id);
+    else loose.push_back(id);
+  }
+  for (ObjectId id : loose) {
+    Entity n = *entityOf(doc, id);
+    n.guid = newGuid(), n.owner = kNoObject, n.key.clear();
+    update(doc, id, n);
+  }
+  if (copies.empty()) return;
+  std::size_t rounds = 0;
+  for (auto& [id, v] : copies) rounds = std::max(rounds, v.size());
+  std::vector<ObjectId> drop;
+  for (std::size_t round = 0; round < rounds; ++round) {
+    std::map<ObjectId, ObjectId> to;  // one set of copies: an array makes several
+    for (auto& [id, v] : copies)
+      if (round < v.size()) to[id] = v[round];
+    auto turned = [&](ObjectId old) {
+      const auto it = to.find(old);
+      return it == to.end() ? old : it->second;
+    };
+    // A component comes along only with every one of its members.
+    for (auto it = to.begin(); it != to.end();) {
+      const JointData* j = entityOf(doc, it->second)->as<JointData>();
+      if (j && !std::all_of(j->inputs.begin(), j->inputs.end(), [&](ObjectId i) { return to.count(i); })) {
+        drop.push_back(it->second);
+        it = to.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    for (auto& [was, id] : copies) {
+      if (round >= id.size() || std::find(drop.begin(), drop.end(), id[round]) != drop.end()) continue;
+      Entity n = *entityOf(doc, id[round]);
+      n.guid = newGuid();
+      if (n.owner != kNoObject) {
+        if (to.count(n.owner)) n.owner = to[n.owner];
+        else n.owner = kNoObject, n.key.clear();  // taken on its own: an ordinary piece
+      }
+      if (PartData* p = n.as<PartData>()) {
+        std::erase_if(p->cuts, [&](const Cut& c) {
+          if (c.owner == kNoObject || to.count(c.owner)) return false;
+          const auto b = before.objects.find(c.owner);
+          return b != before.objects.end() && b->second->steel && b->second->steel->as<JointData>();
+        });
+        for (Cut& c : p->cuts) c.owner = turned(c.owner);
+      }
+      if (JointData* j = n.as<JointData>())
+        for (ObjectId& i : j->inputs) i = turned(i);
+      if (BoltData* b = n.as<BoltData>()) {
+        b->boltTo = turned(b->boltTo);
+        for (ObjectId& i : b->others) i = turned(i);
+      }
+      if (WeldData* w = n.as<WeldData>()) {
+        w->main = turned(w->main);
+        for (ObjectId& i : w->others) i = turned(i);
+      }
+      update(doc, id[round], n);
+    }
+  }
+  for (ObjectId id : drop) doc.remove(id), changed.erase(id);
+}
+
 // Applies a solved joint: makes, changes and removes what it owns.
 void apply(Document& doc, ObjectId jointId, JointOutput& out) {
   std::map<std::string, ObjectId> had;
@@ -358,6 +434,9 @@ void follow(Document& doc, const Document::State& started) {
   const bool projectChanged = before.steel != doc.state().steel;
   if (changed.empty() && !projectChanged) return;
 
+  // ---- what was copied together stays joined to itself, not to the originals
+  rejoinCopies(doc, before, changed);
+
   // ---- what was deleted takes its dependents with it
   std::set<ObjectId> gone;
   for (ObjectId id : changed)
@@ -366,6 +445,9 @@ void follow(Document& doc, const Document::State& started) {
   if (!gone.empty()) {
     for (ObjectId id : gone)
       if (const Entity* b = beforeOf(id)) {
+        // A component taken away gives its members back uncut.
+        if (const JointData* jd = b->as<JointData>())
+          for (ObjectId part : jd->inputs) removeJointCuts(doc, part, id);
         if (const BoltData* bd = b->as<BoltData>())
           for (ObjectId p : listed(*bd)) partsOfGoneGroups.insert(p);
         // A joint's own part deleted by hand stays out when the joint solves again.

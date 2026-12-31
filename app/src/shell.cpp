@@ -1034,6 +1034,7 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
   };
   bool changed = false;
   auto filterBar = [&] {
+    if (persona_ == Persona::Structural) return steelSwitchRow();   // Tekla's selection switches
     struct F {
       const char* name;
       bool SelectionFilter::*flag;
