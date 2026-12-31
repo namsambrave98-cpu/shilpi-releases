@@ -465,6 +465,28 @@ Layout partViews(const Document& doc, ObjectId id, double scale) {
 
   View front = makeView(one, camera(f.x, f.y), scale, true, breaks);
   dimension(front, piece, true);
+  // An end cut on a slope: how far the top and the bottom edge stop short of the overall length.
+  if (!pieceIsRound && !front.drawn.empty()) {
+    const view::Drawn& d = front.drawn;
+    for (const bool upper : {true, false}) {
+      const double edge = upper ? d.hi.y : d.lo.y;
+      double first = 1e300, last = -1e300;
+      for (const auto& t : piece.tris)
+        for (const Vec3& q : t) {
+          const view::Flat at = front.cam.flat(q);
+          if (std::fabs(at.y - edge) < 0.5) first = std::min(first, at.x), last = std::max(last, at.x);
+        }
+      if (first > last) continue;
+      const double foot = (edge - front.oy) / front.scale, line = upper ? foot + 8 : foot - 24;
+      auto setback = [&](double from, double to) {
+        if (to - from < 2) return;
+        front.panel.dimAcross({(front.breaks.map(from) - front.ox) / front.scale, (front.breaks.map(to) - front.ox) / front.scale},
+                              {to - from}, foot, line);
+      };
+      setback(d.lo.x, first);
+      setback(last, d.hi.x);
+    }
+  }
   out.front = std::move(front.panel);
   // The flanges are drawn when something is drilled or cut in them.
   bool top = false, bottom = false;
@@ -1107,8 +1129,18 @@ Sheet renderArrangement(const Document& doc, const DrawingRecord& r) {
     out.front = std::move(view.panel);
     return out;
   };
-  std::string title = v.kind == "plan" ? "Plan at level " + whole(v.at) : v.kind == "3d" ? "3D view"
-                      : std::string("Elevation on grid ") + (v.kind == "ex" ? "x=" : "y=") + whole(v.at);
+  // The grid line by its label, as it is read on site; by its place when no line is there.
+  auto onGrid = [&] {
+    if (grid) {
+      const auto& lines = v.kind == "ex" ? grid->x : grid->y;
+      const auto& names = v.kind == "ex" ? grid->xNames : grid->yNames;
+      const double zero = v.kind == "ex" ? grid->origin.x : grid->origin.y;
+      for (std::size_t i = 0; i < lines.size() && i < names.size(); ++i)
+        if (std::fabs(lines[i] + zero - v.at) < 1 && !names[i].empty()) return names[i];
+    }
+    return std::string(v.kind == "ex" ? "x=" : "y=") + whole(v.at);
+  };
+  std::string title = v.kind == "plan" ? "Plan at level " + whole(v.at) : v.kind == "3d" ? "3D view" : "Elevation on grid " + onGrid();
   auto withCaption = [&](double s) {
     Layout l = build(s);
     l.frontCaption = title;

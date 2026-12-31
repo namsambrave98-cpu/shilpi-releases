@@ -156,6 +156,18 @@ void solve40(JointContext& c, JointOutput& out) {
   const double plateTop = std::ceil(topAbove * slope / 5) * 5, plateBottom = std::ceil(bottomBelow * slope / 5) * 5;
   const double height = plateTop + plateBottom;
   const Vec3 centre = f.point + n * (tp / 2) + up * ((plateTop - plateBottom) / 2);
+  // At the eaves the column runs up to the top of the end plate, so the stiffener level with the
+  // rafter's top flange has column to sit in.
+  if (!f.web) {
+    const Vec3 a = centreAt(col, 0), b = centreAt(col, col.length);
+    End top;
+    top.which = b.z > a.z ? 1 : 0;
+    top.point = top.which ? b : a;
+    top.toMain = col.frame.x * (top.which ? 1.0 : -1.0);
+    const double short_by = (f.point + up * plateTop - top.point).dot(up);
+    if (short_by > 0 && short_by < t.h && top.toMain.z > 0.9)
+      out.cuts.push_back({col.id, fitting(col, top, top.point + up * short_by, top.toMain, "top")});
+  }
   const double gauge = c.num("gauge", t.b >= 200 ? 100.0 : t.b >= 140 ? 90.0 : 60.0);
   const double width = c.num("b", std::min(std::max(t.b + 10, gauge + 2 * d.edge), f.width > 0 ? f.width : 1e9));
   const ObjectId plateId = out.add("plate", plate(centre, up, f.across, n, height, width, tp, c.text("material", raf.part.material), "END_PLATE"));

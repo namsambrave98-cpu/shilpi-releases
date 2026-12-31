@@ -197,6 +197,9 @@ TEST_CASE("base plate, cap, stiffeners, splices, haunch and gusset") {
   const auto raf = run(d, "SteelBeam Profile=ISMB300 Depth=Behind 0,9000,5000 6000,9000,6000").front();
   const auto haunch = run(d, "SteelConnect 40" + n(c2) + n(raf)).front();
   checkJoint(d, haunch);
+  // The column runs up past the rafter's top flange at its face, and the top stiffener is inside it.
+  CHECK(boxOf(d, c2).z1 > 5020);
+  CHECK(boxOf(d, made(d, haunch, "stiffener.top.right")).z1 < boxOf(d, c2).z1);
 
   const auto c3 = run(d, "SteelColumn Profile=ISMB300 Top=5000 Bottom=0 0,15000,0 enter").front();
   const auto brace = run(d, "SteelBrace Profile=ISA75X75X8 0,15000,1000 3000,15000,3500").front();
