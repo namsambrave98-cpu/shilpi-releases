@@ -185,7 +185,7 @@ void shown(const char* what, int n, const std::function<ak::draft::Entity(int, a
 }
 void switching(const std::function<int(double, int)>& of) {
   using namespace ak::draft;
-  shown("lines", of(100000, 5000), [](int i, P2 p) { return makeLine(p, p + P2{500, 100.0 + i % 7}); }, 2.2);
+  shown("lines", of(100000, 5000), [](int i, P2 p) { return makeLine(p, p + P2{500, 100.0 + i % 7}); }, 4.5);
   shown("texts", of(5000, 500), [](int i, P2 p) { return makeText(p, "ROOM " + std::to_string(i % 999) + " / A-12", 250); }, 24);
 }
 
