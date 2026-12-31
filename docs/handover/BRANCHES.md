@@ -41,5 +41,7 @@ under `branch-notes/` no longer match; find those commits by their messages.
 - v0.6.0 (draft, 27 Dec 2026): Windows setups built from commit `7448b2c` and the Mac disk image from `c5e4c98`, both
   on `release/0.6.0`, which is in `main`. Not published when this was written.
 - v0.6.2 (28 Dec 2026): built from commit `7270fc8` on `release/0.6.2`, which is in `main`.
-- v0.6.3 (draft, 30 Dec 2026): Windows setups built from commit `3681110` on `release/0.6.3`, which is in `main`, and so
-  was the Mac disk image. Not published when this was written.
+- v0.6.3 (31 Dec 2026): Windows setups and the Mac disk image built from commit `3681110` on `release/0.6.3`, which is in
+  `main`. The tag `v0.6.3` stands one fix earlier, at `71aadde` (Length's Part on a solid); only GitHub's source files go by it.
+- v0.7.0 (draft, 31 Dec 2026): Windows setups built from commit `2d38004` on `release/0.7.0`, the Mac disk image from
+  `530e5d7`, which differs in notes and the Mac workflow only. Both are in `main`. Not published when this was written.
