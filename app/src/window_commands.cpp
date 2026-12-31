@@ -98,9 +98,10 @@ std::vector<ObjectId> App::shapeSelect(const ViewPanel& v, const std::vector<std
   for (auto& [key, e] : cache_.entries()) {
     const ObjectId id = render::SceneCache::owner(key);
     auto o = doc_.get(id);
-    if (!o || !e.mesh || !selectable(*o)) continue;
+    if (!o || !e.ready || e.part || !selectable(*o)) continue;   // a block goes by all of it, not by each member
     if (kind == K::BrushPoints && o->kind() != GeomKind::Point) continue;
-    const DisplayMesh& m = *e.mesh;
+    const auto whole = cache_.mesh(e);
+    const DisplayMesh& m = *whole;
     bool any = false, all = true, cross = seen.count(id) > 0;
     auto at = [&](const Vec3& p, P2& s) { return v.cam.project(p, pw, ph, s[0], s[1]); };
     auto point = [&](const Vec3& p) {
@@ -336,14 +337,12 @@ bool App::saveCopy(const fs::path& path, bool withDrawing) {
       print(e.what());
       return false;
     }
-  } else if (withDrawing) {
+  } else {
     std::ofstream f(part, std::ios::binary);
-    const std::string text = akrText(d);
+    const std::string text = io::fileText(end, withDrawing ? akrText(d) : io::toAkrString(d));
     f.write(text.data(), std::streamsize(text.size()));
     f.close();
     if (!f) return false;
-  } else {
-    io::saveAkr(d, part.string());
   }
   fs::rename(part, path, ec);
   if (ec) fs::remove(path, ec), fs::rename(part, path, ec);

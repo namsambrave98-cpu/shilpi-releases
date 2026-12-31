@@ -84,8 +84,24 @@ std::vector<ObjectId> App::rectSelect(const ViewPanel& v, double x0, double y0, 
   // ... and, from the geometry, what lies inside or crosses it, hidden or not.
   for (auto& [id, e] : cache_.entries()) {
     auto o = doc_.get(id);
-    if (!o || !e.mesh || !(doc_.isVisible(*o) || (o->hidden && showHiddenNow()))) continue;
-    const DisplayMesh& m = *e.mesh;
+    if (!o || !e.ready || !(doc_.isVisible(*o) || (o->hidden && showHiddenNow()))) continue;
+    // Its box on the screen first: outside the window or inside it says all, and most objects end there.
+    if (e.box.valid()) {
+      double bx0 = 1e300, by0 = 1e300, bx1 = -1e300, by1 = -1e300;
+      bool seen = true;
+      for (int i = 0; i < 8 && seen; ++i) {
+        double sx, sy;
+        seen = v.cam.project({i & 1 ? e.box.max.x : e.box.min.x, i & 2 ? e.box.max.y : e.box.min.y, i & 4 ? e.box.max.z : e.box.min.z}, pw, ph, sx, sy);
+        bx0 = std::min(bx0, sx), by0 = std::min(by0, sy), bx1 = std::max(bx1, sx), by1 = std::max(by1, sy);
+      }
+      if (seen && (bx1 < x0 || bx0 > x1 || by1 < y0 || by0 > y1)) continue;
+      if (seen && bx0 >= x0 && bx1 <= x1 && by0 >= y0 && by1 <= y1) {
+        out.insert(id);
+        continue;
+      }
+    }
+    const auto whole = cache_.mesh(e);
+    const DisplayMesh& m = *whole;
     bool anyIn = false, allIn = true, any = false;
     auto test = [&](const Vec3& p) {
       double sx, sy;
@@ -192,19 +208,21 @@ bool App::offerChoice(const ViewPanel& v, double mx, double my, std::uint32_t pw
   struct Near { ObjectId id; double depth, last; };   // of the lines within reach, the front one and the one at the back
   std::vector<Near> found;
   for (auto& [id, e] : cache_.entries()) {
-    if (!e.mesh || !e.mesh->box.valid()) continue;
-    const DisplayMesh& m = *e.mesh;
+    if (!e.ready || !e.box.valid()) continue;
+    const BBox& b = e.box;
     // Its box on the screen first: most objects end there.
     double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
     bool behind = false;
     for (int i = 0; i < 8 && !behind; ++i) {
       double sx, sy;
-      if (!v.cam.project({i & 1 ? m.box.max.x : m.box.min.x, i & 2 ? m.box.max.y : m.box.min.y, i & 4 ? m.box.max.z : m.box.min.z}, pw, ph, sx, sy)) behind = true;
+      if (!v.cam.project({i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z}, pw, ph, sx, sy)) behind = true;
       else x0 = std::min(x0, sx), y0 = std::min(y0, sy), x1 = std::max(x1, sx), y1 = std::max(y1, sy);
     }
     if (!behind && (mx < x0 - reach || mx > x1 + reach || my < y0 - reach || my > y1 + reach)) continue;
     auto o = doc_.get(id);
     if (!o || !selectable(*o) || !(doc_.isVisible(*o) || (o->hidden && showHiddenNow()))) continue;
+    const auto lines = cache_.lines(e);
+    const DisplayMesh& m = *lines;
     double depth = 1e300, last = -1e300;
     bool hit = false;
     auto near = [&](const Vec3& a, double ax, double ay, const Vec3& b, double bx, double by) {

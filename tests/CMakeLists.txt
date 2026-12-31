@@ -17,7 +17,7 @@ add_executable(akriti_tests
   ../app/src/rhino_keys.cpp
   test_prefs.cpp
   ../app/src/prefs.cpp
-  test_io.cpp test_ish.cpp
+  test_io.cpp test_ish.cpp test_large_files.cpp
   test_graph.cpp
   test_drafting.cpp
   test_bim.cpp
@@ -86,6 +86,14 @@ if(TARGET akriti_python_embed)
   target_link_libraries(akriti_python_tests PRIVATE akriti_python_embed)
   add_test(NAME python COMMAND akriti_python_tests)
 endif()
+# akriti_speed: memory and time on large files. The test is a small run that looks at how things grow.
+add_executable(akriti_speed speed_test.cpp)
+target_link_libraries(akriti_speed PRIVATE akriti::core)
+if(TARGET akriti_render)
+  target_link_libraries(akriti_speed PRIVATE akriti::render)
+  target_compile_definitions(akriti_speed PRIVATE AKRITI_SPEED_RENDER)
+endif()
+add_test(NAME speed COMMAND akriti_speed --check)
 # check3dm: compares Akriti's .3dm import and export with openNURBS's own reading of the
 # same files (run it over openNURBS's example_files, which were saved by Rhino).
 if(NOT CMAKE_CROSSCOMPILING AND TARGET OpenNURBS)

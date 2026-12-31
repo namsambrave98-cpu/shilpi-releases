@@ -408,8 +408,9 @@ void App::addMoved(std::vector<render::OverlayLine>& out, const std::vector<Obje
   std::size_t budget = 24000;
   for (auto id : ids) {
     auto it = cache_.entries().find(refObject(id));
-    if (it == cache_.entries().end() || !it->second.mesh) continue;
-    const DisplayMesh& m = *it->second.mesh;
+    if (it == cache_.entries().end() || !it->second.ready) continue;
+    const auto lines = cache_.lines(it->second);
+    const DisplayMesh& m = *lines;
     std::size_t n = 0;
     for (auto& pl : m.edgePolylines) n += pl.size();
     if (n > budget || n == 0) {
@@ -689,9 +690,10 @@ void App::pickSubObjectsIn(const ViewPanel& v, double x0, double y0, double x1, 
 
 ObjectId App::meshVertexAt(const ViewPanel& v, ObjectId id, double mx, double my, std::uint32_t pw, std::uint32_t ph, double reach) const {
   auto e = cache_.entries().find(id);
-  if (e == cache_.entries().end() || !e->second.mesh) return kNoObject;
+  if (e == cache_.entries().end() || !e->second.ready) return kNoObject;
   const auto* soft = softVertices(id);
-  const auto& pts = soft ? *soft : e->second.mesh->meshVertices;
+  const auto lines = cache_.lines(e->second);
+  const auto& pts = soft ? *soft : lines->meshVertices;
   const Vec3 eye = v.cam.eye();
   double best = reach, depth = 1e300;
   int at = 0;
@@ -750,7 +752,7 @@ void App::drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float sc
                          std::uint32_t ph) {
   std::erase_if(subSel_, [&](ObjectId r) {
     auto e = cache_.entries().find(refObject(r));
-    return !doc_.get(refObject(r)) || e == cache_.entries().end() || !e->second.mesh;
+    return !doc_.get(refObject(r)) || e == cache_.entries().end() || !e->second.ready;
   });
   // By object, with what is being given to the running command.
   struct Picked {
@@ -766,8 +768,9 @@ void App::drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float sc
     if (isSubRef(r)) put(r);
   for (auto& [id, k] : by) {
     auto e = cache_.entries().find(id);
-    if (e == cache_.entries().end() || !e->second.mesh) continue;
-    const DisplayMesh& m = *e->second.mesh;
+    if (e == cache_.entries().end() || !e->second.ready) continue;
+    const auto whole = k.faces.empty() ? cache_.lines(e->second) : cache_.mesh(e->second);
+    const DisplayMesh& m = *whole;
     auto proj = [&](const Vec3& p, ImVec2& out) {
       double sx, sy;
       if (!v.cam.project(p, pw, ph, sx, sy)) return false;
@@ -927,10 +930,11 @@ std::optional<Vec3> App::pickPoint(const ViewPanel& v, const render::PickHit& hi
   if (hit.face > 0 && !hit.edge)
     if (auto p = hitObject(cache_, v.cam.rayAt(mx, my, pw, ph), hit.id)) return p;
   auto it = cache_.entries().find(hit.id);
-  if (it == cache_.entries().end() || !it->second.mesh) return std::nullopt;
+  if (it == cache_.entries().end() || !it->second.ready) return std::nullopt;
   std::optional<Vec3> best;
   double d = 1e300;
-  for (auto& l : it->second.mesh->edgePolylines)
+  const auto lines = cache_.lines(it->second);
+  for (auto& l : lines->edgePolylines)
     for (std::size_t i = 1; i < l.size(); ++i) {
       double ax, ay, bx, by;
       if (!v.cam.project(l[i - 1], pw, ph, ax, ay) || !v.cam.project(l[i], pw, ph, bx, by)) continue;

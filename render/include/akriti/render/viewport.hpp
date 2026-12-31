@@ -13,6 +13,9 @@
 #include <akriti/render/material_cache.hpp>
 #include <akriti/tessellate.hpp>
 
+#include <TopoDS_Shape.hxx>
+#include <gp_Trsf.hxx>
+
 #include <cstdint>
 #include <map>
 #include <tuple>
@@ -143,13 +146,24 @@ class SceneCache {
     std::vector<float> l;
     ~Pool();
   };
+  struct Shared;
   struct Entry {
     const Pool* pool = nullptr;      // the shared buffers it lies in, from these places on; else it has its own
     std::uint32_t seat = 0, vertex0 = 0, index0 = 0, edge0 = 0;
     ObjectId id = 0;
     std::uint64_t revision = 0;
     std::string quality;             // the display quality it was meshed with
-    std::shared_ptr<const DisplayMesh> mesh;
+    bool ready = false;              // all below is there
+    Vec3 origin;                     // where the shape's local origin lies in the model
+    BBox box;                        // round all of it; a little too large for a turned one that shares its shape
+    std::shared_ptr<const DisplayMesh> kept;   // its lines and points, and its faces unless they are to be read from `of`; see mesh()
+    bool faceless = false;           // `kept` is without them
+    ObjectPtr of;                    // the object, or member of a block, that it was made from
+    // Objects that differ only in where they stand have one shape in the graphics between them.
+    std::shared_ptr<const Shared> shared;
+    gp_Trsf at;                      // from the place of the first of them to this one's
+    float turn[4] = {0, 0, 0, 0};    // the turn in it, as the shaders want it
+    void* same = nullptr;            // where they are counted
     ObjectPtr part;                  // a member of a block, drawn for the use of the block `id` belongs to
     bool taken = false;              // a use of a block: its members are drawn instead
     WGPUBuffer vertices = nullptr;   // pos3 normal3 face1 (28 bytes)
@@ -157,6 +171,7 @@ class SceneCache {
     WGPUBuffer edges = nullptr;      // pos3 edge1 (16 bytes)
     bool wholeCurves = false;
     WGPUBuffer lengths = nullptr;    // per segment: distance along the curve at both ends, for dashes
+    std::uint32_t vertexCount = 0;
     std::uint32_t indexCount = 0;
     std::uint32_t edgeVertexCount = 0;
     std::uint32_t edgesNoWires = 0;  // the same without the wires of a mesh, where those come last
@@ -172,6 +187,11 @@ class SceneCache {
     std::shared_ptr<const std::vector<Decal>> decals;            // and how each of them is laid
     std::vector<std::pair<WGPUBuffer, WGPUBindGroup>> decalGroups;
   };
+  struct Shared {
+    Entry shape;                     // as the first of them has it, with buffers of its own
+    gp_Trsf back;                    // from where that one stands to the shape's own place
+    ~Shared();
+  };
   // Members of blocks follow the use they belong to, under ids no object has: partId(use, n).
   const std::map<ObjectId, Entry>& entries() const { return entries_; }
   const std::vector<std::unique_ptr<Pool>>& pools() const { return pools_; }
@@ -179,7 +199,13 @@ class SceneCache {
   std::size_t seated() const { return seated_; }        // and are still in use
   static ObjectId partId(ObjectId use, std::size_t n) { return (ObjectId(n + 1) << 32) | use | (ObjectId(1) << 63); }
   static ObjectId owner(ObjectId id) { return id >> 63 ? id & 0xffffffffu : id; }
+  // The shape of an entry as it stands in the model, triangles and all; for a use of a block, of all its members.
+  // Most entries keep only a part of it: the rest is put together here, and the last ones asked for are kept.
+  std::shared_ptr<const DisplayMesh> mesh(const Entry& e) const;
   std::shared_ptr<const DisplayMesh> mesh(ObjectId id) const;
+  // The same where only its lines and points matter: the triangles may be missing.
+  std::shared_ptr<const DisplayMesh> lines(const Entry& e) const { return e.kept ? e.kept : mesh(e); }
+  std::size_t sharing() const { return sharing_; }       // how many entries share their shape with others
   // The finer mesh of an entry for Rendered views, no farther than `off` mm from the true surface if that is not too
   // much. It is made beside the window; until it is there, and where it would look no different, the entry itself.
   const Entry& fine(ObjectId key, const Object& o, const Entry& usual, double off, bool wait);
@@ -214,7 +240,27 @@ class SceneCache {
 
  private:
   void release(Entry& e);
-  void upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves, bool share = true);
+  void show(Entry& e, const ObjectPtr& o, const std::string& quality, bool member, bool again);   // makes what the graphics need of an object; `again`: its triangles too
+  void lend(Entry& e, const std::shared_ptr<const Shared>& s);
+  void upload(Entry& e, const DisplayMesh& m, bool wholeCurves, bool pooled = true);
+  std::shared_ptr<DisplayMesh> whole(const Entry& e) const;
+  // Objects with the very same shape, by that shape and how it is shown.
+  using ShapeKey = std::tuple<const void*, int, int, bool, std::string>;
+  struct Same {
+    TopoDS_Shape shape;
+    std::size_t uses = 0;
+    std::shared_ptr<const Shared> shared;   // once that is worth it
+  };
+  std::map<ShapeKey, Same> same_;
+  std::size_t sharing_ = 0;
+  struct Recent {
+    std::shared_ptr<const DisplayMesh> mesh;
+    std::uint64_t used = 0;
+    std::size_t bytes = 0;
+  };
+  mutable std::map<const Entry*, Recent> recent_;
+  mutable std::uint64_t recentClock_ = 0;
+  mutable std::size_t recentBytes_ = 0;
   void fill(Entry& e, const DisplayMesh& m, bool wholeCurves, bool share);
   void send();                                          // the pools' new shapes to the graphics
   void pack();                                          // the pools again without the shapes that are gone
@@ -318,6 +364,14 @@ class ViewportRenderer {
   std::vector<std::uint32_t> own_;             // per draw slot: its place in the uniforms, for what is drawn by itself
   std::size_t firstLevel_ = 0;                 // the first slot that is not to lie under the others
   bool manyFaces_ = false, manyEdges_ = false;  // draw small objects together
+  // Those that share a shape: drawn as often as there are of them, from this place on in the list of their seats.
+  struct Group {
+    const SceneCache::Entry* shape = nullptr;
+    std::uint32_t first = 0, count = 0;
+  };
+  std::vector<Group> groups_;
+  WGPUBuffer groupSeats_ = nullptr;
+  std::uint64_t groupSeatsSize_ = 0;
   WGPUBuffer rowsBuf_ = nullptr, seatsBuf_ = nullptr;
   std::uint64_t rowsSize_ = 0, seatsSize_ = 0;
   WGPUBindGroup rowsGroup_ = nullptr;

@@ -67,8 +67,10 @@ document as ordinary objects tagged with the node id and replaced in place on
 each update. The Python node runs through a hook so the core does not depend
 on Python.
 
-**Files** (`io.hpp`). `.akr` is JSON with exact B-rep text per object and
-every component. `.3dm` goes through openNURBS: curves become exact B-splines
+**Files** (`io.hpp`). `.ish` is JSON with exact B-rep text per object and
+every component, packed with gzip (`packed.cpp`: pieces of 1 MB on several
+threads, and any unzip program opens it). `.akr` is the same as plain text, as
+0.6.3 and older read it; both kinds are read by either name. `.3dm` goes through openNURBS: curves become exact B-splines
 (lines, arcs, polylines stay exact); NURBS surfaces and trimmed polysurfaces
 are rebuilt from their surfaces and trim curves, sewn, and closed into
 solids. Export converts shapes with `BRepBuilderAPI_NurbsConvert` and writes
@@ -88,7 +90,13 @@ WGSL. There is no OpenGL anywhere.
   perspective, which keeps 32-bit depth precise from 0.001 mm to kilometres.
 - **Scene cache.** Tessellation (OpenCASCADE's mesher, deflection relative to
   the object's size) and GPU buffers are cached per object revision and shared
-  by all viewports.
+  by all viewports. The triangles stay in the shape, which also saves them, and in the graphics; an entry keeps
+  only its lines and points (`SceneCache::lines`). `SceneCache::mesh` puts the whole together again when a snap,
+  a window pick or a texture asks for it, and keeps the last 64 MB of those.
+- **Shared shapes.** Objects with the same `TShape` at another place (members of blocks that are not scaled or
+  mirrored, repeated parts of a STEP file) draw from one set of buffers once that saves enough (`SceneCache::Shared`): each has an
+  offset and a turn of its own, and all are drawn in one instanced draw. Polygon meshes are not
+  shared yet, nor what Copy and Array make: `xf::apply` copies the shape itself.
 - **Drawing.** Shaded faces with a headlight and key light, edges and curves
   as lines (faces pushed back with depth bias), x-ray, a grid that adapts its
   spacing to the zoom and is clipped on the CPU, and command preview lines.
@@ -108,6 +116,8 @@ WGSL. There is no OpenGL anywhere.
   What is written for each object is measured from an anchor, so turning or moving the view writes none of it.
   The document's objects are an `ObjectMap`: a copy for undo shares its pieces, and two copies are compared by
   the pieces that differ. `Document::special()` lists the few objects that are more than a shape on a layer.
+- **Large files.** `akriti_speed` (tests/speed_test.cpp) prints memory and time for a large drawing, many different
+  and many equal parts, saving, opening and STEP. Run it before and after a change here; `ctest` runs a small one.
 - **Off-screen.** The same renderer draws into textures for the app and into
   memory for snapshots and tests. On Linux it also runs on the software
   Vulkan driver (lavapipe), which is how CI tests rendering without a GPU.

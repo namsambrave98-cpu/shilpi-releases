@@ -122,6 +122,7 @@ add_library(akriti_core
   src/snapgeom.cpp
   src/builtin_commands.cpp
   src/io.cpp
+  src/packed.cpp
   src/io_3dm.cpp
   src/on_convert_in.cpp
   src/on_convert_out.cpp
@@ -143,6 +144,7 @@ add_library(akriti_core
   src/draft/commands_constrain.cpp
   src/draft/geom2d.cpp
   src/draft/db.cpp
+  src/draft/box_tree.cpp
   src/draft/text.cpp
   src/draft/shx.cpp
   src/draft/dims.cpp
@@ -208,6 +210,8 @@ target_link_libraries(akriti_core
   PRIVATE nlohmann_json::nlohmann_json)
 find_package(Threads REQUIRED)
 target_link_libraries(akriti_core PRIVATE Threads::Threads akriti_skp)
+# miniz, which akriti_skp is built with, packs .ish files too.
+set_source_files_properties(src/packed.cpp PROPERTIES INCLUDE_DIRECTORIES "${skp_miniz_SOURCE_DIR}")
 if(AKRITI_WITH_3DM)
   # openNURBS's bundled zlib calls back into openNURBS for memory, so on GNU-style
   # linkers the two static libraries must be scanned as a group.

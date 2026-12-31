@@ -9,6 +9,16 @@
 
 #include <cmath>
 
+#include <akriti/blocks.hpp>
+
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRep_Builder.hxx>
+#include <TopLoc_Location.hxx>
+#include <TopoDS_Compound.hxx>
+#include <gp_Ax1.hxx>
+#include <gp_Trsf.hxx>
+
 #include <doctest.h>
 
 #include "test_tmp.hpp"
@@ -387,6 +397,119 @@ TEST_CASE("many small objects drawn together look as they do one by one") {
     }
   CHECK(found > 10);
   CHECK(a.pickRect(d, cam, 0, 0, 479, 359).size() > 100);
+}
+
+TEST_CASE("objects that share one shape look, pick and measure as if each had its own") {
+  // The same scene twice: copies, turned and moved, and uses of a block; and every one of them a shape by itself.
+  Document d, apart;
+  CommandSession::runLine(d, "Box 0,0,0 60,40 25");
+  CommandSession::runLine(d, "Cylinder 15,20,-1 9 40");
+  const auto first = d.objectIds();
+  CommandSession::runLine(d, "BooleanDifference #" + std::to_string(first[0]) + " enter #" + std::to_string(first[1]));
+  const TopoDS_Shape shape = d.get(d.objectIds()[0])->shape;
+  d = Document{};
+  Object member;
+  member.shape = shape;
+  Object ball;
+  ball.shape = BRepPrimAPI_MakeSphere(gp_Pnt(30, 20, 40), 12).Shape();
+  const int block = blocks::define(d, "Part", {member, ball}, Plane{});
+  std::vector<ObjectId> ids;
+  d.begin("Make"), apart.begin("Make");
+  for (int i = 0; i < 260; ++i) {
+    const double turn = (i % 7) * 0.4, c = std::cos(turn), w = std::sin(turn);
+    const Vec3 to{(i % 20) * 90.0, (i / 20) * 90.0, (i % 3) * 15.0};
+    gp_Trsf at, shift;
+    at.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), turn), shift.SetTranslation(gp_Vec(to.x, to.y, to.z));
+    at = shift.Multiplied(at);
+    if (i % 2) {
+      ids.push_back(d.add(blocks::use(d, block, blocks::Matrix{c, -w, 0, to.x, w, c, 0, to.y, 0, 0, 1, to.z})));
+      TopoDS_Compound both;
+      BRep_Builder().MakeCompound(both);
+      BRep_Builder().Add(both, shape), BRep_Builder().Add(both, ball.shape);
+      apart.addShape(BRepBuilderAPI_Transform(both, at, true).Shape());
+    } else {
+      ids.push_back(d.addShape(shape.Moved(TopLoc_Location(at))));
+      apart.addShape(BRepBuilderAPI_Transform(shape, at, true).Shape());
+    }
+  }
+  d.commit(), apart.commit();
+  Gpu gpu;
+  SceneCache cache(gpu), each(gpu);
+  ViewportRenderer a(gpu, cache), b(gpu, each);
+  a.resize(480, 360), b.resize(480, 360);
+  Camera cam;
+  cam.kind = ViewKind::Perspective;
+  cam.zoomExtents(d.boundingBox(), 480.0 / 360.0);
+  DisplayOptions opt;
+  opt.waitForTextures = true;
+  auto differ = [&] {
+    a.render(d, cam, opt), b.render(apart, cam, opt);
+    const auto p = a.readPixels(), q = b.readPixels();
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < p.size(); i += 4) n += std::abs(p[i] - q[i]) + std::abs(p[i + 1] - q[i + 1]) + std::abs(p[i + 2] - q[i + 2]) > 24;
+    return n;
+  };
+  const std::size_t few = 480 * 360 / 200;   // the triangles of a turned ball lie a little differently
+  CHECK(differ() < few);
+  CHECK(cache.sharing() > 300);
+  CHECK(each.sharing() == 0);
+  for (int way = 0; way < 6; ++way) {
+    CAPTURE(way);
+    opt = {};
+    opt.waitForTextures = true;
+    opt.xray = way == 1, opt.hiddenLine = way == 2, opt.rendered = way == 3, opt.together = way != 4;
+    opt.look.outline = way == 5, opt.edgeWidth = way == 5 ? 3.f : 1.f;
+    CHECK(differ() < (way == 1 ? 6 * few : 2 * few));
+  }
+  opt = {};
+  opt.waitForTextures = true;
+  // Picking tells them apart, and says the right face.
+  int found = 0, wrong = 0;
+  for (int x = 20; x < 480; x += 23)
+    for (int y = 20; y < 360; y += 19) {
+      const auto h = a.pick(d, cam, x, y, 0), k = b.pick(apart, cam, x, y, 0);
+      if (!h || !k) continue;
+      ++found;
+      wrong += std::find(ids.begin(), ids.end(), h.id) - ids.begin() != std::ptrdiff_t(k.id) - 1;
+    }
+  CHECK(found > 20);
+  CHECK(wrong <= found / 50);
+  // What snaps and window picks go by.
+  for (std::size_t i : {std::size_t(200), std::size_t(201), std::size_t(258)}) {
+    CAPTURE(i);
+    const auto m = cache.mesh(ids[i]);
+    REQUIRE(m);
+    const auto n = each.mesh(ObjectId(i + 1));
+    REQUIRE(n);
+    if (i % 2 == 0) CHECK(m->triangleCount() == n->triangleCount());   // the two of a block are meshed each by its own size
+    CHECK((m->box.min - n->box.min).length() < 0.5);
+    CHECK((m->box.max - n->box.max).length() < 0.5);
+    CHECK(m->vertices.size() == n->vertices.size());
+    const auto& e = cache.entries().at(ids[i]);
+    CHECK((e.box.min.x <= m->box.min.x + 1e-3 && e.box.max.y >= m->box.max.y - 1e-3));
+  }
+  // Changed, deleted, brought back, thrown away.
+  d.select(ids[100]), d.select(ids[101]);
+  apart.select(ObjectId(101)), apart.select(ObjectId(102));
+  for (Document* q : {&d, &apart}) CommandSession::runLine(*q, "Move 0,0,0 0,0,60");
+  CHECK(differ() < few);
+  const std::size_t sharing = cache.sharing();
+  for (Document* q : {&d, &apart}) q->select(ObjectId(q == &d ? ids[150] : 151)), CommandSession::runLine(*q, "Delete");
+  CHECK(differ() < few);
+  CHECK(cache.sharing() < sharing);
+  for (Document* q : {&d, &apart}) CHECK(q->undo());
+  CHECK(differ() < few);
+  CHECK(cache.sharing() == sharing);
+  d.select(ids[0]);
+  CommandSession::runLine(d, "ClippingPlane 700,500,20 900,600,20");
+  apart.select(ObjectId(1));
+  CommandSession::runLine(apart, "ClippingPlane 700,500,20 900,600,20");
+  d.clearSelection(), apart.clearSelection();
+  CHECK(differ() < 3 * few);
+  Document none;
+  a.render(none, cam, opt);
+  CHECK(cache.sharing() == 0);
+  CHECK(cache.entries().empty());
 }
 
 TEST_CASE("work with a mistake in it is left out, and the program goes on") {

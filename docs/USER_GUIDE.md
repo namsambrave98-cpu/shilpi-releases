@@ -609,6 +609,8 @@ The 2D drafting screen and the 3D screen are two looks at the same file.
 - A .3dm that Rhino saved is opened as Rhino left it. Before Design Studio first saves over it, a copy is kept as
   "name original.3dm". Each save keeps the version before as .3dmbak.
 - Older .akr files open as before and stay .akr unless you use **Save as**.
+- .ish files are packed, so they are several times smaller. Design Studio 0.6.3 and older cannot open a packed one:
+  for those, use **Save as** and pick *Design Studio 0.6.3 and older* (.akr).
 - Each drawing tab has its own 3D model. Closing asks once for each file with unsaved work.
 
 ## Drawing sheets
@@ -675,7 +677,7 @@ a rotation, and an object can have several, one to a channel. A texture uses the
 
 ## Files
 
-*File > Open or import* reads `.akr`, `.3dm`, `.skp`, `.step`/`.stp` and
+*File > Open or import* reads `.ish`, `.akr`, `.3dm`, `.skp`, `.step`/`.stp` and
 `.iges`/`.igs` (you can also drop files on the window). *Save* writes `.akr`,
 which keeps everything, including the node graph, materials and the pictures they use. *Export* writes `.3dm`,
 STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF

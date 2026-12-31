@@ -191,8 +191,9 @@ void App::gumballFrame(const ViewPanel& v, Vec3& centre, Vec3 (&axes)[3]) {
       for (auto id : doc_.selection()) {
         auto e = cache_.entries().find(id);
         const bool world = std::abs(std::abs(ax[0].x) - 1) < 1e-9 && std::abs(std::abs(ax[2].z) - 1) < 1e-9;
-        if (!world && e != cache_.entries().end() && e->second.mesh && !(doc_.get(id) && doc_.get(id)->annotation)) {
-          const auto& m = *e->second.mesh;
+        if (!world && e != cache_.entries().end() && e->second.ready && !(doc_.get(id) && doc_.get(id)->annotation)) {
+          const auto whole = cache_.mesh(e->second);
+          const auto& m = *whole;
           for (auto* all : {&m.positions, &m.edgePoints})
             for (std::size_t i = 0; i + 2 < all->size(); i += 3) take(m.origin + Vec3{(*all)[i], (*all)[i + 1], (*all)[i + 2]});
           for (auto& p : m.vertices) take(p);

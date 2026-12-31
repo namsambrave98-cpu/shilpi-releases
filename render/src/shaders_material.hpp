@@ -51,7 +51,7 @@ struct Mapping {
 struct RenderOut {
   @invariant @builtin(position) pos : vec4<f32>,
   @location(0) normal : vec3<f32>,
-  @location(1) local : vec3<f32>,   // in the object's mesh coordinates (mm)
+  @location(1) local : vec3<f32>,   // from the object's local origin (mm), turned as it is
   @location(2) rel : vec3<f32>,     // relative to the camera target
   @location(3) uv0 : vec4<f32>,     // the surface's own coordinates: 0..1, and mm
   @location(4) uv1 : vec4<f32>,     // two stored sets (custom, unwrapped)
@@ -60,10 +60,12 @@ struct RenderOut {
 @vertex fn vs_render(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) face : u32,
                      @location(3) uv0 : vec4<f32>, @location(4) uv1 : vec4<f32>) -> RenderOut {
   var o : RenderOut;
-  o.pos = frame.viewProj * vec4<f32>(p + obj.offset.xyz, 1.0);
-  o.normal = n;
-  o.local = p;
-  o.rel = p + obj.offset.xyz;
+  let own = turned(obj.turn, p);
+  let at = own + obj.offset.xyz;
+  o.pos = frame.viewProj * vec4<f32>(at, 1.0);
+  o.normal = turned(obj.turn, n);
+  o.local = own;
+  o.rel = at;
   o.uv0 = uv0;
   o.uv1 = uv1;
   return o;

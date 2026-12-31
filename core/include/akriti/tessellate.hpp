@@ -7,6 +7,8 @@
 
 #include <TopoDS_Shape.hxx>
 
+class gp_Trsf;
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -46,6 +48,8 @@ struct DisplayMesh {
   std::vector<Vec3> meshVertices;            // of a polygon mesh
   std::vector<Vec3> arcCenters;              // centres of circular edges
 
+  void dropFaces();                          // the triangles only: the shape has them too, and addFaces() puts them back
+  std::size_t bytes() const;                 // of memory it takes
   std::size_t triangleCount() const { return indices.size() / 3; }
   LineKind kindOf(std::uint32_t edge) const { return !edge ? LineKind::Isocurve : edge <= edgeKind.size() ? edgeKind[edge - 1] : LineKind::Sharp; }
 };
@@ -70,6 +74,11 @@ TessellationOptions displayQuality(const std::string& setting, TessellationOptio
 
 DisplayMesh together(const std::vector<DisplayMesh>& parts);  // as one; faces and edges are numbered on
 DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt = {});
+// The triangles of a shape once more for a mesh that dropped them, with the quality it was made with. They are read
+// from the shape, which keeps them; only when it does not have that many `triangles` (any more) are they made again.
+void addFaces(DisplayMesh& mesh, const TopoDS_Shape& shape, const TessellationOptions& opt = {}, std::size_t triangles = 0);
+// The same at another place, for objects that share a shape: moved and turned, not scaled.
+DisplayMesh moved(const DisplayMesh& mesh, const gp_Trsf& at);
 // Would a fine mesh of it look any different? Not when there is nothing but flat faces and straight edges.
 bool isRound(const TopoDS_Shape& shape);
 // Only the triangles of the faces, kept in the shape, so that tessellate() finds them ready.
