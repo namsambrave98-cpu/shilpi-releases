@@ -18,11 +18,12 @@ It is not from, endorsed by or compatible in file format with Trimble or IDEA St
 | Beam, Brace, Polybeam | the end points |
 | Contour plate | its corners |
 | Bolt, Weld | main part, the other parts, then the positions |
-| Fit, Line cut, Polygon cut, Part cut, Chamfer, Split, Combine | the part, then the cut |
+| Fit, Line cut, Polygon cut, Part cut, Split, Combine (Edit tab), Chamfer | the part, then the cut |
 
 The tool stays on after each piece, until Esc. Settings (profile, material, class, position: on
-plane, rotation, at depth) are options of the running command and, for picked pieces, fields in
-the property pane. Profiles are typed as in the catalogue: `ISMB300`, `ISA75X75X8`, `IPE240`,
+plane, rotation, at depth) show in the property pane while the command waits, and on the command
+line. For picked pieces, change the fields in the pane and press **Modify**; **Reset** drops what
+was typed. New pieces are `IS2062`. Profiles are typed as in the catalogue: `ISMB300`, `ISA75X75X8`, `IPE240`,
 `HEA200`, `W12X26`, `CHS`/`SHS`/`RHS` sizes, or parametric ones like `PL10`, `FL100*8`, `D20`.
 
 ## Connections
@@ -42,15 +43,19 @@ the property pane. Profiles are typed as in the catalogue: `ISMB300`, `ISA75X75X
 | 1002, 1003 | Cap plate, stiffeners | part, point |
 
 A component follows its members when they change. Its marker is green when fine, yellow when it
-needs a look, red when it failed; the property pane says why. **Auto connection** (Ctrl+J) puts
+needs a look, red when it failed; the property pane says why. Its bolts start as M16 8.8 at every
+depth (base plate anchors M24), whatever the beam: type another size on the Bolts tab, and have an
+engineer size them. **Auto connection** (Ctrl+J) puts
 144 or 146 on the open beam ends that meet a column or a beam, and 77 on beams that meet in line.
 **Explode** turns a component into ordinary plates, bolts and welds.
 
 ## Marks, drawings, files
 
-1. **Number** (Drawings & reports tab): equal parts get one mark (`b/1001`), equal assemblies too
-   (`B/1`). A changed piece shows `(?)` until numbered again.
+1. **Perform numbering** (Drawings & reports tab): equal parts get one mark (`b/1001`), equal
+   assemblies too (`B/1`). A changed piece shows `(?)` until numbered again. **Numbering settings**
+   opens the setup: what is compared (holes and part name to begin with) and the tolerance (1 mm).
 2. **Create drawings**: single part (W), assembly (A), connection (J) and general arrangement (G).
+   A single part drawing says which assemblies the piece goes into.
    **Drawing list** (Ctrl+L) shows them; double-click opens one. Export as PDF, DXF or SVG.
 3. **NC files**: DSTV `.nc1`, one per part mark. **Plate DXF**: one outline per plate mark.
 4. **Reports**: assembly, part, material (with 6 m and 12 m bars), bolt, weld, connection and
@@ -116,7 +121,7 @@ design-studio-cli steel report portal.akr bolt
 ## Not there yet
 
 Phases, editing on the drawing sheet, drawing revisions beyond an issue mark, cloning, curved and
-twin members, bent plates, custom components, nested sub-assemblies, a Modify button in the
-property pane (parts apply at once), a drawn work-area box, joints in their own display style,
+twin members, bent plates, custom components, nested sub-assemblies, named presets in the
+property pane, Tekla's Concrete, Rebar and Analysis tabs, a drawn work-area box, joints in their own display style,
 design checks, and reading Tekla's files. Bolt data is one general set of head, nut and washer
 sizes; the standard's name is carried as a label.

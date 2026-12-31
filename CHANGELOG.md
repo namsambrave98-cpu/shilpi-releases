@@ -7,7 +7,8 @@
   that follow their members, each with a dialog, picture and saved settings; Tekla's keys, selection switches,
   drag handles, a small toolbar by the pick and views along grid lines; equal pieces numbered alike; single part, assembly, connection and general arrangement
   drawings; DSTV and DXF cutting files, lists and IFC. Scripts and AI apps have `steel.*`, the terminal
-  `design-studio-cli steel`. It does no design checks. See docs/STRUCTURAL.md.
+  `design-studio-cli steel`. New pieces are IS2062 and joints start with M16 8.8 bolts. It does no design checks.
+  See docs/STRUCTURAL.md.
 - Fixed: a script whose command failed could close the program instead of showing the error.
 - Fixed: a value with spaces typed for a command option (such as a list of spacings) is taken whole.
 
