@@ -77,6 +77,8 @@ struct Prefs {
   // Nudge
   int nudgeKeys = 0;       // Alt+arrows, or the arrows alone
   int nudgeAlong = 0;      // construction plane, world, view, surface UVN, control polygon
+  // Structural
+  int steelLetters = 0;    // letters on that screen: Tekla shortcuts, or typed commands
   // SmartTrack and guides
   Rgb colTanPerp{190, 90, 190}, colSmartPoint{130, 130, 130}, colSmartActive{40, 110, 225}, colGuide{40, 150, 170};
   // Cursor tooltips

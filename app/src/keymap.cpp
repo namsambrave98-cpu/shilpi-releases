@@ -682,6 +682,7 @@ void App::handleKeys() {
   const bool otherBox = io.WantTextInput && !cmdActive_;
   const bool cmdFree = !otherBox && input_.empty();
 
+  if (persona_ == Persona::Structural && steelKeyPress(otherBox, cmdFree)) return;
   sculptEsc_ = sculpting() && sculptHolds();   // Esc lets go of what is under way before it leaves the sculpt
   sculptKeys(cmdFree);  // before the command line's box sees the letters
   ppKeys(cmdFree);
@@ -703,15 +704,6 @@ void App::handleKeys() {
     return ImGui::IsKeyPressed(c.key, false);
   };
   bool took = false;
-  // Keys the person has set themselves stay theirs.
-  if (persona_ == Persona::Structural)
-    for (auto& [chord, command] : steelKeys())
-      if (!keyOverrides_.count(chord) && pressed({chord, command, ""})) {
-        took = true;
-        shortcutTaken_ = io.KeyCtrl;
-        runMacro(command);
-        break;
-      }
   for (auto& s : shortcuts())
     if (!took && !s.command.empty() && pressed(s)) {
       took = true;

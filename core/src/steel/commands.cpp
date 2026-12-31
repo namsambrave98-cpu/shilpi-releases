@@ -1,5 +1,6 @@
 // The Structural mode's modelling commands. Words and picks follow what steel detailers
 // know from Tekla Structures: a column is one point, a beam two, a plate its corners.
+#include <akriti/steel/handles.hpp>
 #include <akriti/steel/commands.hpp>
 
 #include <akriti/geometry.hpp>
@@ -1188,6 +1189,51 @@ void registerSteelCommands(CommandRegistry& r) {
               return s;
             },
             [](CommandContext& c) { autoConnect(c); }));
+  {
+    // Origin and destination, as Move asks them: the handle goes by the difference.
+    auto grip = [](CommandContext& c) {
+      const ObjectId id = partsAmong(c, "object").front();
+      const Entity* e = entityOf(c.doc(), id);
+      const std::string name = c.a().text("handle");
+      for (const Grip& g : handlesOf(*e, true))
+        if (g.name == name) return std::make_pair(id, g.at);
+      moveHandle(*e, name, {});  // throws with the reason
+      throw GeometryError("It has no such handle.");
+    };
+    CommandDef move = def("SteelMoveHandle", {"MoveHandle"}, "Move a handle: start, end, p3, middle, edge2, origin",
+                          [](const Answers& a) -> std::optional<InputSpec> {
+                            if (!a.has("object")) return objectSpec("object", "Pick the part", 1, {}, false);
+                            if (!a.has("handle")) return textSpec("handle", "Handle: start, end, p1, middle, edge1", "end");
+                            if (!a.has("from")) return pointSpec("from", "Pick where to move from", false, 1, {});
+                            if (!a.has("to")) return pointSpec("to", "Pick the new place", false, 1, {});
+                            return std::nullopt;
+                          },
+                          [grip](CommandContext& c) {
+                            const auto [id, at] = grip(c);
+                            const Entity n = moveHandle(*entityOf(c.doc(), id), c.a().text("handle"), at + (c.a().point("to") - c.a().point("from")));
+                            update(c.doc(), id, n);
+                            c.doc().selectOnly({id});
+                          });
+    // The piece's line as it would be, with its new length and how far the handle goes.
+    move.preview = [grip](CommandContext& c, CommandPreview& out) {
+      if (!c.a().has("to")) return;
+      const auto [id, at] = grip(c);
+      const Vec3 by = c.a().point("to") - c.a().point("from");
+      const Entity n = moveHandle(*entityOf(c.doc(), id), c.a().text("handle"), at + by);
+      std::string text;
+      if (const PartData* p = n.as<PartData>()) {
+        const bool ring = p->form == PartData::PlateForm;
+        for (std::size_t i = 0; i + (ring ? 0 : 1) < p->points.size(); ++i)
+          out.lines.push_back({p->points[i], p->points[(i + 1) % p->points.size()]});
+        if (!ring && p->points.size() == 2) text = "L " + std::to_string(std::llround((p->points[1] - p->points[0]).length())) + "   ";
+      }
+      out.lines.push_back({at, at + by});
+      char b[96];
+      std::snprintf(b, sizeof b, "dx %.0f  dy %.0f  dz %.0f  (%.0f)", by.x, by.y, by.z, by.length());
+      out.label = text + b;
+    };
+    r.add(std::move(move));
+  }
   r.add(def("SteelExplode", {}, "Explode a component into its own plates, bolts and welds",
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("objects")) return anySteel("objects", "Pick components or their objects", {});

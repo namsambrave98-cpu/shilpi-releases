@@ -900,6 +900,7 @@ void App::frame() {
   } long_{*this, doc_.contentCounter()};
   shortcutTaken_ = false;
   if (!asked_ && !turn_) handleKeys();
+  steelFrame();
   extraFrame();
   prefsFrame();
   renderFrame();
@@ -1289,6 +1290,7 @@ void App::viewport(ViewPanel& v, int index) {
       }
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model && modelView(index))
       maximized_ = maximized_ < 0 ? index : -1;
+    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Structural) activeView_ = index, runMacro("Zoom Extents");
   }
   if (activeView_ == index && dragButton_ >= 0) {
     ImVec2 d = io.MouseDelta;
@@ -1333,6 +1335,7 @@ void App::viewport(ViewPanel& v, int index) {
         }
       } else if (dragButton_ == ImGuiMouseButton_Middle) {
         if (!v.locked && pushPulling() && !io.KeyShift) ppOrbit(v, d.x, d.y, scale, ph);  // SketchUp: middle orbits, Shift slides
+        else if (!v.locked && persona_ == Persona::Structural && io.KeyCtrl) orbitView(v, d.x, d.y);
         else if (!v.locked) v.cam.pan(d.x * scale, d.y * scale, ph);
       } else if (dragButton_ == ImGuiMouseButton_Left) {
         if (objDrag_.armed) {
@@ -1462,10 +1465,17 @@ void App::viewport(ViewPanel& v, int index) {
           }
         } else if (dragButton_ == ImGuiMouseButton_Right) {
           // Right click = Enter: finish the input, or repeat the last command.
-          if (asking_) answerAsking("");
+          if (persona_ == Persona::Structural) menuWanted_ = index;   // Interrupt first, as in Tekla
+          else if (asking_) answerAsking("");
           else if (pushPulling() && session_.status() != CommandSession::Status::Collecting) ppEnter();
           else if (sculpting()) sculpt_->menu = true, sculpt_->menuAt = m;
           else if (acceptHeldPoint()) {
+          } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
+          else repeatLast();
+        } else if (dragButton_ == ImGuiMouseButton_Middle && persona_ == Persona::Structural) {
+          // Middle click: finish a multiple pick, or run the last command again.
+          if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) || io.MouseClickedLastCount[2] > 1) {
+          } else if (acceptHeldPoint()) {
           } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
           else repeatLast();
         } else if (dragButton_ == ImGuiMouseButton_Middle && !pushPulling()) {

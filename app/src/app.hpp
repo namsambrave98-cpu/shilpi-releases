@@ -188,7 +188,6 @@ struct AppCommand {
 const std::vector<std::string>& fontFamilies();  // for lists of fonts (annotation_panel.cpp)
 
 // The Structural screen's own keys: {chord, command line}.
-const std::vector<std::pair<std::string, std::string>>& steelKeys();
 
 class App {
   friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
@@ -698,6 +697,13 @@ class App {
   struct SteelUi;
   std::shared_ptr<SteelUi> steel_;
   SteelUi& steelUi();
+  // steel/keys.cpp
+  bool steelKeyPress(bool otherBox, bool cmdFree);   // the Tekla keys, ahead of the program's own
+  bool steelKeyCommand(const std::string& line);     // the Steel... commands those keys run
+  void steelFrame();                                 // Quick Launch and the box beside the pointer
+  void steelCommandClicked();                        // the command line was clicked: type there
+  void steelHoldAxes(Vec3& point) const;             // X, Y, Z held
+  const Vec3* steelPivot() const;                    // what V set the view to turn about
   void pythonPanel();
   void nodesPanel();
   void aboutWindow();

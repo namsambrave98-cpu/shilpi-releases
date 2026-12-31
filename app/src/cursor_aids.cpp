@@ -170,6 +170,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
       }
     }
   if (ruled) hoverTrack_.point = session_.heldPoint(hoverTrack_.point);
+  steelHoldAxes(hoverTrack_.point);
   hoverSnap_.point = hoverTrack_.point;
   hoverSnap_.snapped = os.snapped;
   hoverSnap_.from3d = os.from3d;

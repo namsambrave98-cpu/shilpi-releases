@@ -6,6 +6,7 @@
 #include "icons3d.hpp"
 #include "prop_rows.hpp"
 #include "properties_panel.hpp"
+#include "steel/ui.hpp"
 
 #include <akriti/parts/section.hpp>
 #include <akriti/steel/commands.hpp>
@@ -26,27 +27,6 @@
 #include <set>
 
 namespace ak::app {
-
-struct App::SteelUi {
-  std::string profileFilter, componentFilter;
-  int drawingType = 0;                 // 0 all, then W A J G
-  std::set<int> chosen;
-  int open = -1;                       // the drawing shown in place of the views
-  std::uint64_t made = 0;              // the document's change count the sheet was made at
-  int madeFor = -1;
-  steel::Sheet sheet;
-  std::string problem;
-  float zoom = 1;
-  ImVec2 pan{0, 0};
-  // marks are worked out once for each change of the document
-  std::uint64_t marksAt = 0;
-  std::map<ObjectId, steel::Marks> marks;
-  std::uint64_t listAt = 0;
-  std::vector<std::string> states;
-  // the command that stays on, and how many objects there were when it began
-  std::string stayName;
-  std::size_t stayMark = 0;
-};
 
 App::SteelUi& App::steelUi() {
   if (!steel_) steel_ = std::make_shared<SteelUi>();
@@ -97,6 +77,7 @@ bool App::steelCommand(const std::string& line) {
     ui.zoom = 1, ui.pan = {0, 0};
     return true;
   }
+  if (steelKeyCommand(line)) return true;
   if (line != head) return false;
   if (low == "steeldrawings" || low == "drawinglist" || low == "documentmanager") return showPanel("Drawings"), true;
   if (low == "steelcomponents") return showPanel("Components"), true;
@@ -132,15 +113,6 @@ void App::steelStayOn() {
         if (const auto* j = e->as<steel::JointData>(); j && id > newest) newest = id, number = j->number;
     if (number) runCommandLine(c->name + " " + std::to_string(number));
   }
-}
-
-// The keys a Tekla user's hands know, in front of the program's own while this screen is up.
-const std::vector<std::pair<std::string, std::string>>& steelKeys() {
-  static const std::vector<std::pair<std::string, std::string>> keys{
-      {"Ctrl+C", "Copy"},           {"Ctrl+M", "Move"},          {"Ctrl+F", "SteelComponents"},  {"Ctrl+L", "SteelDrawings"},
-      {"Ctrl+B", "SteelReport"},    {"Home", "Zoom All Extents"}, {"End", "UndoView"},           {"Shift+Space", "Zoom All Selected"},
-      {"Alt+Enter", "Properties"},      {"Ctrl+J", "SteelAutoConnect"}};
-  return keys;
 }
 
 // ---- properties -------------------------------------------------------------------------------

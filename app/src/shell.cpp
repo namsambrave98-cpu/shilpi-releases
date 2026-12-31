@@ -16,6 +16,8 @@
 #include <akriti/history.hpp>
 
 #include <GLFW/glfw3.h>
+#include <akriti/steel/keys.hpp>
+
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -143,8 +145,13 @@ void App::baseTheme(bool light) {
 }
 
 std::string App::shortcutFor(const std::string& command) {
+  // On the Structural screen its own keys stand in front, and theirs are not offered for anything else.
+  const bool steel = persona_ == Persona::Structural;
+  if (steel)
+    for (const steel::Key& k : steel::keys())
+      if (!keyOverrides_.count(k.chord) && lower(k.command) == lower(command)) return k.chord;
   for (auto& s : shortcuts())
-    if (lower(s.command) == lower(command)) return s.chord;
+    if (lower(s.command) == lower(command) && !(steel && !keyOverrides_.count(s.chord) && steel::keyFor(s.chord))) return s.chord;
   return "";
 }
 
@@ -574,6 +581,20 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   }
   if (!ImGui::BeginPopup("viewmenu")) return;
   auto& o = v.opt;
+  if (persona_ == Persona::Structural) {
+    // As in Tekla, what is running can be stopped from the top of this menu.
+    const bool running = session_.status() == CommandSession::Status::Collecting;
+    if (running && ImGui::MenuItem("Interrupt", "Esc")) session_.cancel();
+    if (running && ImGui::MenuItem("Finish picking", "Enter")) session_.enter();
+    if (!running && !history_.empty() && ImGui::MenuItem(("Repeat " + history_.back()).c_str(), "Enter")) repeatLast();
+    if (!running && !doc_.selection().empty()) {
+      menuCommand("Properties", "Properties");
+      menuCommand("Copy", "Copy");
+      menuCommand("Move", "Move");
+      menuCommand("Delete", "Delete");
+    }
+    ImGui::Separator();
+  }
   if (modelView(index)) {
     menuCommand(maximized_ < 0 ? "Maximize" : "Restore", "MaxViewport");
     ImGui::Separator();
@@ -1399,6 +1420,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   io.ConfigInputTextEnterKeepActive = keep;
   bool inputActive = ImGui::IsItemActive();
   cmdActive_ = inputActive;
+  if (ImGui::IsItemClicked() && persona_ == Persona::Structural) steelCommandClicked();
   enter = enter || spaceEnter_;
   ImVec2 inputPos = ImGui::GetItemRectMin();
   const float under = ImGui::GetItemRectMax().y;

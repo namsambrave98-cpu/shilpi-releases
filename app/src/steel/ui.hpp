@@ -1,0 +1,54 @@
+// What the Structural screen keeps while it is up.
+#pragma once
+
+#include "../app.hpp"
+
+#include <akriti/steel/drawing.hpp>
+#include <akriti/steel/numbering.hpp>
+#include <akriti/steel/select.hpp>
+
+#include <imgui.h>
+
+#include <map>
+#include <optional>
+#include <set>
+
+namespace ak::app {
+
+struct App::SteelUi {
+  std::string profileFilter, componentFilter;
+  int drawingType = 0;                 // 0 all, then W A J G
+  std::set<int> chosen;
+  int open = -1;                       // the drawing shown in place of the views
+  std::uint64_t made = 0;              // the document's change count the sheet was made at
+  int madeFor = -1;
+  steel::Sheet sheet;
+  std::string problem;
+  float zoom = 1;
+  ImVec2 pan{0, 0};
+  // marks are worked out once for each change of the document
+  std::uint64_t marksAt = 0;
+  std::map<ObjectId, steel::Marks> marks;
+  std::uint64_t listAt = 0;
+  std::vector<std::string> states;
+  // the command that stays on, and how many objects there were when it began
+  std::string stayName;
+  std::size_t stayMark = 0;
+
+  // ---- keys and screen habits (steel/keys.cpp)
+  bool direct = true, smart = false, highlight = true;
+  steel::Switches pick;                  // what a click takes
+  bool typing = false;                   // the command line was clicked: letters are text there
+  bool hold[3] = {false, false, false};  // X, Y, Z held at the last point's value
+  char typedMode = 0;                    // 'r' from the last point, 'w' in the model, 0 the work plane
+  std::optional<Vec3> pivot;             // V: the view turns about this
+  std::vector<std::pair<std::string, std::string>> copied;   // Shift+C
+  std::string copiedKind;
+  bool quickOpen = false, quickFocus = false;
+  std::string quick;
+  bool numberOpen = false, numberFocus = false;
+  std::string number;
+  ImVec2 numberAt{0, 0};
+};
+
+}  // namespace ak::app

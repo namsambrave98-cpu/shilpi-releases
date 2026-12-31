@@ -205,6 +205,9 @@ add_library(akriti_core
   src/steel/follow.cpp
   src/steel/json.cpp
   src/steel/commands.cpp
+  src/steel/keys.cpp
+  src/steel/select.cpp
+  src/steel/handles.cpp
   src/steel/component.cpp
   src/steel/numbering.cpp
   src/steel/nc.cpp
