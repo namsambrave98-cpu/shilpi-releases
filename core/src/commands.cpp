@@ -1213,6 +1213,14 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
     return advance();
   }
   if (toks.empty()) return enter();
+  // So is a line typed for an option that takes words: X "0 3*6000".
+  if (wantsOptionText() && toks.size() > 1 && text.find('"') == std::string::npos) {
+    const std::string name = wantOption_;
+    wantOption_.clear();
+    const auto from = text.find_first_not_of(" \t"), to = text.find_last_not_of(" \t");
+    setOption(name, text.substr(from, to - from + 1));
+    return advance();
+  }
   wordsFollow_ = scripted_;
   feedTokens(toks, 0);
   if (toks.size() > 1 && lineAnswersAll()) return enter();

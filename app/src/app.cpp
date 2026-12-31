@@ -901,6 +901,10 @@ void App::frame() {
   shortcutTaken_ = false;
   if (!asked_ && !turn_) handleKeys();
   steelFrame();
+  if (middleAt_ > 0 && ImGui::GetTime() >= middleAt_) {
+    middleAt_ = 0;
+    if (session_.status() != CommandSession::Status::Collecting) repeatLast();
+  }
   extraFrame();
   prefsFrame();
   renderFrame();
@@ -1292,7 +1296,7 @@ void App::viewport(ViewPanel& v, int index) {
       }
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model && modelView(index))
       maximized_ = maximized_ < 0 ? index : -1;
-    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Structural) activeView_ = index, runMacro("Zoom Extents");
+    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Structural) middleAt_ = 0, activeView_ = index, runMacro("Zoom Extents");
   }
   if (activeView_ == index && dragButton_ >= 0) {
     ImVec2 d = io.MouseDelta;
@@ -1478,10 +1482,11 @@ void App::viewport(ViewPanel& v, int index) {
           else repeatLast();
         } else if (dragButton_ == ImGuiMouseButton_Middle && persona_ == Persona::Structural) {
           // Middle click: finish a multiple pick, or run the last command again.
-          if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) || io.MouseClickedLastCount[2] > 1) {
-          } else if (acceptHeldPoint()) {
+          // Between commands a double click is Zoom Extents, so one click waits to see that it is alone.
+          if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) || io.MouseClickedLastCount[2] > 1) middleAt_ = 0;
+          else if (acceptHeldPoint()) {
           } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
-          else repeatLast();
+          else middleAt_ = ImGui::GetTime() + io.MouseDoubleClickTime;
         } else if (dragButton_ == ImGuiMouseButton_Middle && !pushPulling()) {
           if (prefs_.middleButton == 1 && !prefs_.middleBar.empty()) popupBar_ = prefs_.middleBar, popupBarNew_ = true;
           else if (prefs_.middleButton == 2) runMacro(prefs_.middleMacro);

@@ -810,6 +810,7 @@ void App::feedTyped(const std::string& text) {
 bool App::spaceSubmits() const {
   if (asking_) return asking_->options.empty() ? asking_->name.rfind("NamedView", 0) != 0 && asking_->name.rfind("Scene ", 0) != 0 : input_.find(' ') == std::string::npos;
   if (session_.status() == CommandSession::Status::Collecting) {
+    if (session_.wantsOptionText()) return false;
     auto* in = session_.currentInput();
     return !in || in->kind != InputKind::Text;
   }

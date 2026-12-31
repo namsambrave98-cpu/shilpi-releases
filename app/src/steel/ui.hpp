@@ -37,6 +37,7 @@ struct App::SteelUi {
   // the command that stays on, and how many objects there were when it began
   std::string stayName;
   std::size_t stayMark = 0;
+  bool gridAsked = false;
 
   // ---- keys and screen habits (steel/keys.cpp)
   bool direct = true, smart = false, highlight = true;

@@ -2,6 +2,7 @@
 #include <doctest.h>
 
 #include <akriti/steel/keys.hpp>
+#include "steel_helpers.hpp"
 
 #include <set>
 #include <string>
@@ -48,4 +49,20 @@ TEST_CASE("typed points: fifteen as meant, eight left alone") {
     CAPTURE(bad);
     CHECK(typedPoint(bad) == bad);
   }
+}
+
+TEST_CASE("an option that takes words keeps its spaces: the grid's X") {
+  using ak::Document;
+  using ak::CommandSession;
+  Document d;
+  CommandSession s(d);
+  s.start("SteelGrid");
+  s.feedText("X");
+  CHECK(s.wantsOptionText());
+  s.feedText("0 2*6000");
+  CHECK_FALSE(s.wantsOptionValue());
+  bool seen = false;
+  for (const auto& o : s.options())
+    if (o.name == "X") seen = o.value == "0 2*6000";
+  CHECK(seen);
 }

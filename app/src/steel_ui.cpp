@@ -112,6 +112,12 @@ void App::steelStayOn() {
   static const std::set<std::string> kStays{"SteelColumn", "SteelBeam",    "SteelBrace",   "SteelPolyBeam", "SteelPlate",
                                             "SteelBolt",   "SteelWeld",    "SteelConnect", "SteelDetail"};
   const CommandDef* c = session_.command();
+  // A new grid is brought into view, as a new model's first view is.
+  if (c && c->name == "SteelGrid") {
+    SteelUi& ui = steelUi();
+    if (session_.status() == CommandSession::Status::Collecting) ui.gridAsked = true;
+    else if (ui.gridAsked && session_.status() == CommandSession::Status::Done) ui.gridAsked = false, runShortcut("Zoom All Extents");
+  }
   if (!c || !kStays.count(c->name)) {
     if (steel_) steel_->stayName.clear();
     return;

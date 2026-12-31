@@ -416,6 +416,12 @@ class CommandSession {
   // A click or the cursor, brought onto the prompt's own line, curve, surface or plane.
   Vec3 heldPoint(const Vec3& p) const;
   bool wantsOptionValue() const { return !wantOption_.empty(); }
+  bool wantsOptionText() const {   // the value asked for is free text: spaces belong to it
+    if (const InputSpec* in = currentInput(); in && !wantOption_.empty())
+      for (const OptionSpec& o : in->options)
+        if (o.name == wantOption_) return o.kind == OptionSpec::Text;
+    return false;
+  }
   // How many answers were given: changes whenever the prompt moves on.
   std::size_t answered() const { return def_ && def_->next ? values_.size() : index_; }
   // What the command would make with `cursor` as the next answer. nullopt: nothing to show.

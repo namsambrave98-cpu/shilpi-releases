@@ -702,6 +702,7 @@ class App {
   bool steelKeyCommand(const std::string& line);     // the Steel... commands those keys run
   void steelFrame();                                 // Quick Launch and the box beside the pointer
   void steelSwitchRow();                             // steel/switches.cpp: what a click takes
+  double middleAt_ = 0;                              // when a lone middle click is to repeat the command
   // steel/toolbar.cpp
   void steelContextToolbar();                        // beside a pick (Ctrl+K)
   void steelView(const std::string& what, const std::string& axis, int index);
