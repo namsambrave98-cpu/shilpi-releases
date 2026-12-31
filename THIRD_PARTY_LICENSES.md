@@ -20,6 +20,9 @@ number of computers at no cost. None of them limits commercial or in-house use.
 | [pybind11](https://github.com/pybind/pybind11) | 2.13 | BSD 3-clause | Python bindings | Keep the copyright notice. |
 | [CPython](https://www.python.org) | 3.9+ | PSF licence | Embedded scripting | Keep the licence text when shipping the Python runtime. |
 | [nlohmann/json](https://github.com/nlohmann/json) | 3.11.3 | MIT | `.akr` documents and graphs | Keep the copyright notice. |
+| [Osdag section database](https://github.com/osdag-admin/Osdag) | commit fd1a7d8 | LGPL 3.0 | Indian steel section tables, converted by `library/steel/build_steel.py` into `library/steel/profiles-is*.json` and built into the program | Keep the licence texts (`library/steel/LGPL-3.0.txt`, `GPL-3.0.txt`) and say where the data is from; the converted tables stay in the source. |
+| [BOLTS](https://github.com/boltsparts/BOLTS) data files | commit 05a2acd | LGPL 2.1 or later | European steel section tables, `library/steel/profiles-en-*.json` | As above (`library/steel/LGPL-2.1.txt`). |
+| [FreeCAD BIM profile presets](https://github.com/FreeCAD/FreeCAD) | commit 225df54 | LGPL 2.1 or later | American and British beam and column sizes, `library/steel/profiles-us-w.json`, `profiles-uk-ub.json` | As above. |
 | [OpenSKP](https://github.com/iamahsanmehmood/openskp) | commit dbaf1b1 (26 Dec 2026) | MIT, © Ahsan Mehmood | Reading SketchUp `.skp` files (its C++ reader, linked in) | Ship the copyright notice and licence (`share/design-studio/licenses`). An independent reading of the format, not from or endorsed by Trimble or SketchUp. |
 | [miniz](https://github.com/richgel999/miniz) | commit 77d0dce | MIT | The zip inside `.skp` files, for OpenSKP | Keep the copyright notice. |
 | [stb_image, stb_image_write, stb_truetype](https://github.com/nothings/stb) | commit 2186693 | MIT or public domain | Pictures, PNG snapshots, letter shapes in drawings | None. |

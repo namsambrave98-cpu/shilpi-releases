@@ -433,6 +433,82 @@ void jointCommandRun(CommandContext& c, bool detail) {
   const ObjectId id = add(c.doc(), e);
   c.created.push_back(id);
 }
+
+// Joints for the member ends that meet another member and have none yet: 144 on a column, 146
+// on a beam, 77 between two beams in one line. Braces and slopes in plan are left to the person.
+void autoConnect(CommandContext& c) {
+  struct Member {
+    ObjectId id;
+    parts::Frame frame;
+    double length;
+    parts::Section section;
+    bool column, beam;
+  };
+  std::vector<ObjectId> asked;
+  for (ObjectId ref : c.a().objects("objects")) asked.push_back(refObject(ref));
+  std::vector<Member> all;
+  std::vector<std::pair<ObjectId, Vec3>> taken;  // member, place of a joint it is in
+  for (ObjectId id : steelObjects(c.doc())) {
+    const Entity* e = entityOf(c.doc(), id);
+    if (const auto* j = e->as<JointData>())
+      for (ObjectId in : j->inputs)
+        if (!j->picks.empty()) taken.push_back({in, j->picks.front()});
+    const auto* p = e->as<PartData>();
+    if (!p || p->form != PartData::Beam || e->owner != kNoObject) continue;
+    const auto section = sectionFor(p->profile);
+    if (!section) continue;
+    Member m{id, {}, 0, *section, false, false};
+    m.frame = memberFrame(*p, 0, &m.length);
+    m.column = std::fabs(m.frame.x.z) > 0.9;
+    m.beam = std::fabs(m.frame.x.z) < 0.5 && p->type != "Brace";
+    all.push_back(std::move(m));
+  }
+  int made = 0;
+  std::map<int, int> byNumber;
+  for (const Member& s : all) {
+    if (!s.beam || (!asked.empty() && std::find(asked.begin(), asked.end(), s.id) == asked.end())) continue;
+    for (int end : {0, 1}) {
+      const Vec3 at = s.frame.origin + s.frame.x * (end ? s.length : 0.0);
+      const bool has = std::any_of(taken.begin(), taken.end(), [&](const auto& t) { return t.first == s.id && (t.second - at).length() < s.length / 2; });
+      if (has) continue;
+      // The member this end runs into: a column first, then a beam across, then one in line.
+      const Member* main = nullptr;
+      int number = 0, rank = 0;
+      for (const Member& m : all) {
+        if (m.id == s.id) continue;
+        const double along = (at - m.frame.origin).dot(m.frame.x);
+        const Vec3 off = at - m.frame.origin - m.frame.x * along;
+        const double reach = std::max(m.section.h, m.section.b) / 2 + 60;
+        const bool inLine = std::fabs(m.frame.x.dot(s.frame.x)) > 0.999;
+        if (inLine) {
+          const Vec3 a = m.frame.origin, b = a + m.frame.x * m.length;
+          if (rank < 1 && m.beam && m.id > s.id && std::min((at - a).length(), (at - b).length()) < 20) main = &m, number = 77, rank = 1;
+          continue;
+        }
+        if (along < -reach || along > m.length + reach || off.length() > reach + s.section.h / 2) continue;
+        if (m.column && rank < 3) main = &m, number = 144, rank = 3;
+        else if (m.beam && rank < 2 && along > reach && along < m.length - reach && std::fabs(m.frame.x.dot(s.frame.x)) < 0.5) main = &m, number = 146, rank = 2;
+      }
+      if (!main) continue;
+      const ComponentDef* cd = componentByNumber(number);
+      JointData j;
+      j.number = number;
+      j.name = cd->name;
+      j.inputs = {main->id, s.id};
+      j.picks = {at};
+      Entity e;
+      e.data = j;
+      c.created.push_back(add(c.doc(), e));
+      taken.push_back({s.id, at});
+      if (number == 77) taken.push_back({main->id, at});
+      ++made, ++byNumber[number];
+    }
+  }
+  std::string what;
+  for (const auto& [number, n] : byNumber) what += (what.empty() ? "" : ", ") + std::to_string(n) + " x " + std::to_string(number);
+  c.resultMessage = made ? "Connected " + std::to_string(made) + " ends (" + what + "). SteelComponents lists what else there is."
+                         : "No open member ends that meet another member.";
+}
 }  // namespace
 
 void registerSteelCommands(CommandRegistry& r) {
@@ -1104,6 +1180,14 @@ void registerSteelCommands(CommandRegistry& r) {
               return std::nullopt;
             },
             [](CommandContext& c) { jointCommandRun(c, true); }));
+  r.add(def("SteelAutoConnect", {"AutoConnection"}, "Connect the open ends of beams: end plate on columns, shear plate on beams, splice in line",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (a.has("objects")) return std::nullopt;
+              InputSpec s = anySteel("objects", "Pick the beams to connect. Enter for all", {});
+              s.minCount = 0;
+              return s;
+            },
+            [](CommandContext& c) { autoConnect(c); }));
   r.add(def("SteelExplode", {}, "Explode a component into its own plates, bolts and welds",
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("objects")) return anySteel("objects", "Pick components or their objects", {});

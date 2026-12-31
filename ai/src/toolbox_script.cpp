@@ -140,6 +140,7 @@ const steel = {
     const made = many(cmd('SteelConnect', number, main, ...(many2 ? [others, null] : [].concat(others)), settings(o)));
     return q('get', {object: made[0].id});
   },
+  autoConnect: objects => { cmd('SteelAutoConnect', ...(objects ? [[].concat(objects), null] : [null])); return q('joints'); },
   detail: (number, part, at, o) => q('get', {object: many(cmd('SteelDetail', number, part, at, settings(o)))[0].id}),
   set: (objects, values) => { for (const [k, v] of Object.entries(values)) cmd('SteelModify', [].concat(objects), null, k === 'klass' ? 'class' : k, String(v)); },
   get: object => q('get', {object}),

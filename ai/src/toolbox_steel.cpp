@@ -243,7 +243,7 @@ const char* const kSteelHelp =
     "steel.detail(1004, part, [x,y,z], {...})  // 1004 base plate, 1002 cap plate, 1003 stiffeners\n"
     "steel.bolts(main,[others],origin,xPoint,{size:20,x:'70',y:'3*60'}) steel.weld(main,[others],{size:6})\n"
     "steel.set(objects,{profile:'ISMB300',class:4}) steel.get(object) steel.parts({profile:'ISMB*',type:'Beam',mark:'b/1001'})\n"
-    "steel.components('end plate') steel.component(144)  // fields and defaults; steel.joints() steel.assemblies() steel.profiles('isa 75') steel.check()\n"
+    "steel.autoConnect(beams?) joins open beam ends. steel.components('end plate') steel.component(144)  // fields and defaults; steel.joints() steel.assemblies() steel.profiles('isa 75') steel.check()\n"
     "steel.number()  // equal pieces share marks; needed before drawings and cutting files\n"
     "steel.draw('All'|'W'|'A'|'J'|'G') steel.drawings() ; see_view {view:'drawing:B/1'} shows one; steel.report('assembly'|'part'|'material'|'bolt'|'weld'|'connection')\n"
     "steel.exportDrawings(folder,'pdf'|'dxf') steel.exportNc(folder) steel.exportPlates(folder) exportTo('model.ifc')";

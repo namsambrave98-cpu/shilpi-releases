@@ -43,6 +43,7 @@ const std::unordered_map<std::string, const char*>& icons() {
       {"SteelDetail 1002", "l 9 7 9 22 l 15 7 15 22 ! r 5 3 19 7"},
       {"SteelDetail", "l 9 3 9 16 l 15 3 15 16 ! r 4 16 20 19 c 12 8 2.4"},
       {"SteelComponents", "r 3 3 10 10 r 14 3 21 10 r 3 14 10 21 ! r 14 14 21 21"},
+      {"SteelAutoConnect", "l 6 3 6 21 l 6 9 21 9 l 6 13 21 13 d 6 11 2.6 ! l 16 17 19 20 22 15"},
       {"SteelExplode", "r 9 9 15 15 ! l 7 7 2 2 l 17 7 22 2 l 7 17 2 22 l 17 17 22 22"},
       {"SteelFit", "l 2 8 14.5 8 l 2 16 11 16 l 2 8 2 16 ! l 17 3 9 21"},
       {"SteelLineCut", "r 3 8 21 16 ! - l 15 3 9 21 ="},

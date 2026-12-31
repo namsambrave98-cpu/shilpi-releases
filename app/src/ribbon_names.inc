@@ -22,6 +22,7 @@
       {"SteelDetail", "Detail by number"},
       {"SteelComponents", "Component list"},
       {"SteelExplode", "Explode"},
+      {"SteelAutoConnect", "Auto connection"},
       {"SteelFit", "Fit part end"},
       {"SteelLineCut", "Line cut"},
       {"SteelPolygonCut", "Polygon cut"},

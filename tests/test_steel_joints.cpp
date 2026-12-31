@@ -11,6 +11,7 @@
 #include <Bnd_Box.hxx>
 
 #include <cmath>
+#include <map>
 
 using namespace steeltest;
 
@@ -226,6 +227,27 @@ TEST_CASE("apex: two rafters meeting at an angle get end plates on the halving p
       CHECK(pa.z1 - pa.z0 > 600);
     }
   }
+}
+
+TEST_CASE("auto connection joins open beam ends once: end plates on columns, shear plates on beams") {
+  Document d;
+  for (const char* at : {"0,0,0", "6000,0,0", "0,5000,0", "6000,5000,0"})
+    run(d, std::string("SteelColumn Profile=ISMB300 Top=4000 Bottom=0 ") + at + " enter");
+  run(d, "SteelBeam Profile=ISMB250 Depth=Behind 0,0,4000 6000,0,4000");
+  run(d, "SteelBeam Profile=ISMB250 Depth=Behind 0,5000,4000 6000,5000,4000");
+  run(d, "SteelBeam Profile=ISMB200 Depth=Behind 3000,0,4000 3000,5000,4000");
+  run(d, "SteelAutoConnect enter");
+  std::map<int, int> numbers;
+  for (ObjectId id : steel::steelObjects(d))
+    if (const auto* j = entity(d, id).as<steel::JointData>()) {
+      ++numbers[j->number];
+      CHECK(j->state == steel::JointData::Ok);
+    }
+  CHECK(numbers[144] == 4);
+  CHECK(numbers[146] == 2);
+  const auto count = d.objectCount();
+  run(d, "SteelAutoConnect enter");
+  CHECK(d.objectCount() == count);
 }
 
 TEST_CASE("assemblies gather what is welded or bolted in the shop") {

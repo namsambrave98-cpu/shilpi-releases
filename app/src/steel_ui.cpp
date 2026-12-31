@@ -139,7 +139,7 @@ const std::vector<std::pair<std::string, std::string>>& steelKeys() {
   static const std::vector<std::pair<std::string, std::string>> keys{
       {"Ctrl+C", "Copy"},           {"Ctrl+M", "Move"},          {"Ctrl+F", "SteelComponents"},  {"Ctrl+L", "SteelDrawings"},
       {"Ctrl+B", "SteelReport"},    {"Home", "Zoom All Extents"}, {"End", "UndoView"},           {"Shift+Space", "Zoom All Selected"},
-      {"Alt+Enter", "Properties"}};
+      {"Alt+Enter", "Properties"},      {"Ctrl+J", "SteelAutoConnect"}};
   return keys;
 }
 
