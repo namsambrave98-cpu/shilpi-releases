@@ -34,6 +34,7 @@ void endPlateOne(JointContext& c, JointOutput& out, const InputPart& main, const
   const std::string kind = c.text("type", "partial");
   const bool extended = kind == "extended", flush = kind == "flush";
   if (c.text("rows", "").empty()) fitRows(d, clearWeb(t), out);
+  else if (!extended) checkRows(d, clearWeb(t), out);
   double gauge = c.num("gauge", defaultGauge(t, d.bolt));
   double width = c.num("b", std::max(t.b, gauge + 2 * d.edge));
   if (!f.web && f.width > 0) width = std::min(width, f.width);
@@ -73,6 +74,8 @@ void endPlateOne(JointContext& c, JointOutput& out, const InputPart& main, const
     out.add(pre + "bolts.top", boltEntity(top1));
   }
   const double innerTop = extended ? std::min(sHalf - t.tf - std::max(t.r1, 5.0) - d.edge * 0.75, rowsSpan / 2) : firstRow;
+  // An extended plate's inner rows hang from under the top flange: the lowest must still be on the web.
+  if (extended && innerTop - rowsSpan < -clearWeb(t) / 2 - 1) out.problem("The bolt rows do not fit the depth of the section.");
   const BoltData bolts = boltsOf(c, d.bolt, plateId, {main.id}, onFace + up * innerTop, up * -1.0, n, d.rows, d.pitch, 2, gauge, cut);
   boltsAt = out.made.size();
   out.add(pre + "bolts", boltEntity(bolts));
@@ -184,6 +187,7 @@ void solve146(JointContext& c, JointOutput& out) {
   d.edge = c.num("edge", d.edge);
   d.finT = c.num("tp", d.finT);
   if (c.text("rows", "").empty()) fitRows(d, clearWeb(t), out);
+  else checkRows(d, clearWeb(t), out);
   const int cols = std::max(1, int(c.num("cols", 1)));
   const double px = c.num("pitchx", 60), gap = c.num("gap", 10);
   const double endX = c.num("endDistance", d.edge);  // bolt to the secondary's end
@@ -248,6 +252,7 @@ ClipMade clipOne(JointContext& c, JointOutput& out, const InputPart& main, const
   d.pitch = c.num("pitch", d.pitch);
   d.edge = c.num("edge", std::min(d.edge, 35.0));
   if (c.text("rows", "").empty()) fitRows(d, clearWeb(t), out);
+  else checkRows(d, clearWeb(t), out);
   const std::string profile = c.text("profile", t.h <= 225 ? "ISA65X65X6" : t.h <= 450 ? "ISA75X75X8" : "ISA90X90X10");
   const auto angle = sectionFor(profile);
   if (!angle || angle->shape != parts::Shape::Angle) {

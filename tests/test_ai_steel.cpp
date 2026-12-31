@@ -400,3 +400,12 @@ TEST_CASE("AI: steel files are asked for before anything is written") {
   }
   std::filesystem::remove_all(dir);
 }
+
+TEST_CASE("AI: more bolt rows than the section holds are reported") {
+  Headless h;
+  ToolBox t(h);
+  run(t, kFrame);
+  CHECK(run(t, "steel.check().length")["result"] == 1);   // only that it is not numbered
+  const json r = run(t, "steel.setJoint(steel.joints()[0].id, {rows: 9}); JSON.stringify(steel.check())");
+  CHECK(r["result"].get<std::string>().find("rows do not fit") != std::string::npos);
+}

@@ -512,7 +512,9 @@ std::vector<std::pair<Vec3, std::string>> pieceLabels(const Document& d, const s
   if (!ids.empty())
     for (ObjectId id : ids) one(id);
   else {
-    for (ObjectId id : steel::partIds(d)) one(id);
+    // Members only: plates crowd the picture, and are labelled when asked for by id.
+    for (ObjectId id : steel::partIds(d))
+      if (const steel::Entity* e = steel::entityOf(d, id); e && e->as<steel::PartData>() && e->as<steel::PartData>()->form == steel::PartData::Beam) one(id);
     if (out.empty())
       for (const auto& [id, o] : d.state().objects) {
         if (out.size() >= 150 || !d.isVisible(*o) || o->shape.IsNull()) continue;

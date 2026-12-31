@@ -206,6 +206,11 @@ void fitRows(Defaults& d, double clear, JointOutput& out) {
     d.pitch = std::ceil(2.5 * d.bolt / 5) * 5;
     d.edge = std::ceil(1.7 * (d.bolt + 2) / 5) * 5;
   }
+  checkRows(d, clear, out);
+}
+
+// Also for a number of rows the person typed, which is kept as it is.
+void checkRows(const Defaults& d, double clear, JointOutput& out) {
   if ((d.rows - 1) * d.pitch + 2 * d.edge > clear + 1) out.problem("The bolt rows do not fit the depth of the section.");
 }
 

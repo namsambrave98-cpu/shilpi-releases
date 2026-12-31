@@ -416,6 +416,7 @@ json steelSummary(const Document& d) {
   std::map<std::string, int> members, joints;
   int plates = 0, wrong = 0, bolts = 0, parts = 0;
   const steel::GridData* grid = nullptr;
+  ObjectId gridId = kNoObject;
   json problems = json::array();
   for (ObjectId id : steel::steelObjects(d)) {
     const steel::Entity& e = *steel::entityOf(d, id);
@@ -432,7 +433,9 @@ json steelSummary(const Document& d) {
                            (j->notes.empty() ? std::string(j->state == steel::JointData::Failed ? "could not be made" : "needs checking")
                                              : plainText(j->notes.front(), 90)));
     } else if (e.as<steel::BoltData>()) bolts += int(e.boltAt.size());
-    else if (const auto* g = e.as<steel::GridData>()) grid = grid ? grid : g;
+    else if (const auto* g = e.as<steel::GridData>()) {
+      if (!grid) grid = g, gridId = id;
+    }
   }
   if (!parts && joints.empty() && !grid) return nullptr;
   json out = json::object();
@@ -447,8 +450,8 @@ json steelSummary(const Document& d) {
       if (at.size() > shown) v += " ... " + std::to_string(at.size()) + " lines, last " + std::to_string(std::llround(at.back() + origin));
       return first ? n + " at " + v : v;
     };
-    out["grid"] = {{"x", lines(grid->x, grid->xNames, grid->origin.x, '1')}, {"y", lines(grid->y, grid->yNames, grid->origin.y, 'A')},
-                   {"levels", lines(grid->z, grid->zNames, grid->origin.z, 0)}};
+    out["grid"] = {{"id", "#" + std::to_string(gridId)}, {"x", lines(grid->x, grid->xNames, grid->origin.x, '1')},
+                   {"y", lines(grid->y, grid->yNames, grid->origin.y, 'A')}, {"levels", lines(grid->z, grid->zNames, grid->origin.z, 0)}};
   }
   if (members.size() > 24) out["members"] = std::to_string(parts - plates) + " in " + std::to_string(members.size()) + " kinds (steel.count())";
   else if (!members.empty()) out["members"] = members;
@@ -568,7 +571,8 @@ std::vector<Family> families() {
        "steel.column([x,y],{profile:'ISMB300',bottom:0,top:4000,material:'" + material + "',rotation:'Front|Top|Back|Below'})\n"
        "steel.beam([x,y,z],[x,y,z],{profile:'ISMB250',depth:'Middle|Front|Behind',onPlane:'Middle|Left|Right',class:3})  // Behind: top of steel at the points\n"
        "steel.brace(p,q,o) steel.polybeam([p,...],o) steel.plate([p,p,p,...],{profile:'PL10'}) steel.line(p,q) (construction)\n"
-       "Move, copy, mirror with cad.Move(objects, null, from, to), cad.Copy, cad.Mirror: copying members with their joints keeps the joints."},
+       "steel.set(gridId,{y:'0 3*6000'}) respaces a grid (get_model gives its id); members stay where they are, so move them too.\n"
+       "cad.Move([objects], from, to), cad.Copy([objects], from, to), cad.Mirror([objects], a, b): no null after a list. Copy members with their joints."},
       {"connect", "numbered connection components, bolts, welds",
        "steel.connect(144, main, secondary | [secondaries], {tp:12,rows:3, settings:'office'})  // 144 end plate, 146 shear plate, 141 clip angle, 77 splice, 11 gusset, 40 haunch\n"
        "steel.detail(1004, part, [x,y,z], {...})  // 1004 base plate, 1002 cap plate, 1003 stiffeners\n"

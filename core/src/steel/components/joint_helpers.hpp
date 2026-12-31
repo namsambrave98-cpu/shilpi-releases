@@ -58,6 +58,7 @@ struct Defaults {
 };
 Defaults defaultsFor(double depth);
 // Lowers the rows, then the bolt size, until they fit the clear depth.
+void checkRows(const Defaults& d, double clear, JointOutput& out);
 void fitRows(Defaults& d, double clear, JointOutput& out);
 double stockPlate(double t);        // the next stock thickness
 double filletFor(double a, double b);
