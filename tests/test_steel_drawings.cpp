@@ -83,6 +83,7 @@ TEST_CASE("part, assembly, connection and arrangement drawings") {
     const auto t = texts(s.page);
     CHECK(has(t, r.mark));
     if (r.type == 'W') CHECK(has(t, "OFF"));
+    if (r.type == 'W') CHECK(has(t, "IN ASSEMBLY"));
     if (r.type == 'A') CHECK(has(t, "PARTS FOR ONE"));
     if (r.type == 'J') CHECK(has(t, "BOLTS"));
     CHECK(steel::drawingState(d, r) == "Up to date");

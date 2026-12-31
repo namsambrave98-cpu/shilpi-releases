@@ -209,8 +209,10 @@ void PropertiesUi::steelPage(const Picked& p) {
 
   if (ui.pendingFor != ids) ui.pending.clear(), ui.pendingFor = ids;
   // Keeps a typed value until Modify; typing the value that is there takes it off again.
-  auto stage = [this](const std::string& key, const std::string& v, const std::string& was) {
+  // (A box left because something else was picked commits later: that value is not the new pick's.)
+  auto stage = [this, ids](const std::string& key, const std::string& v, const std::string& was) {
     App::SteelUi& s = a_.steelUi();
+    if (s.pendingFor != ids) return;
     if (v == was) s.pending.erase(key);
     else s.pending[key] = v;
   };
@@ -299,9 +301,12 @@ void PropertiesUi::steelPage(const Picked& p) {
 
   // A value that the piece would refuse is said at once and not kept.
   auto set = [&](const std::string& key, const std::string& was) {
-    return [this, stage, key, was, first = picked[0]](const std::string& v, const Ids&) {
+    // (Kept by the box past this frame, so by id and not by pointer.)
+    return [this, stage, key, was, first = ids[0]](const std::string& v, const Ids&) {
       attempt([&] {
-        steel::Entity trial = *first;
+        const auto o = a_.doc_.get(first);
+        if (!o || !o->steel) return;
+        steel::Entity trial = *o->steel;
         if (v != was) steel::setProperty(trial, key, v);
         stage(key, v, was);
       });

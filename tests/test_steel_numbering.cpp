@@ -92,3 +92,18 @@ TEST_CASE("assemblies with the same pieces in the same places share a mark") {
   run(f.doc, "ClearNumbers");
   CHECK_FALSE(steel::numbered(f.doc));
 }
+
+TEST_CASE("a new piece starts as a Tekla user's does, and the name sets marks apart") {
+  Document d;
+  const auto a = run(d, "SteelBeam Profile=ISMB250 0,0,0 3000,0,0").front();
+  const auto b = run(d, "SteelBeam Profile=ISMB250 Name=RAFTER 0,2000,0 3000,2000,0").front();
+  CHECK(steel::entityOf(d, a)->as<steel::PartData>()->material == "IS2062");
+  run(d, "NumberModified");
+  CHECK(markOf(d, a) != markOf(d, b));
+  run(d, "NumberingSettings name no");
+  run(d, "ClearNumbers");
+  run(d, "NumberModified");
+  CHECK(markOf(d, a) == markOf(d, b));
+  CHECK(steel::boltStandard("8.8XOX") == "IS1364-8.8");
+  CHECK(steel::boltStandard("IS1364-10.9") == "IS1364-10.9");
+}
