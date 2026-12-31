@@ -6,6 +6,7 @@
 #include <akriti/render/gpu.hpp>
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -54,6 +55,10 @@ class Canvas {
   Canvas& operator=(const Canvas&) = delete;
 
   void upload(Batch& b, const std::vector<draft::Piece>& p, draft::P2 origin, const std::vector<draft::Picture>& pictures = {}, const std::string& folder = "");
+  // The same where the graphics card has most of them already: `p` holds only the runs (first piece, how many)
+  // of a list of `total` that changed. When the list outgrows the buffer the one run must be all of it.
+  void upload(Batch& b, std::size_t total, const std::vector<std::pair<std::size_t, std::size_t>>& runs, const std::vector<draft::Piece>& p,
+              draft::P2 origin, const std::vector<draft::Picture>& pictures, const std::string& folder);
   void forgetPictures();                                // read the files again next time
   void begin(int w, int h, std::uint32_t background);   // 0xRRGGBB
   void draw(const Batch& b, const Placement& at, const Ink& ink = {});
@@ -112,7 +117,7 @@ class Scene {
   };
   // Refreshes what changed. `now`: do not wait for the mouse to rest before redoing the detail.
   void update(Canvas& c, const draft::MemDb& db, const std::string& space, const Placement& view, int w, int h, const Settings& s, bool now);
-  void invalidate() { cache_.clear(); builtChange_ = 0; }
+  void invalidate() { cache_.clear(); sent_.clear(); builtChange_ = 0; }
   const Batch& batch() const { return batch_; }
   draft::DisplayOptions options() const { return opt_; }
   std::size_t pieces() const { return batch_.count; }
@@ -124,7 +129,8 @@ class Scene {
   draft::Box2 region_;          // everything inside is in the buffer
   bool whole_ = true;
   std::uint64_t builtChange_ = 0, builtTables_ = 0;
-  std::size_t builtHidden_ = 0;
+  std::set<draft::Id> builtHidden_;
+  std::vector<draft::Span> sent_;   // where each object's pieces lie on the graphics card
   Settings settings_;
   double restless_ = 0, lastPixel_ = 0;
   Batch batch_;

@@ -549,4 +549,17 @@ void display(const Entity& e, const Tables& t, const DisplayOptions& o, std::vec
   d.put(e);
 }
 
+std::vector<std::pair<std::size_t, std::size_t>> changedRuns(const std::vector<Span>& was, const std::vector<Span>& now) {
+  std::vector<std::pair<std::size_t, std::size_t>> out;
+  std::size_t j = 0;
+  for (const Span& s : now) {
+    if (!s.n) continue;
+    while (j < was.size() && (was[j].at < s.at || !was[j].n)) ++j;
+    if (j < was.size() && was[j] == s) continue;
+    if (!out.empty() && out.back().first + out.back().second == s.at) out.back().second += s.n;
+    else out.emplace_back(s.at, s.n);
+  }
+  return out;
+}
+
 }  // namespace ak::draft

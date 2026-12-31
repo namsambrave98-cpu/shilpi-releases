@@ -44,6 +44,17 @@ struct DisplayOptions {
   }
 };
 
+// Where one object's pieces lie in the list of all of them, as it was last sent to the screen.
+struct Span {
+  Id id = 0;
+  std::uint64_t rev = 0;
+  std::size_t at = 0, n = 0;           // first piece and how many
+  bool operator==(const Span&) const = default;
+};
+// What has to be sent again: runs of `now` (first piece, how many) that are not where they were, as they were.
+// Neighbouring ones are one run. Both lists in the order of `at`.
+std::vector<std::pair<std::size_t, std::size_t>> changedRuns(const std::vector<Span>& was, const std::vector<Span>& now);
+
 // Layers frozen in one viewport.
 std::vector<std::string> frozenIn(const Entity& viewport);
 // Pictures lie behind all lines; they are only collected when `pictures` is given.

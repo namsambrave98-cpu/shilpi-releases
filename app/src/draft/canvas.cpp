@@ -343,9 +343,16 @@ void Canvas::resize(int w, int h) {
 }
 
 void Canvas::upload(Batch& b, const std::vector<Piece>& p, P2 origin, const std::vector<Picture>& pictures, const std::string& folder) {
+  std::vector<std::pair<std::size_t, std::size_t>> all;
+  if (!p.empty()) all = {{0, p.size()}};
+  upload(b, p.size(), all, p, origin, pictures, folder);
+}
+
+void Canvas::upload(Batch& b, std::size_t total, const std::vector<std::pair<std::size_t, std::size_t>>& runs, const std::vector<Piece>& p,
+                    P2 origin, const std::vector<Picture>& pictures, const std::string& folder) {
   make();
   b.version = ++versions_;
-  b.count = std::uint32_t(p.size());
+  b.count = std::uint32_t(total);
   b.origin = origin;
   b.pictures.clear();
   std::vector<float> q;
@@ -373,9 +380,9 @@ void Canvas::upload(Batch& b, const std::vector<Piece>& p, P2 origin, const std:
     }
     wgpuQueueWriteBuffer(gpu_.queue(), b.corners, 0, q.data(), bytes);
   }
-  if (p.empty()) return;
-  const std::uint64_t bytes = p.size() * sizeof(Piece);
-  if (bytes > b.capacity) {
+  if (!total) return;
+  const std::uint64_t bytes = total * sizeof(Piece);
+  if (bytes > b.capacity) {             // only ever when the whole list is sent
     if (b.buffer) wgpuBufferRelease(b.buffer);
     b.capacity = std::max<std::uint64_t>(bytes + bytes / 4, 4096) / 4 * 4;
     WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -383,7 +390,11 @@ void Canvas::upload(Batch& b, const std::vector<Piece>& p, P2 origin, const std:
     bd.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
     b.buffer = wgpuDeviceCreateBuffer(gpu_.device(), &bd);
   }
-  wgpuQueueWriteBuffer(gpu_.queue(), b.buffer, 0, p.data(), bytes);
+  std::size_t taken = 0;
+  for (auto& [at, n] : runs) {
+    wgpuQueueWriteBuffer(gpu_.queue(), b.buffer, at * sizeof(Piece), p.data() + taken, n * sizeof(Piece));
+    taken += n;
+  }
 }
 
 void Canvas::begin(int w, int h, std::uint32_t bg) {
@@ -514,11 +525,12 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
   double r = v.pixel / opt_.pixel;
   if (r < 0.6 || r > 4) detail |= resting || r < 0.02 || r > 200;
   if (!whole_ && !region_.contains(seen)) detail = true;
-  if (!detail && db.change() == builtChange_ && db.hidden.size() == builtHidden_) return;
+  if (!detail && db.change() == builtChange_ && db.hidden == builtHidden_) return;
 
   auto& order = db.orderOf(space);
   if (detail) {
     cache_.clear();
+    sent_.clear();
     settings_ = s;
     opt_.pixel = v.pixel;
     opt_.background = s.background;
@@ -541,8 +553,11 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
     if (whole_) for (Id i : order) if (auto ty = db.get(i)->type; ty == EType::XLine || ty == EType::Ray) { whole_ = false; break; }
     opt_.origin = region_.center();
   }
-  std::vector<Piece> all;
-  all.reserve(batch_.count + 1024);
+  std::vector<Span> spans;
+  spans.reserve(sent_.size() + 16);
+  std::vector<const std::vector<Piece>*> from;
+  from.reserve(sent_.size() + 16);
+  std::size_t total = 0;
   std::vector<Picture> pics;
   std::map<std::string, bool> shown;
   for (Id i : order) {
@@ -558,13 +573,30 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
       q.pictures.clear();
       display(e, db.tables(), opt_, q.p, &q.pictures);
     }
-    for (auto pic : q.pictures) pic.after += all.size(), pics.push_back(std::move(pic));
-    all.insert(all.end(), q.p.begin(), q.p.end());
+    for (auto pic : q.pictures) pic.after += total, pics.push_back(std::move(pic));
+    spans.push_back({i, q.rev, total, q.p.size()});
+    from.push_back(&q.p);
+    total += q.p.size();
   }
   builtChange_ = db.change();
   builtTables_ = db.tablesRev();
-  builtHidden_ = db.hidden.size();
-  c.upload(batch_, all, opt_.origin, pics, opt_.folder);
+  builtHidden_ = db.hidden;
+  // Where the buffer on the graphics card still fits, only the objects that changed or moved in it are sent.
+  const bool part = !sent_.empty() && batch_.buffer && total * sizeof(Piece) <= batch_.capacity;
+  std::vector<Piece> send;
+  std::vector<std::pair<std::size_t, std::size_t>> runs;
+  if (part) runs = changedRuns(sent_, spans);
+  else if (total) runs = {{0, total}};
+  std::size_t count = 0;
+  for (auto& r : runs) count += r.second;
+  send.reserve(count);
+  std::size_t o = 0;
+  for (auto& [at, n] : runs) {
+    while (o < spans.size() && spans[o].at < at) ++o;
+    for (std::size_t end = at + n; o < spans.size() && spans[o].at < end; ++o) send.insert(send.end(), from[o]->begin(), from[o]->end());
+  }
+  c.upload(batch_, total, runs, send, opt_.origin, pics, opt_.folder);
+  sent_ = std::move(spans);
 }
 
 }  // namespace ak::app
