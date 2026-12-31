@@ -3,15 +3,15 @@
 // pack and unpack them at once. Each piece says in its header how long it is, as the format provides for.
 #include <akriti/io.hpp>
 
+#include "in_parallel.hpp"
+
 #include <miniz.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
-#include <thread>
 #include <vector>
 
 namespace ak::io {
@@ -24,29 +24,6 @@ constexpr std::size_t kHead = 24, kTail = 8;   // the usual ten bytes, then a fi
 
 void put32(unsigned char* p, std::uint32_t v) { for (int i = 0; i < 4; ++i) p[i] = static_cast<unsigned char>(v >> (8 * i)); }
 std::uint32_t get32(const unsigned char* p) { return p[0] | std::uint32_t(p[1]) << 8 | std::uint32_t(p[2]) << 16 | std::uint32_t(p[3]) << 24; }
-
-// f(i) for every i below n, on as many threads as help. The first error comes out when all have ended.
-template <class F>
-void each(std::size_t n, F&& f) {
-  const std::size_t threads = std::min<std::size_t>({n, 8, std::max(1u, std::thread::hardware_concurrency())});
-  std::atomic<std::size_t> next{0};
-  std::atomic<bool> failed{false};
-  std::exception_ptr first;
-  auto work = [&] {
-    try {
-      for (std::size_t i; !failed && (i = next++) < n;) f(i);
-    } catch (...) {
-      if (!failed.exchange(true)) first = std::current_exception();
-    }
-  };
-  std::vector<std::thread> t;
-  try {
-    for (std::size_t i = 1; i < threads; ++i) t.emplace_back(work);
-  } catch (const std::system_error&) {}   // fewer of them, then
-  work();
-  for (auto& x : t) x.join();
-  if (first) std::rethrow_exception(first);
-}
 
 std::string packPiece(const char* from, std::size_t n) {
   std::string out(kHead + mz_compressBound(mz_ulong(n)) + 64, '\0');
@@ -114,7 +91,7 @@ bool isPacked(const std::string& bytes) { return bytes.size() > 2 && bytes[0] ==
 std::string packText(const std::string& text) {
   std::vector<std::string> pieces((text.size() + kPiece - 1) / kPiece);
   if (pieces.empty()) return packPiece("", 0);
-  each(pieces.size(), [&](std::size_t i) { pieces[i] = packPiece(text.data() + i * kPiece, std::min(kPiece, text.size() - i * kPiece)); });
+  inParallel(pieces.size(), [&](std::size_t i) { pieces[i] = packPiece(text.data() + i * kPiece, std::min(kPiece, text.size() - i * kPiece)); });
   std::size_t n = 0;
   for (auto& p : pieces) n += p.size();
   std::string out;
@@ -140,7 +117,7 @@ std::string unpackText(const std::string& bytes) {
     at += kHead + q.packed + kTail, to += q.plain;
   }
   std::string out(to, '\0');
-  each(pieces.size(), [&](std::size_t i) {
+  inParallel(pieces.size(), [&](std::size_t i) {
     const Piece& q = pieces[i];
     auto* into = reinterpret_cast<unsigned char*>(out.data()) + q.to;
     const std::size_t made = tinfl_decompress_mem_to_mem(into, q.plain, p + q.from, q.packed, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);

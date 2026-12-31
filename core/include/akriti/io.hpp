@@ -57,6 +57,9 @@ void loadAkr(Document& doc, const std::string& path);  // replaces the document 
 // `extras` are kept in the file beside the model, outside the model and its undo history.
 std::string toAkrString(const Document& doc, const std::map<std::string, std::string>& extras = {});
 void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras = nullptr);  // packed or not
+// What the file at `path` would hold, as a function still to be run. The model is read now; turning what was
+// read into text and packing it touch nothing of the model, so that part may run on another thread.
+std::function<std::string()> akrFileLater(const Document& doc, const std::string& path, const std::map<std::string, std::string>& extras = {});
 // What a file of that name holds: packed for .ish, as it is for any other.
 std::string fileText(const std::string& path, const std::string& text);
 // gzip, on several threads. What is not packed is unpacked to itself; a damaged file throws std::runtime_error.

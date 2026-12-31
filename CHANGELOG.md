@@ -17,6 +17,8 @@ Large files, step 1 of making them light and quick. Nothing changes in how you d
   instead of 3.5.
 - A large 2D drawing takes about 30 % less memory, and after an edit only what changed is sent to the graphics again.
 - Fixed: hiding one object of a 2D drawing while showing another could leave the screen as it was.
+- Large models save about twice as fast and open sooner: shapes are written and read on several processor cores.
+- The safety copy of unsaved work holds up the window less: it is packed and written while you go on.
 - For developers: `akriti_speed` measures large files, and `ctest` runs a small one as the test `speed`.
 
 ## 0.6.3 (30 Dec 2026)

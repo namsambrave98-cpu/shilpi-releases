@@ -338,7 +338,9 @@ void App::showFromAbove() {
 
 // ---- files --------------------------------------------------------------------------------
 
-std::string App::akrText(Document& doc) {
+std::string App::akrText(Document& doc) { return io::toAkrString(doc, akrExtras()); }
+
+std::map<std::string, std::string> App::akrExtras() {
   std::map<std::string, std::string> extras;
   if (Drawing* k = draft_->find(project_)) {
     extras["drawing"] = draft::writeDrawing(k->db);
@@ -348,7 +350,7 @@ std::string App::akrText(Document& doc) {
       if (auto bytes = readWhole(u8path(k->source)); bytes && bytes->size() < 64u * 1024 * 1024)
         extras["source"] = pack(*bytes), extras["sourceKind"] = endingOf(k->source);
   }
-  return io::toAkrString(doc, extras);
+  return extras;
 }
 
 bool App::writeDrawingFile(const std::string& path) {
