@@ -2246,6 +2246,40 @@ Quads quadsFrom(const Skin& on, const Folds& folds, const Mesh& network, const P
   return out;
 }
 
+// Where a first mesh of triangles `side` across steps over a part of the form that is narrower than they are
+// (a thin tongue, a lip, the tip of a claw), nothing done later brings it back, and no patch is laid on it: the
+// patches round it then reach for it and swing off into the air. Gives the size to take at each point of the form,
+// smaller where the form was left behind; nothing if it nowhere was.
+std::vector<float> steppedOver(const Skin& on, const Work& w, double side) {
+  Soup now;
+  now.v = w.p;
+  for (auto& t : w.t)
+    if (t[0] >= 0) now.t.push_back(t);
+  const meshtree::Tree tree(now);
+  std::vector<char> left(on.s.v.size(), 0);
+  inParallel(on.s.v.size(), [&](size_t from, size_t to) {
+    Vec3 q;
+    for (size_t v = from; v < to; ++v) left[v] = tree.nearest(on.s.v[v], 1e300, q) > 0.035 * side;
+  });
+  // by cells of space, so that what is beside such a place is taken finely too
+  const double cell = side / 24;
+  auto key = [&](const Vec3& p, int i, int j, int k) {
+    auto at = [&](double x, int d) { return std::uint64_t(static_cast<long long>(std::floor(x / cell)) + d) & 0x1fffff; };
+    return (at(p.x, i) << 42) | (at(p.y, j) << 21) | at(p.z, k);
+  };
+  std::unordered_set<std::uint64_t> near;
+  for (size_t v = 0; v < on.s.v.size(); ++v)
+    if (left[v])
+      for (int i = -1; i <= 1; ++i)
+        for (int j = -1; j <= 1; ++j)
+          for (int k = -1; k <= 1; ++k) near.insert(key(on.s.v[v], i, j, k));
+  if (near.empty()) return {};
+  std::vector<float> size(on.s.v.size(), float(side));
+  for (size_t v = 0; v < on.s.v.size(); ++v)
+    if (near.count(key(on.s.v[v], 0, 0, 0))) size[v] = float(side / 6);
+  return size;
+}
+
 Quads quadLayout(const Skin& on, const Folds& folds, const QuadOptions& how, const Progress& progress) {
   const FoldLines lines(on.s, folds);
   // the start of every layout; `light` carries no points along, else they are the same
@@ -2275,6 +2309,16 @@ Quads quadLayout(const Skin& on, const Folds& folds, const QuadOptions& how, con
     for (Work* w : {start->full.get(), start->light.get()}) {
       w->h.assign(w->p.size(), same);
       even(*w, on, lines, 1 / 7., 3, progress);
+    }
+    if (const std::vector<float> finer = steppedOver(on, *start->full, same); !finer.empty()) {
+      // once more, with small triangles where the form was left behind
+      start->full = std::make_shared<Work>(on.s, folds), start->light = std::make_shared<Work>(on.s, folds);
+      carryAll(*start->full, cut, on);
+      for (Work* w : {start->full.get(), start->light.get()}) {
+        w->h.assign(w->p.size(), same);
+        sized(*w, on, finer);
+        even(*w, on, lines, 1 / 7., 3, progress, &on, &finer);
+      }
     }
     if (how.ready) *how.ready = start;
   }
