@@ -133,7 +133,6 @@ void solve40(JointContext& c, JointOutput& out) {
   const Vec3 n = f.normal, up = f.up;
   const Vec3 along = e.toMain * -1.0;  // from the column along the rafter
   const double tp = c.num("tp", stockPlate(std::max(16.0, t.tf)));
-  const double length = c.num("length", std::round(std::max(1.5 * t.h, 0.1 * raf.length) / 10) * 10);
   const double depth = c.num("depth", std::round(t.h / 10) * 10);
   // The rafter's underside in the frame at the face.
   Vec3 ry = raf.frame.y;
@@ -141,21 +140,10 @@ void solve40(JointContext& c, JointOutput& out) {
   ry = unit(ry - along * ry.dot(along), up);
   const double half = t.h / 2;
   const Vec3 cut = f.point + n * tp;
-  const Vec3 under0 = cut - ry * half;                              // rafter soffit at the end plate
-  const Vec3 under1 = under0 + along * (length / std::max(along.dot(n), 0.3));
+  const Vec3 under0 = centreAt(raf, projectOn(raf, cut)) - ry * half;  // rafter soffit at the end plate
   auto onPlate = [&](const Vec3& p) { return p + along * ((cut - p).dot(n) / along.dot(n)); };
-  const Vec3 start = onPlate(under0), deep = onPlate(under0 - ry * depth);
-  const Vec3 tip = under1;
+  const Vec3 deep = onPlate(under0 - ry * depth);
   const Vec3 nz = unit(raf.frame.z);
-  Entity web = plateFrom({start, tip, deep}, nz, c.num("tw", stockPlate(t.tw)), c.text("material", raf.part.material), "HAUNCH_WEB");
-  const ObjectId webId = out.add("haunch.web", web);
-  const Vec3 down = unit(tip - deep);
-  const double flen = (tip - deep).length();
-  const double ft = c.num("tf", stockPlate(t.tf));
-  Vec3 fn = unit(nz.cross(down));
-  if (fn.dot(ry) > 0) fn = fn * -1.0;  // below the haunch web
-  Entity flange = plate((deep + tip) * 0.5 + fn * (ft / 2), down, nz, fn, flen, t.b, ft, c.text("material", raf.part.material), "HAUNCH_FLANGE");
-  const ObjectId flangeId = out.add("haunch.flange", flange);
   // The end plate over rafter and haunch.
   Defaults d = defaultsFor(t.h);
   d.bolt = c.num("d", std::max(d.bolt, 20.0));
@@ -164,8 +152,10 @@ void solve40(JointContext& c, JointOutput& out) {
   const double topAbove = half + c.num("topProjection", 10);
   const double belowSoffit = (under0 - deep).dot(ry);
   const double bottomBelow = half + belowSoffit + 10;
-  const double height = topAbove + bottomBelow;
-  const Vec3 centre = f.point + n * (tp / 2) + up * ((topAbove - bottomBelow) / 2 / std::max(up.dot(ry), 0.3));
+  const double slope = 1 / std::max(up.dot(ry), 0.3);
+  const double plateTop = std::ceil(topAbove * slope / 5) * 5, plateBottom = std::ceil(bottomBelow * slope / 5) * 5;
+  const double height = plateTop + plateBottom;
+  const Vec3 centre = f.point + n * (tp / 2) + up * ((plateTop - plateBottom) / 2);
   const double gauge = c.num("gauge", t.b >= 200 ? 100.0 : t.b >= 140 ? 90.0 : 60.0);
   const double width = c.num("b", std::min(std::max(t.b + 10, gauge + 2 * d.edge), f.width > 0 ? f.width : 1e9));
   const ObjectId plateId = out.add("plate", plate(centre, up, f.across, n, height, width, tp, c.text("material", raf.part.material), "END_PLATE"));
@@ -174,16 +164,17 @@ void solve40(JointContext& c, JointOutput& out) {
   const double firstRow = half - t.tf - d.edge - 5;
   const double lastRow = -(half + belowSoffit) + d.edge + 15;
   const int rows = std::max(2, int(std::floor((firstRow - lastRow) / d.pitch)) + 1);
-  const double rowPitch = rows > 1 ? std::floor((firstRow - lastRow) / (rows - 1)) : 0;
+  // Measured up the plate, on whole 5 mm.
   const double scale = 1 / std::max(up.dot(ry), 0.3);
-  const BoltData bolts = boltsOf(c, d.bolt, plateId, {col.id}, f.point + up * (firstRow * scale), up * -1.0, n, rows, rowPitch * scale, 2,
-                                 gauge, 2 * (std::max(tp, f.thickness) + 8));
+  const double firstUp = std::floor(firstRow * scale / 5) * 5;
+  const double rowPitch = rows > 1 ? std::floor((firstUp - lastRow * scale) / (rows - 1) / 5) * 5 : 0;
+  const BoltData bolts = boltsOf(c, d.bolt, plateId, {col.id}, f.point + up * firstUp, up * -1.0, n, rows, rowPitch, 2, gauge,
+                                 2 * (std::max(tp, f.thickness) + 8));
   out.add("bolts", boltEntity(bolts));
   const double weld = c.num("weld", filletFor(t.tw, tp));
   out.add("weld.plate", weldEntity(raf.id, {plateId}, weld, {{cut + ry * half - nz * (t.b / 2), cut + ry * half + nz * (t.b / 2)},
                                                             {cut - ry * half, cut + ry * half}}));
-  out.add("weld.web", weldEntity(raf.id, {webId}, filletFor(t.tw, t.tw), {{start, tip}}));
-  out.add("weld.flange", weldEntity(raf.id, {flangeId, webId}, filletFor(t.tw, ft), {{deep, tip}, {start, deep}}));
+  haunchBelow(c, out, raf, cut, n, along, ry, {plateId}, "");
   // Column stiffeners level with the rafter's top flange and the haunch flange.
   if (c.on("stiffeners", true) && col.section.shape == parts::Shape::I && !f.web) {
     const parts::Section& m = col.section;

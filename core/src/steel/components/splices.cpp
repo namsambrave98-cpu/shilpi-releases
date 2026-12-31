@@ -91,49 +91,96 @@ void solve77(JointContext& c, JointOutput& out) {
   checkBoltRules(d.bolt, e, px, "Splice plates", out);
 }
 
-void solve14(JointContext& c, JointOutput& out) {
+// Two end plates face to face. The parts may run straight or meet at an angle (an apex): the
+// plates then lie in the plane that halves it. With `haunched`, a haunch is added under each.
+void joiningPlates(JointContext& c, JointOutput& out, bool haunched) {
   const InputPart &a = c.in[0], &b = c.in[1];
-  const Node nd = nodeOf(a, b, out);
-  if (!nd.ok) return;
+  const End ea = endNear(a, b), eb = endNear(b, a);
+  const Vec3 na = unit(eb.toMain - ea.toMain, ea.toMain * -1.0);  // from the joint plane towards a
+  const double cosine = -ea.toMain.dot(na);
+  if (cosine < 0.5 || std::fabs(a.frame.z.dot(b.frame.z)) < 0.99 || std::fabs(b.frame.x.dot(a.frame.z)) > 0.02)
+    return out.fail("The two parts must lie in one upright plane and meet at no more than 120 degrees from straight.");
+  const bool straight = cosine > 0.9995;
+  // Where the two axes meet.
+  Vec3 node = (ea.point + eb.point) * 0.5;
+  if (!straight) {
+    const Vec3 u = ea.toMain, v = eb.toMain, w = ea.point - eb.point;
+    const double k = u.dot(v), d = u.dot(w), e = v.dot(w);
+    const double den = 1 - k * k;
+    node = (ea.point + u * ((k * e - d) / den) + eb.point + v * ((e - k * d) / den)) * 0.5;
+  } else {
+    const Vec3 off = eb.point - ea.point;
+    if ((off - ea.toMain * off.dot(ea.toMain)).length() > 5) out.problem("The two parts are not in line.");
+  }
   const parts::Section& s = a.section;
   Defaults d = defaultsFor(s.h);
   d.bolt = c.num("d", d.bolt);
   const double tp = c.num("tp", stockPlate(std::max(d.endT, s.tf)));
-  const Vec3 x = nd.x, y = a.frame.y, z = a.frame.z, mid = nd.at;
+  const Vec3 x = na * -1.0;  // through the plates from a into b
+  Vec3 y = unit(a.frame.y - na * a.frame.y.dot(na), {0, 0, 1});
+  if (haunched && y.z < 0) y = y * -1.0;
+  const Vec3 z = unit(a.frame.z - na * a.frame.z.dot(na), a.frame.z);
   const std::string material = c.text("material", a.part.material);
-  out.cuts.push_back({a.id, fitting(a, nd.ea, mid - x * tp, x, "fit")});
-  out.cuts.push_back({b.id, fitting(b, nd.eb, mid + x * tp, x * -1.0, "fit")});
+  out.cuts.push_back({a.id, fitting(a, ea, node - x * tp, x, "fit")});
+  out.cuts.push_back({b.id, fitting(b, eb, node + x * tp, x * -1.0, "fit")});
+  const double half = s.h / 2 / cosine;  // half the section's height where the plane cuts it
   const double edge = c.num("edge", std::ceil(1.7 * (d.bolt + 2) / 5) * 5);
   const bool extended = c.text("type", "extended") == "extended";
   const double gauge = c.num("gauge", s.b >= 200 ? 100.0 : s.b >= 140 ? 80.0 : std::max(60.0, s.tw + boltSize(d.bolt).flats + 20));
   const double width = c.num("b", std::max(s.b, gauge + 2 * edge));
-  const double top = extended ? s.h / 2 + 2 * edge : s.h / 2 + 10;
-  const double bottom = extended ? -s.h / 2 - 2 * edge : -s.h / 2 - 10;
-  const ObjectId pa = out.add("plate.a", plate(mid - x * (tp / 2) + y * ((top + bottom) / 2), y, z, x, top - bottom, width, tp, material, "END_PLATE"));
-  const ObjectId pb = out.add("plate.b", plate(mid + x * (tp / 2) + y * ((top + bottom) / 2), y, z, x, top - bottom, width, tp, material, "END_PLATE"));
+  // Haunches first: they set how far down the plates reach.
+  double below = 0;
+  if (haunched) {
+    for (int part = 0; part < 2; ++part) {
+      const InputPart& p = part == 0 ? a : b;
+      const Vec3 n = part == 0 ? na : na * -1.0;
+      const Vec3 along = (part == 0 ? ea : eb).toMain * -1.0;
+      Vec3 ry = p.frame.y;
+      if (ry.z < 0) ry = ry * -1.0;
+      ry = unit(ry - along * ry.dot(along), {0, 0, 1});
+      const Haunch h = haunchBelow(c, out, p, node + n * tp, n, along, ry, {}, part == 0 ? "a." : "b.");
+      below = std::max(below, (h.below + h.flangeThickness) / cosine);
+    }
+  }
+  // Rows and plate edges on whole 5 mm, so the shop sets them out without fractions.
+  auto down5 = [](double v) { return std::floor(v / 5 + 1e-6) * 5; };
+  auto up5 = [](double v) { return std::ceil(v / 5 - 1e-6) * 5; };
+  const double top = up5(extended ? half + 2 * edge : half + 10);
+  const double bottom = down5(haunched ? -half - below - 15 : extended ? -half - 2 * edge : -half - 10);
+  const ObjectId pa = out.add("plate.a", plate(node - x * (tp / 2) + y * ((top + bottom) / 2), y, z, x, top - bottom, width, tp, material, "END_PLATE"));
+  const ObjectId pb = out.add("plate.b", plate(node + x * (tp / 2) + y * ((top + bottom) / 2), y, z, x, top - bottom, width, tp, material, "END_PLATE"));
   std::vector<double> rows;
-  const double inner = s.h / 2 - s.tf - std::max(s.r1, 5.0) - edge;
-  if (extended) rows.push_back(s.h / 2 + edge);
+  const double inner = down5(half - s.tf / cosine - std::max(s.r1, 5.0) - edge);
+  if (extended) rows.push_back(up5(half + edge));
   rows.push_back(inner);
   if (inner > 2.5 * d.bolt / 2) rows.push_back(-inner);
-  if (extended) rows.push_back(-s.h / 2 - edge);
+  if (haunched) {
+    const double lowest = up5(-half - below + edge + 15);
+    if (lowest < -half - 1.5 * d.bolt) rows.push_back(lowest);
+  } else if (extended) {
+    rows.push_back(-up5(half + edge));
+  }
   int i = 0;
   for (double r : rows) {
-    const BoltData bd = boltsOf(c, d.bolt, pa, {pb}, mid + y * r, y * -1.0, x, 1, 0, 2, gauge, 2 * tp + 8);
+    const BoltData bd = boltsOf(c, d.bolt, pa, {pb}, node + y * r, y * -1.0, x, 1, 0, 2, gauge, 2 * tp + 8);
     out.add("bolts." + std::to_string(++i), boltEntity(bd));
   }
   const double weld = c.num("weld", filletFor(s.tw, tp));
   for (int part = 0; part < 2; ++part) {
     const InputPart& p = part == 0 ? a : b;
-    const Vec3 base = mid + x * ((part == 0 ? -1.0 : 1.0) * tp);
+    const Vec3 base = node + x * ((part == 0 ? -1.0 : 1.0) * tp);
+    const double web = half - s.tf / cosine;
     out.add(part == 0 ? "weld.a" : "weld.b",
             weldEntity(p.id, {part == 0 ? pa : pb}, weld,
-                       {{base + y * (s.h / 2) - z * (s.b / 2), base + y * (s.h / 2) + z * (s.b / 2)},
-                        {base - y * (s.h / 2) - z * (s.b / 2), base - y * (s.h / 2) + z * (s.b / 2)},
-                        {base + z * (s.tw / 2) - y * (s.h / 2 - s.tf), base + z * (s.tw / 2) + y * (s.h / 2 - s.tf)},
-                        {base - z * (s.tw / 2) - y * (s.h / 2 - s.tf), base - z * (s.tw / 2) + y * (s.h / 2 - s.tf)}}));
+                       {{base + y * half - z * (s.b / 2), base + y * half + z * (s.b / 2)},
+                        {base - y * half - z * (s.b / 2), base - y * half + z * (s.b / 2)},
+                        {base + z * (s.tw / 2) - y * web, base + z * (s.tw / 2) + y * web},
+                        {base - z * (s.tw / 2) - y * web, base - z * (s.tw / 2) + y * web}}));
   }
 }
+
+void solve14(JointContext& c, JointOutput& out) { joiningPlates(c, out, false); }
+void solve106(JointContext& c, JointOutput& out) { joiningPlates(c, out, true); }
 
 std::vector<Field> spliceFields() {
   return {{"d", "Bolt size", "Bolts", "by beam depth"},        {"edge", "Edge distance", "Bolts", "by size"},
@@ -153,6 +200,9 @@ void addSpliceComponents(std::vector<ComponentDef>& all) {
   f14.insert(f14.end(), {{"tp", "Plate thickness", "Plates", "by flange"}, {"type", "Plate type", "Plates", "extended", {"extended", "flush"}},
                          {"b", "Plate width", "Plates", "section width"}, {"weld", "Weld size", "Welds", "by thickness"}});
   all.push_back({14, "Joining plates", "Splices", "the first part, then the second", 1, 1, false, f14, &solve14});
+  std::vector<Field> f106 = f14;
+  f106.insert(f106.end(), {{"length", "Haunch length", "Haunch", "1.5 x depth"}, {"depth", "Haunch depth", "Haunch", "rafter depth"}});
+  all.push_back({106, "Haunch at apex", "Moment", "the first rafter, then the second", 1, 1, false, f106, &solve106});
   all.push_back({42, "Column splice", "Splices", "the lower column, then the upper", 1, 1, false, f77, &solve77});
 }
 

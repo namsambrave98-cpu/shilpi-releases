@@ -65,6 +65,16 @@ double filletFor(double a, double b);
 void checkBoltRules(double d, double edge, double pitch, const std::string& where, JointOutput& out);
 double clearWeb(const parts::Section& s);  // the flat of the web between the root radii
 
+// A haunch cut from plates below a rafter, against the plane at its end. `cut` is where the
+// rafter's axis meets that plane, `n` its normal towards the rafter, `along` and `ry` the
+// rafter's direction away from it and its up. Keys start with `prefix`.
+struct Haunch {
+  double below = 0;          // how far it reaches under the rafter, along ry
+  double flangeThickness = 0;
+};
+Haunch haunchBelow(const JointContext& c, JointOutput& out, const InputPart& raf, const Vec3& cut, const Vec3& n, const Vec3& along,
+                   const Vec3& ry, const std::vector<ObjectId>& endPlate, const std::string& prefix);
+
 // Notches the secondary clear of a main beam's flanges, where they would clash.
 void notchClear(const JointContext& c, const InputPart& main, const InputPart& s, const End& e, const Face& f, double endFromFace,
                 JointOutput& out, const std::string& keyPrefix);

@@ -268,4 +268,34 @@ void notchClear(const JointContext& c, const InputPart& main, const InputPart& s
   }
 }
 
+Haunch haunchBelow(const JointContext& c, JointOutput& out, const InputPart& raf, const Vec3& cut, const Vec3& n, const Vec3& along,
+                   const Vec3& ry, const std::vector<ObjectId>& endPlate, const std::string& prefix) {
+  const parts::Section& t = raf.section;
+  const double half = t.h / 2;
+  const double length = c.num("length", std::round(std::max(1.5 * t.h, 0.1 * raf.length) / 10) * 10);
+  const double depth = c.num("depth", std::round(t.h / 10) * 10);
+  const std::string material = c.text("material", raf.part.material);
+  auto onPlate = [&](const Vec3& p) { return p + along * ((cut - p).dot(n) / along.dot(n)); };
+  // `cut` lies on the plate's face, a plate's thickness off an inclined axis: take the soffit
+  // from the axis itself.
+  const Vec3 under0 = centreAt(raf, projectOn(raf, cut)) - ry * half;
+  const Vec3 start = onPlate(under0), deep = onPlate(under0 - ry * depth);
+  const Vec3 tip = under0 + along * (length / std::max(along.dot(n), 0.3));
+  const Vec3 nz = unit(raf.frame.z);
+  const ObjectId webId = out.add(prefix + "haunch.web", plateFrom({start, tip, deep}, nz, c.num("tw", stockPlate(t.tw)), material, "HAUNCH_WEB"));
+  const Vec3 down = unit(tip - deep);
+  const double flen = (tip - deep).length();
+  const double ft = c.num("tf", stockPlate(t.tf));
+  Vec3 fn = unit(nz.cross(down));
+  if (fn.dot(ry) > 0) fn = fn * -1.0;  // below the haunch web
+  const ObjectId flangeId =
+      out.add(prefix + "haunch.flange", plate((deep + tip) * 0.5 + fn * (ft / 2), down, nz, fn, flen, t.b, ft, material, "HAUNCH_FLANGE"));
+  std::vector<ObjectId> onFlange{flangeId, webId};
+  std::vector<ObjectId> onWeb{webId};
+  onWeb.insert(onWeb.end(), endPlate.begin(), endPlate.end());
+  out.add("weld." + prefix + "web", weldEntity(raf.id, onWeb, filletFor(t.tw, t.tw), {{start, tip}}));
+  out.add("weld." + prefix + "flange", weldEntity(raf.id, onFlange, filletFor(t.tw, ft), {{deep, tip}, {start, deep}}));
+  return {(under0 - deep).dot(ry), ft};
+}
+
 }  // namespace ak::steel::joint

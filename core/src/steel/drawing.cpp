@@ -810,6 +810,16 @@ Sheet renderConnection(const Document& doc, const DrawingRecord& r) {
       std::vector<double> xs, ys;
       std::set<std::string> noted;
       int k = 0;
+      // One note per kind of bolt, with all of them that are seen face on.
+      std::map<std::string, std::size_t> ofKind;
+      auto kindOf = [](const Entity& e) {
+        const BoltData& b = *e.as<BoltData>();
+        return boltName(b, e.boltLength) + " " + b.standard.substr(b.standard.find('-') + 1);
+      };
+      for (ObjectId id : c.bolts) {
+        const Entity& e = *entityOf(doc, id);
+        if (std::fabs(e.as<BoltData>()->normal.normalized().dot(n)) >= 0.95) ofKind[kindOf(e)] += e.boltAt.size();
+      }
       const view::Flat work = v.cam.flat(at);
       for (ObjectId id : c.bolts) {
         const Entity& e = *entityOf(doc, id);
@@ -819,7 +829,7 @@ Sheet renderConnection(const Document& doc, const DrawingRecord& r) {
           const view::Flat q = v.cam.flat(p);
           xs.push_back(q.x), ys.push_back(q.y);
         }
-        const std::string note = std::to_string(e.boltAt.size()) + " " + boltName(b, e.boltLength) + " " + b.standard.substr(b.standard.find('-') + 1);
+        const std::string note = std::to_string(ofKind[kindOf(e)]) + " " + kindOf(e);
         if (!e.boltAt.empty() && noted.insert(note).second) {
           const Point tip = v.of(e.boltAt.front());
           v.panel.leader(tip, {(v.drawn.hi.x - v.ox) / s + 4, (v.drawn.hi.y - v.oy) / s - 2 - 5 * k++}, note);
@@ -898,25 +908,36 @@ Sheet renderConnection(const Document& doc, const DrawingRecord& r) {
       Layout v = partViews(doc, id, ps);
       out.more.push_back({mark + "  " + e.as<PartData>()->profile + (ps != s ? "  1:" + whole(ps) : ""), std::move(v.front)});
     }
-    // Tables.
+    // Tables: equal parts and equal bolts share a row.
     std::vector<std::vector<std::string>> rows;
+    std::vector<int> counts;
+    auto count = [&](const std::vector<std::string>& row, int n) {
+      const auto it = std::find(rows.begin(), rows.end(), row);
+      if (it == rows.end()) rows.push_back(row), counts.push_back(n);
+      else counts[std::size_t(it - rows.begin())] += n;
+    };
+    auto counted = [&](std::size_t column) {
+      std::vector<std::vector<std::string>> t = rows;
+      for (std::size_t i = 0; i < t.size(); ++i) t[i].insert(t[i].begin() + column, std::to_string(counts[i]));
+      rows.clear(), counts.clear();
+      return t;
+    };
     std::vector<ObjectId> members = c.inputs;
     members.insert(members.end(), c.plates.begin(), c.plates.end());
     for (ObjectId id : members) {
       const Entity& e = *entityOf(doc, id);
       const auto m = all.find(id);
-      rows.push_back({m == all.end() ? "(?)" : m->second.shownPart(), e.as<PartData>()->profile, e.as<PartData>()->material,
-                      whole(std::round(cutLength(e)))});
+      count({m == all.end() ? "(?)" : m->second.shownPart(), e.as<PartData>()->profile, e.as<PartData>()->material,
+             whole(std::round(cutLength(e)))},
+            1);
     }
-    out.tables.push_back(sheet::table("PARTS", {"Mark", "Profile", "Material", "Length"}, rows));
-    rows.clear();
+    out.tables.push_back(sheet::table("PARTS", {"Mark", "No.", "Profile", "Material", "Length"}, counted(1)));
     for (ObjectId id : c.bolts) {
       const Entity& e = *entityOf(doc, id);
       const BoltData& b = *e.as<BoltData>();
-      rows.push_back({boltName(b, e.boltLength), b.standard, std::to_string(e.boltAt.size()), fix(e.grip, 0), b.site ? "Site" : "Shop"});
+      count({boltName(b, e.boltLength), b.standard, fix(e.grip, 0), b.site ? "Site" : "Shop"}, int(e.boltAt.size()));
     }
-    if (!rows.empty()) out.tables.push_back(sheet::table("BOLTS", {"Bolt", "Standard", "No.", "Grip", "Where"}, rows));
-    rows.clear();
+    if (!rows.empty()) out.tables.push_back(sheet::table("BOLTS", {"Bolt", "Standard", "No.", "Grip", "Where"}, counted(2)));
     std::map<std::string, int> weldRows;
     for (ObjectId id : c.welds) {
       const WeldData& w = *entityOf(doc, id)->as<WeldData>();

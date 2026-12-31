@@ -118,6 +118,46 @@ const sketch = {
     return made;
   },
 };
+// Structural steel: what changes the model is a Structural command; what reads it is asked natively.
+const cmd = (name, ...a) => globalThis.cad[name](...a);
+const named = {onPlane: 'OnPlane', onPlaneOffset: 'OnPlaneOffset', rotationOffset: 'RotationOffset', depthOffset: 'DepthOffset', startDx: 'StartDx', cutLength: 'CutLength', slotX: 'SlotX', slotY: 'SlotY', slotIn: 'SlotIn', labelsX: 'LabelsX', labelsY: 'LabelsY', labelsZ: 'LabelsZ'};
+const opts = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [named[k] || k[0].toUpperCase() + k.slice(1), Array.isArray(v) ? v.join(' ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)]));
+const settings = o => ({Set: Object.entries(o || {}).map(([k, v]) => k + ':' + v).join(';')});
+const q = (what, a) => call('steelquery', what, a || {});
+const one = r => wrap(String([].concat(r)[0].id || [].concat(r)[0]));
+const many = r => [].concat(r).map(x => wrap(String(x.id || x)));
+const steel = {
+  grid: (o = {}) => { const {at, ...rest} = o; return one(cmd('SteelGrid', at || [0, 0, 0], opts(rest))); },
+  column: (at, o = {}) => one(cmd('SteelColumn', [at[0], at[1], at[2] || 0], null, opts(o))),
+  beam: (a, b, o) => one(cmd('SteelBeam', a, b, opts(o))),
+  brace: (a, b, o) => one(cmd('SteelBrace', a, b, opts(o))),
+  polybeam: (points, o) => one(cmd('SteelPolyBeam', ...points, null, opts(o))),
+  plate: (points, o) => one(cmd('SteelPlate', ...points, null, opts(o))),
+  bolts: (main, others, at, dir, o) => one(cmd('SteelBolt', main, [].concat(others), null, at, dir, opts(o))),
+  weld: (main, others, o) => one(cmd('SteelWeld', main, [].concat(others), null, opts(o))),
+  connect: (number, main, others, o) => {
+    const many2 = Array.isArray(others) && others.length > 1;
+    const made = many(cmd('SteelConnect', number, main, ...(many2 ? [others, null] : [].concat(others)), settings(o)));
+    return q('get', {object: made[0].id});
+  },
+  detail: (number, part, at, o) => q('get', {object: many(cmd('SteelDetail', number, part, at, settings(o)))[0].id}),
+  set: (objects, values) => { for (const [k, v] of Object.entries(values)) cmd('SteelModify', [].concat(objects), null, k === 'klass' ? 'class' : k, String(v)); },
+  get: object => q('get', {object}),
+  parts: f => q('parts', f),
+  joints: () => q('joints'),
+  assemblies: () => q('assemblies'),
+  components: words => q('components', {words: words || ''}),
+  component: number => q('component', {number}),
+  profiles: text => q('profiles', {text: text || ''}),
+  report: kind => q('report', {kind: kind || 'assembly'}),
+  drawings: () => q('drawings'),
+  check: () => q('check'),
+  number: (o = {}) => o.preview ? cmd('NumberPreview') : cmd('NumberModified'),
+  draw: type => cmd('SteelCreateDrawings', type || 'All'),
+  exportDrawings: (folder, how) => cmd('SteelExportDrawings', folder, {Format: 'pdf', ...(typeof how === 'string' ? {Format: how} : opts(how))}),
+  exportNc: folder => cmd('ExportNC', folder),
+  exportPlates: folder => cmd('ExportPlateDXF', folder),
+};
 const bimModule = m => new Proxy({}, {get: (_, n) => typeof n !== 'string' ? undefined : a => call('bimrun', m + '.' + n, a || {})});
 Object.assign(globalThis, {
   bim: new Proxy({
@@ -138,6 +178,7 @@ Object.assign(globalThis, {
     unused: () => call('dunused'),
   }),
   sketch,
+  steel,
   screen: n => call('screen', String(n)),
   objects: q => pick('objects', q),
   selected: () => call('selected').map(wrap),
@@ -558,7 +599,8 @@ class Script {
     s.cplane = plane_;
     s.setScripted(true);
     using Status = CommandSession::Status;
-    auto fail = [&](const std::string& w) {
+    // By value: `w` is often said.back(), and cancel() says more.
+    auto fail = [&](std::string w) {
       if (s.status() == Status::Collecting) s.cancel();
       throw ToolError(full + ": " + plainText(w, 500) + ". Arguments: " + plainText(usage(*def, &d), 700));
     };
@@ -797,11 +839,12 @@ class Script {
   json run(const std::string& f, const json& a) {
     const json nothing(json::value_t::discarded);
     Document& d = h_.doc();
-    static const std::set<std::string> three{"cad", "cadline", "get", "set", "parts", "objects", "selected", "select", "layer", "graphedit", "graph", "model", "bimrun"};
+    static const std::set<std::string> three{"cad", "cadline", "get", "set", "parts", "objects", "selected", "select", "layer", "graphedit", "graph", "model", "bimrun", "steelquery"};
     static const std::set<std::string> two{"draft", "dget", "dset", "dobjects", "dlayer", "dspace", "dtype", "dshapes", "dloops", "dunused"};
     if (three.count(f)) on(true);
     if (two.count(f)) on(false);
     if (f == "cad") return cad(a[0].get<std::string>(), a[1]);
+    if (f == "steelquery") return steelQuery(d, textOf(a, 0, "what to read"), a[1]);
     if (f == "cadline") {
       auto w = splitArgs(textOf(a, 0, "a command line"));
       if (w.empty()) throw ToolError("An empty command line");
@@ -903,6 +946,7 @@ class Script {
                "{op:'connect',from:'w',output:'value',to:'b',input:'x size'} {op:'set',node:'b',inputs:{..},show:false,label:'..'} "
                "{op:'disconnect',node:'b',input:'x size'} {op:'remove',node:'b'}. Values: number, text, [x,y,z], {list:[..]}. nodes('words') gives types and ports";
       if (q == "sketch" || q.rfind("sketch ", 0) == 0) return kSketchHelp;
+      if (q == "steel" || q.rfind("steel ", 0) == 0 || q == "structural") return kSteelHelp;
       std::string found = findCommands(q, d);
       // Lapin's own commands too, when the file has a BIM model or the words ask for them.
       if (d.bimModel() || q.find("bim") != std::string::npos) {
@@ -999,9 +1043,9 @@ class Script {
       return sketch("under", args);
     }
     if (f == "screen") {
-      static const std::map<std::string, std::string> all{{"2d", "2d"}, {"draft", "2d"}, {"draft 2d", "2d"}, {"3d", "3d"}, {"model", "3d"}, {"model 3d", "3d"}, {"bim", "bim"}, {"sketch", "sketch"}};
+      static const std::map<std::string, std::string> all{{"2d", "2d"}, {"draft", "2d"}, {"draft 2d", "2d"}, {"3d", "3d"}, {"model", "3d"}, {"model 3d", "3d"}, {"bim", "bim"}, {"sketch", "sketch"}, {"structural", "structural"}, {"steel", "structural"}};
       const auto at = all.find(lower(textOf(a, 0, "a screen")));
-      if (at == all.end()) throw ToolError("screen() takes 2d, 3d, bim or sketch");
+      if (at == all.end()) throw ToolError("screen() takes 2d, 3d, structural, bim or sketch");
       return h_.showScreen(at->second), nothing;
     }
     if (f == "args") return h_.words();

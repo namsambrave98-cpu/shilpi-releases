@@ -7,6 +7,8 @@
 #include <akriti/steel/component.hpp>
 
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
 
 #include <cmath>
 
@@ -18,6 +20,16 @@ double overlap(const Document& d, ObjectId a, ObjectId b) {
   return c.IsDone() ? volume(c.Shape()) : -1;
 }
 std::string n(ObjectId id) { return " #" + std::to_string(id); }
+struct Box {
+  double y0, y1, z0, z1;
+};
+Box boxOf(const Document& d, ObjectId id) {
+  Bnd_Box b;
+  BRepBndLib::AddOptimal(steel::exactShape(entity(d, id)), b, false, false);
+  double x0, y0, z0, x1, y1, z1;
+  b.Get(x0, y0, z0, x1, y1, z1);
+  return {y0, y1, z0, z1};
+}
 
 // No part of a joint runs through another, its bolts drill what they list, and nothing failed.
 void checkJoint(const Document& d, ObjectId j) {
@@ -190,6 +202,30 @@ TEST_CASE("base plate, cap, stiffeners, splices, haunch and gusset") {
   const auto g = run(d, "SteelConnect 11" + n(c3) + n(brace) + " enter").front();
   checkJoint(d, g);
   CHECK(entity(d, brace).holes.size() >= 2);
+}
+
+TEST_CASE("apex: two rafters meeting at an angle get end plates on the halving plane, and haunches") {
+  for (int number : {14, 106}) {
+    CAPTURE(number);
+    Document d;
+    const auto a = run(d, "SteelBeam Profile=ISMB300 Depth=Behind 0,0,6000 0,6000,7000").front();
+    const auto b = run(d, "SteelBeam Profile=ISMB300 Depth=Behind 0,12000,6000 0,6000,7000").front();
+    const auto j = run(d, "SteelConnect " + std::to_string(number) + n(a) + n(b)).front();
+    checkJoint(d, j);
+    // Both plates stand upright across the frame, back to back at mid span.
+    const auto pa = boxOf(d, made(d, j, "plate.a")), pb = boxOf(d, made(d, j, "plate.b"));
+    CHECK(pa.y1 == doctest::Approx(6000).epsilon(1e-4));
+    CHECK(pb.y0 == doctest::Approx(6000).epsilon(1e-4));
+    CHECK(pa.y1 - pa.y0 < 40);
+    // Bolt rows sit on whole 5 mm.
+    const auto& bolts = entity(d, made(d, j, "bolts.1"));
+    REQUIRE(bolts.boltAt.size() == 2);
+    if (number == 106) {
+      CHECK(boxOf(d, made(d, j, "a.haunch.flange")).z0 < pa.z0 + 100);
+      CHECK(made(d, j, "b.haunch.web") != made(d, j, "a.haunch.web"));
+      CHECK(pa.z1 - pa.z0 > 600);
+    }
+  }
 }
 
 TEST_CASE("assemblies gather what is welded or bolted in the shop") {

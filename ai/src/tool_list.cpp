@@ -30,14 +30,15 @@ std::vector<ToolInfo> make() {
                    "Objects: o.kind layer name color box center volume area length faces edges normal text info; layer, name, color and text can be set. "
                    "objects({layer,kind,name}), draft.objects({layer,type,text,in:[[x,y],[x,y]]}), selected(), select(list). '#5' is 3D object 5, 'd5' 2D object 5.\n"
                    "2D checks: draft.shapes() area and faults of outlines, draft.loops() outlines from loose lines and their gaps, draft.unused(). draft.type('line 0,0 9,0') types a command line.\n"
+                   "steel.NAME(...): structural steel (members, connections, numbering, shop drawings, cutting files), in mm; find('steel') lists the calls.\n"
                    "sketch.NAME(...): the Sketch screen; find('sketch') lists its calls. sketch.objects(), sketch.line([0,0],[900,0]), sketch.toDraft() makes exact 2D lines of a sketch.\n"
                    "layer(name,{color,on,current}), draft.layer(...), plane('front'), model(), print(). nodes('words'), graph(), graph.edit([ops]).\n"
-                   "open(path), save(path), exportTo(path) work with files; open(path,{import:true}) adds a .3dm to this file. readText(path), writeText(path,text) for csv, txt, json. screen('2d'|'3d'|'bim'|'sketch') shows one. undo() on its own takes back your last change.\n"
+                   "open(path), save(path), exportTo(path) work with files; open(path,{import:true}) adds a .3dm to this file. readText(path), writeText(path,text) for csv, txt, json. screen('2d'|'3d'|'structural'|'bim'|'sketch') shows one. undo() on its own takes back your last change.\n"
                    "cad.BooleanDifference(cad.Box([0,0,0],[600,300],18), cad.Cylinder([50,50,-1],4,20)).volume",
                    R"({"type":"object","properties":{"code":{"type":"string"},"label":{"type":"string","description":"For the undo list"},
 "see":{"type":"string","description":"Also return a picture: a view as in see_view"}},"required":["code"],"additionalProperties":false})"));
   t.push_back(tool("see_view", "Look at a view", Effect::Look, "A picture of the model, a page, the 2D drawing, the sketch or a plan of the BIM model.",
-                   R"({"type":"object","properties":{"view":{"type":"string","description":"perspective, top, bottom, front, back, left, right, active, draft, sketch, page:NAME, bim:FLOOR or bim:VIEW"},
+                   R"({"type":"object","properties":{"view":{"type":"string","description":"perspective, top, bottom, front, back, left, right, active, draft, sketch, page:NAME, bim:FLOOR, bim:VIEW or drawing:MARK of a steel drawing"},
 "style":{"enum":["shaded","rendered","wireframe","xray"]},"ids":{"type":"array","description":"Zoom to these"},"window":{"type":"array","description":"Part of a 2D drawing, sketch or BIM plan: [[x,y],[x,y]]"},
 "turn":{"type":"number","description":"Degrees round the model"},"width":{"type":"integer"},"height":{"type":"integer"}},"additionalProperties":false})"));
   return t;

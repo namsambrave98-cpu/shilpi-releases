@@ -48,6 +48,7 @@ add_executable(akriti_tests
   test_nesting.cpp
   test_nest_job.cpp
   test_ai.cpp
+  test_ai_steel.cpp
   test_ai_chat.cpp
   test_ai_headless.cpp
   test_ai_bim.cpp test_revit_libraries.cpp

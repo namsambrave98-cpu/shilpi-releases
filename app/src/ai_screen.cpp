@@ -153,7 +153,7 @@ void AiScreen::pump() {
   if (!screenWanted_.empty() && busy().empty()) {
     const std::string to = std::exchange(screenWanted_, {});
     if (to == "sketch") app_.openSketch();
-    else app_.changeScreen(to == "2d" ? Persona::Draft : to == "bim" ? Persona::Bim : Persona::Model);
+    else app_.changeScreen(to == "2d" ? Persona::Draft : to == "bim" ? Persona::Bim : to == "structural" ? Persona::Structural : Persona::Model);
   }
   // What AI apps did also shows in the command log, with their name.
   auto& a = desk_.activity();

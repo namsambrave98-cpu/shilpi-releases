@@ -12,8 +12,7 @@ constexpr double kPi = 3.14159265358979323846;
 
 std::string whole(double v) {
   char b[32];
-  const double r = std::round(v);
-  std::snprintf(b, sizeof b, std::fabs(v - r) < 0.05 ? "%.0f" : "%.1f", std::fabs(v - r) < 0.05 ? r : v);
+  std::snprintf(b, sizeof b, "%.0f", std::round(v));  // steel is set out in whole millimetres
   return b;
 }
 
