@@ -236,6 +236,7 @@ TEST_CASE("auto connection joins open beam ends once: end plates on columns, she
   run(d, "SteelBeam Profile=ISMB250 Depth=Behind 0,0,4000 6000,0,4000");
   run(d, "SteelBeam Profile=ISMB250 Depth=Behind 0,5000,4000 6000,5000,4000");
   run(d, "SteelBeam Profile=ISMB200 Depth=Behind 3000,0,4000 3000,5000,4000");
+  d.clearSelection();  // with beams picked, only theirs are joined
   run(d, "SteelAutoConnect enter");
   std::map<int, int> numbers;
   for (ObjectId id : steel::steelObjects(d))
@@ -246,6 +247,7 @@ TEST_CASE("auto connection joins open beam ends once: end plates on columns, she
   CHECK(numbers[144] == 4);
   CHECK(numbers[146] == 2);
   const auto count = d.objectCount();
+  d.clearSelection();
   run(d, "SteelAutoConnect enter");
   CHECK(d.objectCount() == count);
 }
