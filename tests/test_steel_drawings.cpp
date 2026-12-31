@@ -35,6 +35,24 @@ void onPaper(const layouts::Page& p) {
         }
     }
 }
+// Level lettering may not be written over level lettering.
+int lettersOnLetters(const layouts::Page& p) {
+  struct R {
+    double x0, y0, x1, y1;
+  };
+  std::vector<R> all;
+  for (const auto& g : p.groups)
+    for (const auto& i : g.items)
+      if (i.kind == layouts::Item::Text && i.angleDeg == 0 && i.text.find('/') != std::string::npos) {
+        const double w = 0.55 * i.height * double(i.text.size());
+        all.push_back({i.at[0] - w / 2, i.at[1], i.at[0] + w / 2, i.at[1] + i.height});
+      }
+  int n = 0;
+  for (std::size_t a = 0; a < all.size(); ++a)
+    for (std::size_t b = a + 1; b < all.size(); ++b)
+      n += all[a].x0 < all[b].x1 && all[b].x0 < all[a].x1 && all[a].y0 < all[b].y1 && all[b].y0 < all[a].y1;
+  return n;
+}
 }  // namespace
 
 TEST_CASE("part, assembly, connection and arrangement drawings") {
@@ -57,6 +75,8 @@ TEST_CASE("part, assembly, connection and arrangement drawings") {
     CAPTURE(r.mark);
     CAPTURE(r.view);
     const steel::Sheet s = steel::renderDrawing(d, r);
+    CHECK(s.crossed == 0);  // every note found a place clear of the other notes and sizes
+    CHECK(lettersOnLetters(s.page) == 0);  // and no mark sits on another
     CHECK(s.page.width >= 297);
     CHECK(s.notes.empty());
     onPaper(s.page);

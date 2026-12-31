@@ -17,6 +17,8 @@ struct Sheet {
   double scale = 0;                // of the main views, 1:scale
   std::string size;                // "A3"
   std::vector<std::string> notes;  // what could not be shown as it should
+  double used = 0;                 // share of the space inside the frame that views and tables take
+  int crossed = 0;                 // notes whose leader could not be kept clear
 };
 
 // Records for every mark, connection or grid line of one type (W, A, J or G); with `only`, those

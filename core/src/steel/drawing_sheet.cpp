@@ -135,6 +135,81 @@ void Panel::leader(Point tip, Point at, const std::string& note) {
   text({at.x, at.y}, note, kText, kTextH, 0, -1);
 }
 
+namespace {
+struct Rect {
+  double x0, y0, x1, y1;
+  bool overlaps(const Rect& o) const { return x0 < o.x1 && o.x0 < x1 && y0 < o.y1 && o.y0 < y1; }
+};
+double side(Point a, Point b, Point c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
+bool crosses(Point a, Point b, Point c, Point d) {
+  return side(a, b, c) * side(a, b, d) < -1e-9 && side(c, d, a) * side(c, d, b) < -1e-9;
+}
+bool through(Point a, Point b, const Rect& r) {
+  if ((a.x > r.x0 && a.x < r.x1 && a.y > r.y0 && a.y < r.y1) || (b.x > r.x0 && b.x < r.x1 && b.y > r.y0 && b.y < r.y1)) return true;
+  const Point p[4] = {{r.x0, r.y0}, {r.x1, r.y0}, {r.x1, r.y1}, {r.x0, r.y1}};
+  for (int i = 0; i < 4; ++i)
+    if (crosses(a, b, p[i], p[(i + 1) % 4])) return true;
+  return false;
+}
+}  // namespace
+
+Point Panel::place(Point tip, double width, double below, double above, double viewWidth, double viewHeight) {
+  Point chosenTip;
+  return placeAny({tip}, chosenTip, width, below, above, viewWidth, viewHeight);
+}
+
+Point Panel::placeAny(const std::vector<Point>& tips, Point& tip, double width, double below, double above, double viewWidth,
+                      double viewHeight) {
+  std::vector<Rect> texts;
+  std::vector<std::pair<Point, Point>> marks, outline;   // sizes and leaders; the piece's own lines
+  for (const layouts::Item& i : items) {
+    if (i.kind == layouts::Item::Text) {
+      const double w = textWidth(i.text, i.height) * (i.bold ? 1.1 : 1), a = i.angleDeg * kPi / 180, ux = std::cos(a), uy = std::sin(a);
+      Rect r{1e300, 1e300, -1e300, -1e300};
+      for (double along : {-w / 2, w / 2})
+        for (double up : {-0.3, i.height}) {
+          const double x = i.at[0] + ux * along - uy * up, y = i.at[1] + uy * along + ux * up;
+          r = {std::min(r.x0, x), std::min(r.y0, y), std::max(r.x1, x), std::max(r.y1, y)};
+        }
+      texts.push_back(r);
+    } else if (i.kind == layouts::Item::Stroke) {
+      auto& into = i.layer == LayerId(kDim) ? marks : outline;
+      for (const auto& path : i.paths)
+        for (std::size_t k = 0; path.size() > 1 && (k + 1 < path.size() || (i.closed && k < path.size())); ++k)
+          into.push_back({{path[k][0], path[k][1]}, {path[(k + 1) % path.size()][0], path[(k + 1) % path.size()][1]}});
+    }
+  }
+  double best = 1e300;
+  Point chosen;
+  bool clean = true;
+  for (const Point& from : tips) {
+  std::vector<Point> at;
+  for (double out : {4.0, 9.0, 15.0, 23.0, 33.0})
+    for (double off : {0.0, 6.0, -6.0, 12.0, -12.0, 20.0, -20.0, 30.0, -30.0, 45.0, -45.0, 62.0, -62.0}) {
+      at.push_back({viewWidth + out, from.y + off});                 // right
+      at.push_back({-out - width, from.y + off});                    // left
+      at.push_back({from.x + off, viewHeight + out + below});        // above
+      at.push_back({from.x + off, -out - above});                    // under
+    }
+  for (const Point& p : at) {
+    const Rect box{p.x - 1.5, p.y - below - 1.0, p.x + width + 1.5, p.y + above + 0.5};
+    const Point shelf{p.x < from.x ? p.x + width : p.x, p.y - std::min(below, 0.8)};
+    double bad = 0;
+    for (const Rect& t : texts) bad += box.overlaps(t) ? 1000 : through(from, shelf, t) ? 250 : 0;
+    for (const auto& [a, b] : marks) bad += (through(a, b, box) ? 400 : 0) + (crosses(from, shelf, a, b) ? 120 : 0);
+    int over = 0;
+    for (const auto& [a, b] : outline) {
+      if (through(a, b, box)) bad += 150;
+      over += crosses(from, shelf, a, b);
+    }
+    const double score = bad + std::hypot(shelf.x - from.x, shelf.y - from.y) + 2.0 * std::min(over, 40);
+    if (score < best) best = score, chosen = p, tip = from, clean = bad < 100;
+  }
+  }
+  if (!clean) ++crossed;
+  return chosen;
+}
+
 void Panel::weld(Point tip, Point at, const std::string& size, bool both, bool around, bool site) {
   const bool left = at.x < tip.x;
   const Point shelf{left ? at.x + 12 : at.x, at.y};
@@ -186,6 +261,7 @@ void Panel::dimUp(const std::vector<double>& ys, const std::vector<double>& valu
 }
 
 void Panel::add(const Panel& other, double dx, double dy) {
+  crossed += other.crossed;
   for (layouts::Item i : other.items) {
     for (auto& path : i.paths)
       for (auto& p : path) p[0] += dx, p[1] += dy;

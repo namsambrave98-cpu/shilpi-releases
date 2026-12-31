@@ -39,6 +39,12 @@ struct Panel {
   // Dimension chains. `values` are what is written between consecutive places.
   void dimAcross(const std::vector<double>& xs, const std::vector<double>& values, double from, double at);
   void dimUp(const std::vector<double>& ys, const std::vector<double>& values, double from, double at);
+  // Where a note of this size goes (the start of its baseline) so that its leader leaves the
+  // view by the shortest way and neither runs over another note, leader or size.
+  Point place(Point tip, double width, double below, double above, double viewWidth, double viewHeight);
+  // The same, for a note that may point at any one of several places: the tip it chose is written back.
+  Point placeAny(const std::vector<Point>& tips, Point& tip, double width, double below, double above, double viewWidth, double viewHeight);
+  int crossed = 0;                     // notes that found no clean place
   void add(const Panel& other, double dx, double dy);
 };
 

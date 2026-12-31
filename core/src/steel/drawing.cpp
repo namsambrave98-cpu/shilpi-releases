@@ -245,13 +245,11 @@ void dimension(View& v, const Piece& p, bool across, bool overall = true) {
     chain({d.lo.y, d.hi.y}, false, left);
   }
   // Hole sizes.
-  int k = 0;
   for (auto& [key, count] : groups) {
     std::string note = std::to_string(count) + " x DIA " + whole(key.first / 10.0);
     if (key.second > 0) note = std::to_string(count) + " x SLOT " + whole(key.first / 10.0) + "x" + whole((key.first + key.second) / 10.0);
     const Point tip = sample[key];
-    const double y = (d.hi.y - v.oy) / v.scale + 6 + 4.5 * k++;
-    v.panel.leader(tip, {std::min(tip.x + 5, right - 4), y}, note);
+    v.panel.leader(tip, v.panel.place(tip, sheet::textWidth(note), 1.5, 3.5, right, (d.hi.y - v.oy) / v.scale), note);
   }
 }
 
@@ -275,11 +273,12 @@ struct Layout {
 struct Placedsheet {
   Panel content;
   bool fits = false;
+  double used = 0;
 };
 
-Placedsheet arrange(const Layout& l, const Paper& paper) {
+Placedsheet arrange(const Layout& l, const Paper& paper, double gap = 12) {
   Placedsheet out;
-  const double m = 7, pad = 8, gap = 12;
+  const double m = 7, pad = 8;
   const double left = m + pad, right = paper.w - m - pad, top = paper.h - m - pad, bottom = m + 36;
   // Tables, in a column down the right.
   double tw = 0, th = 0;
@@ -347,6 +346,12 @@ Placedsheet arrange(const Layout& l, const Paper& paper) {
     }
   }
   out.fits = fits;
+  // How much of the space inside the frame the views and tables take.
+  auto area = [](const Panel& q) { return q.width() * q.height(); };
+  double covered = area(front) + area(below) + area(above) + area(side);
+  for (const auto& [caption, p] : l.more) covered += area(p);
+  for (const Panel& t : l.tables) covered += area(t);
+  out.used = covered / ((right - left) * (top - bottom));
   return out;
 }
 
@@ -356,6 +361,8 @@ Sheet settle(const Build& build, const std::vector<Paper>& papers, const std::ve
              sheet::TitleBlock block, const DrawingRecord& record) {
   auto finish = [&](const Paper& paper, double s, const Placedsheet& p) {
     Sheet out;
+    out.used = p.used;
+    out.crossed = p.content.crossed;
     out.scale = s;
     out.size = paper.name;
     block.scale = "1:" + whole(s);
@@ -384,12 +391,28 @@ Sheet settle(const Build& build, const std::vector<Paper>& papers, const std::ve
     if (it == made.end()) it = made.emplace(s, build(s)).first;
     return it->second;
   };
+  // Spread the views over the paper as far as they still fit.
+  auto spread = [&](const Paper& p, double s) {
+    Placedsheet best = arrange(layout(s), p);
+    for (double gap : {20.0, 30.0, 42.0}) {
+      Placedsheet wider = arrange(layout(s), p, gap);
+      if (!wider.fits) break;
+      best = std::move(wider);
+    }
+    return finish(p, s, best);
+  };
   for (double limit : {preferred, scales.back()})
-    for (const Paper& p : use)
+    for (std::size_t i = 0; i < use.size(); ++i)
       for (double s : scales) {
         if (s > limit) break;
-        const Placedsheet placed = arrange(layout(s), p);
-        if (placed.fits) return finish(p, s, placed);
+        const Placedsheet placed = arrange(layout(s), use[i]);
+        if (!placed.fits) continue;
+        // Half a sheet of nothing: a smaller sheet at the next scale down reads better.
+        if (placed.used < 0.45)
+          for (std::size_t k = 0; k < i; ++k)
+            for (double t : scales)
+              if (t > s && t <= preferred * 1.5 && arrange(layout(t), use[k]).fits) return spread(use[k], t);
+        return spread(use[i], s);
       }
   Sheet out = finish(use.back(), scales.back(), arrange(layout(scales.back()), use.back()));
   out.notes.push_back("Too big for the largest sheet.");
@@ -539,23 +562,28 @@ Sheet renderPart(const Document& doc, const DrawingRecord& r) {
 
 // ---- assembly ----------------------------------------------------------------------------------
 
+// A weld symbol at a clear place beside the view; "typ." when the one stands for several.
+void weldMark(View& v, const WeldData& w, const std::vector<Vec3>& runs, bool typical) {
+  std::vector<Point> tips;
+  for (const Vec3& run : runs) tips.push_back(v.of(run));
+  const double width = typical ? 20 : 12;
+  Point tip;
+  const Point at = v.panel.placeAny(tips, tip, width, 4, 5, (v.breaks.map(v.drawn.hi.x) - v.ox) / v.scale, (v.drawn.hi.y - v.drawn.lo.y) / v.scale);
+  // The symbol stands at the near end of the note, the word after it.
+  const bool left = at.x < tip.x;
+  const Point symbol{left && typical ? at.x + 8 : at.x, at.y};
+  v.panel.weld(tip, symbol, whole(w.above.size), w.below.type != 0, w.around, w.site);
+  if (typical) v.panel.text({left ? at.x + 7 : at.x + 13, at.y - 1}, "typ.", sheet::kText, 2.5, 0, left ? 1 : -1);
+}
+
 // Part marks beside what they name, spread so that they do not sit on each other.
 void markPieces(View& v, const std::vector<std::pair<Vec3, std::string>>& at) {
   if (v.drawn.empty()) return;
-  const double top = (v.drawn.hi.y - v.drawn.lo.y) / v.scale;
+  const double top = (v.drawn.hi.y - v.drawn.lo.y) / v.scale, right = (v.breaks.map(v.drawn.hi.x) - v.ox) / v.scale;
   std::vector<std::pair<Point, std::string>> marks;
   for (auto& [p, s] : at) marks.push_back({v.of(p), s});
   std::sort(marks.begin(), marks.end(), [](const auto& a, const auto& b) { return a.first.x < b.first.x; });
-  std::vector<double> ends;   // where each row of labels ends so far
-  for (auto& [p, s] : marks) {
-    const double w = sheet::textWidth(s) + 2;
-    double x = p.x + 3;
-    std::size_t row = 0;
-    while (row < ends.size() && ends[row] > x) ++row;
-    if (row == ends.size()) ends.push_back(0);
-    ends[row] = x + w;
-    v.panel.leader(p, {x, top + 5 + 4.5 * double(row)}, s);
-  }
+  for (auto& [p, s] : marks) v.panel.leader(p, v.panel.place(p, sheet::textWidth(s), 1.5, 3.5, right, top), s);
 }
 
 struct Box3 {
@@ -653,18 +681,22 @@ Sheet renderAssembly(const Document& doc, const DrawingRecord& r) {
       const std::string mark = all.at(a->parts[i]).shownPart();
       if (tagged.insert(mark).second) tags.push_back({boxOf(pieces[i]).centre(), mark});
     }
-    // Welds, one symbol for each kind.
-    std::set<std::string> weldsShown;
-    int k = 0;
-    for (const WeldData& w : welds) {
-      if (w.path.empty() || front.drawn.empty()) continue;
-      const std::string key = whole(w.above.size) + "/" + whole(w.below.size) + (w.around ? "o" : "");
-      if (!weldsShown.insert(key).second) continue;
-      const Vec3 mid = (w.path.front().first + w.path.front().second) * 0.5;
-      const Point tip = front.of(mid);
-      front.panel.weld(tip, {tip.x + 8, -24.0 - 8 * k++}, whole(w.above.size), w.below.type != 0, w.around, w.site);
-    }
     markPieces(front, tags);
+    // Welds, one symbol for each kind.
+    std::map<std::string, std::pair<const WeldData*, std::vector<Vec3>>> kinds;
+    std::vector<std::string> order;
+    for (const WeldData& w : welds) {
+      if (w.path.empty()) continue;
+      const std::string key = whole(w.above.size) + "/" + whole(w.below.size) + (w.around ? "o" : "");
+      auto [it, fresh] = kinds.emplace(key, std::make_pair(&w, std::vector<Vec3>{}));
+      if (fresh) order.push_back(key);
+      for (const auto& [a, b] : w.path) it->second.second.push_back((a + b) * 0.5);
+    }
+    for (const std::string& key : order) {
+      if (front.drawn.empty()) break;
+      const auto& [w, runs] = kinds.at(key);
+      weldMark(front, *w, runs, runs.size() > 1);
+    }
     // Holes in the main part's flange are placed on the view from above.
     bool flangeHoles = false;
     for (const Bore& b : pieces[0].holes) flangeHoles = flangeHoles || std::fabs(b.dir.dot(top.cam.towards())) > 0.95;
@@ -672,10 +704,26 @@ Sheet renderAssembly(const Document& doc, const DrawingRecord& r) {
     out.front = std::move(front.panel);
     out.below = std::move(top.panel);
     out.belowCaption = "TOP";
-    View end = makeView(drawnPieces, camera(f.z, f.y), std::min(s, 10.0), false);
+    std::vector<Piece> nearEnd;
+    const double half = (local.lo.x + local.hi.x) / 2;
+    for (std::size_t i = 0; i < drawnPieces.size(); ++i) {
+      const Box3 q = boxOf(drawnPieces[i], &f);
+      if (i == 0 || q.lo.x <= half) nearEnd.push_back(drawnPieces[i]);
+    }
+    View end = makeView(nearEnd, camera(f.z, f.y), std::min(s, 10.0), false);
     out.side = std::move(end.panel);
     out.sideCaption = "END" + (std::min(s, 10.0) != s ? "  1:" + whole(std::min(s, 10.0)) : std::string());
     out.frontCaption = r.mark + "   " + std::to_string(quantity) + " OFF";
+    // Every hole in a fitting with its gauge and edge sizes: the fitting drawn flat.
+    std::set<std::string> flat;
+    for (std::size_t i = 1; i < a->parts.size(); ++i) {
+      const Entity& e = *entityOf(doc, a->parts[i]);
+      const std::string mark = all.at(a->parts[i]).shownPart();
+      if (e.holes.empty() || e.as<PartData>()->form != PartData::PlateForm || !flat.insert(mark).second) continue;
+      const double ps = std::min(s, 10.0);
+      Layout v = partViews(doc, a->parts[i], ps);
+      out.more.push_back({mark + "  " + e.as<PartData>()->profile + (ps != s ? "  1:" + whole(ps) : ""), std::move(v.front)});
+    }
     // Part list and totals.
     std::map<std::string, std::pair<int, ObjectId>> by;
     for (ObjectId id : a->parts) ++by[all.at(id).shownPart()].first, by[all.at(id).shownPart()].second = id;
@@ -824,14 +872,14 @@ Sheet renderConnection(const Document& doc, const DrawingRecord& r) {
     auto one = [&](const Vec3& rt, const Vec3& u, bool hidden) { return makeView(pieces, camera(rt, u), s, hidden, {}, zone); };
     View f = one(right, up, true);
     View side = one(front * -1.0, up, true);
-    View top = one(right, front * -1.0, false);
+    View top = one(right, front * -1.0, true);
     // Bolt places and hole chains from the work point, on the front and side views.
     auto boltDims = [&](View& v) {
       if (v.drawn.empty()) return;
       const Vec3 n = v.cam.towards();
       std::vector<double> xs, ys;
       std::set<std::string> noted;
-      int k = 0;
+      std::vector<std::pair<Point, std::string>> notes;   // placed once the sizes are on
       // One note per kind of bolt, with all of them that are seen face on.
       std::map<std::string, std::size_t> ofKind;
       auto kindOf = [](const Entity& e) {
@@ -853,8 +901,7 @@ Sheet renderConnection(const Document& doc, const DrawingRecord& r) {
         }
         const std::string note = std::to_string(ofKind[kindOf(e)]) + " " + kindOf(e);
         if (!e.boltAt.empty() && noted.insert(note).second) {
-          const Point tip = v.of(e.boltAt.front());
-          v.panel.leader(tip, {(v.drawn.hi.x - v.ox) / s + 4, (v.drawn.hi.y - v.oy) / s - 2 - 5 * k++}, note);
+          notes.push_back({v.of(e.boltAt.front()), note});
         }
       }
       if (xs.empty()) return;
@@ -870,6 +917,8 @@ Sheet renderConnection(const Document& doc, const DrawingRecord& r) {
       };
       chain(xs, true);
       chain(ys, false);
+      for (const auto& [tip, note] : notes)
+        v.panel.leader(tip, v.panel.place(tip, sheet::textWidth(note), 1.5, 3.5, (v.drawn.hi.x - v.ox) / s, (v.drawn.hi.y - v.oy) / s), note);
     };
     boltDims(f);
     boltDims(side);
@@ -895,19 +944,23 @@ Sheet renderConnection(const Document& doc, const DrawingRecord& r) {
         }
       if (b.hi.x >= b.lo.x && tagged.insert(tag).second) tags.push_back({zoneFrame.point(b.centre()), tag});
     }
-    int wk = 0;
-    std::set<std::string> seenWelds;
+    markPieces(f, tags);
+    // One symbol for equal welds, marked typical.
+    std::map<std::string, std::pair<const WeldData*, std::vector<Vec3>>> kinds;
+    std::vector<std::string> order;
     for (ObjectId id : c.welds) {
       const WeldData& w = *entityOf(doc, id)->as<WeldData>();
-      if (w.path.empty() || f.drawn.empty()) continue;
-      const std::string wkey = whole(w.above.size) + (w.site ? "s" : "") + (w.around ? "o" : "");
-      if (!seenWelds.insert(wkey).second) continue;
-      const Point tip = f.of((w.path.front().first + w.path.front().second) * 0.5);
-      // Clear of the view, to its right.
-      const double edge = (f.drawn.hi.x - f.ox) / s;
-      f.panel.weld(tip, {edge + 5, tip.y + 7 + 9 * wk++}, whole(w.above.size), w.below.type != 0, w.around, w.site);
+      if (w.path.empty()) continue;
+      const std::string wkey = whole(w.above.size) + (w.below.type ? "b" : "") + (w.site ? "s" : "") + (w.around ? "o" : "");
+      auto [it, fresh] = kinds.emplace(wkey, std::make_pair(&w, std::vector<Vec3>{}));
+      if (fresh) order.push_back(wkey);
+      for (const auto& [a, b] : w.path) it->second.second.push_back((a + b) * 0.5);
     }
-    markPieces(f, tags);
+    for (const std::string& wkey : order) {
+      if (f.drawn.empty()) break;
+      const auto& [w, runs] = kinds.at(wkey);
+      weldMark(f, *w, runs, runs.size() > 1);
+    }
     out.front = std::move(f.panel);
     out.frontCaption = "FRONT";
     out.side = std::move(side.panel);
