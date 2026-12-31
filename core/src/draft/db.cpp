@@ -620,7 +620,7 @@ void MemDb::followBoundaries() {
     Entity h = *get(id);
     const Entity* old = was(id);
     if (!old) {                                            // new: drawn just now, or a copy, which belongs to the copied objects
-      if (boundarySources(*this, h.loops, &h.sources).size() == h.sources.size()) continue;
+      if (boundarySources(*this, h.loops, &h.sources.get()).size() == h.sources.size()) continue;
       h.sources = boundarySources(*this, h.loops, &fresh);
       set(id, h);
       continue;
