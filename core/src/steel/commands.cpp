@@ -7,6 +7,7 @@
 #include <akriti/steel/assembly.hpp>
 #include <akriti/steel/component.hpp>
 #include <akriti/steel/geometry.hpp>
+#include <akriti/steel/numbering.hpp>
 #include <akriti/steel/steel.hpp>
 
 #include <algorithm>
@@ -856,6 +857,68 @@ void registerSteelCommands(CommandRegistry& r) {
                   if (k.cut.atEnd >= 0) k.cut.atEnd = 1 - k.cut.atEnd;
                 update(c.doc(), id, n);
               }
+            }));
+
+  // ---- numbering
+  auto report = [](CommandContext& c, const NumberResult& n, bool preview) {
+    std::ostringstream os;
+    for (const NumberChange& k : n.changes) {
+      const Entity* e = entityOf(c.doc(), k.id);
+      os << (k.assembly ? "assembly " : "part ") << "#" << k.id << " " << e->as<PartData>()->profile << ": "
+         << (k.before.empty() ? "-" : k.before) << " -> " << (k.after.empty() ? "-" : k.after) << "\n";
+    }
+    os << (preview ? "Would give " : "") << n.partMarks << " part marks and " << n.assemblyMarks << " assembly marks";
+    c.resultMessage = os.str();
+  };
+  r.add(def("NumberModified", {"Numbering", "SteelNumber"}, "Number every part and assembly that is new or changed",
+            [](const Answers&) -> std::optional<InputSpec> { return std::nullopt; },
+            [report](CommandContext& c) { report(c, number(c.doc()), false); }));
+  r.add(def("NumberSelected", {}, "Number the picked parts only",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (!a.has("objects")) return anySteel("objects", "Pick parts to number", {});
+              return std::nullopt;
+            },
+            [report](CommandContext& c) { report(c, number(c.doc(), partsAmong(c, "objects")), false); }));
+  r.add(def("NumberPreview", {}, "Show what numbering would change, without changing it",
+            [](const Answers&) -> std::optional<InputSpec> { return std::nullopt; },
+            [report](CommandContext& c) { report(c, number(c.doc(), {}, true), true); }, false));
+  r.add(def("ChangeNumber", {}, "Give a part's mark (and its equals) another number. Assembly=Yes for the assembly mark",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              const std::vector<OptionSpec> o{OptionSpec::toggle("Assembly", false)};
+              if (!a.has("object")) return objectSpec("object", "Pick a numbered part", 1, o);
+              if (!a.has("number")) return numberSpec("number", "New number", "1", o);
+              return std::nullopt;
+            },
+            [](CommandContext& c) {
+              changeNumber(c.doc(), partAt(c, "object"), int(c.a().number("number")), c.a().on("Assembly"));
+            }));
+  r.add(def("ClearNumbers", {}, "Take all marks off and forget the numbers used",
+            [](const Answers&) -> std::optional<InputSpec> { return std::nullopt; },
+            [](CommandContext& c) { clearNumbers(c.doc()); }));
+  r.add(def("NumberingSettings", {}, "Numbering settings: tolerance, separator, holes, name, welds, bolts, reuseOld, beamOrientation, columnOrientation",
+            [](const Answers& a) -> std::optional<InputSpec> {
+              if (!a.has("key")) return textSpec("key", "Setting", "tolerance");
+              if (!a.has("value")) return textSpec("value", "Value", "");
+              return std::nullopt;
+            },
+            [](CommandContext& c) {
+              Project pr = project(c.doc());
+              NumberingSettings& s = pr.numbering;
+              std::string key = c.a().text("key");
+              for (char& ch : key) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+              const std::string v = c.a().text("value");
+              const bool yes = v == "1" || v == "yes" || v == "Yes" || v == "true" || v == "on";
+              if (key == "tolerance") s.tolerance = std::clamp(std::atof(v.c_str()), 0.01, 50.0);
+              else if (key == "separator") s.separator = v;
+              else if (key == "holes") s.holes = yes;
+              else if (key == "name") s.name = yes;
+              else if (key == "welds") s.welds = yes;
+              else if (key == "bolts") s.bolts = yes;
+              else if (key == "reuseold") s.reuseOld = yes;
+              else if (key == "beamorientation") s.beamOrientation = yes;
+              else if (key == "columnorientation") s.columnOrientation = yes;
+              else throw GeometryError("No numbering setting '" + c.a().text("key") + "'.");
+              setProject(c.doc(), pr);
             }));
 
   // ---- properties

@@ -206,6 +206,7 @@ add_library(akriti_core
   src/steel/json.cpp
   src/steel/commands.cpp
   src/steel/component.cpp
+  src/steel/numbering.cpp
   src/steel/components/joint_helpers.cpp
   src/steel/components/plates.cpp
   src/steel/components/columns.cpp
