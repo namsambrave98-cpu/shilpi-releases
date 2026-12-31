@@ -7,32 +7,30 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TREE: '52999520901'
 
 jobs:
-  folder:
+  look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build g++-mingw-w64-x86-64-posix
-      - uses: actions/cache/restore@v4
-        with:
-          path: build/occt8-win
-          key: occt-8.0.0-mingw-x64-${{ hashFiles('tools/release/build_occt_x64.sh', 'cmake/toolchains/mingw-w64-x86_64.cmake') }}
-          fail-on-cache-miss: true
-      - uses: actions/upload-artifact@v4
-        with: { name: occt8-win, path: build/occt8-win }
-      - name: Build
+          sudo apt-get install -y ninja-build g++-mingw-w64-x86-64-posix wine wine64 zstd
+      - name: The folder of the earlier run
         run: |
-          version=$(sed -n '/^project(/,/)/s/^ *VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          cmake -S "$PWD" -B "$PWD/build/release/x64" -G Ninja -DCMAKE_BUILD_TYPE=Release -DAKRITI_BUILD_PYTHON=OFF -DAKRITI_BUILD_TESTS=ON \
-            -DAKRITI_APP_VERSION="$version" -DOpenCASCADE_DIR="$PWD/build/occt8-win/cmake" -DAKRITI_TEST_LABEL= \
-            -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchains/mingw-w64-x86_64.cmake" -DAKRITI_UPDATE_URL=
-          ninja -C build/release/x64 akriti_tests
-          tar -C / --zstd -cf "$RUNNER_TEMP/tree.tar.zst" "${PWD#/}"
-          ls -l "$RUNNER_TEMP/tree.tar.zst"
-      - uses: actions/upload-artifact@v4
-        with: { name: tree, path: "${{ runner.temp }}/tree.tar.zst", compression-level: 0 }
+          gh run download "$TREE" -R "$GITHUB_REPOSITORY" -n tree -D "$RUNNER_TEMP/t"
+          mkdir "$RUNNER_TEMP/new"; cp -r core tests "$RUNNER_TEMP/new/"
+          tar -C / --zstd -xf "$RUNNER_TEMP/t/tree.tar.zst"
+          # only what differs is touched, so that only that is compiled again
+          rsync -rc --out-format=%n "$RUNNER_TEMP/new/core/" core/; rsync -rc --out-format=%n "$RUNNER_TEMP/new/tests/" tests/
+      - name: Compile
+        run: ninja -C build/release/x64 akriti_tests | tail -3
+      - name: Look
+        run: bash .github/look.sh
