@@ -213,6 +213,7 @@ void writeState(json& j, const Document::State& st) {
                              {"title2", d.title2}, {"title3", d.title3}, {"sheet", d.sheet}, {"scale", d.scale},
                              {"madeFrom", std::to_string(d.madeFrom)}, {"issued", d.issued}, {"locked", d.locked}, {"frozen", d.frozen},
                              {"revision", d.revision}, {"view", d.view}});
+  if (!p.jointSettings.empty()) s["jointSettings"] = p.jointSettings;
   j["steel"] = s;
 }
 
@@ -223,6 +224,7 @@ void readState(const json& j, Document& doc) {
     Project p;
     p.version = s.value("version", 1), p.nextCut = s.value("nextCut", 1);
     p.settings = s.value("settings", std::map<std::string, std::string>{});
+    p.jointSettings = s.value("jointSettings", decltype(p.jointSettings){});
     if (s.contains("numbering")) {
       const json& n = s["numbering"];
       auto& q = p.numbering;

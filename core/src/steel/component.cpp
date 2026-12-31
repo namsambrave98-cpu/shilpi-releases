@@ -1,31 +1,54 @@
 // The component engine: finds the numbered components and hands each its inputs.
 #include <akriti/steel/component.hpp>
+#include <akriti/steel/geometry.hpp>
 #include <akriti/steel/steel.hpp>
 
 #include "components/registry.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 
 namespace ak::steel {
 
+namespace {
+std::string plain(double v) {
+  char b[40];
+  std::snprintf(b, sizeof b, "%.2f", v);
+  std::string out = b;
+  out.erase(out.find_last_not_of('0') + 1);
+  if (!out.empty() && out.back() == '.') out.pop_back();
+  return out;
+}
+}  // namespace
+
 double JointContext::num(const std::string& key, double otherwise) const {
   auto it = joint.values.find(key);
-  if (it == joint.values.end() || it->second.empty()) return otherwise;
-  char* end = nullptr;
-  const double v = std::strtod(it->second.c_str(), &end);
-  return end == it->second.c_str() ? otherwise : v;
+  double v = otherwise;
+  if (it != joint.values.end() && !it->second.empty()) {
+    char* end = nullptr;
+    const double typed = std::strtod(it->second.c_str(), &end);
+    if (end != it->second.c_str()) v = typed;
+  }
+  used[key] = plain(v);
+  return v;
 }
 std::string JointContext::text(const std::string& key, const std::string& otherwise) const {
   auto it = joint.values.find(key);
-  return it == joint.values.end() || it->second.empty() ? otherwise : it->second;
+  const std::string v = it == joint.values.end() || it->second.empty() ? otherwise : it->second;
+  used[key] = v;
+  return v;
 }
 bool JointContext::on(const std::string& key, bool otherwise) const {
   auto it = joint.values.find(key);
-  if (it == joint.values.end() || it->second.empty()) return otherwise;
-  const std::string& v = it->second;
-  return v == "yes" || v == "Yes" || v == "1" || v == "true" || v == "on";
+  bool out = otherwise;
+  if (it != joint.values.end() && !it->second.empty()) {
+    const std::string& v = it->second;
+    out = v == "yes" || v == "Yes" || v == "1" || v == "true" || v == "on";
+  }
+  used[key] = out ? "yes" : "no";
+  return out;
 }
 
 const std::vector<ComponentDef>& components() {
@@ -69,6 +92,53 @@ std::vector<const ComponentDef*> findComponents(const std::string& words) {
   }
   return out;
 }
+
+namespace {
+// A plate given a thickness of 0 is left out, with the welds and bolts that would hang on nothing.
+void dropPlates(JointOutput& out) {
+  std::vector<bool> gone(out.made.size(), false);
+  bool any = false;
+  for (std::size_t i = 0; i < out.made.size(); ++i)
+    if (const PartData* p = out.made[i].entity.as<PartData>(); p && p->form == PartData::PlateForm && plateThickness(p->profile) <= 0)
+      gone[i] = any = true;
+  if (!any) return;
+  auto lost = [&](ObjectId id) { return id >= kMade && id - kMade < gone.size() && gone[std::size_t(id - kMade)]; };
+  for (std::size_t i = 0; i < out.made.size(); ++i) {
+    Made& m = out.made[i];
+    if (BoltData* b = m.entity.as<BoltData>()) {
+      std::erase_if(b->others, lost);
+      if (lost(b->boltTo)) {
+        if (b->others.empty()) gone[i] = true;
+        else b->boltTo = b->others.front(), b->others.erase(b->others.begin());
+      }
+      if (!gone[i] && b->others.empty()) gone[i] = true;   // bolts through one thing only hold nothing
+    }
+    if (WeldData* w = m.entity.as<WeldData>()) {
+      std::erase_if(w->others, lost);
+      if (lost(w->main) || w->others.empty()) gone[i] = true;
+    }
+  }
+  // Placeholders count places in the list: those that stay are numbered afresh.
+  std::vector<ObjectId> now(gone.size(), kNoObject);
+  std::vector<Made> kept;
+  for (std::size_t i = 0; i < out.made.size(); ++i)
+    if (!gone[i]) now[i] = kMade + kept.size(), kept.push_back(std::move(out.made[i]));
+  auto turned = [&](ObjectId& id) {
+    if (id >= kMade && id - kMade < now.size()) id = now[std::size_t(id - kMade)];
+  };
+  for (Made& m : kept) {
+    if (BoltData* b = m.entity.as<BoltData>()) {
+      turned(b->boltTo);
+      for (ObjectId& o : b->others) turned(o);
+    }
+    if (WeldData* w = m.entity.as<WeldData>()) {
+      turned(w->main);
+      for (ObjectId& o : w->others) turned(o);
+    }
+  }
+  out.made = std::move(kept);
+}
+}  // namespace
 
 JointOutput solveJoint(const Document& doc, ObjectId jointId, const JointData& joint) {
   JointOutput out;
@@ -114,6 +184,8 @@ JointOutput solveJoint(const Document& doc, ObjectId jointId, const JointData& j
     return out;
   }
   def->solve(c, out);
+  out.used = c.used;
+  dropPlates(out);
   return out;
 }
 

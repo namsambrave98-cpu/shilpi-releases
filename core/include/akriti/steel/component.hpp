@@ -35,6 +35,8 @@ struct JointContext {
   const Document& doc;
   const JointData& joint;
   std::vector<InputPart> in;   // main first
+  // What the solve read for each field, typed or not: the dialog shows these for blank fields.
+  mutable std::map<std::string, std::string> used;
   // The typed value of a field, else the default the component gives.
   double num(const std::string& key, double otherwise) const;
   std::string text(const std::string& key, const std::string& otherwise) const;
@@ -46,6 +48,7 @@ struct JointOutput {
   std::vector<std::pair<ObjectId, Cut>> cuts;  // cuts to input parts; key in Cut
   JointData::State state = JointData::Ok;
   std::vector<std::string> notes;
+  std::map<std::string, std::string> used;
   void problem(const std::string& why) {
     if (state == JointData::Ok) state = JointData::Problem;
     notes.push_back(why);

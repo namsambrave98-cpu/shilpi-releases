@@ -192,6 +192,8 @@ struct Project {
   std::vector<NumberRecord> numbers;
   std::vector<DrawingRecord> drawings;
   std::map<std::string, std::string> settings;  // project name, job number, engineer...
+  // Saved joint settings used in this model, by "144/name": they travel with the file.
+  std::map<std::string, std::map<std::string, std::string>> jointSettings;
   int nextCut = 1;
   bool operator==(const Project&) const = default;
 };
