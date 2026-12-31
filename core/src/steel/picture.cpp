@@ -16,8 +16,7 @@ namespace ak::steel {
 
 std::string dialogTab(const std::string& fieldTab, const std::string& key) {
   if (key.find("stiffener") != std::string::npos) return "Stiffeners";
-  if (fieldTab == "Parts") return "General";
-  if (key == "material" || key == "standard") return "General";
+  if (key == "standard") return "Bolts";
   return fieldTab;
 }
 
@@ -270,8 +269,11 @@ std::vector<Picture> pictures(int number) {
     if (a.dimension) byTab["Picture"].push_back(p);
     if (tab != "Picture" && std::find(tabs.begin(), tabs.end(), tab) == tabs.end()) tabs.push_back(tab);
   }
-  // The tabs in the order Tekla users know them.
-  static const std::vector<std::string> kOrder{"Picture", "Plates", "Stiffeners", "Haunch", "Notch", "Bolts", "Welds", "General"};
+  // The tabs in the order Tekla users know them: the shear plate and the clip angle open on their bolts.
+  const std::vector<std::string> kOrder =
+      number == 146 || number == 141 || number == 143
+          ? std::vector<std::string>{"Bolts", "Picture", "Parts", "Plates", "Stiffeners", "Haunch", "Notch", "Welds"}
+          : std::vector<std::string>{"Picture", "Parts", "Plates", "Stiffeners", "Haunch", "Bolts", "Notch", "Welds"};
   std::stable_sort(tabs.begin(), tabs.end(), [&](const std::string& a, const std::string& b) {
     return std::find(kOrder.begin(), kOrder.end(), a) < std::find(kOrder.begin(), kOrder.end(), b);
   });
