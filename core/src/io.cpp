@@ -583,7 +583,7 @@ std::string fromB64(const std::string& s) {
 namespace {
 // Goes up when shapes are to be meshed anew for drawing: the triangles in an older file are then left out.
 // 2: free-form shapes of very many faces have finer ones.
-constexpr int kDrawing = 2;
+constexpr int kDrawing = 3;
 
 json akrJson(const Document& doc, const std::map<std::string, std::string>& extras) {
   const auto& st = doc.state();
