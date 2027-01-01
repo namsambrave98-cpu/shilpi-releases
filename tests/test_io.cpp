@@ -2,12 +2,20 @@
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <TColgp_Array1OfPnt.hxx>
+#include <gp_Vec.hxx>
+#include <TopoDS_Edge.hxx>
+
 #include <doctest.h>
 
 #include "test_tmp.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
+#include <vector>
 
 using namespace ak;
 
@@ -81,6 +89,44 @@ TEST_CASE("STL, DXF and SVG writers produce files") {
   CHECK(dxf.find("Curves") != std::string::npos);
   io::exportFile(d, tmp("sample.svg"));
   CHECK(slurp(tmp("sample.svg")).find("<svg") == 0);
+}
+
+TEST_CASE("An S-shaped curve goes to DXF as an S, not as its chord") {
+  // Its middle lies on the straight line between its ends, which once passed it for straight.
+  TColgp_Array1OfPnt pole(1, 4);
+  pole(1) = gp_Pnt(0, 0, 0), pole(2) = gp_Pnt(100, 100, 0), pole(3) = gp_Pnt(200, -100, 0), pole(4) = gp_Pnt(300, 0, 0);
+  const Handle(Geom_BezierCurve) curve = new Geom_BezierCurve(pole);
+  Document d;
+  Object o;
+  o.shape = BRepBuilderAPI_MakeEdge(curve).Edge();
+  {
+    Transaction tx(d, "add");
+    d.add(o);
+  }
+  io::exportFile(d, tmp("ess.dxf"));
+  // the corners of the polyline as written, and how far the curve strays from the sides between them
+  std::istringstream file(slurp(tmp("ess.dxf")));
+  std::vector<gp_Pnt> corner;
+  bool vertex = false;
+  for (std::string code, value; std::getline(file, code) && std::getline(file, value);) {
+    const int group = std::stoi(code);
+    if (group == 0) vertex = value.find("VERTEX") == 0;
+    else if (vertex && group == 10) corner.push_back(gp_Pnt(std::stod(value), 0, 0));
+    else if (vertex && group == 20) corner.back().SetY(std::stod(value));
+  }
+  REQUIRE(corner.size() > 2);
+  double worst = 0;
+  for (int i = 0; i <= 200; ++i) {
+    const gp_Pnt p = curve->Value(i / 200.0);
+    double nearest = 1e9;
+    for (std::size_t k = 0; k + 1 < corner.size(); ++k) {
+      const gp_Vec side(corner[k], corner[k + 1]), to(corner[k], p);
+      const double t = std::clamp(to.Dot(side) / std::max(side.SquareMagnitude(), 1e-12), 0.0, 1.0);
+      nearest = std::min(nearest, p.Distance(corner[k].Translated(side * t)));
+    }
+    worst = std::max(worst, nearest);
+  }
+  CHECK(worst < 0.05);
 }
 
 TEST_CASE("DXF layer colours map to the nearest AutoCAD colour index") {

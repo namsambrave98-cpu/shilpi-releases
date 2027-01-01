@@ -3,6 +3,7 @@
 #include "plot_json.hpp"
 #include "texture_json.hpp"
 
+#include "occt_util.hpp"
 #include <cstring>
 #include <map>
 #include <unordered_map>
@@ -31,7 +32,6 @@
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
-#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <IGESControl_Controller.hxx>
 #include <IGESControl_Reader.hxx>
@@ -1014,12 +1014,7 @@ std::vector<Seg2> flatten2D(const Document& doc, const ExportOptions& opt) {
           s.a1 = ccw ? a1 : a0;
         }
       } else {
-        GCPnts_QuasiUniformDeflection d(c, opt.curveTolerance);
-        if (!d.IsDone()) continue;
-        for (int i = 1; i <= d.NbPoints(); ++i) {
-          gp_Pnt p = d.Value(i);
-          s.pts.push_back({p.X(), p.Y(), 0});
-        }
+        for (const gp_Pnt& p : occ::pointsAlong(c, opt.curveTolerance)) s.pts.push_back({p.X(), p.Y(), 0});
         if (s.pts.size() < 2) continue;
       }
       out.push_back(std::move(s));

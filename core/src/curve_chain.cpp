@@ -11,7 +11,6 @@
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Tool.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
-#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomAPI_ExtremaCurveCurve.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
@@ -236,9 +235,7 @@ std::vector<Vec3> Chain::polyline(double defl) const {
     GeomAdaptor_Curve c(g.c, std::min(g.a, g.b), std::max(g.a, g.b));
     if (c.GetType() == GeomAbs_Line) p = {toVec(c.Value(c.FirstParameter())), toVec(c.Value(c.LastParameter()))};
     else {
-      GCPnts_QuasiUniformDeflection q(c, defl);
-      if (q.IsDone())
-        for (int k = 1; k <= q.NbPoints(); ++k) p.push_back(toVec(q.Value(k)));
+      for (const gp_Pnt& q : occ::pointsAlong(c, defl)) p.push_back(toVec(q));
       if (p.size() < 3) p = {point(double(i)), point(double(i) + 0.5), point(double(i) + 1)};
       else if (g.b < g.a) std::reverse(p.begin(), p.end());
     }
