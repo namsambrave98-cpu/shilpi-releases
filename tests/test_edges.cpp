@@ -1,10 +1,21 @@
 // What each edge line of an object is, and the finer meshes of Rendered views.
 #include <akriti/commands.hpp>
+#include <akriti/geometry.hpp>
 #include <akriti/tessellate.hpp>
+
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <Geom_BSplineSurface.hxx>
+#include <TColStd_Array1OfInteger.hxx>
+#include <TColStd_Array1OfReal.hxx>
+#include <TColgp_Array2OfPnt.hxx>
+#include <TopoDS_Face.hxx>
 
 #include <doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 
@@ -112,4 +123,98 @@ TEST_CASE("Polygon meshes are shaded smoothly in fine meshes, but for their shar
   }
   auto q = kinds(b);
   CHECK(q[LineKind::Sharp] >= 12);
+}
+
+namespace {
+// A wavy bicubic sheet, its faces sharing edges: `n` by `n` of them.
+TopoDS_Shape wavySheet(int n, Handle(Geom_BSplineSurface)& surface, double high = 60) {
+  constexpr int kPoles = 7;
+  TColgp_Array2OfPnt pole(1, kPoles, 1, kPoles);
+  for (int i = 1; i <= kPoles; ++i)
+    for (int j = 1; j <= kPoles; ++j) pole(i, j) = gp_Pnt(100 * i, 100 * j, high * std::sin(i * 1.3) * std::cos(j * 0.9));
+  TColStd_Array1OfReal knot(1, kPoles - 2);
+  TColStd_Array1OfInteger times(1, kPoles - 2);
+  for (int i = 1; i <= kPoles - 2; ++i) knot(i) = (i - 1.0) / (kPoles - 3), times(i) = i == 1 || i == kPoles - 2 ? 4 : 1;
+  surface = new Geom_BSplineSurface(pole, knot, knot, times, times, 3, 3);
+  BRepBuilderAPI_Sewing sewing(1e-6);
+  for (int i = 0; i < n; ++i)
+    for (int j = 0; j < n; ++j) sewing.Add(BRepBuilderAPI_MakeFace(surface, double(i) / n, double(i + 1) / n, double(j) / n, double(j + 1) / n, 1e-7).Face());
+  sewing.Perform();
+  return sewing.SewedShape();
+}
+Vec3 at(const std::vector<float>& v, std::size_t i) { return {v[i * 3], v[i * 3 + 1], v[i * 3 + 2]}; }
+}  // namespace
+
+TEST_CASE("Curved faces are shaded by their surfaces, the same on both sides of a smooth edge") {
+  Handle(Geom_BSplineSurface) surface;
+  const TopoDS_Shape sheet = wavySheet(2, surface);
+  auto check = [&](const DisplayMesh& m) {
+    std::map<std::array<int, 3>, Vec3> seen;
+    int shared = 0;
+    double worst = 0, apart = 0;
+    for (std::size_t i = 0; i * 3 < m.positions.size(); ++i) {
+      const Vec3 p = at(m.positions, i), n = at(m.normals, i), w = m.origin + p;
+      GeomAPI_ProjectPointOnSurf foot(gp_Pnt(w.x, w.y, w.z), surface);
+      REQUIRE(foot.NbPoints() > 0);
+      double u, v;
+      foot.LowerDistanceParameters(u, v);
+      gp_Pnt q;
+      gp_Vec du, dv;
+      surface->D1(u, v, q, du, dv);
+      gp_Vec s = du.Crossed(dv).Normalized();
+      worst = std::max(worst, std::acos(std::min(1.0, std::abs(s.X() * n.x + s.Y() * n.y + s.Z() * n.z))));
+      const std::array<int, 3> key{int(std::lround(w.x * 100)), int(std::lround(w.y * 100)), int(std::lround(w.z * 100))};
+      if (const auto [it, fresh] = seen.try_emplace(key, n); !fresh) ++shared, apart = std::max(apart, (it->second - n).length());
+    }
+    CHECK(shared > 4);
+    CHECK(apart < 1e-6);
+    CHECK(worst < 3.14159265358979 / 180);
+  };
+  DisplayMesh m = tessellate(sheet);
+  check(m);
+  const std::vector<float> before = m.normals;
+  m.dropFaces();
+  addFaces(m, sheet);
+  check(m);
+  CHECK(m.normals == before);
+}
+
+TEST_CASE("A box keeps its sharp corners, and simple shapes their triangles") {
+  const TopoDS_Shape box = made("Box 0,0,0 10,10 10");
+  DisplayMesh m = tessellate(box);
+  CHECK(m.triangleCount() == 12);
+  auto square = [&](const DisplayMesh& d) {
+    for (std::size_t i = 0; i * 3 < d.normals.size(); ++i) {
+      const Vec3 n = at(d.normals, i);
+      CHECK(std::max({std::abs(n.x), std::abs(n.y), std::abs(n.z)}) == doctest::Approx(1));
+    }
+  };
+  square(m);
+  m.dropFaces();
+  addFaces(m, box);
+  CHECK(m.triangleCount() == 12);
+  square(m);
+}
+
+TEST_CASE("A shape of very many free-form faces turns less from triangle to triangle") {
+  // How far the light turns across a triangle (degrees): the most that all but `share` of them turn.
+  auto turn = [&](const DisplayMesh& m, double share) {
+    std::vector<double> all;
+    for (std::size_t t = 0; t < m.triangleCount(); ++t) {
+      double worst = 0;
+      for (int k = 0; k < 3; ++k)
+        worst = std::max(worst, std::acos(std::min(1.0, at(m.normals, m.indices[t * 3 + std::size_t(k)]).dot(at(m.normals, m.indices[t * 3 + std::size_t((k + 1) % 3)])))));
+      all.push_back(worst * 180 / 3.14159265358979);
+    }
+    std::sort(all.begin(), all.end());
+    return all[std::min(all.size() - 1, std::size_t(double(all.size()) * (1 - share)))];
+  };
+  Handle(Geom_BSplineSurface) surface;
+  const TopoDS_Shape many = wavySheet(15, surface, 900), few = wavySheet(14, surface, 900);   // 225 faces and 196
+  const double finer = turn(tessellate(many), 0.01), usual = turn(tessellate(few), 0.01);
+  CHECK(usual > 40);              // as before
+  CHECK(finer < 0.7 * usual);
+  CHECK(turn(tessellate(wavySheet(15, surface, 900), displayQuality("Jagged")), 0.01) > 40);   // not where a quality was chosen
+  // No corner is lit from the side: beside an edge there are slivers, whose own normals say nothing.
+  CHECK(turn(tessellate(wavySheet(15, surface)), 0) < 25);
 }

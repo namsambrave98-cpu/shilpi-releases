@@ -115,8 +115,8 @@ std::optional<gp_Dir> normalAt(const Handle(Geom_Surface)& s, const gp_Trsf& at,
 struct EdgeFaces {
   int uses = 0, a = 0, b = 0;
 };
-std::vector<LineKind> kindsOf(const TopTools_IndexedMapOfShape& faces, const TopTools_IndexedMapOfShape& edges, std::vector<EdgeFaces>& of) {
-  of.assign(std::size_t(edges.Extent()), {});
+std::vector<EdgeFaces> facesRound(const TopTools_IndexedMapOfShape& faces, const TopTools_IndexedMapOfShape& edges) {
+  std::vector<EdgeFaces> of(std::size_t(edges.Extent()));
   for (int fi = 1; fi <= faces.Extent(); ++fi)
     for (TopExp_Explorer x(faces(fi), TopAbs_EDGE); x.More(); x.Next())
       if (const int i = edges.FindIndex(x.Current()); i > 0) {
@@ -124,6 +124,11 @@ std::vector<LineKind> kindsOf(const TopTools_IndexedMapOfShape& faces, const Top
         (e.uses == 0 ? e.a : e.b) = fi;
         ++e.uses;
       }
+  return of;
+}
+
+std::vector<LineKind> kindsOf(const TopTools_IndexedMapOfShape& faces, const TopTools_IndexedMapOfShape& edges, std::vector<EdgeFaces>& of) {
+  of = facesRound(faces, edges);
   std::vector<LineKind> kind(of.size(), LineKind::Sharp);
   for (int i = 1; i <= edges.Extent(); ++i) {
     const auto& u = of[std::size_t(i - 1)];
@@ -348,9 +353,10 @@ DisplayMesh together(const std::vector<DisplayMesh>& parts) {
 }
 
 namespace {
-void meshFaces(const TopoDS_Shape& shape, double linear, double angular) {
+void meshFaces(const TopoDS_Shape& shape, double linear, double angular, double inside = 0) {
   IMeshTools_Parameters p;
   p.Deflection = linear, p.Angle = angular, p.Relative = false, p.InParallel = true;
+  if (inside > 0) p.AngleInterior = inside;
   BRepMesh_IncrementalMesh mesher(shape, p, work::Progress().range());
   work::check();  // a stopped mesher leaves faces out
 }
@@ -407,6 +413,7 @@ void takeFaces(DisplayMesh& m, const TopTools_IndexedMapOfShape& faces, bool fin
   m.positions.reserve(corners * 3), m.normals.reserve(corners * 3), m.indices.reserve(triangles * 3), m.triangleFace.reserve(triangles);
   if (starts) starts->assign(std::size_t(faces.Extent()) + 1, 0);
   std::vector<gp_XYZ> own;
+  std::vector<double> longest;   // the longest side, squared, of the triangles at each corner
   for (int fi = 1; fi <= faces.Extent(); ++fi) {
     const TopoDS_Face& face = TopoDS::Face(faces(fi));
     TopLoc_Location loc;
@@ -418,15 +425,19 @@ void takeFaces(DisplayMesh& m, const TopTools_IndexedMapOfShape& faces, bool fin
     // Left in the shape they would take as much memory again as these do: they are made here each time.
     if (!given) {
       own.assign(std::size_t(tri->NbNodes()), gp_XYZ(0, 0, 0));
+      longest.assign(std::size_t(tri->NbNodes()), 0.0);
       for (int i = 1; i <= tri->NbTriangles(); ++i) {
         int c[3];
         tri->Triangle(i).Get(c[0], c[1], c[2]);
         const gp_XYZ p = tri->Node(c[0]).XYZ(), n = (tri->Node(c[1]).XYZ() - p).Crossed(tri->Node(c[2]).XYZ() - p);
-        for (int k : c) own[std::size_t(k - 1)] += n;
+        const double side = std::max({tri->Node(c[0]).SquareDistance(tri->Node(c[1])), tri->Node(c[1]).SquareDistance(tri->Node(c[2])), tri->Node(c[2]).SquareDistance(tri->Node(c[0]))});
+        for (int k : c) own[std::size_t(k - 1)] += n, longest[std::size_t(k - 1)] = std::max(longest[std::size_t(k - 1)], side);
       }
     }
+    // A curved face is lit by how its surface lies, not by its triangles: with their normals every triangle shows.
     TopLoc_Location place;
-    const Handle(Geom_Surface) surface = fine && tri->HasUVNodes() ? BRep_Tool::Surface(face, place) : Handle(Geom_Surface)();
+    Handle(Geom_Surface) surface = tri->HasUVNodes() ? BRep_Tool::Surface(face, place) : Handle(Geom_Surface)();
+    if (!fine && !surface.IsNull() && BRepAdaptor_Surface(face, false).GetType() == GeomAbs_Plane) surface.Nullify();
     const std::uint32_t base = std::uint32_t(m.positions.size() / 3);
     if (starts) (*starts)[std::size_t(fi)] = base;
     for (int i = 1; i <= tri->NbNodes(); ++i) {
@@ -436,8 +447,12 @@ void takeFaces(DisplayMesh& m, const TopTools_IndexedMapOfShape& faces, bool fin
       else if (const gp_XYZ& q = own[std::size_t(i - 1)]; q.Modulus() > gp::Resolution()) n = gp_Dir(q);
       n.Transform(tr);
       if (reversed) n.Reverse();
-      if (!surface.IsNull())   // unless it is far from the triangles' own: there the surface is folded or pinched
-        if (const auto of = normalAt(surface, place.Transformation(), reversed, tri->UVNode(i)); of && of->Dot(n) > 0.5) n = *of;
+      // The surface's own, unless it is far from the triangles': there the surface is folded or pinched. But where
+      // there are only slivers (a point right beside an edge) the triangles say nothing.
+      if (!surface.IsNull())
+        if (const auto of = normalAt(surface, place.Transformation(), reversed, tri->UVNode(i));
+            of && (of->Dot(n) > 0.5 || (!given && own[std::size_t(i - 1)].Modulus() < 0.05 * longest[std::size_t(i - 1)])))
+          n = *of;
       m.normals.push_back(float(n.X()));
       m.normals.push_back(float(n.Y()));
       m.normals.push_back(float(n.Z()));
@@ -454,8 +469,37 @@ void takeFaces(DisplayMesh& m, const TopTools_IndexedMapOfShape& faces, bool fin
   }
 }
 
-double deflectionFor(const BBox& box, const TessellationOptions& opt) {
-  return opt.linearDeflection > 0 ? opt.linearDeflection : std::clamp(std::max(box.diagonal(), 1e-6) * opt.relativeQuality, 1e-5, 50.0);
+// How many faces are free-form surfaces, counted up to just past `enough`.
+int freeFormFaces(const TopTools_IndexedMapOfShape& faces, int enough) {
+  int n = 0;
+  for (int i = 1; i <= faces.Extent() && n <= enough; ++i) {
+    const GeomAbs_SurfaceType t = BRepAdaptor_Surface(TopoDS::Face(faces(i)), false).GetType();
+    n += t == GeomAbs_BSplineSurface || t == GeomAbs_BezierSurface;
+  }
+  return n;
+}
+
+// How far the triangles may lie from the surface, and how much they may turn from one to the next: along the edges,
+// and inside the faces (0: the mesher's own, twice that along the edges).
+struct Closeness {
+  double linear, angular, inside;  // mm, radians
+};
+Closeness closenessFor(const TopTools_IndexedMapOfShape& faces, const BBox& box, const TessellationOptions& opt) {
+  constexpr double kDegree = 3.14159265358979323846 / 180.0;
+  Closeness c{opt.linearDeflection > 0 ? opt.linearDeflection : std::clamp(std::max(box.diagonal(), 1e-6) * opt.relativeQuality, 1e-5, 50.0),
+              opt.angularDeflectionDeg * kDegree, 0};
+  // A big free-form shape (a wrapped scan) is looked at for its form: 20 degrees from one triangle to the next inside
+  // a face shows in the light. Of thousands of small patches even 8 degrees costs little beside opening them; of
+  // hundreds of large faces it would double the wait, so they get less. Not where a quality was chosen.
+  const TessellationOptions usual;
+  const bool chosen = !opt.fine && (opt.linearDeflection > 0 || opt.relativeQuality != usual.relativeQuality || opt.angularDeflectionDeg != usual.angularDeflectionDeg);
+  if (chosen) return c;
+  constexpr int kMany = 200, kVeryMany = 3000;
+  if (const int n = freeFormFaces(faces, kVeryMany); n > kVeryMany)
+    c.angular = std::min(c.angular, 10 * kDegree), c.inside = std::min(c.angular, 8 * kDegree);
+  else if (n > kMany)
+    c.inside = std::min(c.angular, 14 * kDegree);
+  return c;
 }
 }  // namespace
 
@@ -488,8 +532,11 @@ void meshForDisplay(const TopoDS_Shape& shape, const TessellationOptions& opt) {
     for (auto& p : parts) meshForDisplay(p, opt);
     return;
   }
-  if (!TopExp_Explorer(shape, TopAbs_FACE).More()) return;
-  meshFaces(shape, deflectionFor(geom::boundingBox(shape), opt), opt.angularDeflectionDeg * 3.14159265358979323846 / 180.0);
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  if (!faces.Extent()) return;
+  const Closeness close = closenessFor(faces, geom::boundingBox(shape), opt);
+  meshFaces(shape, close.linear, close.angular, close.inside);
 }
 
 void DisplayMesh::dropFaces() {
@@ -518,8 +565,16 @@ void addFaces(DisplayMesh& m, const TopoDS_Shape& shape, const TessellationOptio
     TopLoc_Location loc;
     if (const Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(TopoDS::Face(faces(i)), loc); !t.IsNull()) there += std::size_t(t->NbTriangles());
   }
-  if (!there || there != triangles) meshFaces(shape, deflectionFor(m.box, opt), opt.angularDeflectionDeg * 3.14159265358979323846 / 180.0);
-  takeFaces(m, faces, false, nullptr);
+  if (!there || there != triangles) {
+    const Closeness close = closenessFor(faces, m.box, opt);
+    meshFaces(shape, close.linear, close.angular, close.inside);
+  }
+  std::vector<std::uint32_t> faceBase;
+  takeFaces(m, faces, false, &faceBase);
+  // The mesh still says which edges are smooth.
+  TopTools_IndexedMapOfShape edges;
+  TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+  if (m.edgeKind.size() == std::size_t(edges.Extent())) shareNormals(m, faces, edges, facesRound(faces, edges), faceBase);
 }
 
 DisplayMesh moved(const DisplayMesh& of, const gp_Trsf& at) {
@@ -560,18 +615,17 @@ DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt
   }
   m.box = geom::boundingBox(shape);
   m.origin = m.box.valid() ? m.box.center() : Vec3{};
-  double lin = deflectionFor(m.box, opt);
-  double ang = opt.angularDeflectionDeg * 3.14159265358979323846 / 180.0;
 
   TopTools_IndexedMapOfShape faces, edges, verts;
   TopExp::MapShapes(shape, TopAbs_FACE, faces);
   TopExp::MapShapes(shape, TopAbs_EDGE, edges);
   TopExp::MapShapes(shape, TopAbs_VERTEX, verts);
+  const auto [lin, ang, inside] = closenessFor(faces, m.box, opt);
 
-  if (faces.Extent() > 0) meshFaces(shape, lin, ang);
+  if (faces.Extent() > 0) meshFaces(shape, lin, ang, inside);
   // Edges are what is picked and snapped to: never coarser than usual, however rough the faces are.
   const TessellationOptions usual;
-  const double edgeLin = std::min(lin, deflectionFor(m.box, usual));
+  const double edgeLin = std::min(lin, std::clamp(std::max(m.box.diagonal(), 1e-6) * usual.relativeQuality, 1e-5, 50.0));
   const double edgeAng = std::min(ang, usual.angularDeflectionDeg * 3.14159265358979323846 / 180.0);
 
   std::vector<EdgeFaces> around;
@@ -581,7 +635,7 @@ DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt
   std::vector<std::uint32_t> faceBase;
   takeFaces(m, faces, opt.fine, &faceBase);
 
-  if (opt.fine) shareNormals(m, faces, edges, around, faceBase);
+  shareNormals(m, faces, edges, around, faceBase);
 
   // ---- edges, sampled by deflection so curves look smooth at any zoom
   for (int ei = 1; ei <= edges.Extent(); ++ei) {

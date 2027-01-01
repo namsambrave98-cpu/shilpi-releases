@@ -1,5 +1,10 @@
 # Changes
 
+## Next
+
+- Fixed: curved faces showed their triangles in Shaded views, most of all on wrapped scans. They are now lit by the surfaces'
+  own shape, and a shape of very many free-form faces gets finer triangles (it opens about a fifth slower).
+
 ## 0.7.0 (31 Dec 2026)
 
 - Added: **Split Bent** on the Nesting screen's Parts tab. Strongly bent strips are cut in two where it saves most sheet, with
