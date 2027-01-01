@@ -1,4 +1,5 @@
 #include <BRepTools.hxx>
+#include <akriti/steel/model.hpp>
 #include <akriti/trace.hpp>
 #include <optional>
 #include <akriti/subd.hpp>
@@ -591,6 +592,7 @@ void SceneCache::lend(Entry& e, const std::shared_ptr<const Shared>& s) {
 
 void SceneCache::show(Entry& e, const ObjectPtr& o, const std::string& quality, bool member, bool again) {
   e.of = o, e.quality = quality;
+  e.tiny = o->steel && (o->steel->as<steel::BoltData>() || o->steel->as<steel::WeldData>());
   const bool curve = o->kind() == GeomKind::Curve;
   const TopoDS_Shape& shape = o->shape;
   const bool polygons = shape.IsNull() || mesh::isMesh(shape) || !mesh::mixed(shape).empty();
@@ -818,8 +820,11 @@ void SceneCache::fill(Entry& e, const DisplayMesh& mesh, bool wholeCurves, bool 
       return;
     }
     const std::uint32_t room = (ni + 5) / 6 * 6;   // whole triangles, and an even number of them for the 16 bit ones
-    if (pools_.empty() || pools_.back()->vertexCount + nv > pools_.back()->vertexRoom || pools_.back()->indexCount + room > pools_.back()->indexRoom ||
-        pools_.back()->edgeCount + ne > pools_.back()->edgeRoom) {
+    // Bolts and welds lie in pools of their own, so that from far away a whole pool of them can be passed over.
+    Pool* open = nullptr;
+    for (auto it = pools_.rbegin(); it != pools_.rend() && !open; ++it)
+      if ((*it)->tiny == e.tiny) open = it->get();
+    if (!open || open->vertexCount + nv > open->vertexRoom || open->indexCount + room > open->indexRoom || open->edgeCount + ne > open->edgeRoom) {
       auto p = std::make_unique<Pool>();
       const std::uint32_t k = 1u << std::min<std::size_t>(pools_.size() + 1, 5);   // the first ones are smaller
       p->vertexRoom = 4096 * k, p->indexRoom = 6 * 2048 * k, p->edgeRoom = 4096 * k;
@@ -831,10 +836,13 @@ void SceneCache::fill(Entry& e, const DisplayMesh& mesh, bool wholeCurves, bool 
       p->edges = buffer(std::uint64_t(p->edgeRoom) * 16, WGPUBufferUsage_Vertex, "their edges");
       p->edgeSeats = buffer(std::uint64_t(p->edgeRoom) * 4, WGPUBufferUsage_Vertex, "their edges' seats");
       p->lengths = buffer(std::uint64_t(p->edgeRoom) * 4, WGPUBufferUsage_Vertex, "their edges' lengths");
+      p->tiny = e.tiny;
+      open = p.get();
       pools_.push_back(std::move(p));
     }
-    Pool& p = *pools_.back();
+    Pool& p = *open;
     p.box.add(e.box);
+    p.largest = std::max(p.largest, e.box.diagonal());
     e.pool = &p, e.seat = seats_++, ++seated_;
     e.vertex0 = p.vertexCount, e.index0 = p.indexCount, e.edge0 = p.edgeCount;
     p.v.insert(p.v.end(), v.begin(), v.end());
@@ -1078,6 +1086,8 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   std::vector<std::pair<const SceneCache::Entry*, std::vector<std::uint32_t>>> groupSeats;   // in the order they are met
   std::map<const SceneCache::Shared*, std::size_t> groupOf;
   groups_.clear();
+  held_.clear();
+  std::vector<Group> found;   // what is known of each group, in step with groupSeats
   slotToId_.clear();
   lines_.clear();
   capSlots_.clear();
@@ -1232,6 +1242,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     line.facesMany = faces && manyFaces_ && simple && !ghost && mine == Look::View;
     line.edgesMany = edges && manyEdges_ && simple && (pick || !line.wide);
     lines_.push_back(line);
+    if (sel && entry.tiny && entry.pool) held_.insert(entry.pool);
     if (line.facesMany || line.edgesMany)
       seats[entry.seat] = std::uint32_t(rows.size()) | (line.facesMany ? 0 : 0x80000000u) | (line.edgesMany ? 0 : 0x40000000u);
     if (line.facesMany || line.edgesMany) {
@@ -1240,8 +1251,10 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
       std::memcpy(w.turn, u.turn, 16);
       if (entry.shared) {
         const auto [it, fresh] = groupOf.try_emplace(entry.shared.get(), groupSeats.size());
-        if (fresh) groupSeats.push_back({&entry.shared->shape, {}});
+        if (fresh) groupSeats.push_back({&entry.shared->shape, {}}), found.emplace_back();
         groupSeats[it->second].second.push_back(entry.seat);
+        Group& g = found[it->second];
+        g.tiny = entry.tiny, g.held |= sel, g.where.add(entry.box), g.largest = std::max(g.largest, entry.box.diagonal());
       }
     }
     if ((faces && !line.facesMany) || (edges && !line.edgesMany) || (faces && opt.look.outline && !pick)) {
@@ -1397,7 +1410,9 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   wgpuQueueWriteBuffer(gpu_.queue(), seatsBuf_, 0, seats.data(), seatBytes);
   std::vector<std::uint32_t> inGroups;
   for (auto& [shape, of] : groupSeats) {
-    groups_.push_back({shape, std::uint32_t(inGroups.size()), std::uint32_t(of.size())});
+    Group g = found[groups_.size()];
+    g.shape = shape, g.first = std::uint32_t(inGroups.size()), g.count = std::uint32_t(of.size());
+    groups_.push_back(g);
     inGroups.insert(inGroups.end(), of.begin(), of.end());
   }
   if (inGroups.empty()) return;
@@ -1530,6 +1545,19 @@ bool ViewportRenderer::beside(const BBox& box) const {
   return all != 0;
 }
 
+// Whether something of this size, anywhere in the box, would be smaller than `px` on the screen.
+bool ViewportRenderer::tooSmall(const BBox& box, double size, double px) const {
+  if (px <= 0 || !box.valid()) return false;
+  double nearest = 1e300;   // how far along the view the nearest corner is; 1 for all in a parallel view
+  for (int k = 0; k < 8; ++k) {
+    const Vec3 q = Vec3{k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z} - sidesFrom_;
+    nearest = std::min(nearest, sides_[3] * q.x + sides_[7] * q.y + sides_[11] * q.z + sides_[15]);
+  }
+  if (nearest <= 0) return false;
+  const double across = std::max(std::hypot(sides_[0], sides_[4], sides_[8]) * w_, std::hypot(sides_[1], sides_[5], sides_[9]) * h_) / 2;
+  return size * across / nearest < px;
+}
+
 void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const DisplayOptions& opt) {
   wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
   // What lies wholly beside the picture is left out: close up on a large model, most of it.
@@ -1538,13 +1566,17 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const Di
   if (opt.cull)
     for (std::size_t i = 0; i < drawn_.size(); ++i)
       if (beside(drawn_[i]->box)) gone[i] = 1, ++leftOut_;
+  const double least = opt.rendered || opt.printDisplay ? 0 : opt.smallest;
+  for (std::size_t i = 0; i < drawn_.size() && i < lines_.size(); ++i)
+    if (!gone[i] && drawn_[i]->tiny && !lines_[i].picked && tooSmall(drawn_[i]->box, drawn_[i]->box.diagonal(), least))
+      gone[i] = 1, ++leftOut_;
   auto together = [&](Pipe p) {   // the small objects, all at once
     wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(p, msaa_));
     wgpuRenderPassEncoderSetBindGroup(pass, 1, rowsGroup_, 0, nullptr);
     const bool edges = p == Pipe::ManyEdge || p == Pipe::ManyEdgePick;
     for (auto& pool : cache_.pools()) {
       if (!(edges ? pool->edgeCount : pool->indexCount)) continue;
-      if (opt.cull && beside(pool->box)) {
+      if ((opt.cull && beside(pool->box)) || (pool->tiny && !held_.count(pool.get()) && tooSmall(pool->box, pool->largest, least))) {
         ++leftOut_;
         continue;
       }
@@ -1563,6 +1595,10 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const Di
     for (const Group& g : groups_) {
       const auto& e = *g.shape;
       if (!(edges ? e.edgeVertexCount : e.indexCount)) continue;
+      if (g.tiny && !g.held && tooSmall(g.where, g.largest, least)) {
+        ++leftOut_;
+        continue;
+      }
       wgpuRenderPassEncoderSetVertexBuffer(pass, 0, edges ? e.edges : e.vertices, 0, WGPU_WHOLE_SIZE);
       if (edges) {
         wgpuRenderPassEncoderDraw(pass, e.edgeVertexCount, g.count, 0, g.first);

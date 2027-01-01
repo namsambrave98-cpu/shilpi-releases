@@ -6,6 +6,7 @@
 // screen-sized tolerance, and picking uses an object/face ID buffer.
 #pragma once
 
+#include <set>
 #include <akriti/document.hpp>
 #include <akriti/lighting.hpp>
 #include <akriti/render/camera.hpp>
@@ -101,6 +102,8 @@ struct DisplayOptions {
   float sharpness = 1;               // below 1: fewer pixels, stretched to the view, to stay smooth while it moves
   bool together = true;              // small objects in a few big draws when there are many; false: one by one
   bool cull = true;                  // leave out what lies wholly beside the view; false: draw it all
+  double smallest = 3;               // bolts and welds smaller than this on the screen, px, are left out until
+                                     // looked at from closer (not when printing or rendering); 0: all are drawn
   LiveLayer* live = nullptr;
   std::uint64_t liveVersion = 0;
   bool operator==(const DisplayOptions&) const = default;
@@ -141,6 +144,8 @@ class SceneCache {
     std::uint32_t vertexRoom = 0, indexRoom = 0, edgeRoom = 0;
     std::uint32_t vertexCount = 0, indexCount = 0, edgeCount = 0;
     BBox box;                        // round all that was ever put in; it only grows until they are packed again
+    bool tiny = false;               // bolts and welds, which are left out from far away
+    double largest = 0;              // the longest diagonal of what was put in
     // What waits to be sent to the graphics.
     std::vector<std::uint8_t> v, e;
     std::vector<std::uint32_t> vs, i, es;
@@ -160,6 +165,7 @@ class SceneCache {
     BBox box;                        // round all of it; a little too large for a turned one that shares its shape
     std::shared_ptr<const DisplayMesh> kept;   // its lines and points, and its faces unless they are to be read from `of`; see mesh()
     bool faceless = false;           // `kept` is without them
+    bool tiny = false;               // a bolt group or a weld: not drawn when too far to be seen
     ObjectPtr of;                    // the object, or member of a block, that it was made from
     // Objects that differ only in where they stand have one shape in the graphics between them.
     std::shared_ptr<const Shared> shared;
@@ -353,6 +359,7 @@ class ViewportRenderer {
   Mat4 sides_{};                               // that picture's view and projection, and what they are about
   Vec3 sidesFrom_;
   std::size_t leftOut_ = 0;
+  bool tooSmall(const BBox& box, double size, double px) const;
   void bindObject(WGPURenderPassEncoder pass, std::size_t slot);
   // Offsets are measured from a point that follows the camera's target only when it has gone far, so that
   // moving the view leaves what is written for each object as it is.
@@ -376,8 +383,12 @@ class ViewportRenderer {
   struct Group {
     const SceneCache::Entry* shape = nullptr;
     std::uint32_t first = 0, count = 0;
+    bool tiny = false, held = false;  // bolts or welds; one of them is picked
+    BBox where;                       // round all of them
+    double largest = 0;
   };
   std::vector<Group> groups_;
+  std::set<const SceneCache::Pool*> held_;  // pools of small things with a picked one in them
   WGPUBuffer groupSeats_ = nullptr;
   std::uint64_t groupSeatsSize_ = 0;
   WGPUBuffer rowsBuf_ = nullptr, seatsBuf_ = nullptr;

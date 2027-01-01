@@ -1,3 +1,5 @@
+#include <akriti/geometry.hpp>
+#include <akriti/steel/model.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/render/detail.hpp>
@@ -599,6 +601,65 @@ TEST_CASE("steel with the same parts and bolt groups shares them on screen and l
   CHECK(differ < 480 * 360 / 100);
   CHECK(cache.sharing() > 100);
   CHECK(each.sharing() == 0);
+}
+
+TEST_CASE("bolts too far away to be seen are left out, and come back close up or when picked") {
+  Document d;
+  for (int i = 0; i < 40; ++i) {
+    const std::string x = std::to_string(i * 900);
+    CommandSession::runLine(d, "SteelColumn Profile=ISMB300 Top=4000 Bottom=0 " + x + ",0,0 enter");
+    const ObjectId column = d.objectIds().back();
+    CommandSession::runLine(d, "SteelBeam Profile=ISMB250 Depth=Behind " + x + ",0,4000 " + x + ",2500,4000");
+    CommandSession::runLine(d, "SteelConnect 144 #" + std::to_string(column) + " #" + std::to_string(d.objectIds().back()));
+  }
+  ObjectId bolts = kNoObject;
+  for (ObjectId id : d.objectIds())
+    if (const auto o = d.get(id); o->steel && o->steel->as<steel::BoltData>()) bolts = id;
+  REQUIRE(bolts != kNoObject);
+  Gpu gpu;
+  SceneCache cache(gpu);
+  ViewportRenderer view(gpu, cache);
+  view.resize(480, 360);
+  Camera cam;
+  cam.kind = ViewKind::Perspective;
+  DisplayOptions opt;
+  opt.waitForTextures = true;
+  BBox all = d.boundingBox();
+  BBox wide = all;   // far enough off that a bolt group is a dot or less
+  wide.add(all.center() + (all.max - all.center()) * 4), wide.add(all.center() - (all.max - all.center()) * 4);
+  cam.zoomExtents(wide, 480.0 / 360.0);
+  auto differ = [&](double smallest) {
+    DisplayOptions o = opt;
+    o.smallest = 0;
+    view.render(d, cam, o);
+    const auto p = view.readPixels();
+    o.smallest = smallest;
+    view.render(d, cam, o);
+    const auto q = view.readPixels();
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < p.size(); i += 4) n += std::abs(p[i] - q[i]) + std::abs(p[i + 1] - q[i + 1]) + std::abs(p[i + 2] - q[i + 2]) > 60;
+    return n;
+  };
+  CHECK(differ(3) < 480 * 360 / 200);   // hardly a pixel is other
+  CHECK(view.leftOut() > 0);
+  // A picked group is drawn wherever it is, with its pool.
+  view.render(d, cam, opt);
+  const std::size_t gone = view.leftOut();
+  d.select(bolts);
+  view.render(d, cam, opt);
+  CHECK(view.leftOut() < gone);
+  d.clearSelection();
+  // Close up they are all there.
+  BBox near;
+  near.add(d.get(bolts)->shape.IsNull() ? all.center() : geom::boundingBox(d.get(bolts)->shape).center() - Vec3{300, 300, 300});
+  near.add(geom::boundingBox(d.get(bolts)->shape).center() + Vec3{300, 300, 300});
+  cam.zoomExtents(near, 480.0 / 360.0);
+  DisplayOptions full = opt;
+  full.smallest = 0;
+  view.render(d, cam, full);
+  const std::size_t beside = view.leftOut();
+  view.render(d, cam, opt);
+  CHECK(view.leftOut() == beside);
 }
 
 TEST_CASE("work with a mistake in it is left out, and the program goes on") {
