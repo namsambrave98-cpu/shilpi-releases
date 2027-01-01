@@ -140,6 +140,10 @@ struct AutoOptions {
   int maxPatches = 0;                  // the network is made finer up to this; 0 = as many as it takes
   // Asked while a first result is being bettered: true ends that, and the best so far is the result.
   std::function<bool()> enough;
+  // A scan (a dense mesh) is covered all at once with one smooth net of many patches; a modelled mesh with few
+  // patches that are then joined. `New` and `Old` choose, whatever the mesh.
+  enum class Engine { Auto, Old, New };
+  Engine engine = Engine::Auto;
 };
 // What the progress says first once there is a result that `enough` can settle for.
 inline constexpr const char* kBettering = "bettering: ";

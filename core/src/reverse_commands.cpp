@@ -226,6 +226,7 @@ void registerReverseCommands(CommandRegistry& r) {
                  o.fit.join = a.on("Join") ? 2.5 : 0;
                  o.fit.memory = a.num("Memory", 0) * 1e9;
                  o.fit.adaptive = a.opt("Method") != "Constant";
+                 if (a.opt("Method") == "Old") o.engine = reverse::AutoOptions::Engine::Old;
                  o.fit.tangent = a.opt("Continuity") != "Position";
                  o.fit.foldAngle = o.layout.foldAngle = a.num("FoldAngle", 35);
                  o.fit.fairness = a.num("Smoothness", 0.3);
@@ -244,7 +245,7 @@ void registerReverseCommands(CommandRegistry& r) {
                  }
                }},
               {Opt::number("Tolerance", "0").as("Stay within (mm, 0 = by size)"), Opt::number("Patches", "0").as("Patches to start with (0 = auto)"),
-               Opt::number("MaxPatches", "0").as("Most patches (0 = no limit)"), Opt::list("Method", {"Adaptive", "Constant"}, "Adaptive").as("Fitting"),
+               Opt::number("MaxPatches", "0").as("Most patches (0 = no limit)"), Opt::list("Method", {"Adaptive", "Constant", "Old"}, "Adaptive").as("Fitting"),
                Opt::number("Outliers", "0.5").as("Stray points to ignore (% of points)"),
                Opt::number("Detail", "0").as("Control points per patch side (0 = auto)"), Opt::toggle("Join", true).as("Join patches into as few surfaces as possible"),
                Opt::number("FollowForm", "0.4").as("Smaller patches where it bends (0 = all alike, 1 = most)"), Opt::number("Memory", "0").as("Most memory (GB, 0 = 4)"),

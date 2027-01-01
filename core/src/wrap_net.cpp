@@ -1,0 +1,704 @@
+// One control net for all the patches together. What is free are the points of a coarser net (as in Catmull-Clark
+// subdivision, so that it runs on smoothly across patch borders, also round corners of three or five), every patch's
+// bicubic control points are sums of them, and one least squares solve sets them from all the mesh's points at once.
+#include "wrap.hpp"
+
+#include <atomic>
+
+namespace ak::reverse::wrap {
+namespace {
+
+// The four cubic basis functions (and two derivatives) that count at t in [0, 1] of a clamped uniform spline of
+// `k` spans, and the first of them.
+void basis(int k, double t, int& at, double* b, double* d1 = nullptr, double* d2 = nullptr) {
+  const double x = t * k;
+  const int span = std::clamp(int(x), 0, k - 1);
+  at = span;
+  auto knot = [&](int i) { return double(std::clamp(i - 3, 0, k)); };
+  const int m = span + 3;
+  double N[4][4], left[4], right[4];
+  N[0][0] = 1;
+  for (int j = 1; j <= 3; ++j) {
+    left[j] = x - knot(m + 1 - j), right[j] = knot(m + j) - x;
+    double saved = 0;
+    for (int r = 0; r < j; ++r) {
+      N[j][r] = right[r + 1] + left[j - r];
+      const double temp = N[r][j - 1] / N[j][r];
+      N[r][j] = saved + right[r + 1] * temp;
+      saved = left[j - r] * temp;
+    }
+    N[j][j] = saved;
+  }
+  for (int j = 0; j < 4; ++j) b[j] = N[j][3];
+  if (!d1) return;
+  double a[2][4];
+  double* D[3] = {nullptr, d1, d2};
+  for (int r = 0; r <= 3; ++r) {
+    int s1 = 0, s2 = 1;
+    a[0][0] = 1;
+    for (int q = 1; q <= 2; ++q) {
+      double d = 0;
+      const int rk = r - q, pk = 3 - q;
+      if (r >= q) a[s2][0] = a[s1][0] / N[pk + 1][rk], d = a[s2][0] * N[rk][pk];
+      const int j1 = rk >= -1 ? 1 : -rk, j2 = (r - 1 <= pk) ? q - 1 : 3 - r;
+      for (int j = j1; j <= j2; ++j) a[s2][j] = (a[s1][j] - a[s1][j - 1]) / N[pk + 1][rk + j], d += a[s2][j] * N[rk + j][pk];
+      if (r <= pk) a[s2][q] = -a[s1][q - 1] / N[pk + 1][r], d += a[s2][q] * N[r][pk];
+      D[q][r] = d;
+      std::swap(s1, s2);
+    }
+  }
+  for (int j = 0; j < 4; ++j) d1[j] *= 3, d2[j] *= 6;
+}
+
+// The basis of every span as polynomials of the place in it, to be quick: a sample is a few multiplications.
+struct Basis {
+  int k;
+  std::vector<std::array<std::array<double, 4>, 4>> c;  // span, function, power
+  explicit Basis(int spans) : k(spans), c(std::size_t(spans)) {
+    for (int s = 0; s < k; ++s) {
+      double v[4][4];  // values at four places, then the cubic through them
+      for (int i = 0; i < 4; ++i) {
+        int at;
+        basis(k, (s + (i + 0.5) / 4) / k, at, v[i]);
+      }
+      const double x[4] = {0.125, 0.375, 0.625, 0.875};
+      for (int f = 0; f < 4; ++f) {
+        double d[4] = {v[0][f], v[1][f], v[2][f], v[3][f]};  // Newton's divided differences
+        for (int order = 1; order < 4; ++order)
+          for (int i = 3; i >= order; --i) d[i] = (d[i] - d[i - 1]) / (x[i] - x[i - order]);
+        std::array<double, 4> p{d[3], 0, 0, 0};
+        for (int i = 2; i >= 0; --i) {
+          for (int q = 3; q > 0; --q) p[std::size_t(q)] = p[std::size_t(q - 1)] - x[i] * p[std::size_t(q)];
+          p[0] = d[i] - x[i] * p[0];
+        }
+        c[std::size_t(s)][std::size_t(f)] = p;
+      }
+    }
+  }
+  void at(float t, int& first, double* b) const {
+    const double x = double(t) * k;
+    first = std::clamp(int(x), 0, k - 1);
+    const double r = x - first;
+    for (std::size_t f = 0; f < 4; ++f) {
+      const auto& p = c[std::size_t(first)][f];
+      b[f] = p[0] + r * (p[1] + r * (p[2] + r * p[3]));
+    }
+  }
+};
+
+// A place of the mesh on a patch, and what it pulls with. Floats: there are millions of them.
+struct Sample {
+  int f;
+  float u, v, w;
+  std::array<float, 3> p, n;  // from the middle of the mesh
+};
+
+Vec3 vec(const std::array<float, 3>& a) { return {a[0], a[1], a[2]}; }
+std::array<float, 3> floats(const Vec3& a) { return {float(a.x), float(a.y), float(a.z)}; }
+
+// Rows of a sparse matrix.
+struct Rows {
+  std::vector<std::size_t> from{0};
+  std::vector<int> id;
+  std::vector<double> w;
+  void add(std::vector<std::pair<int, double>>& r) {
+    std::sort(r.begin(), r.end());
+    for (std::size_t i = 0; i < r.size();) {
+      double s = 0;
+      std::size_t j = i;
+      for (; j < r.size() && r[j].first == r[i].first; ++j) s += r[j].second;
+      if (s != 0) id.push_back(r[i].first), w.push_back(s);
+      i = j;
+    }
+    from.push_back(id.size());
+  }
+};
+
+using Row = std::vector<std::pair<int, double>>;
+
+// The free points, and how every control point of every patch is summed from them.
+struct Free {
+  int count = 0;
+  Rows rows;  // one for each control point
+};
+Free freePoints(const Layout& L, int k) {
+  const int F = int(L.p.size()), n = k + 3;
+  int U = 0;
+  std::vector<int> inner0(std::size_t(F), 0);  // the first of each patch's own
+  for (int f = 0; f < F; ++f) inner0[std::size_t(f)] = U, U += (k - 1) * (k - 1);
+  // the rows of points along the sides: one patch owns each, the other reads it the other way round
+  std::vector<std::array<int, 4>> row(std::size_t(F), {-1, -1, -1, -1}), beside = row;
+  std::vector<std::array<char, 4>> back(std::size_t(F), {0, 0, 0, 0});
+  for (int f = 0; f < F; ++f)
+    for (std::size_t s = 0; s < 4; ++s) {
+      const Patch& p = L.p[std::size_t(f)];
+      if (row[std::size_t(f)][s] == -1) {
+        row[std::size_t(f)][s] = U;
+        if (p.nb[s] >= 0) row[std::size_t(p.nb[s])][std::size_t(p.ns[s])] = U, back[std::size_t(p.nb[s])][std::size_t(p.ns[s])] = 1;
+        U += k - 1;
+      }
+      if (p.line[s]) beside[std::size_t(f)][s] = U, U += k - 1;  // its own second row: it may turn there
+    }
+  std::vector<int> corner(std::size_t(L.corners), 0);
+  for (int v = 0; v < L.corners; ++v) corner[std::size_t(v)] = U++;
+  // at corners on lines, points of their own: after the corner along each side, and inwards in each patch
+  std::vector<std::array<int, 4>> after(std::size_t(F), {-1, -1, -1, -1}), before = after, in = after;
+  for (std::size_t v = 0; v < std::size_t(L.corners); ++v) {
+    if (!L.creased[v]) continue;
+    const auto& fan = L.fan[v];
+    const std::size_t m = fan.size();
+    std::vector<int> edge(m + 1);
+    for (std::size_t i = 0; i < m; ++i) edge[i] = U++;
+    edge[m] = L.open[v] ? U++ : edge[0];
+    for (std::size_t i = 0; i < m; ++i) {
+      const auto [f, c] = fan[i];
+      after[std::size_t(f)][std::size_t(c)] = edge[i], before[std::size_t(f)][std::size_t(c)] = edge[i + 1], in[std::size_t(f)][std::size_t(c)] = U++;
+    }
+  }
+
+  auto rowId = [&](int f, int s, int a) {  // a in 1 .. k-1 along side s from its first corner
+    const int r = row[std::size_t(f)][std::size_t(s)];
+    return back[std::size_t(f)][std::size_t(s)] ? r + (k - a) - 1 : r + a - 1;
+  };
+  auto inner = [&](int f, int s, int a, int b) {  // a along side s, b inwards
+    int x, y;
+    switch (s) {
+      case 0: x = a, y = b; break;
+      case 1: x = k - b, y = a; break;
+      case 2: x = k - a, y = k - b; break;
+      default: x = b, y = k - a;
+    }
+    return inner0[std::size_t(f)] + (y - 1) * (k - 1) + x - 1;
+  };
+  // q = 0 the row of control points on the border, 1 the next one in
+  auto sideRow = [&](int f, int s, int a, int q, Row& r) {
+    const Patch& p = L.p[std::size_t(f)];
+    if (p.line[std::size_t(s)]) {
+      r.push_back({q ? beside[std::size_t(f)][std::size_t(s)] + a - 1 : rowId(f, s, a), 1.0});
+      return;
+    }
+    const int g = p.nb[std::size_t(s)], t = p.ns[std::size_t(s)];
+    if (q == 0) r.push_back({rowId(f, s, a), 4 / 6.}), r.push_back({inner(f, s, a, 1), 1 / 6.}), r.push_back({inner(g, t, k - a, 1), 1 / 6.});
+    else r.push_back({rowId(f, s, a), 2 / 3.}), r.push_back({inner(f, s, a, 1), 1 / 3.});
+  };
+  // the control points at a corner: (p, q) = steps along side c and inwards
+  auto cornerPoint = [&](int f, int c, int p, int q, Row& r) {
+    const std::size_t v = std::size_t(L.p[std::size_t(f)].v[std::size_t(c)]);
+    if (L.creased[v]) {
+      const std::size_t F_ = std::size_t(f), C = std::size_t(c);
+      r.push_back({p == 0 && q == 0 ? corner[v] : p && q ? in[F_][C] : p ? after[F_][C] : before[F_][C], 1.0});
+      return;
+    }
+    const auto& fan = L.fan[v];
+    const int m = int(fan.size());
+    int i = 0;
+    while (i + 1 < m && !(fan[std::size_t(i)].first == f && fan[std::size_t(i)].second == c)) ++i;
+    auto E = [&](int j) { j = ((j % m) + m) % m; return rowId(fan[std::size_t(j)].first, fan[std::size_t(j)].second, 1); };
+    auto Q = [&](int j) { j = ((j % m) + m) % m; return inner(fan[std::size_t(j)].first, fan[std::size_t(j)].second, 1, 1); };
+    if (p && q) {
+      r.push_back({corner[v], 4 / 9.}), r.push_back({E(i), 2 / 9.}), r.push_back({E(i + 1), 2 / 9.}), r.push_back({Q(i), 1 / 9.});
+      return;
+    }
+    // the limit point, and for the points next to it the limit tangent
+    const double d = m * (m + 5.);
+    r.push_back({corner[v], m * m / d});
+    for (int j = 0; j < m; ++j) r.push_back({E(j), 4 / d}), r.push_back({Q(j), 1 / d});
+    if (p || q) {
+      const int z = p ? i : i + 1;
+      const double s = 4.0 / m;
+      for (int j = 0; j < m; ++j) {
+        r.push_back({E(j), s / 9 * std::cos(2 * kPi * (j - z) / m)});
+        r.push_back({Q(j), s / 36 * (std::cos(2 * kPi * (j - z) / m) + std::cos(2 * kPi * (j + 1 - z) / m))});
+      }
+    }
+  };
+
+  Free out;
+  out.rows.from.reserve(std::size_t(F) * std::size_t(n) * std::size_t(n) + 1);
+  Row r;
+  for (int f = 0; f < F; ++f)
+    for (int j = 0; j < n; ++j)
+      for (int i = 0; i < n; ++i) {
+        r.clear();
+        const int zi = i < 2 ? 0 : i > k ? 2 : 1, zj = j < 2 ? 0 : j > k ? 2 : 1;
+        const int di = zi == 0 ? i : n - 1 - i, dj = zj == 0 ? j : n - 1 - j;
+        if (zi == 1 && zj == 1) r.push_back({inner0[std::size_t(f)] + (j - 2) * (k - 1) + i - 2, 1.0});
+        else if (zi == 1) zj == 0 ? sideRow(f, 0, i - 1, dj, r) : sideRow(f, 2, k - (i - 1), dj, r);
+        else if (zj == 1) zi == 0 ? sideRow(f, 3, k - (j - 1), di, r) : sideRow(f, 1, j - 1, di, r);
+        else if (!zi && !zj) cornerPoint(f, 0, di, dj, r);
+        else if (zi && !zj) cornerPoint(f, 1, dj, di, r);
+        else if (zi && zj) cornerPoint(f, 2, di, dj, r);
+        else cornerPoint(f, 3, dj, di, r);
+        out.rows.add(r);
+      }
+  out.count = U;
+  return out;
+}
+
+// Every point of the mesh at its place, and more places inside the triangles that are large beside the cells.
+std::vector<Sample> samplesOf(const Even& e, const Layout& L, int k, const Vec3& middle) {
+  const std::size_t N = e.p.size(), T = e.t.size();
+  std::vector<double> share(N, 0);  // of the surface round each point, in cells
+  std::vector<double> big(T, 0);
+  std::vector<char> odd(N, 0);  // beside a turned triangle: its place is not to be trusted
+  for (std::size_t i = 0; i < T; ++i) {
+    const Tri& t = e.t[i];
+    bool ok;
+    double a = turnOf(L, L.at[std::size_t(t[0])], L.at[std::size_t(t[1])], L.at[std::size_t(t[2])], ok) * .5 * k * k;
+    if (!ok || a < -1e-9)
+      for (int v : t) odd[std::size_t(v)] = 1;
+    a = ok ? std::abs(a) : .01;
+    big[i] = a;
+    for (int v : t) share[std::size_t(v)] += a / 3;
+  }
+  std::vector<Sample> out;
+  out.reserve(N * 2);
+  auto put = [&](std::size_t i, const Spot& s) {
+    const double w = std::clamp(share[i], 1e-3, 2.0) * (e.given[i] ? 1 : .5) * (odd[i] ? .02 : 1);
+    out.push_back({s.f, float(s.u), float(s.v), float(w), floats(e.p[i] - middle), floats(e.n[i])});
+  };
+  for (std::size_t i = 0; i < N; ++i) {
+    const Spot& s = L.at[i];
+    put(i, s);
+    if (!L.pin[i]) continue;
+    for (int c = 0; c < 4; ++c) {  // a point on a line speaks for both sides
+      double x, y;
+      toLocal(c, s.u, s.v, x, y);
+      const Patch& p = L.p[std::size_t(s.f)];
+      if (std::abs(y) < 1e-9 && p.nb[std::size_t(c)] >= 0) {
+        Spot o;
+        o.f = p.nb[std::size_t(c)];
+        fromLocal(p.ns[std::size_t(c)], 1 - x, 0, o.u, o.v);
+        put(i, o);
+      }
+    }
+  }
+  // places inside triangles, raised to where the round form runs
+  for (std::size_t ti = 0; ti < T; ++ti) {
+    const Tri& t = e.t[ti];
+    const Spot* s[3] = {&L.at[std::size_t(t[0])], &L.at[std::size_t(t[1])], &L.at[std::size_t(t[2])]};
+    double ox[3], oy[3];
+    const bool same = s[0]->f == s[1]->f && s[1]->f == s[2]->f;
+    int chart = -1;
+    if (same) {
+      for (int z = 0; z < 3; ++z) ox[z] = s[z]->u, oy[z] = s[z]->v;
+    } else {
+      for (int z = 0; z < 3 && chart < 0; ++z) {
+        const int first = nearCorner(*s[z]);
+        for (int d = 0; d < 4 && chart < 0; ++d) {
+          const int v = L.p[std::size_t(s[z]->f)].v[std::size_t((first + d) % 4)];
+          const Chart g(L, v);
+          if (g.to(*s[0], ox[0], oy[0]) && g.to(*s[1], ox[1], oy[1]) && g.to(*s[2], ox[2], oy[2])) chart = v;
+        }
+      }
+      if (chart < 0) continue;
+    }
+    double longest = 0;
+    for (int z = 0; z < 3; ++z) longest = std::max(longest, std::hypot(ox[z] - ox[(z + 1) % 3], oy[z] - oy[(z + 1) % 3]) * k);
+    const int m = std::min(24, int(std::ceil(longest * 1.4)));
+    if (m < 2) continue;
+    const double area = big[ti] * 2 / (double(m) * m);
+    const bool sharp = e.sharp[std::size_t(t[0])] || e.sharp[std::size_t(t[1])] || e.sharp[std::size_t(t[2])];
+    const bool on = e.onLine[std::size_t(t[0])] || e.onLine[std::size_t(t[1])] || e.onLine[std::size_t(t[2])];
+    const double doubt = odd[std::size_t(t[0])] || odd[std::size_t(t[1])] || odd[std::size_t(t[2])] ? .02 : 1;
+    for (int a = 0; a <= m; ++a)
+      for (int b = 0; a + b <= m; ++b) {
+        const int c = m - a - b;
+        if (a == m || b == m || c == m) continue;
+        const double B[3] = {double(a) / m, double(b) / m, double(c) / m};
+        const bool rim = !a || !b || !c;
+        if (rim && on) continue;
+        Vec3 flat{}, round{}, normal{};
+        for (std::size_t z = 0; z < 3; ++z) flat += e.p[std::size_t(t[z])] * B[z];
+        for (std::size_t z = 0; z < 3; ++z) {
+          const Vec3& n = e.n[std::size_t(t[z])];
+          const Vec3 d = flat - e.p[std::size_t(t[z])];
+          round += (flat - n * d.dot(n)) * B[z];
+          normal += n * B[z];
+        }
+        const double u = ox[0] * B[0] + ox[1] * B[1] + ox[2] * B[2], v = oy[0] * B[0] + oy[1] * B[1] + oy[2] * B[2];
+        Spot sp;
+        if (same) sp = {s[0]->f, u, v};
+        else sp = Chart(L, chart).back(u, v);
+        const Vec3 p = sharp ? flat : flat + (round - flat) * .5;
+        const Vec3 n = sharp ? (e.p[std::size_t(t[1])] - e.p[std::size_t(t[0])]).cross(e.p[std::size_t(t[2])] - e.p[std::size_t(t[0])]).normalized() : normal.normalized();
+        out.push_back({sp.f, float(sp.u), float(sp.v), float(area * (rim ? .5 : 1) * .5 * doubt), floats(p - middle), floats(n)});
+      }
+    if ((ti & 0xffff) == 0) work::check();
+  }
+  return out;
+}
+
+// Samples sorted by patch (keeping their order), and where each patch's begin.
+std::vector<std::size_t> byPatch(std::vector<Sample>& q, int F) {
+  std::vector<std::size_t> from(std::size_t(F) + 1, 0);
+  for (auto& s : q) ++from[std::size_t(s.f) + 1];
+  for (int f = 0; f < F; ++f) from[std::size_t(f) + 1] += from[std::size_t(f)];
+  std::vector<Sample> sorted(q.size());
+  std::vector<std::size_t> at(from.begin(), from.end() - 1);
+  for (auto& s : q) sorted[at[std::size_t(s.f)]++] = s;
+  q = std::move(sorted);
+  return from;
+}
+
+using S6 = std::array<double, 6>;  // a symmetric 3 by 3: xx yy zz xy xz yz
+
+}  // namespace
+
+Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& progress) {
+  const int F = int(L.p.size()), n = k + 3;
+  const std::size_t M = std::size_t(n) * std::size_t(n), points = std::size_t(F) * M;
+  BBox box;
+  for (auto& p : e.p) box.add(p);
+  const Vec3 middle = box.center();
+  auto tell = [&] {
+    if (progress) progress("");
+  };
+
+  const Free free = freePoints(L, k);
+  const Rows& S = free.rows;
+  const std::size_t U = std::size_t(free.count);
+  tell();
+  std::vector<Sample> q = samplesOf(e, L, k, middle);
+  std::vector<std::size_t> qf = byPatch(q, F);
+  {  // a cell that got nothing is held to the nearest that is known in its patch
+    std::vector<Sample> more;
+    std::vector<char> has;
+    for (int f = 0; f < F; ++f) {
+      has.assign(std::size_t(k) * std::size_t(k), 0);
+      auto cell = [&](float t) { return std::clamp(int(t * float(k)), 0, k - 1); };
+      for (std::size_t z = qf[std::size_t(f)]; z < qf[std::size_t(f) + 1]; ++z) has[std::size_t(cell(q[z].v) * k + cell(q[z].u))] = 1;
+      for (int b = 0; b < k; ++b)
+        for (int a = 0; a < k; ++a) {
+          if (has[std::size_t(b * k + a)]) continue;
+          double best = 1e300;
+          std::size_t at = q.size();
+          for (std::size_t z = qf[std::size_t(f)]; z < qf[std::size_t(f) + 1]; ++z) {
+            const double du = cell(q[z].u) - a, dv = cell(q[z].v) - b;
+            if (du * du + dv * dv < best) best = du * du + dv * dv, at = z;
+          }
+          if (at == q.size()) continue;
+          Sample x = q[at];
+          x.u = float((a + .5) / k), x.v = float((b + .5) / k), x.w = .1f;
+          more.push_back(x);
+        }
+    }
+    if (!more.empty()) {
+      q.insert(q.end(), more.begin(), more.end());
+      qf = byPatch(q, F);
+    }
+  }
+  tell();
+
+  const Basis B(k);
+  constexpr double tang = .05;  // how much sliding along the surface counts beside standing off it
+  // the fairness: second derivatives at two places across each cell
+  const int G = 2 * k;
+  const double gauss[2] = {.2113248654, .7886751346};
+  std::vector<std::array<double, 12>> gb(std::size_t(G), std::array<double, 12>{});
+  std::vector<int> gi(std::size_t(G), 0);
+  for (int c = 0; c < G; ++c) {
+    auto& g = gb[std::size_t(c)];
+    basis(k, (c / 2 + gauss[c % 2]) / k, gi[std::size_t(c)], g.data(), g.data() + 4, g.data() + 8);
+  }
+  const double weight = fair * .25 / (double(k) * k * k * k);
+  // soft: patches round corners on lines still meet smoothly over the sides that are no lines
+  std::vector<std::array<std::size_t, 3>> soft;
+  for (int f = 0; f < F; ++f)
+    for (int s = 0; s < 4; ++s) {
+      const Patch& p = L.p[std::size_t(f)];
+      const int g = p.nb[std::size_t(s)];
+      if (g < 0 || p.line[std::size_t(s)] || g < f || (g == f && p.ns[std::size_t(s)] < s)) continue;
+      const int t = p.ns[std::size_t(s)];
+      auto net = [&](int patch, int c, int along, int in) {
+        int x, y;
+        switch (c) {
+          case 0: x = along, y = in; break;
+          case 1: x = n - 1 - in, y = along; break;
+          case 2: x = n - 1 - along, y = n - 1 - in; break;
+          default: x = in, y = n - 1 - along;
+        }
+        return std::size_t(patch) * M + std::size_t(y * n + x);
+      };
+      for (int end = 0; end < 2; ++end) {
+        if (!L.creased[std::size_t(p.v[std::size_t((s + end) % 4)])]) continue;
+        const int a = end ? n - 2 : 1;
+        soft.push_back({net(f, s, a, 1), net(f, s, a, 0), net(g, t, n - 1 - a, 1)});
+      }
+    }
+  constexpr double softness = 4;
+
+  // S takes free points to control points; St back.
+  Rows St;
+  {
+    std::vector<std::size_t> count(U + 1, 0);
+    for (int i : S.id) ++count[std::size_t(i) + 1];
+    for (std::size_t i = 0; i < U; ++i) count[i + 1] += count[i];
+    St.from = count;
+    St.id.resize(S.id.size()), St.w.resize(S.id.size());
+    auto at = count;
+    for (std::size_t i = 0; i < points; ++i)
+      for (std::size_t z = S.from[i]; z < S.from[i + 1]; ++z) {
+        const std::size_t u = std::size_t(S.id[z]);
+        St.id[at[u]] = int(i), St.w[at[u]++] = S.w[z];
+      }
+  }
+  auto sum = [](const Rows& R, const std::vector<Vec3>& x, std::vector<Vec3>& out) {
+    pieces(out.size(), 8192, [&](std::size_t lo, std::size_t hi) {
+      for (std::size_t i = lo; i < hi; ++i) {
+        Vec3 s{};
+        for (std::size_t z = R.from[i]; z < R.from[i + 1]; ++z) s += x[std::size_t(R.id[z])] * R.w[z];
+        out[i] = s;
+      }
+    });
+  };
+  // the control points at a sample: where it puts the surface
+  auto at = [&](const Vec3* c, const Sample& s, int& iu, int& iv, double* bu, double* bv) {
+    B.at(s.u, iu, bu), B.at(s.v, iv, bv);
+    Vec3 r{};
+    for (int b = 0; b < 4; ++b) {
+      Vec3 t{};
+      const Vec3* l = c + (iv + b) * n + iu;
+      for (int a = 0; a < 4; ++a) t += l[a] * bu[a];
+      r += t * bv[b];
+    }
+    return r;
+  };
+  // J'J on the control points; with `rhs`, J' of where the samples are
+  auto normal = [&](const std::vector<Vec3>& net, std::vector<Vec3>& out, bool rhs) {
+    pieces(std::size_t(F), 16, [&](std::size_t lo, std::size_t hi) {
+      for (std::size_t f = lo; f < hi; ++f) {
+        Vec3* o = &out[f * M];
+        const Vec3* c = &net[f * M];
+        std::fill(o, o + M, Vec3{});
+        for (std::size_t z = qf[f]; z < qf[f + 1]; ++z) {
+          const Sample& s = q[z];
+          int iu, iv;
+          double bu[4], bv[4];
+          Vec3 r = at(c, s, iu, iv, bu, bv);
+          if (rhs) r = vec(s.p);
+          const Vec3 nn = vec(s.n);
+          r = (r * tang + nn * ((1 - tang) * nn.dot(r))) * double(s.w);
+          for (int b = 0; b < 4; ++b) {
+            const Vec3 t = r * bv[b];
+            Vec3* l = o + (iv + b) * n + iu;
+            for (int a = 0; a < 4; ++a) l[a] += t * bu[a];
+          }
+        }
+        if (rhs) continue;
+        for (int y = 0; y < G; ++y)
+          for (int x = 0; x < G; ++x) {
+            const auto &X = gb[std::size_t(x)], &Y = gb[std::size_t(y)];
+            const int ix = gi[std::size_t(x)], iy = gi[std::size_t(y)];
+            Vec3 uu{}, uv{}, vv{};
+            for (int b = 0; b < 4; ++b) {
+              Vec3 t0{}, t1{}, t2{};
+              const Vec3* l = c + (iy + b) * n + ix;
+              for (int a = 0; a < 4; ++a) t0 += l[a] * X[std::size_t(a)], t1 += l[a] * X[std::size_t(4 + a)], t2 += l[a] * X[std::size_t(8 + a)];
+              uu += t2 * Y[std::size_t(b)], uv += t1 * Y[std::size_t(4 + b)], vv += t0 * Y[std::size_t(8 + b)];
+            }
+            uu = uu * weight, uv = uv * (2 * weight), vv = vv * weight;
+            for (int b = 0; b < 4; ++b) {
+              Vec3* l = o + (iy + b) * n + ix;
+              for (int a = 0; a < 4; ++a)
+                l[a] += uu * (X[std::size_t(8 + a)] * Y[std::size_t(b)]) + uv * (X[std::size_t(4 + a)] * Y[std::size_t(4 + b)]) + vv * (X[std::size_t(a)] * Y[std::size_t(8 + b)]);
+            }
+          }
+      }
+    });
+    if (!rhs)
+      for (auto& t : soft) {
+        const Vec3 r = (net[t[0]] + net[t[2]] - net[t[1]] * 2) * softness;
+        out[t[0]] += r, out[t[2]] += r, out[t[1]] += r * -2;
+      }
+  };
+  std::vector<Vec3> net(points), acc(points), x(U), r(U), z(U), p(U), Ap(U);
+
+  // the preconditioner: the 3 by 3 block of each free point
+  std::vector<S6> inverse(U);
+  {
+    std::vector<double> dn(points, 0);  // the fairness, the same in all directions
+    std::vector<S6> bn(points, S6{});
+    pieces(std::size_t(F), 16, [&](std::size_t lo, std::size_t hi) {
+      for (std::size_t f = lo; f < hi; ++f) {
+        for (std::size_t s = qf[f]; s < qf[f + 1]; ++s) {
+          const Sample& sm = q[s];
+          int iu, iv;
+          double bu[4], bv[4];
+          B.at(sm.u, iu, bu), B.at(sm.v, iv, bv);
+          const Vec3 nn = vec(sm.n);
+          for (int b = 0; b < 4; ++b)
+            for (int a = 0; a < 4; ++a) {
+              const double h = bu[a] * bv[b], w = h * h * double(sm.w), t = w * tang, o = w * (1 - tang);
+              S6& m = bn[f * M + std::size_t((iv + b) * n + iu + a)];
+              m[0] += t + o * nn.x * nn.x, m[1] += t + o * nn.y * nn.y, m[2] += t + o * nn.z * nn.z;
+              m[3] += o * nn.x * nn.y, m[4] += o * nn.x * nn.z, m[5] += o * nn.y * nn.z;
+            }
+        }
+        double* o = &dn[f * M];
+        for (int y = 0; y < G; ++y)
+          for (int x2 = 0; x2 < G; ++x2) {
+            const auto &X = gb[std::size_t(x2)], &Y = gb[std::size_t(y)];
+            for (int b = 0; b < 4; ++b)
+              for (int a = 0; a < 4; ++a) {
+                const double c0 = X[std::size_t(8 + a)] * Y[std::size_t(b)], c1 = X[std::size_t(4 + a)] * Y[std::size_t(4 + b)], c2 = X[std::size_t(a)] * Y[std::size_t(8 + b)];
+                o[(gi[std::size_t(y)] + b) * n + gi[std::size_t(x2)] + a] += weight * (c0 * c0 + 2 * c1 * c1 + c2 * c2);
+              }
+          }
+      }
+    });
+    for (auto& t : soft) dn[t[0]] += softness * 2, dn[t[2]] += softness * 2, dn[t[1]] += softness * 8;  // in, or it hardly converges
+    pieces(U, 4096, [&](std::size_t lo, std::size_t hi) {
+      for (std::size_t i = lo; i < hi; ++i) {
+        double d = 1e-9;
+        S6 A{};
+        for (std::size_t s = St.from[i]; s < St.from[i + 1]; ++s) {
+          const std::size_t at_ = std::size_t(St.id[s]);
+          const double w = St.w[s] * St.w[s];
+          d += dn[at_] * w;
+          for (std::size_t k6 = 0; k6 < 6; ++k6) A[k6] += bn[at_][k6] * w;
+        }
+        const double a = A[0] + d, b = A[1] + d, c = A[2] + d, xy = A[3], xz = A[4], yz = A[5];
+        const double D = a * (b * c - yz * yz) - xy * (xy * c - yz * xz) + xz * (xy * yz - b * xz);
+        inverse[i] = {(b * c - yz * yz) / D, (a * c - xz * xz) / D, (a * b - xy * xy) / D, (xz * yz - xy * c) / D, (xy * yz - b * xz) / D, (xy * xz - a * yz) / D};
+      }
+    });
+  }
+  auto pre = [&](std::size_t i, const Vec3& v) {
+    const S6& m = inverse[i];
+    return Vec3{m[0] * v.x + m[3] * v.y + m[4] * v.z, m[3] * v.x + m[1] * v.y + m[5] * v.z, m[4] * v.x + m[5] * v.y + m[2] * v.z};
+  };
+  tell();
+
+  {  // start: each free point at the middle of the samples it speaks for, and what none speaks for from around it
+    std::vector<Vec3> m(points);
+    std::vector<double> c(points, 0), count(U, 0);
+    for (auto& s : q) {
+      int iu, iv;
+      double bu[4], bv[4];
+      B.at(s.u, iu, bu), B.at(s.v, iv, bv);
+      for (int b = 0; b < 4; ++b)
+        for (int a = 0; a < 4; ++a) {
+          double w = bu[a] * bv[b];
+          w *= w * w;
+          const std::size_t i = std::size_t(s.f) * M + std::size_t((iv + b) * n + iu + a);
+          m[i] += vec(s.p) * w, c[i] += w;
+        }
+    }
+    for (std::size_t i = 0; i < points; ++i) {
+      if (!(c[i] > 0)) continue;
+      for (std::size_t s = S.from[i]; s < S.from[i + 1]; ++s)
+        if (S.w[s] > 0) {
+          const double w = c[i] * S.w[s] * S.w[s];
+          x[std::size_t(S.id[s])] += m[i] * (w / c[i]), count[std::size_t(S.id[s])] += w;
+        }
+    }
+    std::vector<char> have(U, 0);
+    std::size_t miss = 0;
+    for (std::size_t i = 0; i < U; ++i)
+      if (count[i] > 1e-4) x[i] = x[i] / count[i], have[i] = 1;
+      else x[i] = {}, ++miss;
+    std::vector<int> lead(points, -1);  // the free point that counts most for each control point
+    for (std::size_t i = 0; i < points; ++i) {
+      double most = 0;
+      for (std::size_t s = S.from[i]; s < S.from[i + 1]; ++s)
+        if (S.w[s] > most) most = S.w[s], lead[i] = S.id[s];
+    }
+    std::vector<Vec3> add(U);
+    std::vector<int> of(U, 0);
+    for (int ring = 0; ring < 400 && miss; ++ring) {
+      std::vector<int> touched;
+      for (std::size_t i = 0; i < points; ++i) {
+        const int a = lead[i];
+        if (a < 0 || have[std::size_t(a)]) continue;
+        const int px = int((i % M) % std::size_t(n)), py = int((i % M) / std::size_t(n));
+        const std::size_t base = i - i % M;
+        for (auto [dx, dy] : {std::pair{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) {
+          const int bx = px + dx, by = py + dy;
+          if (bx < 0 || by < 0 || bx >= n || by >= n) continue;
+          const int b = lead[base + std::size_t(by * n + bx)];
+          if (b < 0 || !have[std::size_t(b)]) continue;
+          if (!of[std::size_t(a)]++) touched.push_back(a);
+          add[std::size_t(a)] += x[std::size_t(b)];
+        }
+      }
+      if (touched.empty()) break;
+      for (int a : touched) x[std::size_t(a)] = add[std::size_t(a)] / of[std::size_t(a)], have[std::size_t(a)] = 1, add[std::size_t(a)] = {}, of[std::size_t(a)] = 0;
+      miss -= touched.size();
+    }
+  }
+
+  // conjugate gradients
+  normal(net, acc, true);
+  sum(St, acc, r);
+  sum(S, x, net);
+  normal(net, acc, false);
+  sum(St, acc, Ap);
+  for (std::size_t i = 0; i < U; ++i) r[i] += Ap[i] * -1.0;
+  for (std::size_t i = 0; i < U; ++i) z[i] = pre(i, r[i]);
+  p = z;
+  double rz = summed(U, [&](std::size_t i) { return z[i].dot(r[i]); });
+  const double r0 = rz;
+  constexpr int kRounds = 25;
+  for (int it = 0; it < kRounds && rz > 1e-16 * r0; ++it) {
+    tell();
+    sum(S, p, net);
+    normal(net, acc, false);
+    sum(St, acc, Ap);
+    const double pa = summed(U, [&](std::size_t i) { return p[i].dot(Ap[i]); });
+    if (!(pa > 0)) break;
+    const double al = rz / pa;
+    pieces(U, 8192, [&](std::size_t lo, std::size_t hi) {
+      for (std::size_t i = lo; i < hi; ++i) x[i] += p[i] * al, r[i] += Ap[i] * -al, z[i] = pre(i, r[i]);
+    });
+    const double rn = summed(U, [&](std::size_t i) { return z[i].dot(r[i]); });
+    const double be = rn / rz;
+    rz = rn;
+    pieces(U, 8192, [&](std::size_t lo, std::size_t hi) {
+      for (std::size_t i = lo; i < hi; ++i) p[i] = z[i] + p[i] * be;
+    });
+  }
+  sum(S, x, net);
+
+  Nets out;
+  out.cells = k;
+  out.c = std::move(net);
+  for (auto& c : out.c) c += middle;
+  // where the surface faces away from the mesh it has turned back on itself
+  out.turned.assign(std::size_t(F), 0);
+  pieces(std::size_t(F), 16, [&](std::size_t lo, std::size_t hi) {
+    for (std::size_t f = lo; f < hi; ++f)
+      for (std::size_t s = qf[f]; s < qf[f + 1]; ++s) {
+        Vec3 du, dv;
+        onNet(out, int(f), q[s].u, q[s].v, &du, &dv);
+        const Vec3 nn = du.cross(dv);
+        if (nn.dot(vec(q[s].n)) < -0.2 * nn.length()) {
+          out.turned[f] = 1;
+          break;
+        }
+      }
+  });
+  return out;
+}
+
+Vec3 onNet(const Nets& N, int patch, double u, double v, Vec3* du, Vec3* dv) {
+  const int n = N.cells + 3;
+  int iu, iv;
+  double a[4], a1[4], a2[4], b[4], b1[4], b2[4];
+  basis(N.cells, u, iu, a, a1, a2);
+  basis(N.cells, v, iv, b, b1, b2);
+  Vec3 p{}, x{}, y{};
+  const Vec3* c = &N.c[std::size_t(patch) * std::size_t(n) * std::size_t(n)];
+  for (int j = 0; j < 4; ++j)
+    for (int i = 0; i < 4; ++i) {
+      const Vec3& q = c[(iv + j) * n + iu + i];
+      p += q * (a[i] * b[j]);
+      x += q * (a1[i] * b[j]);
+      y += q * (a[i] * b1[j]);
+    }
+  if (du) *du = x * double(N.cells);
+  if (dv) *dv = y * double(N.cells);
+  return p;
+}
+
+}  // namespace ak::reverse::wrap
