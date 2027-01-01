@@ -3,6 +3,7 @@
 #include <akriti/steel/model.hpp>
 
 #include <akriti/snapgeom.hpp>
+#include <akriti/units.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -232,7 +233,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     // shape, and are snapped to although they lie inside it.
     if (s.references && o->steel && (s.end || s.point))
       if (const auto* part = o->steel->as<steel::PartData>())
-        for (const Vec3& v : part->points) consider(v, "Reference", -1);
+        for (const Vec3& v : part->points) consider(v / units::mm(doc), "Reference", -1);  // mm, in the file's unit
     if (o->annotation) {  // the points it was made from, not the corners of its letters
       if (s.end || s.point)
         for (auto& v : o->annotation->points) consider(v, "Point");

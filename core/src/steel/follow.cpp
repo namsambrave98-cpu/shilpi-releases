@@ -6,6 +6,7 @@
 #include <akriti/steel/steel.hpp>
 
 #include <akriti/parts/light.hpp>
+#include <akriti/units.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -640,13 +641,14 @@ void follow(Document& doc, const Document::State& started) {
       if (o->steel && !o->steel->holes.empty()) redraw.insert(id);
     changed.insert(redraw.begin(), redraw.end());
   }
+  const double mm = units::mm(doc);
   for (ObjectId id : changed) {
     const ObjectPtr o = doc.get(id);
     if (!o || !o->steel) continue;
     const Entity* old = beforeOf(id);
     if (old && *old == *o->steel && !o->shape.IsNull() && !redraw.count(id)) continue;
     Object n = *o;
-    n.shape = displayShape(*o->steel, sides);
+    n.shape = shownShape(*o->steel, mm, sides);
     n.names = {};
     doc.replace(id, n);
   }
@@ -783,6 +785,31 @@ Entity mapped(const Entity& e, const double m[3][3], const Vec3& t) {
     g->angle = std::atan2(x.y, x.x) * 180 / 3.14159265358979323846;
   } else if (ConstructionData* c = n.as<ConstructionData>()) {
     c->a = pt(c->a), c->b = pt(c->b);
+  }
+  return n;
+}
+
+Entity scaledPlaces(const Entity& e, double f) {
+  Entity n = e;
+  const auto at = [f](Vec3& p) { p = p * f; };
+  if (PartData* p = n.as<PartData>()) {
+    for (auto& v : p->points) at(v);
+    for (auto& c : p->cuts) {
+      at(c.cut.point);
+      for (auto& v : c.cut.outline) at(v);
+    }
+  } else if (BoltData* b = n.as<BoltData>()) {
+    at(b->origin);
+  } else if (WeldData* w = n.as<WeldData>()) {
+    for (auto& [a, c] : w->path) at(a), at(c);
+  } else if (JointData* j = n.as<JointData>()) {
+    for (auto& v : j->picks) at(v);
+  } else if (GridData* g = n.as<GridData>()) {
+    at(g->origin);
+    for (auto* all : {&g->x, &g->y, &g->z})
+      for (double& v : *all) v *= f;
+  } else if (ConstructionData* c = n.as<ConstructionData>()) {
+    at(c->a), at(c->b);
   }
   return n;
 }

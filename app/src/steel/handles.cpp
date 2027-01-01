@@ -1,6 +1,7 @@
 // Direct modification: handles on the picked pieces, dragged to their new places.
 #include "ui.hpp"
 
+#include <akriti/units.hpp>
 #include <akriti/steel/geometry.hpp>
 #include <akriti/steel/steel.hpp>
 
@@ -122,7 +123,8 @@ bool App::steelHandles(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
   for (ObjectId id : ids) {
     const auto o = doc_.get(id);
     if (!o || !o->steel || !doc_.isSelectable(*o)) continue;
-    for (const steel::Grip& g : steel::handlesOf(*o->steel, ui.direct)) {
+    for (steel::Grip g : steel::handlesOf(*o->steel, ui.direct)) {
+      g.at = g.at / units::mm(doc_);  // steel's numbers are millimetres; the screen is in the file's unit
       double sx, sy;
       if (!v.cam.project(g.at, pw, ph, sx, sy)) continue;
       shown.push_back({id, g, {p0.x + float(sx) / scale, p0.y + float(sy) / scale}});
@@ -198,6 +200,7 @@ void App::steelHandlesDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2
     if (ui.drag.view != index || !hoverValid_ || !ui.drag.moved) return;
     // How far, split along the model's axes, then straight.
     const Vec3 a = ui.drag.from, b = hoverSnap_.point;
+    const double mm = units::mm(doc_);  // distances are told in millimetres, as all steel lengths are
     const Vec3 x{b.x, a.y, a.z}, y{b.x, b.y, a.z};
     const struct {
       Vec3 from, to;
@@ -207,7 +210,7 @@ void App::steelHandlesDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2
                 {y, b, IM_COL32(40, 90, 220, 255), "z"}, {a, b, IM_COL32(200, 30, 190, 255), ""}};
     float row = 0;
     for (const auto& leg : legs) {
-      const double length = (leg.to - leg.from).length();
+      const double length = (leg.to - leg.from).length() * mm;
       ImVec2 s, e;
       if (length < 0.5 || !at(leg.from, s) || !at(leg.to, e)) continue;
       dl->AddLine(s, e, leg.colour, 1.6f * u);
@@ -232,7 +235,7 @@ void App::steelHandlesDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2
     if (e && e->owner != kNoObject && e->as<steel::PartData>()) {
       const steel::Entity* j = steel::entityOf(doc_, e->owner);
       ImVec2 c;
-      if (j && j->as<steel::JointData>() && at(e->as<steel::PartData>()->points.front(), c)) {
+      if (j && j->as<steel::JointData>() && at(e->as<steel::PartData>()->points.front() / units::mm(doc_), c)) {
         const auto* joint = j->as<steel::JointData>();
         label({c.x + 12 * u, c.y + 12 * u}, "Made by " + joint->name + " " + std::to_string(joint->number) + ". Change the component to change it.",
               IM_COL32(20, 20, 20, 255));
@@ -256,7 +259,8 @@ bool App::steelLengthDimension(const ViewPanel& v, int index, ImVec2 p0, float s
   const steel::PartData* p = e->as<steel::PartData>();
   if (!p || p->form == steel::PartData::PlateForm || p->points.size() != 2) return false;
   double ax, ay, bx, by;
-  if (!v.cam.project(p->points[0], pw, ph, ax, ay) || !v.cam.project(p->points[1], pw, ph, bx, by)) return false;
+  const double mm = units::mm(doc_);
+  if (!v.cam.project(p->points[0] / mm, pw, ph, ax, ay) || !v.cam.project(p->points[1] / mm, pw, ph, bx, by)) return false;
   const ImVec2 a{p0.x + float(ax) / scale, p0.y + float(ay) / scale}, b{p0.x + float(bx) / scale, p0.y + float(by) / scale};
   const float len = std::hypot(b.x - a.x, b.y - a.y), u = uiPx();
   if (len < 60 * u) return false;
@@ -311,7 +315,7 @@ void App::steelLengthBox() {
     double want = 0;
     const Vec3 a = p->points[0], b = p->points[1];
     const Vec3 way = (b - a).normalized();
-    if (parseLengthText(ui.lengthText, doc_.state().units, want) && want >= 1) {
+    if (parseLengthText(ui.lengthText, LengthUnit::Millimetre, want) && want >= 1) {
       const double more = want - (b - a).length();
       const Vec3 start = ui.lengthEnd == 0 ? a - way * more : ui.lengthEnd == 2 ? a - way * (more / 2) : a;
       const Vec3 end = ui.lengthEnd == 1 ? b + way * more : ui.lengthEnd == 2 ? b + way * (more / 2) : b;

@@ -65,6 +65,11 @@ engineer size them. **Auto connection** (Ctrl+J) puts
 6. **Clash** (select the pieces, then the other set): what overlaps or comes too near. Connected steel rests
    against itself everywhere, so with no clearance only a shared volume counts.
 
+## Units
+
+Steel is millimetres whatever the file's unit is. Points you pick or type (`x,y,z`) follow the file's unit; every
+size, spacing, offset, level (Top, Bottom, grid levels) and length you read or type is mm.
+
 ## Mouse and keys
 
 The keys are Tekla's. Press **Ctrl+Q** (Quick Launch) to find any command, component or drawing

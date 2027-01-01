@@ -173,6 +173,15 @@ void change(Document& doc, LengthUnit to, bool keepSize) {
     c.shape = drafting::build(*c.annotation);
     doc.replace(id, c);
   }
+  // Steel's numbers are millimetres whatever the file's unit is. Without a shape it is drawn anew from them,
+  // at its real size, when the step ends (steel/follow.cpp).
+  for (auto id : doc.objectIds()) {
+    auto o = doc.get(id);
+    if (!o || !o->steel) continue;
+    Object c = *o;
+    c.shape = {};
+    doc.replace(id, c);
+  }
   annotation::refresh(doc);
 }
 

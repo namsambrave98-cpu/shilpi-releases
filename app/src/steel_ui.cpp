@@ -8,6 +8,7 @@
 #include "properties_panel.hpp"
 #include "steel/ui.hpp"
 
+#include <akriti/units.hpp>
 #include <akriti/parts/section.hpp>
 #include <akriti/steel/commands.hpp>
 #include <akriti/steel/component.hpp>
@@ -530,7 +531,8 @@ void App::steelOverlay(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scal
     const steel::GridData* g = o->steel->as<steel::GridData>();
     if (!g || !doc_.isVisible(*o, {}) || g->x.empty() || g->y.empty()) continue;
     const double c = std::cos(g->angle), s = std::sin(g->angle);
-    auto place = [&](double x, double y, double z) { return g->origin + Vec3{x * c - y * s, x * s + y * c, z}; };
+    const double mm = units::mm(doc_);
+    auto place = [&](double x, double y, double z) { return (g->origin + Vec3{x * c - y * s, x * s + y * c, z}) / mm; };
     const auto [x0, x1] = std::minmax_element(g->x.begin(), g->x.end());
     const auto [y0, y1] = std::minmax_element(g->y.begin(), g->y.end());
     const double e = g->extension, z = g->z.empty() ? 0 : g->z.front();

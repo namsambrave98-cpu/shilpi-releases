@@ -160,15 +160,18 @@ Object placed(const Document& doc, const Object& src, const Matrix& m) {
   const xf::Map f = mapOf(m);
   Object o = src;
   if (o.steel) {
+    const double mm = units::mm(doc);
+    xf::Map g = f;  // the same move for the steel's numbers, which are millimetres
+    g.t = f.t * mm;
     // A use of a block is not followed as parts in the model are: its holes and bolt places go along as they are.
-    auto e = steel::mapped(*o.steel, f.m, f.t);
-    for (const Vec3& p : o.steel->boltAt) e.boltAt.push_back(f(p));
+    auto e = steel::mapped(*o.steel, g.m, g.t);
+    for (const Vec3& p : o.steel->boltAt) e.boltAt.push_back(g(p));
     for (parts::Hole h : o.steel->holes) {
-      h.at = f(h.at), h.dir = f.turn(h.dir), h.slotDir = f.turn(h.slotDir);
+      h.at = g(h.at), h.dir = g.turn(h.dir), h.slotDir = g.turn(h.slotDir);
       e.holes.push_back(h);
     }
     o.steel = std::make_shared<const steel::Entity>(std::move(e));
-    o.shape = steel::displayShape(*o.steel);
+    o.shape = steel::shownShape(*o.steel, mm);
     return o;
   }
   if (o.block) {

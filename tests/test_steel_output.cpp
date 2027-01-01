@@ -225,8 +225,8 @@ TEST_CASE("STEP and Clash go by the size on screen when the document is in anoth
     d.begin("Units");
     d.setUnits(unit);
     d.commit();
-    run(d, "SteelColumn Profile=ISMB300 Top=180 Bottom=0 0,0,0 enter");
-    const auto box = run(d, "Box 2000,0,0 2010,10,0 10");
+    run(d, "SteelColumn Profile=ISMB300 Top=4500 Bottom=0 0,0,0 enter");
+    const auto box = run(d, "Box 2000,0,0 2001,1,0 1");
     REQUIRE(box.size() == 1);
     const ObjectId column = d.objectIds().front();
     CHECK(clashes(d, {column}, box, 0).list.empty());

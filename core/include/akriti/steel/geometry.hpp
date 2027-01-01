@@ -33,6 +33,9 @@ std::vector<Placed> placedParts(const Entity& e);
 
 // The light shape of any steel object, in model coordinates. Null for what is not seen.
 TopoDS_Shape displayShape(const Entity& e, int holeSides = 12);
+// A steel object's numbers are millimetres whatever unit the model is in. This is its light shape as it
+// stands in a model whose unit is `mm` millimetres long.
+TopoDS_Shape shownShape(const Entity& e, double mm, int holeSides = 12);
 // Above this many parts the screen leaves bolt holes out (they stay in drawings and exports).
 inline constexpr std::size_t kHolesDrawnUpTo = 4000;
 // The exact shape of a member, plate or bolt group, in model coordinates.

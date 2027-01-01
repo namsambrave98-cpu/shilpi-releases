@@ -2,6 +2,7 @@
 // area. A view here is the model with the rest hidden; "Whole model" brings it back.
 #include "ui.hpp"
 
+#include <akriti/units.hpp>
 #include <akriti/steel/commands.hpp>
 #include <akriti/steel/geometry.hpp>
 #include <akriti/steel/steel.hpp>
@@ -51,7 +52,7 @@ void App::steelView(const std::string& what, const std::string& axis, int index)
     BBox area;
     for (ObjectId id : withWhatBelongs(doc_, picked))
       if (auto o = doc_.get(id)) area.add(measure::box(*o));
-    const Vec3 room{500, 500, 500};
+    const Vec3 room = Vec3{500, 500, 500} / units::mm(doc_);
     area.min = area.min - room, area.max = area.max + room;
     for (ObjectId id : steel::steelObjects(doc_))
       if (auto o = doc_.get(id)) {
@@ -80,7 +81,8 @@ void App::steelView(const std::string& what, const std::string& axis, int index)
       if (steel::entityOf(doc_, id)->as<steel::GridData>()) continue;
       auto o = doc_.get(id);
       if (!o) continue;
-      const BBox b = measure::box(*o);
+      BBox b = measure::box(*o);
+      b.min = b.min * units::mm(doc_), b.max = b.max * units::mm(doc_);  // the grid's numbers are millimetres
       double lo = 1e300, hi = -1e300;
       for (int k = 0; k < 8; ++k) {
         const Vec3 p = Vec3{k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z} - grid->origin;

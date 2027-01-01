@@ -4,6 +4,7 @@
 #include <akriti/steel/commands.hpp>
 
 #include <akriti/geometry.hpp>
+#include <akriti/units.hpp>
 
 #include <akriti/steel/assembly.hpp>
 #include <akriti/steel/component.hpp>
@@ -356,6 +357,14 @@ ObjectId addPart(CommandContext& c, const PartData& p) {
   return id;
 }
 
+// Steel's numbers are millimetres; what is picked or typed as a point is in the model's unit.
+Vec3 placeAt(CommandContext& c, const char* key) { return c.a().point(key) * units::mm(c.doc()); }
+std::vector<Vec3> placesAt(CommandContext& c, const char* key) {
+  std::vector<Vec3> out = c.a().points(key);
+  for (Vec3& p : out) p = p * units::mm(c.doc());
+  return out;
+}
+
 std::vector<ObjectId> partsAmong(CommandContext& c, const std::string& key) {
   std::vector<ObjectId> out;
   for (ObjectId id : c.a().objects(key)) {
@@ -428,7 +437,7 @@ void jointCommandRun(CommandContext& c, bool detail) {
   j.name = cd->name;
   if (detail) {
     j.inputs = {partAt(c, "part")};
-    j.picks = {a.point("at")};
+    j.picks = {placeAt(c, "at")};
   } else {
     j.inputs = {partAt(c, "main")};
     for (ObjectId id : a.objects("secondary")) {
@@ -550,7 +559,7 @@ void registerSteelCommands(CommandRegistry& r) {
               const Answers a = c.a();
               const double top = toNumber(a.opt("Top"), "Top"), bottom = toNumber(a.opt("Bottom"), "Bottom");
               if (std::fabs(top - bottom) < 1) throw GeometryError("The top and bottom levels are the same.");
-              for (const Vec3& q : a.points("pts")) {
+              for (const Vec3& q : placesAt(c, "pts")) {
                 PartData p;
                 readMember(a, p);
                 p.type = "Column";
@@ -570,7 +579,7 @@ void registerSteelCommands(CommandRegistry& r) {
               const Answers a = c.a();
               PartData p;
               readMember(a, p);
-              p.points = {a.point("from"), a.point("to")};
+              p.points = {placeAt(c, "from"), placeAt(c, "to")};
               if ((p.points[0] - p.points[1]).length() < 1) throw GeometryError("The two points are the same.");
               p.planeNormal = c.cplane().normal();
               const Vec3 d = (p.points[1] - p.points[0]).normalized();
@@ -590,7 +599,7 @@ void registerSteelCommands(CommandRegistry& r) {
               readMember(a, p);
               p.type = "Brace";
               p.partSeries = {"br", 1001}, p.assemblySeries = {"BR", 1};
-              p.points = {a.point("from"), a.point("to")};
+              p.points = {placeAt(c, "from"), placeAt(c, "to")};
               p.planeNormal = c.cplane().normal();
               addPart(c, p);
             }));
@@ -604,7 +613,7 @@ void registerSteelCommands(CommandRegistry& r) {
               const Answers a = c.a();
               PartData p;
               readMember(a, p);
-              p.points = a.points("pts");
+              p.points = placesAt(c, "pts");
               p.planeNormal = c.cplane().normal();
               addPart(c, p);
             }));
@@ -621,7 +630,7 @@ void registerSteelCommands(CommandRegistry& r) {
               PartData p;
               p.form = PartData::PlateForm;
               p.type = "Plate";
-              p.points = a.points("pts");
+              p.points = placesAt(c, "pts");
               p.planeNormal = c.cplane().normal();
               p.partSeries = {"p", 1001}, p.assemblySeries = {"P", 1};
               Entity e;
@@ -663,7 +672,7 @@ void registerSteelCommands(CommandRegistry& r) {
               g.xNames = names(a.opt("LabelsX"), g.x.size(), "");
               g.yNames = names(a.opt("LabelsY"), g.y.size(), "Y");
               for (double z : g.z) g.zNames.push_back(std::string(z > 0 ? "+" : "") + num(z));
-              g.origin = a.point("at");
+              g.origin = placeAt(c, "at");
               // One grid: a new one takes the place of the old.
               for (ObjectId id : steelObjects(c.doc()))
                 if (entityOf(c.doc(), id)->as<GridData>()) c.doc().remove(id);
@@ -679,7 +688,7 @@ void registerSteelCommands(CommandRegistry& r) {
             },
             [](CommandContext& c) {
               Entity e;
-              e.data = ConstructionData{c.a().point("from"), c.a().point("to")};
+              e.data = ConstructionData{placeAt(c, "from"), placeAt(c, "to")};
               c.created.push_back(add(c.doc(), e));
             }));
 
@@ -703,8 +712,8 @@ void registerSteelCommands(CommandRegistry& r) {
               b.boltTo = partAt(c, "main");
               for (ObjectId id : a.objects("others"))
                 if (refObject(id) != b.boltTo && partOf(c.doc(), refObject(id))) b.others.push_back(refObject(id));
-              b.origin = a.point("at");
-              b.xDir = a.point("dir") - a.point("at");
+              b.origin = placeAt(c, "at");
+              b.xDir = placeAt(c, "dir") - placeAt(c, "at");
               if (b.xDir.length() < 1e-6) throw GeometryError("The second position is the same as the first.");
               b.xDir = b.xDir.normalized();
               // Bolts run at right angles to the part bolted to, through the face the points lie on.
@@ -759,9 +768,15 @@ void registerSteelCommands(CommandRegistry& r) {
               if (w.others.empty()) throw GeometryError("Pick a second part to weld.");
               // The bead runs where the secondary meets the main part: the edges of its box nearest it.
               const Entity* m = entityOf(c.doc(), w.main);
-              const BBox mb = geom::boundingBox(c.doc().get(w.main)->shape);
+              const double mm = units::mm(c.doc());
+              const auto boxOf = [&](ObjectId id) {  // in millimetres
+                BBox b = geom::boundingBox(c.doc().get(id)->shape);
+                if (b.valid()) b.min = b.min * mm, b.max = b.max * mm;
+                return b;
+              };
+              const BBox mb = boxOf(w.main);
               for (ObjectId id : w.others) {
-                const BBox sb = geom::boundingBox(c.doc().get(id)->shape);
+                const BBox sb = boxOf(id);
                 if (!sb.valid() || !mb.valid()) continue;
                 const Vec3 lo{std::max(mb.min.x, sb.min.x), std::max(mb.min.y, sb.min.y), std::max(mb.min.z, sb.min.z)};
                 const Vec3 hi{std::min(mb.max.x, sb.max.x), std::min(mb.max.y, sb.max.y), std::min(mb.max.z, sb.max.z)};
@@ -789,7 +804,7 @@ void registerSteelCommands(CommandRegistry& r) {
             [](CommandContext& c) {
               const ObjectId id = partAt(c, "part");
               const PartData p = *partOf(c.doc(), id);
-              const Vec3 a = c.a().point("from"), b = c.a().point("to");
+              const Vec3 a = placeAt(c, "from"), b = placeAt(c, "to");
               Vec3 n = (b - a).cross(c.cplane().normal()).normalized();
               if (n.length() < 0.5) throw GeometryError("Pick two different points.");
               const parts::Frame f = memberFrame(p);
@@ -814,7 +829,7 @@ void registerSteelCommands(CommandRegistry& r) {
               return std::nullopt;
             },
             [](CommandContext& c) {
-              const Vec3 a = c.a().point("from"), b = c.a().point("to"), s = c.a().point("side");
+              const Vec3 a = placeAt(c, "from"), b = placeAt(c, "to"), s = placeAt(c, "side");
               Vec3 n = (b - a).cross(c.cplane().normal()).normalized();
               if (n.length() < 0.5) throw GeometryError("Pick two different points.");
               if ((s - a).dot(n) < 0) n = n * -1.0;
@@ -831,7 +846,7 @@ void registerSteelCommands(CommandRegistry& r) {
             [](CommandContext& c) {
               parts::Cut cut;
               cut.kind = parts::Cut::Prism;
-              cut.outline = c.a().points("pts");
+              cut.outline = placesAt(c, "pts");
               cut.dir = c.cplane().normal();
               cut.from = -2000, cut.to = 2000;
               addCut(c.doc(), partAt(c, "part"), cut);
@@ -875,7 +890,7 @@ void registerSteelCommands(CommandRegistry& r) {
               Entity e = *entityOf(c.doc(), id);
               PartData& p = *e.as<PartData>();
               if (p.form != PartData::PlateForm) throw GeometryError("Pick a plate.");
-              const Vec3 q = c.a().point("at");
+              const Vec3 q = placeAt(c, "at");
               std::size_t best = 0;
               for (std::size_t i = 1; i < p.points.size(); ++i)
                 if ((p.points[i] - q).length() < (p.points[best] - q).length()) best = i;
@@ -909,7 +924,7 @@ void registerSteelCommands(CommandRegistry& r) {
               PartData& p = *e.as<PartData>();
               if (p.form != PartData::Beam || p.points.size() != 2) throw GeometryError("Straight members can be split.");
               const Vec3 d = p.points[1] - p.points[0];
-              const double t = (c.a().point("at") - p.points[0]).dot(d) / d.dot(d);
+              const double t = (placeAt(c, "at") - p.points[0]).dot(d) / d.dot(d);
               if (t < 0.01 || t > 0.99) throw GeometryError("Pick a point along the member.");
               const Vec3 m = p.points[0] + d * t;
               PartData q = p;
@@ -1267,7 +1282,7 @@ void registerSteelCommands(CommandRegistry& r) {
                             return std::nullopt;
                           },
                           [grips, moved](CommandContext& c) {
-                            const auto all = moved(c, grips(c), c.a().point("to") - c.a().point("from"));
+                            const auto all = moved(c, grips(c), placeAt(c, "to") - placeAt(c, "from"));
                             std::vector<ObjectId> ids;
                             for (const auto& [id, n] : all) update(c.doc(), id, n), ids.push_back(id);
                             c.doc().selectOnly(ids);
@@ -1275,7 +1290,7 @@ void registerSteelCommands(CommandRegistry& r) {
     // The piece's line as it would be, with its new length and how far the handle goes.
     move.preview = [grips, moved](CommandContext& c, CommandPreview& out) {
       if (!c.a().has("to")) return;
-      const Vec3 by = c.a().point("to") - c.a().point("from");
+      const Vec3 by = placeAt(c, "to") - placeAt(c, "from");
       const Picked picked = grips(c);
       std::string text;
       for (const auto& [id, n] : moved(c, picked, by)) {
@@ -1288,6 +1303,8 @@ void registerSteelCommands(CommandRegistry& r) {
       }
       const Vec3 at = picked.front().second.at;
       out.lines.push_back({at, at + by});
+      const double per = 1 / units::mm(c.doc());  // the lines are drawn in the model's unit
+      for (auto& [from, to] : out.lines) from = from * per, to = to * per;
       char b[96];
       std::snprintf(b, sizeof b, "dx %.0f  dy %.0f  dz %.0f  (%.0f)", by.x, by.y, by.z, by.length());
       out.label = text + b;

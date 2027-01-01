@@ -1,6 +1,7 @@
 // Affine maps and the shared way transform commands move, copy and preview objects.
 #include <akriti/steel/geometry.hpp>
 #include <akriti/steel/steel.hpp>
+#include <akriti/units.hpp>
 #include "xform.hpp"
 
 #include "analytic.hpp"
@@ -195,7 +196,8 @@ ObjectId place(CommandContext& c, ObjectId id, const Map& f, const char* copyTag
   if (!src) throw GeometryError("object " + std::to_string(id) + " is gone");
   if (src->steel) {  // steel moves its numbers; its shape is made from them
     Object moved = *src;
-    moved.steel = std::make_shared<const steel::Entity>(steel::mapped(*src->steel, f.m, f.t));
+    const double mm = units::mm(c.doc());  // steel's numbers are millimetres
+    moved.steel = std::make_shared<const steel::Entity>(steel::mapped(*src->steel, f.m, f.t * mm));
     if (copyTag) {
       steel::Entity e = *moved.steel;
       // Marked as a copy of the original: at the end of the undo step the copies made
@@ -203,10 +205,10 @@ ObjectId place(CommandContext& c, ObjectId id, const Map& f, const char* copyTag
       e.guid = steel::kCopyMark + e.guid;
       if (auto* p = e.as<steel::PartData>()) p->partMark = {}, p->assemblyMark = {};
       moved.steel = std::make_shared<const steel::Entity>(std::move(e));
-      moved.id = kNoObject, moved.revision = 0, moved.shape = steel::displayShape(*moved.steel);
+      moved.id = kNoObject, moved.revision = 0, moved.shape = steel::shownShape(*moved.steel, mm);
       return c.doc().add(std::move(moved));
     }
-    moved.shape = steel::displayShape(*moved.steel);
+    moved.shape = steel::shownShape(*moved.steel, mm);
     c.doc().replace(id, moved);
     return id;
   }

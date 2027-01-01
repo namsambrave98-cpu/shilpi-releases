@@ -17,6 +17,9 @@
 - Bolts and welds too far away to be seen are not drawn; they come back as you zoom in, and picked ones always show.
 - Saving again is quicker: only the shapes that changed since the last save are written anew.
 - Fixed: steel inside a block lost its bolts and holes.
+- Fixed: in a file in metres, inches or feet, Structural mode drew profiles, plates and bolts far too large. Steel is
+  now kept in millimetres whatever the file's unit: points you pick or type follow the unit, and sizes, spacings,
+  levels and lengths are mm. Changing the unit leaves steel the size it is. Older such files open at the right size.
 
 ## 0.7.0 (31 Dec 2026)
 

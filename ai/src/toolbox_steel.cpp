@@ -3,6 +3,7 @@
 // that it undoes, is checked and asks before writing files like any other command.
 #include "toolbox_impl.hpp"
 
+#include <akriti/units.hpp>
 #include <akriti/layouts.hpp>
 #include <akriti/parts/section.hpp>
 #include <akriti/pictures.hpp>
@@ -19,6 +20,7 @@
 #include <akriti/steel/steel.hpp>
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <cstdlib>
 #include <map>
@@ -85,7 +87,7 @@ json objectJson(const Document& d, ObjectId id, const std::map<ObjectId, steel::
     out["weight_kg"] = std::round(steel::weightOf(*e) * 10) / 10;
     out["holes"] = e->holes.size();
     json pts = json::array();
-    for (const Vec3& q : p->points) pts.push_back(vec(q));
+    for (const Vec3& q : p->points) pts.push_back(vec(q / units::mm(d)));  // in the file's unit, as points are given
     out["points"] = pts;
     if (const auto m = marks.find(id); m != marks.end()) out["mark"] = m->second.shownPart(), out["assembly"] = m->second.shownAssembly();
   }
@@ -202,7 +204,7 @@ json steelQuery(Document& d, const std::string& what, const json& a) {
     const steel::Entity* e = steel::entityOf(d, idOf(d, a.at("object")));
     if (!e) throw ToolError("Handles are on steel parts: give a member or a plate");
     for (const steel::Grip& g : steel::handlesOf(*e, true))
-      out.push_back({{"name", g.name}, {"at", {g.at.x, g.at.y, g.at.z}}});
+      out.push_back({{"name", g.name}, {"at", vec(g.at / units::mm(d))}});
     return out;
   }
   if (what == "parts") {
@@ -446,18 +448,25 @@ json steelSummary(const Document& d) {
   if (!parts && joints.empty() && !grid) return nullptr;
   json out = json::object();
   if (grid) {
-    auto lines = [](const std::vector<double>& at, const std::vector<std::string>& names, double origin, char first) {
+    // Grid lines are told in the file's unit, as points are given; levels in millimetres, as Top and Bottom are.
+    auto lines = [](const std::vector<double>& at, const std::vector<std::string>& names, double origin, char first, double per = 1) {
+      const auto told = [per](double mm) {
+        char b[32];
+        std::snprintf(b, sizeof b, "%.10g", std::round(mm / per * 1000) / 1000);
+        return std::string(b);
+      };
       std::string n, v;
       const std::size_t shown = std::min<std::size_t>(at.size(), 16);
       for (std::size_t i = 0; i < shown; ++i) {
         n += (i ? " " : "") + (i < names.size() && !names[i].empty() ? plainText(names[i], 12) : first == '1' ? std::to_string(i + 1) : first ? std::string(1, char(first + i % 26)) : std::string());
-        v += (i ? " " : "") + std::to_string(std::llround(at[i] + origin));
+        v += (i ? " " : "") + told(at[i] + origin);
       }
-      if (at.size() > shown) v += " ... " + std::to_string(at.size()) + " lines, last " + std::to_string(std::llround(at.back() + origin));
+      if (at.size() > shown) v += " ... " + std::to_string(at.size()) + " lines, last " + told(at.back() + origin);
       return first ? n + " at " + v : v;
     };
-    out["grid"] = {{"id", "#" + std::to_string(gridId)}, {"x", lines(grid->x, grid->xNames, grid->origin.x, '1')},
-                   {"y", lines(grid->y, grid->yNames, grid->origin.y, 'A')}, {"levels", lines(grid->z, grid->zNames, grid->origin.z, 0)}};
+    const double per = units::mm(d);
+    out["grid"] = {{"id", "#" + std::to_string(gridId)}, {"x", lines(grid->x, grid->xNames, grid->origin.x, '1', per)},
+                   {"y", lines(grid->y, grid->yNames, grid->origin.y, 'A', per)}, {"levels", lines(grid->z, grid->zNames, grid->origin.z, 0)}};
   }
   if (members.size() > 24) out["members"] = std::to_string(parts - plates) + " in " + std::to_string(members.size()) + " kinds (steel.count())";
   else if (!members.empty()) out["members"] = members;
@@ -575,6 +584,7 @@ std::vector<Family> families() {
   const std::string bolt = "M" + std::to_string(int(steel::kJointBoltSize));
   return {
       {"model", "grid, columns, beams, braces, plates",
+       "Points ([x,y], [x,y,z]) are in the file's unit. Every size, spacing, offset and level is mm, whatever the unit.\n"
        "steel.grid({x:'0 3*6000',y:'0 2*5000',z:'0 4000',at:[0,0,0]})  // x, y are spacings, z levels\n"
        "steel.column([x,y],{profile:'ISMB300',bottom:0,top:4000,material:'" + material + "',rotation:'Front|Top|Back|Below'})\n"
        "steel.beam([x,y,z],[x,y,z],{profile:'ISMB250',depth:'Middle|Front|Behind',onPlane:'Middle|Left|Right',class:3})  // Behind: top of steel at the points\n"
