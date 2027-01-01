@@ -447,3 +447,20 @@ TEST_CASE("The scan engine takes a small mesh and a flat one") {
   CHECK(r.folded == 0);
   CHECK(r.deviation.max < 0.5);
 }
+
+TEST_CASE("The scan engine does not turn a surface back on itself in a narrow slit") {
+  Mesh m;  // a lens-shaped groove, deep and narrow towards its ends, as between two eyelids
+  const int nx = 240, ny = 160;
+  for (int j = 0; j <= ny; ++j)
+    for (int i = 0; i <= nx; ++i) {
+      const double x = i * 200.0 / nx - 100, y = j * 120.0 / ny - 60;
+      const double open = std::max(0.0, 1 - x * x / (70.0 * 70.0)), half = 0.4 + 5 * open;
+      m.v.push_back({x, y, -14 * std::sqrt(open) * std::exp(-std::pow(y / half, 4))});
+    }
+  for (int j = 0; j < ny; ++j)
+    for (int i = 0; i < nx; ++i) m.f.push_back({j * (nx + 1) + i, j * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i});
+  const auto r = net(m);
+  report("slit", r);
+  CHECK(r.valid);
+  CHECK(r.folded == 0);
+}

@@ -258,7 +258,8 @@ std::vector<Sample> samplesOf(const Even& e, const Layout& L, int k, const Vec3&
   out.reserve(N * 2);
   auto put = [&](std::size_t i, const Spot& s) {
     // a patch corner that is on the border is a place the edge must go through
-    const double w = std::clamp(share[i], 1e-3, 2.0) * (e.given[i] ? 1 : .5) * (odd[i] ? .02 : 1) * (L.pin[i] == 2 ? 20 : 1);
+    const bool crossed = i < e.crossed.size() && e.crossed[i];  // points put between come after, and are not marked
+    const double w = std::clamp(share[i], 1e-3, 2.0) * (e.given[i] ? 1 : .5) * (odd[i] ? .02 : 1) * (crossed ? .05 : 1) * (L.pin[i] == 2 ? 20 : 1);
     out.push_back({s.f, float(s.u), float(s.v), float(w), floats(e.p[i] - middle), floats(e.n[i]), L.pin[i] != 0});
   };
   for (std::size_t i = 0; i < N; ++i) {
@@ -304,7 +305,9 @@ std::vector<Sample> samplesOf(const Even& e, const Layout& L, int k, const Vec3&
     const double area = big[ti] * 2 / (double(m) * m);
     const bool sharp = e.sharp[std::size_t(t[0])] || e.sharp[std::size_t(t[1])] || e.sharp[std::size_t(t[2])];
     const bool on = e.onLine[std::size_t(t[0])] || e.onLine[std::size_t(t[1])] || e.onLine[std::size_t(t[2])];
-    const double doubt = odd[std::size_t(t[0])] || odd[std::size_t(t[1])] || odd[std::size_t(t[2])] ? .02 : 1;
+    double doubt = odd[std::size_t(t[0])] || odd[std::size_t(t[1])] || odd[std::size_t(t[2])] ? .02 : 1;
+    for (int v : t)
+      if (std::size_t(v) < e.crossed.size() && e.crossed[std::size_t(v)]) doubt = std::min(doubt, .05);
     for (int a = 0; a <= m; ++a)
       for (int b = 0; a + b <= m; ++b) {
         const int c = m - a - b;
@@ -485,6 +488,10 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
     }
     return r;
   };
+  const std::size_t cellsEach = std::size_t(k) * std::size_t(k);
+  std::vector<float> firm(std::size_t(F) * cellsEach, 1.f);  // how many times the fairness, in each cell
+  std::vector<char> live(std::size_t(F), 1);                  // the patches that are reckoned with
+  std::vector<float> lean(std::size_t(F), 1.f);               // how much a patch's points count
   // J'J on the control points; with `rhs`, J' of where the samples are
   auto normal = [&](const std::vector<Vec3>& net, std::vector<Vec3>& out, bool rhs) {
     pieces(std::size_t(F), 16, [&](std::size_t lo, std::size_t hi) {
@@ -492,6 +499,7 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
         Vec3* o = &out[f * M];
         const Vec3* c = &net[f * M];
         std::fill(o, o + M, Vec3{});
+        if (!live[f]) continue;
         for (std::size_t z = qf[f]; z < qf[f + 1]; ++z) {
           const Sample& s = q[z];
           int iu, iv;
@@ -500,7 +508,7 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
           if (rhs) r = vec(s.p);
           const Vec3 nn = vec(s.n);
           const double sideways = s.whole ? 1 : tang;
-          r = (r * sideways + nn * ((1 - sideways) * nn.dot(r))) * double(s.w);
+          r = (r * sideways + nn * ((1 - sideways) * nn.dot(r))) * (double(s.w) * lean[f]);
           for (int b = 0; b < 4; ++b) {
             const Vec3 t = r * bv[b];
             Vec3* l = o + (iv + b) * n + iu;
@@ -519,7 +527,8 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
               for (int a = 0; a < 4; ++a) t0 += l[a] * X[std::size_t(a)], t1 += l[a] * X[std::size_t(4 + a)], t2 += l[a] * X[std::size_t(8 + a)];
               uu += t2 * Y[std::size_t(b)], uv += t1 * Y[std::size_t(4 + b)], vv += t0 * Y[std::size_t(8 + b)];
             }
-            uu = uu * weight, uv = uv * (2 * weight), vv = vv * weight;
+            const double here = weight * firm[f * cellsEach + std::size_t((y / 2) * k + x / 2)];
+            uu = uu * here, uv = uv * (2 * here), vv = vv * here;
             for (int b = 0; b < 4; ++b) {
               Vec3* l = o + (iy + b) * n + ix;
               for (int a = 0; a < 4; ++a)
@@ -539,11 +548,12 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
 
   // the preconditioner: the 3 by 3 block of each free point
   std::vector<S6> inverse(U);
-  {
+  auto prepare = [&] {
     std::vector<double> dn(points, 0);  // the fairness, the same in all directions
     std::vector<S6> bn(points, S6{});
     pieces(std::size_t(F), 16, [&](std::size_t lo, std::size_t hi) {
       for (std::size_t f = lo; f < hi; ++f) {
+        if (!live[f]) continue;
         for (std::size_t s = qf[f]; s < qf[f + 1]; ++s) {
           const Sample& sm = q[s];
           int iu, iv;
@@ -552,7 +562,7 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
           const Vec3 nn = vec(sm.n);
           for (int b = 0; b < 4; ++b)
             for (int a = 0; a < 4; ++a) {
-              const double h = bu[a] * bv[b], w = h * h * double(sm.w), sideways = sm.whole ? 1 : tang, t = w * sideways, o = w * (1 - sideways);
+              const double h = bu[a] * bv[b], w = h * h * double(sm.w) * lean[f], sideways = sm.whole ? 1 : tang, t = w * sideways, o = w * (1 - sideways);
               S6& m = bn[f * M + std::size_t((iv + b) * n + iu + a)];
               m[0] += t + o * nn.x * nn.x, m[1] += t + o * nn.y * nn.y, m[2] += t + o * nn.z * nn.z;
               m[3] += o * nn.x * nn.y, m[4] += o * nn.x * nn.z, m[5] += o * nn.y * nn.z;
@@ -565,7 +575,7 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
             for (int b = 0; b < 4; ++b)
               for (int a = 0; a < 4; ++a) {
                 const double c0 = X[std::size_t(8 + a)] * Y[std::size_t(b)], c1 = X[std::size_t(4 + a)] * Y[std::size_t(4 + b)], c2 = X[std::size_t(a)] * Y[std::size_t(8 + b)];
-                o[(gi[std::size_t(y)] + b) * n + gi[std::size_t(x2)] + a] += weight * (c0 * c0 + 2 * c1 * c1 + c2 * c2);
+                o[(gi[std::size_t(y)] + b) * n + gi[std::size_t(x2)] + a] += weight * firm[f * cellsEach + std::size_t((y / 2) * k + x2 / 2)] * (c0 * c0 + 2 * c1 * c1 + c2 * c2);
               }
           }
       }
@@ -589,7 +599,8 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
         inverse[i] = {(b * c - yz * yz) / D, (a * c - xz * xz) / D, (a * b - xy * xy) / D, (xz * yz - xy * c) / D, (xy * yz - b * xz) / D, (xy * xz - a * yz) / D};
       }
     });
-  }
+  };
+  prepare();
   auto pre = [&](std::size_t i, const Vec3& v) {
     const S6& m = inverse[i];
     return Vec3{m[0] * v.x + m[3] * v.y + m[4] * v.z, m[3] * v.x + m[1] * v.y + m[5] * v.z, m[4] * v.x + m[5] * v.y + m[2] * v.z};
@@ -654,56 +665,164 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
     }
   }
 
-  // conjugate gradients
-  normal(net, acc, true);
-  sum(St, acc, r);
-  sum(S, x, net);
-  normal(net, acc, false);
-  sum(St, acc, Ap);
-  for (std::size_t i = 0; i < U; ++i) r[i] += Ap[i] * -1.0;
-  for (std::size_t i = 0; i < U; ++i) z[i] = pre(i, r[i]);
-  p = z;
-  double rz = summed(U, [&](std::size_t i) { return z[i].dot(r[i]); });
-  const double r0 = rz;
-  constexpr int kRounds = 25;
-  for (int it = 0; it < kRounds && rz > 1e-16 * r0; ++it) {
-    tell();
-    sum(S, p, net);
+  // conjugate gradients, moving the points let go (all of them when `loose` is empty)
+  std::vector<char> loose;
+  auto still = [&](std::size_t i) { return !loose.empty() && !loose[i]; };
+  auto descend = [&](int rounds) {
+    normal(net, acc, true);
+    sum(St, acc, r);
+    sum(S, x, net);
     normal(net, acc, false);
     sum(St, acc, Ap);
-    const double pa = summed(U, [&](std::size_t i) { return p[i].dot(Ap[i]); });
-    if (!(pa > 0)) break;
-    const double al = rz / pa;
-    pieces(U, 8192, [&](std::size_t lo, std::size_t hi) {
-      for (std::size_t i = lo; i < hi; ++i) x[i] += p[i] * al, r[i] += Ap[i] * -al, z[i] = pre(i, r[i]);
+    for (std::size_t i = 0; i < U; ++i) r[i] = still(i) ? Vec3{} : r[i] + Ap[i] * -1.0;
+    for (std::size_t i = 0; i < U; ++i) z[i] = pre(i, r[i]);
+    p = z;
+    double rz = summed(U, [&](std::size_t i) { return z[i].dot(r[i]); });
+    const double r0 = rz;
+    for (int it = 0; it < rounds && rz > 1e-16 * r0; ++it) {
+      tell();
+      sum(S, p, net);
+      normal(net, acc, false);
+      sum(St, acc, Ap);
+      if (!loose.empty())
+        for (std::size_t i = 0; i < U; ++i)
+          if (!loose[i]) Ap[i] = {};
+      const double pa = summed(U, [&](std::size_t i) { return p[i].dot(Ap[i]); });
+      if (!(pa > 0)) break;
+      const double al = rz / pa;
+      pieces(U, 8192, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t i = lo; i < hi; ++i) x[i] += p[i] * al, r[i] += Ap[i] * -al, z[i] = pre(i, r[i]);
+      });
+      const double rn = summed(U, [&](std::size_t i) { return z[i].dot(r[i]); });
+      const double be = rn / rz;
+      rz = rn;
+      pieces(U, 8192, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t i = lo; i < hi; ++i) p[i] = z[i] + p[i] * be;
+      });
+    }
+    sum(S, x, net);
+  };
+  descend(25);
+
+  // Where the surface turns back on itself: its own normal, looked at close together, swings far. The cells of a patch
+  // where it does are marked.
+  Nets seen;
+  seen.cells = k;
+  auto folds = [&](std::vector<std::vector<int>>& where) {
+    seen.c = net;
+    where.assign(std::size_t(F), {});
+    constexpr int kFine = 30;
+    pieces(std::size_t(F), 16, [&](std::size_t lo, std::size_t hi) {
+      std::vector<Vec3> nn((kFine + 1) * (kFine + 1));
+      for (std::size_t f = lo; f < hi; ++f) {
+        for (int b = 0; b <= kFine; ++b)
+          for (int a = 0; a <= kFine; ++a) {
+            Vec3 du, dv;  // a hair in from the sides, where a corner of a patch may have no normal of its own
+            onNet(seen, int(f), std::clamp(double(a) / kFine, 1e-3, 1 - 1e-3), std::clamp(double(b) / kFine, 1e-3, 1 - 1e-3), &du, &dv);
+            nn[std::size_t(b * (kFine + 1) + a)] = du.cross(dv).normalized();
+          }
+        auto mark = [&](int a, int b) {
+          const int cell = std::min(b * k / kFine, k - 1) * k + std::min(a * k / kFine, k - 1);
+          auto& at = where[f];
+          if (std::find(at.begin(), at.end(), cell) == at.end()) at.push_back(cell);
+        };
+        for (int b = 0; b <= kFine; ++b)
+          for (int a = 0; a <= kFine; ++a) {
+            const Vec3& c = nn[std::size_t(b * (kFine + 1) + a)];
+            if (a < kFine && c.dot(nn[std::size_t(b * (kFine + 1) + a + 1)]) < 0.2) mark(a, b), mark(a + 1, b);
+            if (b < kFine && c.dot(nn[std::size_t((b + 1) * (kFine + 1) + a)]) < 0.2) mark(a, b), mark(a, b + 1);
+          }
+      }
     });
-    const double rn = summed(U, [&](std::size_t i) { return z[i].dot(r[i]); });
-    const double be = rn / rz;
-    rz = rn;
-    pieces(U, 8192, [&](std::size_t lo, std::size_t hi) {
-      for (std::size_t i = lo; i < hi; ++i) p[i] = z[i] + p[i] * be;
-    });
+    int many = 0;
+    for (auto& w : where) many += !w.empty();
+    return many;
+  };
+
+  // Those places are made stiffer, cell by cell and more each time, and only the patches round about are solved again.
+  std::vector<std::vector<int>> where;
+  int many = folds(where);
+  if (many) {
+    std::vector<Vec3> best = x;
+    int fewest = many, idle = 0;
+    for (int round = 0; round < 20 && many && idle < 5; ++round) {
+      std::vector<std::pair<std::size_t, float>> up;  // a cell, and how much stiffer it may grow
+      auto cellOf = [&](int f, int a, int b) { return std::size_t(f) * cellsEach + std::size_t(b * k + a); };
+      // one that holds out even so is pulled two ways by its points: they count for less there
+      if (round >= 9)
+        for (int f = 0; f < F; ++f)
+          if (!where[std::size_t(f)].empty())
+            for (int v : L.p[std::size_t(f)].v)
+              for (auto& [g, c] : L.fan[std::size_t(v)]) lean[std::size_t(g)] = std::max(lean[std::size_t(g)] * (g == f ? .2f : .6f), .02f);
+      // one that has held out this long is stiffened all over
+      if (round >= 6)
+        for (int f = 0; f < F; ++f)
+          if (!where[std::size_t(f)].empty())
+            for (int c = 0; c < int(cellsEach); ++c) up.push_back({std::size_t(f) * cellsEach + std::size_t(c), 1e5f});
+      for (int f = 0; f < F; ++f)
+        for (int cell : where[std::size_t(f)]) {
+          const int a = cell % k, b = cell / k;
+          up.push_back({cellOf(f, a, b), 1e6f});
+          for (int db = -1; db <= 1; ++db)
+            for (int da = -1; da <= 1; ++da) {
+              if (!da && !db) continue;
+              int x2 = a + da, y2 = b + db, g = f;
+              const int side = y2 < 0 ? 0 : x2 >= k ? 1 : y2 >= k ? 2 : x2 < 0 ? 3 : -1;
+              if (side >= 0) {  // over into the patch across that side
+                const Patch& pa = L.p[std::size_t(f)];
+                if (pa.nb[std::size_t(side)] < 0) continue;
+                double along, in, u, v;
+                toLocal(side, std::clamp((x2 + .5) / k, 0.0, 1.0), std::clamp((y2 + .5) / k, 0.0, 1.0), along, in);
+                fromLocal(pa.ns[std::size_t(side)], 1 - std::clamp(along, 0.0, 1.0), .5 / k, u, v);
+                g = pa.nb[std::size_t(side)], x2 = std::clamp(int(u * k), 0, k - 1), y2 = std::clamp(int(v * k), 0, k - 1);
+              }
+              up.push_back({cellOf(g, x2, y2), 1000.f});
+            }
+          if ((a == 0 || a == k - 1) && (b == 0 || b == k - 1)) {  // at a corner: every patch round it
+            const int c = a == 0 ? (b == 0 ? 0 : 3) : (b == 0 ? 1 : 2);
+            for (auto& [g, c2] : L.fan[std::size_t(L.p[std::size_t(f)].v[std::size_t(c)])])
+              up.push_back({cellOf(g, c2 == 1 || c2 == 2 ? k - 1 : 0, c2 >= 2 ? k - 1 : 0), 1000.f});
+          }
+        }
+      std::sort(up.begin(), up.end(), [](const auto& l, const auto& m) { return l.first != m.first ? l.first < m.first : l.second > m.second; });
+      for (std::size_t i = 0; i < up.size(); ++i)
+        if (!i || up[i].first != up[i - 1].first) {
+          float& w = firm[up[i].first];
+          w = std::max(w, std::min(w * 10, up[i].second));
+        }
+      // three patches out from the folded ones are let go; the rest stay where they are
+      std::vector<char> region(std::size_t(F), 0);
+      for (int f = 0; f < F; ++f) region[std::size_t(f)] = !where[std::size_t(f)].empty();
+      for (int ring = 0; ring < 3; ++ring) {
+        std::vector<char> was = region;
+        for (int f = 0; f < F; ++f)
+          if (was[std::size_t(f)])
+            for (int v : L.p[std::size_t(f)].v)
+              for (auto& [g, c] : L.fan[std::size_t(v)]) region[std::size_t(g)] = 1;
+      }
+      loose.assign(U, 0);
+      for (std::size_t f = 0; f < std::size_t(F); ++f)
+        if (region[f])
+          for (std::size_t i = S.from[f * M]; i < S.from[(f + 1) * M]; ++i) loose[std::size_t(S.id[i])] = 1;
+      for (std::size_t f = 0; f < std::size_t(F); ++f) {
+        live[f] = 0;
+        for (std::size_t i = S.from[f * M]; i < S.from[(f + 1) * M] && !live[f]; ++i) live[f] = loose[std::size_t(S.id[i])];
+      }
+      prepare();
+      descend(15);
+      many = folds(where);
+      if (many < fewest) fewest = many, best = x, idle = 0;
+      else ++idle;
+    }
+    if (many > fewest) x = best, sum(S, x, net), folds(where);
   }
-  sum(S, x, net);
 
   Nets out;
   out.cells = k;
   out.c = std::move(net);
   for (auto& c : out.c) c += middle;
-  // where the surface faces away from the mesh it has turned back on itself
   out.turned.assign(std::size_t(F), 0);
-  pieces(std::size_t(F), 16, [&](std::size_t lo, std::size_t hi) {
-    for (std::size_t f = lo; f < hi; ++f)
-      for (std::size_t s = qf[f]; s < qf[f + 1]; ++s) {
-        Vec3 du, dv;
-        onNet(out, int(f), q[s].u, q[s].v, &du, &dv);
-        const Vec3 nn = du.cross(dv);
-        if (nn.dot(vec(q[s].n)) < -0.2 * nn.length()) {
-          out.turned[f] = 1;
-          break;
-        }
-      }
-  });
+  for (std::size_t f = 0; f < std::size_t(F); ++f) out.turned[f] = !where[f].empty();
   return out;
 }
 

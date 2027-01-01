@@ -266,6 +266,7 @@ Result surfaces(const Soup& s, const AutoOptions& how, double tolerance, const P
   tell("checking the result");
   r.valid = BRepCheck_Analyzer(r.shape).IsValid();
   r.deviation = distances(even, L, N, tolerance);
+  if (even.mended) r.notes.push_back("the mesh runs through itself in " + std::to_string(even.mended) + (even.mended == 1 ? " place, where the surface only passes close" : " places, where the surface only passes close"));
   if (r.folded) r.notes.push_back(std::to_string(r.folded) + " patches turn back on themselves");
   if (r.deviation.within < 0.99) r.notes.push_back("parts of the mesh lie farther off than the tolerance: more patches would follow it closer");
   return r;

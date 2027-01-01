@@ -645,21 +645,26 @@ Layout coarsen(const Even& e, const Progress& progress) {
       for (int i : live)
         if (mate[std::size_t(i)] < 0) ++stamp, augment(augment, i, depth);
   }
-  // no corner may end up with two patches only
-  for (std::size_t v = 0; v < N; ++v) {
-    if (c.vt[v].empty() || c.onLine(int(v))) continue;
-    std::vector<int> polygons;
-    for (int x : c.vt[v]) {
-      const int r = mate[std::size_t(x)] < 0 ? x : std::min(x, mate[std::size_t(x)]);
-      if (std::find(polygons.begin(), polygons.end(), r) == polygons.end()) polygons.push_back(r);
-    }
-    if (polygons.size() > 2) continue;
-    for (int x : c.vt[v])
-      if (mate[std::size_t(x)] >= 0) {
+  // No corner may end up with two patches only. Parting a pair that meets there on both sides gives it more; parting
+  // one whose other half lies elsewhere would not. Parting changes the count at other corners, so until none is left.
+  for (bool again = true; again;) {
+    again = false;
+    for (std::size_t v = 0; v < N; ++v) {
+      if (c.vt[v].empty() || c.onLine(int(v))) continue;
+      std::vector<int> polygons;
+      for (int x : c.vt[v]) {
+        const int r = mate[std::size_t(x)] < 0 ? x : std::min(x, mate[std::size_t(x)]);
+        if (std::find(polygons.begin(), polygons.end(), r) == polygons.end()) polygons.push_back(r);
+      }
+      if (polygons.size() > 2) continue;
+      for (int x : c.vt[v]) {
         const int y = mate[std::size_t(x)];
+        if (y < 0 || std::find(c.vt[v].begin(), c.vt[v].end(), y) == c.vt[v].end()) continue;
         mate[std::size_t(x)] = mate[std::size_t(y)] = -1;
+        again = true;
         break;
       }
+    }
   }
 
   // ---- each split at its middle: patches
