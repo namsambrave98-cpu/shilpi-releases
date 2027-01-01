@@ -538,3 +538,55 @@ TEST_CASE("AutoSurface leaves no mark on a scan where it folds back over itself 
   MESSAGE("crease: worst " << worst << " degrees off");
   CHECK(worst < 15);  // on the hairline itself; a surface that takes the crossing for form stands 60 to 90 degrees off
 }
+
+TEST_CASE("AutoSurface puts no crumple round a crumb of rough mesh on a scan") {
+  Mesh m;  // the same waving sheet, rough over nine points in the middle
+  const int n = 190;
+  for (int j = 0; j <= n; ++j)
+    for (int i = 0; i <= n; ++i) {
+      const double x = i * 2.0 - n, y = j * 2.0 - n;
+      double z = 8 * std::sin(x / 30) * std::cos(y / 35);
+      const int a = i - n / 2, b = j - n / 2;
+      if (std::abs(a) <= 1 && std::abs(b) <= 1) {  // nine points: three of them knocked up or down
+        unsigned h = unsigned((a + 2) * 31 + (b + 2) * 7 + 8072) * 2654435761u;
+        h ^= h >> 13, h *= 2246822519u, h ^= h >> 16;
+        if (h % 3 == 0) z += (double(h % 1000) / 500 - 1) * 3.0;
+      }
+      m.v.push_back({x, y, z});
+    }
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) m.f.push_back({j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i});
+  Document d;
+  Object o;
+  o.shape = mesh::toShape(m);
+  ObjectId id = 0;
+  {
+    Transaction tx(d, "add");
+    id = d.add(o);
+  }
+  CommandSession::runLine(d, "AutoSurface #" + std::to_string(id) + " Enter", Plane::worldXY(), [](const std::string&) {});
+  int looked = 0;
+  double worst = 0;
+  for (auto& [key, made] : d.state().objects) {
+    if (key == id) continue;
+    for (TopExp_Explorer x(made->shape, TopAbs_FACE); x.More(); x.Next()) {
+      const Handle(Geom_Surface) s = BRep_Tool::Surface(TopoDS::Face(x.Current()));
+      double u0, u1, v0, v1;
+      BRepTools::UVBounds(TopoDS::Face(x.Current()), u0, u1, v0, v1);
+      for (int a = 0; a <= 100; ++a)
+        for (int b = 0; b <= 100; ++b) {
+          gp_Pnt p;
+          gp_Vec du, dv;
+          s->D1(u0 + (u1 - u0) * a / 100, v0 + (v1 - v0) * b / 100, p, du, dv);
+          if (std::hypot(p.X(), p.Y()) > 14 || du.Crossed(dv).Magnitude() < 1e-9) continue;
+          const Vec3 right = Vec3{-8.0 / 30 * std::cos(p.X() / 30) * std::cos(p.Y() / 35), 8.0 / 35 * std::sin(p.X() / 30) * std::sin(p.Y() / 35), 1}.normalized();
+          const gp_Vec is = du.Crossed(dv).Normalized();
+          worst = std::max(worst, std::acos(std::min(1.0, std::abs(is.X() * right.x + is.Y() * right.y + is.Z() * right.z))) * 180 / kPi);
+          ++looked;
+        }
+    }
+  }
+  REQUIRE(looked > 100);
+  MESSAGE("crumb: worst " << worst << " degrees off");
+  CHECK(worst < 45);  // the crumb is there to be followed; fitted to its flat faces one by one it stands over 60 degrees off
+}

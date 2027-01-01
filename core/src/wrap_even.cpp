@@ -241,6 +241,27 @@ void mendNormals(Even& e) {
   }
 }
 
+// A sharp edge runs on. A few sharp points bunched in one place are the mesh being rough there (a deep little fold, a
+// crumb of noise), and fitting their flat faces one by one puts a crumple in the surface.
+void shortEdges(Even& e) {
+  std::vector<int> of(e.p.size());
+  std::iota(of.begin(), of.end(), 0);
+  auto root = [&](int v) {
+    while (of[std::size_t(v)] != v) v = of[std::size_t(v)] = of[std::size_t(of[std::size_t(v)])];
+    return v;
+  };
+  for (auto& t : e.t)
+    for (std::size_t k = 0; k < 3; ++k) {
+      const int a = t[k], b = t[(k + 1) % 3];
+      if (e.sharp[std::size_t(a)] && e.sharp[std::size_t(b)]) of[std::size_t(root(a))] = root(b);
+    }
+  std::vector<int> many(e.p.size(), 0);
+  for (std::size_t v = 0; v < e.p.size(); ++v)
+    if (e.sharp[v]) ++many[std::size_t(root(int(v)))];
+  for (std::size_t v = 0; v < e.p.size(); ++v)
+    if (e.sharp[v] && many[std::size_t(root(int(v)))] < 12) e.sharp[v] = 0;
+}
+
 Even evenMesh(const Soup& in, const Progress& progress) {
   Soup s = in;
   singleSheet(s);
@@ -289,6 +310,7 @@ Even evenMesh(const Soup& in, const Progress& progress) {
     for (int v : t)
       if (a.dot(e.n[std::size_t(v)]) < .78) e.sharp[std::size_t(v)] = 1;
   }
+  shortEdges(e);
   e.given.assign(e.p.size(), 1);
   e.onLine.assign(e.p.size(), 0);
   {
