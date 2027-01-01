@@ -465,7 +465,8 @@ CageEdit bends objects by a few points round them. Pick the objects, then a box,
 
 AutoSurface (the Wrap tab) turns a scan or sculpted mesh into surfaces that go to STEP. A dense scan, 50,000 triangles or
 more, is covered with one net of four-sided patches that run smoothly into each other, fitted all at once; a closed mesh
-becomes a solid. Sharp folds inside such a scan are rounded over; its open edges and their corners are kept. Smaller
+becomes a solid. Sharp folds inside such a scan are rounded over; its open edges and their corners are kept, though
+a sharp rim round an open base comes out slightly rounded. Smaller
 meshes get as few surfaces as say the same, with their sharp edges.
 
 ShrinkWrap makes one closed mesh round anything, open or overlapping, for printing. ThicknessAnalysis colours where solids and closed meshes are thin; ThicknessAnalysisOff ends it.
