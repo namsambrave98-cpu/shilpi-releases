@@ -581,11 +581,16 @@ std::string fromB64(const std::string& s) {
 }  // namespace
 
 namespace {
+// Goes up when shapes are to be meshed anew for drawing: the triangles in an older file are then left out.
+// 2: free-form shapes of very many faces have finer ones.
+constexpr int kDrawing = 2;
+
 json akrJson(const Document& doc, const std::map<std::string, std::string>& extras) {
   const auto& st = doc.state();
   json j;
   j["format"] = "akriti";
   j["version"] = 1;
+  j["drawing"] = kDrawing;
   j["units"] = unitName(st.units);
   j["absoluteTolerance"] = st.absoluteTolerance;
   j["currentLayer"] = st.currentLayer;
@@ -654,7 +659,12 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
       if (jb.contains("objects")) want(jb["objects"]);
   if (j.contains("objects")) want(j["objects"]);
   std::vector<TopoDS_Shape> shapes(kept.size());
-  inParallel(kept.size(), [&](std::size_t i) { shapes[i] = shapeFromText((*kept[i])["brep"].get_ref<const std::string&>()); });
+  // Not where a display quality was chosen: that file is drawn as it was.
+  const bool older = j.value("drawing", 1) < kDrawing && j.value("notes", json::object()).value("displayquality", std::string()).empty();
+  inParallel(kept.size(), [&](std::size_t i) {
+    shapes[i] = shapeFromText((*kept[i])["brep"].get_ref<const std::string&>());
+    if (older && shadedFinerThanUsual(shapes[i])) BRepTools::Clean(shapes[i]);
+  });
   std::unordered_map<const json*, const TopoDS_Shape*> ready;
   for (std::size_t i = 0; i < kept.size(); ++i) ready.emplace(kept[i], &shapes[i]);
   auto read = [&](const json& jo) {

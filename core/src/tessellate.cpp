@@ -496,7 +496,7 @@ Closeness closenessFor(const TopTools_IndexedMapOfShape& faces, const BBox& box,
   if (chosen) return c;
   constexpr int kMany = 200, kVeryMany = 3000;
   if (const int n = freeFormFaces(faces, kVeryMany); n > kVeryMany)
-    c.angular = std::min(c.angular, 10 * kDegree), c.inside = std::min(c.angular, 8 * kDegree);
+    c.angular = std::min(c.angular, 12 * kDegree), c.inside = std::min(c.angular, 10 * kDegree);
   else if (n > kMany)
     c.inside = std::min(c.angular, 14 * kDegree);
   return c;
@@ -524,6 +524,13 @@ bool isRound(const TopoDS_Shape& shape) {
   for (TopExp_Explorer x(shape, TopAbs_EDGE); x.More(); x.Next())
     if (const TopoDS_Edge e = TopoDS::Edge(x.Current()); !BRep_Tool::Degenerated(e) && BRepAdaptor_Curve(e).GetType() != GeomAbs_Line) return true;
   return false;
+}
+
+bool shadedFinerThanUsual(const TopoDS_Shape& shape) {
+  if (shape.IsNull() || mesh::of(shape) || !mesh::mixed(shape).empty()) return false;
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  return closenessFor(faces, BBox{}, TessellationOptions{}).inside > 0;
 }
 
 void meshForDisplay(const TopoDS_Shape& shape, const TessellationOptions& opt) {

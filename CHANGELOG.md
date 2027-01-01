@@ -3,7 +3,7 @@
 ## Next
 
 - Fixed: curved faces showed their triangles in Shaded views, most of all on wrapped scans. They are now lit by the surfaces'
-  own shape, and a shape of very many free-form faces gets finer triangles (it opens about a fifth slower).
+  own shape, and a shape of very many free-form faces gets finer triangles, also when it comes from an older .ish file. Such files open up to about half as slow again.
 
 ## 0.7.0 (31 Dec 2026)
 

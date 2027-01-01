@@ -1,6 +1,7 @@
 // What each edge line of an object is, and the finer meshes of Rendered views.
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/io.hpp>
 #include <akriti/tessellate.hpp>
 
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -217,4 +218,36 @@ TEST_CASE("A shape of very many free-form faces turns less from triangle to tria
   CHECK(turn(tessellate(wavySheet(15, surface, 900), displayQuality("Jagged")), 0.01) > 40);   // not where a quality was chosen
   // No corner is lit from the side: beside an edge there are slivers, whose own normals say nothing.
   CHECK(turn(tessellate(wavySheet(15, surface)), 0) < 25);
+}
+
+TEST_CASE("A file from before the finer triangles is drawn like a new import") {
+  Handle(Geom_BSplineSurface) surface;
+  const TopoDS_Shape sheet = wavySheet(15, surface, 900);
+  const std::size_t fresh = tessellate(wavySheet(15, surface, 900)).triangleCount();
+  // as 0.7.0 left the triangles in the shape: 15 degrees along the edges and twice that inside
+  TessellationOptions rough;
+  rough.angularDeflectionDeg = 35;
+  meshForDisplay(sheet, rough);
+  const std::size_t coarse = tessellate(sheet, rough).triangleCount();
+  REQUIRE(coarse < fresh * 3 / 4);
+  Document d;
+  {
+    Object o;
+    o.shape = sheet;
+    Transaction tx(d, "add");
+    d.add(o);
+  }
+  const std::string saved = io::toAkrString(d);
+  auto opened = [](const std::string& text) {
+    Document e;
+    io::fromAkrString(e, text);
+    return tessellate(e.state().objects.begin()->second->shape).triangleCount();
+  };
+  // a file that says it is new keeps what it holds
+  CHECK(opened(saved) < fresh * 3 / 4);
+  const std::size_t at = saved.find("\"drawing\"");
+  REQUIRE(at != std::string::npos);
+  std::string older = saved;
+  older.erase(at, saved.find('\n', at) - at);
+  CHECK(std::abs(double(opened(older)) - double(fresh)) < 0.01 * double(fresh));   // text and back moves a point or two
 }
