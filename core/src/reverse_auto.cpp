@@ -449,7 +449,7 @@ std::string Result::summary(double tolerance) const {
   if (patches > 0) o << ", joined from " << plain(size_t(patches)) << " patches, " << plain(controlPoints) << " control points";
   o << "\n  from the mesh: " << deviation.describe(tolerance);
   o.setf(std::ios::fixed);
-  o << "\n  farthest the surface stands off the mesh: " << shortNumber(overshoot) << " mm";
+  if (overshoot > 0) o << "\n  farthest the surface stands off the mesh: " << shortNumber(overshoot) << " mm";
   if (patches > 0) {
     o.precision(2);
     o << "\n  borders without a kink (under 1 degree): " << (1 - kinked) * 100 << "%";
