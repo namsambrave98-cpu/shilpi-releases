@@ -14,6 +14,7 @@
 #include <TColgp_Array1OfPnt.hxx>
 #include <TColgp_Array2OfPnt.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shell.hxx>
@@ -31,7 +32,10 @@ TopoDS_Shape shellOf(const Layout& L, const Nets& N, bool& solid) {
   for (int i = 0; i <= k; ++i) knots(i + 1) = double(i) / k, times(i + 1) = i == 0 || i == k ? 4 : 1;
   auto point = [&](int f, int i, int j) {
     const Vec3& c = N.c[std::size_t(f) * std::size_t(n) * std::size_t(n) + std::size_t(j * n + i)];
-    return gp_Pnt(c.x, c.y, c.z);
+    // to a thousandth of a millimetre: far under any tolerance, and a STEP file a quarter smaller. Points that two
+    // patches share round alike.
+    auto round = [](double x) { return std::round(x * 1000) / 1000; };
+    return gp_Pnt(round(c.x), round(c.y), round(c.z));
   };
   BRep_Builder B;
   constexpr double tol = 1e-4;
@@ -43,10 +47,25 @@ TopoDS_Shape shellOf(const Layout& L, const Nets& N, bool& solid) {
       if (v.IsNull()) B.MakeVertex(v, point(f, at[s][0], at[s][1]), tol);
     }
   }
-  TopoDS_Shell shell;
-  B.MakeShell(shell);
+  // patches that join, edge to edge, are one shell
+  std::vector<int> part(std::size_t(F), -1);
+  int parts = 0;
+  for (int f = 0; f < F; ++f) {
+    if (part[std::size_t(f)] >= 0) continue;
+    std::vector<int> todo{f};
+    part[std::size_t(f)] = parts;
+    while (!todo.empty()) {
+      const int g = todo.back();
+      todo.pop_back();
+      for (int h : L.p[std::size_t(g)].nb)
+        if (h >= 0 && part[std::size_t(h)] < 0) part[std::size_t(h)] = parts, todo.push_back(h);
+    }
+    ++parts;
+  }
+  std::vector<TopoDS_Shell> shells(std::size_t(parts), TopoDS_Shell{});
+  std::vector<char> closed(std::size_t(parts), 1);
+  for (auto& x : shells) B.MakeShell(x);
   std::vector<std::array<TopoDS_Edge, 4>> edge(std::size_t(F), std::array<TopoDS_Edge, 4>{});
-  solid = true;
   for (int f = 0; f < F; ++f) {
     const Patch& p = L.p[std::size_t(f)];
     TColgp_Array2OfPnt poles(1, n, 1, n);
@@ -60,7 +79,7 @@ TopoDS_Shape shellOf(const Layout& L, const Nets& N, bool& solid) {
     for (int s = 0; s < 4; ++s) {
       const std::size_t S = std::size_t(s);
       const bool mine = edge[std::size_t(f)][S].IsNull();
-      solid &= p.nb[S] >= 0;
+      if (p.nb[S] < 0) closed[std::size_t(part[std::size_t(f)])] = 0;
       if (mine) {
         TColgp_Array1OfPnt along(1, n);
         for (int i = 0; i < n; ++i) along(i + 1) = s == 0 ? point(f, i, 0) : s == 1 ? point(f, n - 1, i) : s == 2 ? point(f, n - 1 - i, n - 1) : point(f, 0, n - 1 - i);
@@ -89,16 +108,30 @@ TopoDS_Shape shellOf(const Layout& L, const Nets& N, bool& solid) {
     }
     wire.Closed(true);
     B.Add(face, wire);
-    B.Add(shell, face);
+    B.Add(shells[std::size_t(part[std::size_t(f)])], face);
     if ((f & 511) == 0) work::check();
   }
-  if (!solid) return shell;
-  shell.Closed(true);
-  TopoDS_Solid body = BRepBuilderAPI_MakeSolid(shell).Solid();
-  GProp_GProps props;
-  BRepGProp::VolumeProperties(body, props);
-  if (props.Mass() < 0) body.Reverse();
-  return body;
+  // a closed shell is a solid that faces outwards
+  std::vector<TopoDS_Shape> out;
+  solid = parts > 0;
+  for (std::size_t i = 0; i < shells.size(); ++i) {
+    if (!closed[i]) {
+      solid = false;
+      out.push_back(shells[i]);
+      continue;
+    }
+    shells[i].Closed(true);
+    TopoDS_Solid body = BRepBuilderAPI_MakeSolid(shells[i]).Solid();
+    GProp_GProps props;
+    BRepGProp::VolumeProperties(body, props);
+    if (props.Mass() < 0) body.Reverse();
+    out.push_back(body);
+  }
+  if (out.size() == 1) return out[0];
+  TopoDS_Compound all;
+  B.MakeCompound(all);
+  for (auto& x : out) B.Add(all, x);
+  return all;
 }
 
 // The angle between neighbouring patches along the sides that are meant to be smooth.

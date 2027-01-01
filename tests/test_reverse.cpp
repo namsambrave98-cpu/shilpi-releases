@@ -360,3 +360,90 @@ TEST_CASE("Points beside a narrow wall stay off it, however few the patches") {
     CHECK(reverse::deviation(m, r.shape, 0.1).within > 0.99);
   }
 }
+
+// The scan engine (one net over everything), on made-up shapes.
+namespace {
+reverse::Result net(const Mesh& m) {
+  reverse::AutoOptions how;
+  how.engine = reverse::AutoOptions::Engine::New;
+  return reverse::autoSurface(m, how);
+}
+Mesh torus(double R, double r, int n, int k, Vec3 at = {0, 0, 0}) {
+  Mesh m;
+  for (int i = 0; i < n; ++i)
+    for (int j = 0; j < k; ++j) {
+      const double a = 2 * kPi * i / n, b = 2 * kPi * j / k;
+      m.v.push_back(at + Vec3{(R + r * std::cos(b)) * std::cos(a), (R + r * std::cos(b)) * std::sin(a), r * std::sin(b)});
+    }
+  auto id = [&](int i, int j) { return (i % n) * k + j % k; };
+  for (int i = 0; i < n; ++i)
+    for (int j = 0; j < k; ++j) m.f.push_back({id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)});
+  return m;
+}
+void report(const char* what, const reverse::Result& r) {
+  MESSAGE(what << ": " << r.patches << " patches, largest " << r.deviation.max << ", folded " << r.folded << ", kinked " << r.kinked << ", worst " << r.worstKink << ", valid " << r.valid << ", solid " << r.solid);
+}
+}  // namespace
+
+TEST_CASE("The scan engine lays one smooth net over a rippled sheet") {
+  Mesh m;  // as a scan comes: rows and columns, uneven by a little
+  const int n = 120;
+  std::mt19937 dice(3);
+  std::uniform_real_distribution<double> off(-0.7, 0.7);
+  for (int j = 0; j <= n; ++j)
+    for (int i = 0; i <= n; ++i) {
+      const double x = i * 3.0 - 180 + (i && i < n ? off(dice) : 0), y = j * 2.5 - 150 + (j && j < n ? off(dice) : 0);
+      m.v.push_back({x, y, relief(x, y)});
+    }
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) m.f.push_back({j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i});
+  const auto r = net(m);
+  report("sheet", r);
+  CHECK(r.valid);
+  CHECK_FALSE(r.solid);
+  CHECK(r.folded == 0);
+  CHECK(r.deviation.max < 1);
+  CHECK(r.kinked < 0.01);
+}
+
+TEST_CASE("The scan engine closes a ball and a ring into solids, and keeps two rings apart") {
+  const auto ball_ = net(ball(100, 30));
+  report("ball", ball_);
+  CHECK(ball_.valid);
+  CHECK(ball_.solid);
+  CHECK(ball_.folded == 0);
+  CHECK(geom::volume(ball_.shape) == doctest::Approx(4.0 / 3 * kPi * 1e6).epsilon(0.005));
+  const auto ring = net(torus(100, 30, 96, 32));
+  report("ring", ring);
+  CHECK(ring.valid);
+  CHECK(ring.solid);
+  CHECK(ring.folded == 0);
+  CHECK(geom::volume(ring.shape) == doctest::Approx(2 * kPi * kPi * 100 * 900).epsilon(0.01));
+  Mesh two = torus(100, 30, 96, 32);
+  const Mesh other = torus(100, 30, 96, 32, {400, 0, 0});
+  const int base = int(two.v.size());
+  two.v.insert(two.v.end(), other.v.begin(), other.v.end());
+  for (auto f : other.f) two.f.push_back({f.a + base, f.b + base, f.c + base, f.d + base});
+  const auto both = net(two);
+  report("two rings", both);
+  CHECK(both.valid);
+  CHECK(both.solid);
+  CHECK(geom::volume(both.shape) == doctest::Approx(4 * kPi * kPi * 100 * 900).epsilon(0.01));
+}
+
+TEST_CASE("The scan engine takes a small mesh and a flat one") {
+  const auto small = net(ball(20, 4));
+  report("small", small);
+  CHECK(small.valid);
+  CHECK(small.solid);
+  Mesh flat;
+  for (int j = 0; j <= 20; ++j)
+    for (int i = 0; i <= 20; ++i) flat.v.push_back({i * 10.0, j * 10.0, 0});
+  for (int j = 0; j < 20; ++j)
+    for (int i = 0; i < 20; ++i) flat.f.push_back({j * 21 + i, j * 21 + i + 1, (j + 1) * 21 + i + 1, (j + 1) * 21 + i});
+  const auto r = net(flat);
+  report("flat", r);
+  CHECK(r.valid);
+  CHECK(r.folded == 0);
+  CHECK(r.deviation.max < 0.5);
+}

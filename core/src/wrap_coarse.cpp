@@ -30,6 +30,49 @@ class Coarse {
       const int a = int(k >> 32), b = int(k & 0xffffffffu);
       fn[std::size_t(a)].push_back(b), fn[std::size_t(b)].push_back(a);
     }
+    holdCorners();
+  }
+
+  // Where a line turns sharply the corner stays. The turn is taken over a run each way, for the points beside a
+  // corner lie too close to tell it from the sides next to them.
+  std::vector<char> held;
+  void holdCorners() {
+    held.assign(e_.p.size(), 0);
+    auto along = [&](int v, int next) {
+      const double run = 0.12 * size(v);
+      int last = v;
+      double gone = 0;
+      for (int step = 0; step < 1000; ++step) {
+        gone += (P(next) - P(last)).length();
+        const auto& l = fn[std::size_t(next)];
+        if (gone >= run || l.size() != 2) break;
+        const int on = l[0] == last ? l[1] : l[0];
+        last = next, next = on;
+      }
+      return (P(next) - P(v)).normalized();
+    };
+    std::vector<double> turn(e_.p.size(), -2);  // the cosine between the two ways: -1 runs straight on
+    for (std::size_t v = 0; v < fn.size(); ++v)
+      if (fn[v].size() == 2) turn[v] = along(int(v), fn[v][0]).dot(along(int(v), fn[v][1]));
+    for (std::size_t v = 0; v < fn.size(); ++v) {
+      if (turn[v] <= -0.64) continue;
+      // the sharpest point of its stretch
+      bool best = true;
+      for (int way : fn[v]) {
+        int last = int(v), next = way;
+        double gone = (P(next) - P(int(v))).length();
+        while (best && gone < 0.12 * size(int(v))) {
+          const auto& l = fn[std::size_t(next)];
+          best = turn[std::size_t(next)] < turn[v] || (turn[std::size_t(next)] == turn[v] && std::size_t(next) > v);
+          if (l.size() != 2) break;
+          const int on = l[0] == last ? l[1] : l[0];
+          gone += (P(on) - P(next)).length();
+          last = next, next = on;
+        }
+        best = best && (turn[std::size_t(way)] < turn[v] || (turn[std::size_t(way)] == turn[v] && std::size_t(way) > v));
+      }
+      held[v] = best;
+    }
   }
 
   const Even& e_;
@@ -77,8 +120,8 @@ class Coarse {
     g.t.clear(), g.r.clear();
     const auto& at = vt[std::size_t(v)];
     const int m = int(at.size());
-    if (m > 60 || !m) return false;
-    int a[64], b[64];
+    if (m > 500 || !m) return false;  // the middle of a modelled disc has hundreds
+    int a[500], b[500];
     for (int i = 0; i < m; ++i) {
       const Tri& x = t[std::size_t(at[std::size_t(i)])];
       const std::size_t k = x[0] == v ? 0 : x[1] == v ? 1 : 2;
@@ -203,7 +246,7 @@ class Coarse {
   bool collapse(int v, int w, double maxRatio, double minQuality) {
     const std::size_t V = std::size_t(v);
     if (onLine(v)) {
-      if (fn[V].size() != 2 || !isLine(v, w)) return false;
+      if (held[V] || fn[V].size() != 2 || !isLine(v, w)) return false;
       const Vec3 a = (P(fn[V][0]) - P(v)).normalized(), b = (P(fn[V][1]) - P(v)).normalized();
       const double la = (P(fn[V][0]) - P(v)).length(), lb = (P(fn[V][1]) - P(v)).length();
       if (a.dot(b) > -0.64 && std::min(la, lb) > 0.12 * size(v)) return false;
@@ -759,6 +802,30 @@ Layout coarsen(const Even& e, const Progress& progress) {
     }
     return best;
   };
+  // A point of a line lies on a side of a triangle: its place on that side is told straight off. Looked for among
+  // the quarters, one that does not touch the side can claim it, and the point then comes loose from the line.
+  auto onSide = [&](std::size_t i, Spot& out) {
+    const int ti = c.ptT[i];
+    const Tri& x = c.t[std::size_t(ti)];
+    const auto& B = c.ptB[i];
+    const Poly& p = polys[std::size_t(polyOf[std::size_t(ti)])];
+    const int n = int(p.v.size());
+    for (std::size_t k = 0; k < 3; ++k) {
+      const int a = x[(k + 1) % 3], b = x[(k + 2) % 3];
+      if (B[k] > 1e-3f || !c.isLine(a, b)) continue;
+      const double wa = B[(k + 1) % 3], wb = B[(k + 2) % 3];
+      const double along = wb / std::max(wa + wb, 1e-300);
+      for (int z = 0; z < n; ++z) {
+        const int here = p.v[std::size_t(z)], next = p.v[std::size_t((z + 1) % n)];
+        if (!((here == a && next == b) || (here == b && next == a))) continue;
+        const double t = here == a ? along : 1 - along;  // from the side's first corner
+        if (t <= .5) out = {p.first + z, std::min(2 * t, 1.0), 0};
+        else out = {p.first + (z + 1) % n, 0, std::min(2 * (1 - t), 1.0)};
+        return true;
+      }
+    }
+    return false;
+  };
   pieces(N, 2000, [&](std::size_t lo, std::size_t hi) {
     for (std::size_t i = lo; i < hi; ++i) {
       if (!c.vt[i].empty()) {
@@ -769,7 +836,7 @@ Layout coarsen(const Even& e, const Progress& progress) {
         L.at[i] = locate(ti, B);
         if (e.onLine[i]) L.pin[i] = 2;
       } else {
-        L.at[i] = locate(c.ptT[i], c.ptB[i]);
+        if (!e.onLine[i] || !onSide(i, L.at[i])) L.at[i] = locate(c.ptT[i], c.ptB[i]);
         if (e.onLine[i]) L.pin[i] = 1;
       }
     }

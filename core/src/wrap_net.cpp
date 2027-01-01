@@ -91,6 +91,9 @@ struct Sample {
   int f;
   float u, v, w;
   std::array<float, 3> p, n;  // from the middle of the mesh
+  // A point of the mesh's border pulls in every direction, not only across the surface: or the edge of the
+  // surface strays in and out of the mesh's own.
+  bool whole = false;
 };
 
 Vec3 vec(const std::array<float, 3>& a) { return {a[0], a[1], a[2]}; }
@@ -254,8 +257,9 @@ std::vector<Sample> samplesOf(const Even& e, const Layout& L, int k, const Vec3&
   std::vector<Sample> out;
   out.reserve(N * 2);
   auto put = [&](std::size_t i, const Spot& s) {
-    const double w = std::clamp(share[i], 1e-3, 2.0) * (e.given[i] ? 1 : .5) * (odd[i] ? .02 : 1);
-    out.push_back({s.f, float(s.u), float(s.v), float(w), floats(e.p[i] - middle), floats(e.n[i])});
+    // a patch corner that is on the border is a place the edge must go through
+    const double w = std::clamp(share[i], 1e-3, 2.0) * (e.given[i] ? 1 : .5) * (odd[i] ? .02 : 1) * (L.pin[i] == 2 ? 20 : 1);
+    out.push_back({s.f, float(s.u), float(s.v), float(w), floats(e.p[i] - middle), floats(e.n[i]), L.pin[i] != 0});
   };
   for (std::size_t i = 0; i < N; ++i) {
     const Spot& s = L.at[i];
@@ -426,7 +430,24 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
         soft.push_back({net(f, s, a, 1), net(f, s, a, 0), net(g, t, n - 1 - a, 1)});
       }
     }
+  const std::size_t across = soft.size();  // those before are as stiff as can be, those after gentle
+  // and where two patches meet on the mesh's border, the edge runs on through without a bend
+  for (std::size_t v = 0; v < std::size_t(L.corners); ++v) {
+    if (!L.open[v] || L.fan[v].size() != 2) continue;
+    const auto [f0, c0] = L.fan[v][0];
+    const auto [f1, c1] = L.fan[v][1];
+    const int s1 = (c1 + 3) % 4;
+    if (L.p[std::size_t(f0)].nb[std::size_t(c0)] >= 0 || L.p[std::size_t(f1)].nb[std::size_t(s1)] >= 0) continue;
+    auto on = [&](int patch, int side, int along) {  // the control point `along` steps down a side
+      const int x = side == 0 ? along : side == 1 ? n - 1 : side == 2 ? n - 1 - along : 0;
+      const int y = side == 0 ? 0 : side == 1 ? along : side == 2 ? n - 1 : n - 1 - along;
+      return std::size_t(patch) * M + std::size_t(y * n + x);
+    };
+    soft.push_back({on(f0, c0, 1), on(f0, c0, 0), on(f1, s1, n - 2)});
+  }
   constexpr double softness = 4;
+  // a gentle one along a border: the patches either side of the corner need not be equally wide
+  auto stiff = [&](std::size_t i) { return i < across ? softness : 0.05; };
 
   // S takes free points to control points; St back.
   Rows St;
@@ -478,7 +499,8 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
           Vec3 r = at(c, s, iu, iv, bu, bv);
           if (rhs) r = vec(s.p);
           const Vec3 nn = vec(s.n);
-          r = (r * tang + nn * ((1 - tang) * nn.dot(r))) * double(s.w);
+          const double sideways = s.whole ? 1 : tang;
+          r = (r * sideways + nn * ((1 - sideways) * nn.dot(r))) * double(s.w);
           for (int b = 0; b < 4; ++b) {
             const Vec3 t = r * bv[b];
             Vec3* l = o + (iv + b) * n + iu;
@@ -507,8 +529,9 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
       }
     });
     if (!rhs)
-      for (auto& t : soft) {
-        const Vec3 r = (net[t[0]] + net[t[2]] - net[t[1]] * 2) * softness;
+      for (std::size_t i = 0; i < soft.size(); ++i) {
+        const auto& t = soft[i];
+        const Vec3 r = (net[t[0]] + net[t[2]] - net[t[1]] * 2) * stiff(i);
         out[t[0]] += r, out[t[2]] += r, out[t[1]] += r * -2;
       }
   };
@@ -529,7 +552,7 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
           const Vec3 nn = vec(sm.n);
           for (int b = 0; b < 4; ++b)
             for (int a = 0; a < 4; ++a) {
-              const double h = bu[a] * bv[b], w = h * h * double(sm.w), t = w * tang, o = w * (1 - tang);
+              const double h = bu[a] * bv[b], w = h * h * double(sm.w), sideways = sm.whole ? 1 : tang, t = w * sideways, o = w * (1 - sideways);
               S6& m = bn[f * M + std::size_t((iv + b) * n + iu + a)];
               m[0] += t + o * nn.x * nn.x, m[1] += t + o * nn.y * nn.y, m[2] += t + o * nn.z * nn.z;
               m[3] += o * nn.x * nn.y, m[4] += o * nn.x * nn.z, m[5] += o * nn.y * nn.z;
@@ -547,7 +570,10 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
           }
       }
     });
-    for (auto& t : soft) dn[t[0]] += softness * 2, dn[t[2]] += softness * 2, dn[t[1]] += softness * 8;  // in, or it hardly converges
+    for (std::size_t i = 0; i < soft.size(); ++i) {  // in, or it hardly converges
+      const auto& t = soft[i];
+      dn[t[0]] += stiff(i) * 2, dn[t[2]] += stiff(i) * 2, dn[t[1]] += stiff(i) * 8;
+    }
     pieces(U, 4096, [&](std::size_t lo, std::size_t hi) {
       for (std::size_t i = lo; i < hi; ++i) {
         double d = 1e-9;
