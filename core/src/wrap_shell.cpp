@@ -165,6 +165,55 @@ void kinks(const Layout& L, const Nets& N, Result& r) {
   r.kinked = all > 0 ? std::accumulate(kinked.begin(), kinked.end(), 0.0) / all : 0;
 }
 
+// How far the mesh's points lie from the net. Each knows its place on a patch, so the foot point is found from there,
+// over into the next patch where it lies across a side: exact, and a small part of the time of measuring afresh.
+Deviation distances(const Even& e, const Layout& L, const Nets& N, double tolerance) {
+  const std::size_t n = e.p.size();
+  std::vector<float> far(n, -1);
+  pieces(n, 4096, [&](std::size_t lo, std::size_t hi) {
+    for (std::size_t i = lo; i < hi; ++i) {
+      if (!e.given[i]) continue;
+      Spot at = L.at[i];
+      double best = 1e300;
+      for (int step = 0; step < 8; ++step) {
+        Vec3 du, dv;
+        const Vec3 d = e.p[i] - onNet(N, at.f, at.u, at.v, &du, &dv);
+        best = std::min(best, d.length());
+        const double a = du.dot(du), b = du.dot(dv), c = dv.dot(dv), x = d.dot(du), y = d.dot(dv), det = a * c - b * b;
+        if (!(det > 1e-12 * a * c)) break;
+        double u = at.u + (c * x - b * y) / det, v = at.v + (a * y - b * x) / det;
+        // the side it would leave by, if any
+        const double out[4] = {-v, u - 1, v - 1, -u};
+        const int side = int(std::max_element(out, out + 4) - out);
+        const Patch& p = L.p[std::size_t(at.f)];
+        const double cu = std::clamp(u, 0.0, 1.0), cv = std::clamp(v, 0.0, 1.0);
+        if (out[side] > 0 && p.nb[std::size_t(side)] >= 0) {
+          double along, in;
+          toLocal(side, cu, cv, along, in);
+          Spot next;
+          next.f = p.nb[std::size_t(side)];
+          fromLocal(p.ns[std::size_t(side)], 1 - along, std::min(out[side], 0.5), next.u, next.v);
+          if (step < 6) {
+            at = next;
+            continue;
+          }
+        }
+        at.u = cu, at.v = cv;
+      }
+      far[i] = float(std::min(best, (e.p[i] - onNet(N, at.f, at.u, at.v)).length()));
+    }
+  });
+  Deviation d;
+  std::size_t in = 0;
+  for (float x : far) {
+    if (x < 0) continue;
+    const double v = x;
+    d.max = std::max(d.max, v), d.mean += v, d.rms += v * v, in += v <= tolerance, ++d.points;
+  }
+  if (d.points) d.mean /= double(d.points), d.rms = std::sqrt(d.rms / double(d.points)), d.within = double(in) / double(d.points);
+  return d;
+}
+
 }  // namespace
 
 Result surfaces(const Soup& s, const AutoOptions& how, double tolerance, const Progress& progress) {
@@ -216,7 +265,7 @@ Result surfaces(const Soup& s, const AutoOptions& how, double tolerance, const P
   kinks(L, N, r);
   tell("checking the result");
   r.valid = BRepCheck_Analyzer(r.shape).IsValid();
-  measure(asMesh(s), r, tolerance);
+  r.deviation = distances(even, L, N, tolerance);
   if (r.folded) r.notes.push_back(std::to_string(r.folded) + " patches turn back on themselves");
   if (r.deviation.within < 0.99) r.notes.push_back("parts of the mesh lie farther off than the tolerance: more patches would follow it closer");
   return r;
