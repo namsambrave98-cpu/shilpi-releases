@@ -2,6 +2,7 @@
 // push-pull, merging faces, cutting with curves, variable offsets and blends, tweening, and
 // measuring clashes, floating bodies and cut volumes.
 #include <akriti/annotation.hpp>
+#include <akriti/clash.hpp>
 #include <sstream>
 #include <gp_Pnt2d.hxx>
 #include <TColgp_Array1OfPnt2d.hxx>
@@ -1283,30 +1284,19 @@ void registerSolidEditCommands(CommandRegistry& r) {
     d.modifiesDocument = changes;
     add(r, d);
   };
-  tell("Clash", "Find objects of two sets that touch, overlap or come too near", {objs("First set", cuttable), objs("Second set; the same objects again compares them with each other", cuttable), num("Clearance", "0"), choice("Mark with points", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {
-    const auto a = c.objects(0), b = c.objects(1);
-    const double gap = std::max(c.number(2), 0.0);
-    std::set<std::pair<ObjectId, ObjectId>> done;
+  tell("Clash", "Find objects of two sets that touch, overlap or come too near; steel parts that only rest against each other are counted apart", {objs("First set", cuttable), objs("Second set; the same objects again compares them with each other", cuttable), num("Clearance", "0"), choice("Mark with points", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {
+    const auto found = clashes(c.doc(), c.objects(0), c.objects(1), std::max(c.number(2), 0.0));
     std::set<ObjectId> hit;
-    int n = 0;
-    std::map<ObjectId, BBox> box;
-    for (auto* v : {&a, &b})
-      for (auto id : *v)
-        if (!box.count(id)) box[id] = geom::boundingBox(c.doc().get(id)->shape);
-    for (auto i : a)
-      for (auto j : b) {
-        if (i == j || !done.insert(std::minmax(i, j)).second) continue;
-        const BBox &x = box[i], &y = box[j];
-        if (x.min.x > y.max.x + gap || y.min.x > x.max.x + gap || x.min.y > y.max.y + gap || y.min.y > x.max.y + gap || x.min.z > y.max.z + gap || y.min.z > x.max.z + gap) continue;
-        BRepExtrema_DistShapeShape d(c.doc().get(i)->shape, c.doc().get(j)->shape);
-        if (!d.IsDone() || d.NbSolution() < 1 || d.Value() > gap + 1e-9) continue;
-        ++n, hit.insert(i), hit.insert(j);
-        const Vec3 p = (occ::toVec(d.PointOnShape1(1)) + occ::toVec(d.PointOnShape2(1))) * 0.5;
-        c.print("Objects " + std::to_string(i) + " and " + std::to_string(j) + (d.Value() < 1e-9 ? " meet or overlap" : " are " + big(d.Value()) + " apart"));
-        if (c.text(3) == "Yes") c.addResult(geom::point(p));
-      }
+    for (const auto& k : found.list) {
+      hit.insert(k.a), hit.insert(k.b);
+      c.print("Objects " + std::to_string(k.a) + " and " + std::to_string(k.b) + (k.apart < 1e-9 ? " meet or overlap" : " are " + big(k.apart) + " apart"));
+      if (c.text(3) == "Yes") c.addResult(geom::point(k.at));
+    }
     c.doc().selectOnly({hit.begin(), hit.end()});
+    const auto n = found.list.size();
     c.resultMessage = n ? std::to_string(n) + (n == 1 ? " clash" : " clashes") : "No clashes";
+    if (found.touching) c.resultMessage += "; steel only touches in " + std::to_string(found.touching) + (found.touching == 1 ? " place" : " places");
+    if (found.meshes) c.resultMessage += "; " + std::to_string(found.meshes) + (found.meshes == 1 ? " mesh was" : " meshes were") + " not checked";
   }, true);
   tell("Hydrostatics", "How a closed body floats: volume, centre and areas below a water level", {objs("Closed solids", isSolid), num("Water level (Z)", "0"), num("Water density, in kg per cubic metre", "1025")}, [](CommandContext& c) {
     const double z = c.number(1);

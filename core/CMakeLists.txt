@@ -78,6 +78,7 @@ add_library(akriti_core
   src/document_commands.cpp
   src/object_commands.cpp
   src/solid_edit_commands.cpp
+  src/clash.cpp
   src/pushpull.cpp
   src/io_skp.cpp
   src/selection_commands.cpp

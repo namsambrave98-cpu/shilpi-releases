@@ -2,9 +2,15 @@
 #include "steel_helpers.hpp"
 
 #include <akriti/bim.hpp>
+#include <akriti/clash.hpp>
+#include <akriti/io.hpp>
 #include <akriti/steel/nc.hpp>
 #include <akriti/steel/numbering.hpp>
 #include <akriti/steel/report.hpp>
+
+#include <BRepAdaptor_Surface.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 
 #include <filesystem>
 #include <fstream>
@@ -128,4 +134,48 @@ TEST_CASE("IFC carries columns, beams, plates, bolts and assemblies") {
     CHECK(s.find(what) != std::string::npos);
   }
   std::filesystem::remove(path);
+}
+
+TEST_CASE("STEP and IGES get the steel as exact solids with its holes") {
+  Frame f;
+  run(f.doc, "SteelConnect 144 #" + std::to_string(f.left) + " #" + std::to_string(f.beam));
+  const auto dir = std::filesystem::temp_directory_path() / "ds_steel_step";
+  std::filesystem::create_directories(dir);
+  for (const char* ending : {"step", "igs"}) {
+    CAPTURE(ending);
+    const std::string path = (dir / (std::string("frame.") + ending)).string();
+    io::exportFile(f.doc, path);
+    Document back;
+    io::importFile(back, path);
+    std::size_t solids = 0, round = 0;
+    for (ObjectId id : back.objectIds()) {
+      for (TopExp_Explorer s(back.get(id)->shape, TopAbs_SOLID); s.More(); s.Next()) ++solids;
+      for (TopExp_Explorer x(back.get(id)->shape, TopAbs_FACE); x.More(); x.Next())
+        if (BRepAdaptor_Surface(TopoDS::Face(x.Current())).GetType() == GeomAbs_Cylinder) ++round;
+    }
+    CHECK(round > 8);  // bolt holes and shanks, true circles
+    if (std::string(ending) == "step") CHECK(solids >= 4);  // two columns, the beam, the end plate, bolts
+  }
+  std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Clash on steel: crossing members clash, connected ones only touch") {
+  Frame f;
+  auto all = f.doc.objectIds();
+  // As drawn, each end of the beam runs into the middle of its column.
+  CHECK(clashes(f.doc, all, all, 0).list.size() == 2);
+  for (ObjectId column : {f.left, f.right}) run(f.doc, "SteelConnect 144 #" + std::to_string(column) + " #" + std::to_string(f.beam));
+  all = f.doc.objectIds();
+  const Clashes joined = clashes(f.doc, all, all, 0);
+  CHECK(joined.list.empty());  // the beam is cut back to its end plates
+  CHECK(joined.touching >= 4);
+  // A beam run straight through the first.
+  const ObjectId through = run(f.doc, "SteelBeam Profile=ISMB250 Depth=Behind 3000,-1000,4000 3000,1000,4000").front();
+  all = f.doc.objectIds();
+  const Clashes crossed = clashes(f.doc, all, all, 0);
+  REQUIRE(crossed.list.size() == 1);
+  CHECK(std::minmax(crossed.list[0].a, crossed.list[0].b) == std::minmax(f.beam, through));
+  CHECK(crossed.list[0].at.x == doctest::Approx(3000).epsilon(0.05));
+  // With a clearance, what only rests against each other is too near.
+  CHECK_FALSE(clashes(f.doc, {f.beam}, all, 5).list.empty());
 }

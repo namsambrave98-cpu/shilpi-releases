@@ -1,5 +1,13 @@
 # Changes
 
+## Next
+
+- Fixed: a steel model exported to STEP or IGES came out empty. Members, plates and bolts now go out as exact solids,
+  with their holes.
+- Fixed: **Clash** found nothing between steel parts. It now works on the exact solids, on several processor cores, and
+  Esc stops it. Steel that only rests against other steel is counted apart, and a bolt group is not held against what
+  it bolts. Objects that are only mesh are not checked, and it says how many.
+
 ## 0.7.0 (31 Dec 2026)
 
 - Added: **Split Bent** on the Nesting screen's Parts tab. Strongly bent strips are cut in two where it saves most sheet, with

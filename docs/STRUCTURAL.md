@@ -60,7 +60,10 @@ engineer size them. **Auto connection** (Ctrl+J) puts
 3. **NC files**: DSTV `.nc1`, one per part mark. **Plate DXF**: one outline per plate mark.
 4. **Reports**: assembly, part, material (with 6 m and 12 m bars), bolt, weld, connection and
    drawing lists, as text or CSV.
-5. **Export IFC**: columns, beams, plates, bolts and assemblies.
+5. **Export IFC**: columns, beams, plates, bolts and assemblies. **STEP** and **IGES** get the exact solids
+   with their holes.
+6. **Clash** (select the pieces, then the other set): what overlaps or comes too near. Connected steel rests
+   against itself everywhere, so with no clearance only a shared volume counts.
 
 ## Mouse and keys
 

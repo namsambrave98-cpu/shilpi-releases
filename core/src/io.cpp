@@ -1,4 +1,7 @@
 #include "steel/json.hpp"
+#include <akriti/steel/geometry.hpp>
+#include <akriti/steel/model.hpp>
+#include <akriti/work.hpp>
 #include "note_json.hpp"
 #include "plot_json.hpp"
 #include "texture_json.hpp"
@@ -361,8 +364,8 @@ std::optional<CageGrid> gridFrom(const json& j) {
   return g;
 }
 // Whether the object's shape goes into the file as OpenCASCADE's own text. A use of a block keeps only where
-// it stands: its shape comes from the definition.
-bool keptAsText(const Object& o) { return !o.block && !o.subd && !mesh::of(o.shape); }
+// it stands: its shape comes from the definition. Steel keeps only its numbers.
+bool keptAsText(const Object& o) { return !o.block && !o.subd && !o.steel && !mesh::of(o.shape); }
 
 // `brep`: the shape's text, where it was already written.
 json objectJson(const ObjectPtr& o, std::string* brep = nullptr) {
@@ -897,8 +900,29 @@ static void withoutMeshes(std::vector<ObjectPtr>& objs, const char* what) {
   if (objs.empty()) throw std::runtime_error(std::string("meshes cannot go into ") + what + "; use STL, OBJ or 3DM, or MeshToNURB first");
 }
 
+// Steel is shown as triangles. STEP and IGES get its exact solids, made from the numbers: members and
+// plates with their true holes, and the bolts. A weld has no body of its own there and a joint's mark is
+// not a part, so both stay out; grids and construction lines go as the lines they are.
+static void withExactSteel(std::vector<ObjectPtr>& objs) {
+  work::Job* job = work::current();
+  inParallel(objs.size(), [&](std::size_t i) {
+    const steel::Entity* e = objs[i]->steel.get();
+    if (!e || (job && job->cancelled())) return;
+    if (e->as<steel::WeldData>() || e->as<steel::JointData>()) {
+      objs[i] = nullptr;
+    } else if (e->as<steel::PartData>() || e->as<steel::BoltData>()) {
+      auto solid = std::make_shared<Object>(*objs[i]);
+      solid->shape = steel::exactShape(*e);
+      objs[i] = solid->shape.IsNull() ? nullptr : ObjectPtr(solid);
+    }
+  });
+  work::check();
+  objs.erase(std::remove(objs.begin(), objs.end(), nullptr), objs.end());
+}
+
 void exportStep(const Document& doc, const std::string& path, const ExportOptions& opt) {
   auto objs = exportObjects(doc, opt);
+  withExactSteel(objs);
   if (objs.empty()) throw std::runtime_error("nothing to export");
   withoutMeshes(objs, "STEP");
   STEPControl_Writer w;
@@ -914,6 +938,7 @@ void exportStep(const Document& doc, const std::string& path, const ExportOption
 
 void exportIges(const Document& doc, const std::string& path, const ExportOptions& opt) {
   auto objs = exportObjects(doc, opt);
+  withExactSteel(objs);
   if (objs.empty()) throw std::runtime_error("nothing to export");
   withoutMeshes(objs, "IGES");
   IGESControl_Controller::Init();
