@@ -6,6 +6,8 @@
 #include <array>
 #include <cmath>
 #include <numeric>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace ak::meshtree {
@@ -59,11 +61,19 @@ struct Tree {
       for (int k : s.t[i]) q += s.v[std::size_t(k)];
       mid[i] = {q.x, q.y, q.z};
     }
-    build(0, int(item.size()), mid);
+    n.resize(nodes(item.size()).first);
+    build(0, 0, int(item.size()), mid, item.size() > 100000 ? 2 : 0);
   }
-  int build(int from, int to, const std::vector<std::array<double, 3>>& centre) {
-    const int id = int(n.size());
-    n.push_back({});
+  // How many nodes a run of `len` triangles takes, and one of `len + 1`.
+  static std::pair<std::size_t, std::size_t> nodes(std::size_t len) {
+    if (len < 4) return {1, 1};
+    if (len == 4) return {1, 3};
+    const auto [a, b] = nodes(len / 2);
+    return len % 2 ? std::pair{1 + a + b, 1 + 2 * b} : std::pair{1 + 2 * a, 1 + a + b};
+  }
+  // The node `id` and all below it. Where each lies in the list follows from the counts alone, so the two halves of a
+  // big tree are built side by side, `forks` levels deep.
+  void build(int id, int from, int to, const std::vector<std::array<double, 3>>& centre, int forks) {
     BBox b;
     for (int i = from; i < to; ++i)
       for (int k : s.t[std::size_t(item[std::size_t(i)])]) b.add(s.v[std::size_t(k)]);
@@ -74,10 +84,17 @@ struct Tree {
       auto c = [&](int i) { return centre[std::size_t(i)][std::size_t(ax)]; };
       const int mid = (from + to) / 2;
       std::nth_element(item.begin() + from, item.begin() + mid, item.begin() + to, [&](int a, int d) { return c(a) < c(d); });
-      const int l = build(from, mid, centre), r = build(mid, to, centre);
+      const int l = id + 1, r = l + int(nodes(std::size_t(mid - from)).first);
       n[std::size_t(id)].left = l, n[std::size_t(id)].right = r;
+      if (forks > 0) {
+        std::thread other([&, l] { build(l, from, mid, centre, forks - 1); });
+        build(r, mid, to, centre, forks - 1);
+        other.join();
+      } else {
+        build(l, from, mid, centre, 0);
+        build(r, mid, to, centre, 0);
+      }
     }
-    return id;
   }
   static double away(const BBox& b, const Vec3& p) {
     const Vec3 d{std::max({b.min.x - p.x, 0.0, p.x - b.max.x}), std::max({b.min.y - p.y, 0.0, p.y - b.max.y}), std::max({b.min.z - p.z, 0.0, p.z - b.max.z})};

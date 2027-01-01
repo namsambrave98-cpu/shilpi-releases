@@ -357,6 +357,14 @@ Estimate estimateOn(const Skin& on, double tolerance, double foldAngle) {
 
 }  // namespace
 
+double defaultTolerance(const Mesh& m) {
+  const Soup s = welded(m);
+  if (s.t.size() < 4) throw GeometryError("the mesh has too few faces");
+  BBox box;
+  for (auto& p : s.v) box.add(p);
+  return closeTolerance(s, box.diagonal());
+}
+
 Estimate estimate(const Mesh& m, double tolerance, double foldAngle) {
   const Soup s = welded(m);
   if (s.t.size() < 4) throw GeometryError("the mesh has too few faces");

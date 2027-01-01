@@ -243,7 +243,7 @@ void registerReverseCommands(CommandRegistry& r) {
                      c.print("Mesh doctor: " + done);
                    }
                    const auto res = reverse::autoSurface(m, o, say(c));
-                   const double tol = o.fit.tolerance > 0 ? o.fit.tolerance : reverse::estimate(m).tolerance;
+                   const double tol = o.fit.tolerance > 0 ? o.fit.tolerance : reverse::defaultTolerance(m);
                    addSurfaces(c, id, res, tol, a.on("HideMesh"));
                  }
                }},
