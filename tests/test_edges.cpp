@@ -250,4 +250,16 @@ TEST_CASE("A file from before the finer triangles is drawn like a new import") {
   std::string older = saved;
   older.erase(at, saved.find('\n', at) - at);
   CHECK(std::abs(double(opened(older)) - double(fresh)) < 0.01 * double(fresh));   // text and back moves a point or two
+  // a quality chosen keeps what is there; Normal chosen by name is the usual one
+  for (const char* quality : {"Jagged", "Normal"}) {
+    {
+      Transaction tx(d, "quality");
+      d.setNote("displayquality", quality);
+    }
+    std::string then = io::toAkrString(d);
+    const std::size_t mark = then.find("\"drawing\"");
+    then.erase(mark, then.find('\n', mark) - mark);
+    CAPTURE(quality);
+    CHECK((opened(then) < fresh * 3 / 4) == (std::string(quality) == "Jagged"));
+  }
 }

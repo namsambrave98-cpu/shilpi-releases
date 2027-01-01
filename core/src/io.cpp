@@ -659,8 +659,9 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
       if (jb.contains("objects")) want(jb["objects"]);
   if (j.contains("objects")) want(j["objects"]);
   std::vector<TopoDS_Shape> shapes(kept.size());
-  // Not where a display quality was chosen: that file is drawn as it was.
-  const bool older = j.value("drawing", 1) < kDrawing && j.value("notes", json::object()).value("displayquality", std::string()).empty();
+  // Not where a display quality was chosen: that file is drawn as it was. "Normal" is the usual one, chosen by name.
+  const std::string quality = j.value("notes", json::object()).value("displayquality", std::string());
+  const bool older = j.value("drawing", 1) < kDrawing && (quality.empty() || quality == "Normal");
   inParallel(kept.size(), [&](std::size_t i) {
     shapes[i] = shapeFromText((*kept[i])["brep"].get_ref<const std::string&>());
     if (older && shadedFinerThanUsual(shapes[i])) BRepTools::Clean(shapes[i]);
