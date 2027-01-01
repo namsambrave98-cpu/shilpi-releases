@@ -1,5 +1,6 @@
 #include "toolbox_impl.hpp"
 
+#include <akriti/units.hpp>
 #include <akriti/bim.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
@@ -508,7 +509,7 @@ std::vector<std::pair<Vec3, std::string>> pieceLabels(const Document& d, const s
       Vec3 at{0, 0, 0};
       for (const Vec3& q : p->points) at = at + q;
       const bool marked = p->partMark.number > 0;
-      out.push_back({at * (1.0 / double(p->points.size())),
+      out.push_back({at * (1.0 / (double(p->points.size()) * units::mm(d))),  // steel is mm, the picture is in the file's unit
                      marked ? plainText(p->partMark.prefix + sep + std::to_string(p->partMark.number), 40) : "#" + std::to_string(id)});
     } else if (!ids.empty() && !o->shape.IsNull()) {
       const BBox b = geom::boundingBox(o->shape);

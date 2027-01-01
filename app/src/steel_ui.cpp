@@ -530,7 +530,8 @@ void App::steelOverlay(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scal
     if (!o->steel) continue;
     const steel::GridData* g = o->steel->as<steel::GridData>();
     if (!g || !doc_.isVisible(*o, {}) || g->x.empty() || g->y.empty()) continue;
-    const double c = std::cos(g->angle), s = std::sin(g->angle);
+    const double turn = g->angle * 3.14159265358979323846 / 180;
+    const double c = std::cos(turn), s = std::sin(turn);
     const double mm = units::mm(doc_);
     auto place = [&](double x, double y, double z) { return (g->origin + Vec3{x * c - y * s, x * s + y * c, z}) / mm; };
     const auto [x0, x1] = std::minmax_element(g->x.begin(), g->x.end());

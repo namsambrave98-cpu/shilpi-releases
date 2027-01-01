@@ -789,29 +789,5 @@ Entity mapped(const Entity& e, const double m[3][3], const Vec3& t) {
   return n;
 }
 
-Entity scaledPlaces(const Entity& e, double f) {
-  Entity n = e;
-  const auto at = [f](Vec3& p) { p = p * f; };
-  if (PartData* p = n.as<PartData>()) {
-    for (auto& v : p->points) at(v);
-    for (auto& c : p->cuts) {
-      at(c.cut.point);
-      for (auto& v : c.cut.outline) at(v);
-    }
-  } else if (BoltData* b = n.as<BoltData>()) {
-    at(b->origin);
-  } else if (WeldData* w = n.as<WeldData>()) {
-    for (auto& [a, c] : w->path) at(a), at(c);
-  } else if (JointData* j = n.as<JointData>()) {
-    for (auto& v : j->picks) at(v);
-  } else if (GridData* g = n.as<GridData>()) {
-    at(g->origin);
-    for (auto* all : {&g->x, &g->y, &g->z})
-      for (double& v : *all) v *= f;
-  } else if (ConstructionData* c = n.as<ConstructionData>()) {
-    at(c->a), at(c->b);
-  }
-  return n;
-}
 
 }  // namespace ak::steel

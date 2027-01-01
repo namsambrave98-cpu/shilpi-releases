@@ -138,8 +138,13 @@ bool setProperty(Entity& e, const std::string& keyIn, const std::string& value) 
     else if (k == "assemblyprefix") p->assemblySeries.prefix = value;
     else if (k == "assemblystart") p->assemblySeries.start = int(toNumber(value, keyIn));
     else if (k == "camber") p->camber = toNumber(value, keyIn);
-    else if (k == "start" && !p->points.empty()) p->points.front() = pointOf(value, keyIn);
-    else if (k == "end" && p->points.size() > 1) p->points.back() = pointOf(value, keyIn);
+    else if (k == "start" && !p->points.empty()) {  // millimetres, as every value typed here is
+      p->points.front() = pointOf(value, keyIn);
+      if (p->points.size() > 1 && (p->points[0] - p->points[1]).length() < 1) throw GeometryError("The two ends are the same (give them in mm).");
+    } else if (k == "end" && p->points.size() > 1) {
+      p->points.back() = pointOf(value, keyIn);
+      if ((p->points.back() - p->points[p->points.size() - 2]).length() < 1) throw GeometryError("The two ends are the same (give them in mm).");
+    }
     else if (k == "toplevel" || k == "bottomlevel") {
       if (p->points.size() != 2 || std::fabs(p->points[1].x - p->points[0].x) + std::fabs(p->points[1].y - p->points[0].y) > 1)
         throw GeometryError("Levels can be set on a vertical member.");

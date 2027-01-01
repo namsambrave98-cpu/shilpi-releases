@@ -2,7 +2,6 @@
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
 #include <akriti/steel/geometry.hpp>
-#include <akriti/steel/steel.hpp>
 #include <akriti/steel/model.hpp>
 #include <akriti/work.hpp>
 #include "note_json.hpp"
@@ -666,8 +665,6 @@ json akrJson(const Document& doc, const std::map<std::string, std::string>& extr
   }
   notejson::writeState(j, doc.state());
   steel::writeState(j, doc.state());
-  // Steel's numbers are millimetres whatever the file's unit is. Files without this word kept places in the unit.
-  if (std::any_of(all.begin(), all.end(), [](const ObjectPtr* o) { return (*o)->steel != nullptr; })) j["steelUnits"] = "mm";
   if (!extras.empty()) j["extras"] = extras;
   if (doc.bimModel()) j["bim"] = toB64(*doc.bimModel());
   return j;
@@ -709,13 +706,9 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
   inParallel(kept.size(), [&](std::size_t i) { shapes[i] = shapeFromText((*kept[i])["brep"].get_ref<const std::string&>()); });
   std::unordered_map<const json*, const TopoDS_Shape*> ready;
   for (std::size_t i = 0; i < kept.size(); ++i) ready.emplace(kept[i], &shapes[i]);
-  const double mm = units::mm(doc);
-  const bool oldSteel = mm != 1 && !j.contains("steelUnits");
   auto read = [&](const json& jo) {
     const auto at = ready.find(&jo);
-    Object o = objectFrom(doc, jo, at == ready.end() ? nullptr : at->second);
-    if (oldSteel && o.steel) o.steel = std::make_shared<const steel::Entity>(steel::scaledPlaces(*o.steel, mm));
-    return o;
+    return objectFrom(doc, jo, at == ready.end() ? nullptr : at->second);
   };
   if (j.contains("blocks")) {
     std::vector<BlockPtr> all;

@@ -1,3 +1,4 @@
+#include <akriti/blocks.hpp>
 #include <akriti/units.hpp>
 
 #include "xform.hpp"
@@ -13,6 +14,7 @@
 
 #include <cstdio>
 #include <set>
+#include <algorithm>
 #include <sstream>
 
 namespace ak::units {
@@ -139,7 +141,17 @@ void scaleModel(Document& doc, double f) {
   });
   const auto levels = bim::levels(doc);
   for (auto id : doc.objectIds())
-    if (auto o = doc.get(id)) doc.replace(id, scaled(*o, f));
+    if (auto o = doc.get(id)) {
+      Object n = scaled(*o, f);
+      if (n.block && n.block == o->block && !n.shape.IsPartner(o->shape)) {
+        // A use at the origin is the same use of a smaller or larger block. replace() does not take a new
+        // shape for one, so it is put back as blocks::rebuild does.
+        doc.editState("Scale the model", [&](Document::State& s) { s.objects.erase(id); });
+        doc.add(std::move(n));
+      } else {
+        doc.replace(id, std::move(n));
+      }
+    }
   for (auto& l : levels)
     if (l.elevation != 0) bim::setLevel(doc, l.name, l.elevation * f);
   sheets::scaleModel(doc, f);
@@ -182,6 +194,11 @@ void change(Document& doc, LengthUnit to, bool keepSize) {
     c.shape = {};
     doc.replace(id, c);
   }
+  // And the uses of blocks that hold steel, which are drawn from the same numbers.
+  std::set<int> withSteel;
+  for (const auto& b : doc.state().blocks)
+    if (std::any_of(b->objects.begin(), b->objects.end(), [](const ObjectPtr& m) { return m->steel != nullptr; })) withSteel.insert(b->id);
+  if (!withSteel.empty()) blocks::rebuild(doc, withSteel);
   annotation::refresh(doc);
 }
 

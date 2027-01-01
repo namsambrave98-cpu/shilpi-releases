@@ -131,9 +131,13 @@ Clashes clashes(const Document& doc, const std::vector<ObjectId>& a, const std::
       }
       p.box = geom::boundingBox(p.shape);
       p.checked = p.box.valid();
-      if (p.steel && p.steel->as<steel::PartData>() && steel::shownScale(*p.steel, o.shape) == 1) {
+      const double mm = units::mm(doc);
+      if (p.steel && p.steel->as<steel::PartData>() && std::fabs(steel::shownScale(*p.steel, o.shape) * mm - 1) < 1e-6) {
         const auto made = steel::placedParts(*p.steel);
-        if (made.size() == 1) p.shapeKey = parts::geometryKey(made[0].part), p.frame = made[0].frame;
+        if (made.size() == 1) {  // the frame in the model's unit, as the shape is
+          p.shapeKey = parts::geometryKey(made[0].part), p.frame = made[0].frame;
+          p.frame.origin = p.frame.origin / mm;
+        }
       }
     } catch (const Standard_Failure&) {
       ++failed;

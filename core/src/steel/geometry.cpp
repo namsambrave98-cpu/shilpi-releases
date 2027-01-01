@@ -607,16 +607,23 @@ namespace {
 // The shape drawn `f` times as large about the origin. Shapes that share their triangles go on sharing them.
 TopoDS_Shape grown(const TopoDS_Shape& shape, double f) {
   const auto scaled = [f](const Vec3& p) { return p * f; };
+  // Equal parts and bolt groups are held by their own stores; a shape made for one object alone is not worth keeping.
+  const bool shared = shape.TShape()->GetRefCount() > 1;
   if (const auto m = mesh::of(shape.Located(TopLoc_Location()))) {
     static std::mutex lock;
     static std::map<std::pair<const TopoDS_TShape*, double>, std::pair<TopoDS_Shape, TopoDS_Shape>> kept;  // what was made, from what
     TopoDS_Shape out;
-    {
+    if (shared) {
       const std::lock_guard<std::mutex> g(lock);
       if (const auto it = kept.find({shape.TShape().get(), f}); it != kept.end()) out = it->second.first;
     }
     if (out.IsNull()) {
       out = mesh::toShape(mesh::mapped(*m, scaled));
+      if (!shared) {
+        gp_Trsf at = shape.Location().Transformation();
+        at.SetTranslationPart(gp_Vec(at.TranslationPart().X() * f, at.TranslationPart().Y() * f, at.TranslationPart().Z() * f));
+        return out.Moved(TopLoc_Location(at));
+      }
       const std::lock_guard<std::mutex> g(lock);
       if (kept.size() >= 2000) {  // first those no object holds any more
         std::erase_if(kept, [](const auto& kv) { return kv.second.first.TShape()->GetRefCount() == 1; });

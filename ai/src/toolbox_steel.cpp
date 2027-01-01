@@ -584,7 +584,7 @@ std::vector<Family> families() {
   const std::string bolt = "M" + std::to_string(int(steel::kJointBoltSize));
   return {
       {"model", "grid, columns, beams, braces, plates",
-       "Points ([x,y], [x,y,z]) are in the file's unit. Every size, spacing, offset and level is mm, whatever the unit.\n"
+       "Points ([x,y], [x,y,z]) are in the file's unit. Every size, spacing, offset and level is mm, whatever the unit, and so are steel.set's start and end.\n"
        "steel.grid({x:'0 3*6000',y:'0 2*5000',z:'0 4000',at:[0,0,0]})  // x, y are spacings, z levels\n"
        "steel.column([x,y],{profile:'ISMB300',bottom:0,top:4000,material:'" + material + "',rotation:'Front|Top|Back|Below'})\n"
        "steel.beam([x,y,z],[x,y,z],{profile:'ISMB250',depth:'Middle|Front|Behind',onPlane:'Middle|Left|Right',class:3})  // Behind: top of steel at the points\n"

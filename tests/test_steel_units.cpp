@@ -7,8 +7,6 @@
 #include <akriti/io.hpp>
 #include <akriti/units.hpp>
 
-#include <nlohmann/json.hpp>
-
 #include <cstdio>
 
 using namespace ak;
@@ -89,35 +87,6 @@ TEST_CASE("changing the file's unit leaves steel the size it is") {
   sameAs(d, plain, 1);
 }
 
-TEST_CASE("a file from before, with steel places in inches, opens at the right size") {
-  Document plain, d;
-  frame(plain, LengthUnit::Millimetre);
-  frame(d, LengthUnit::Inch);
-  // As version 0.7.0 wrote it: places in the file's unit and no word about millimetres.
-  auto j = nlohmann::json::parse(io::toAkrString(d));
-  REQUIRE(j.contains("steelUnits"));
-  j.erase("steelUnits");
-  const auto shrink = [](nlohmann::json& v, const auto& self) -> void {
-    if (v.is_number()) v = v.get<double>() / 25.4;
-    else if (v.is_array())
-      for (auto& x : v) self(x, self);
-  };
-  const auto walk = [&](nlohmann::json& v, const auto& self) -> void {
-    if (v.is_object())
-      for (auto& [key, x] : v.items()) {
-        if (key == "points" || key == "picks" || key == "origin" || key == "path" || key == "point" || key == "outline") shrink(x, shrink);
-        else self(x, self);
-      }
-    else if (v.is_array())
-      for (auto& x : v) self(x, self);
-  };
-  for (auto& o : j["objects"])
-    if (o.contains("steel")) walk(o["steel"], walk);
-  Document back;
-  io::fromAkrString(back, j.dump());
-  sameAs(back, plain, 25.4);
-}
-
 TEST_CASE("steel in a block is the right size in a metre file") {
   Document d;
   frame(d, LengthUnit::Metre);
@@ -135,4 +104,34 @@ TEST_CASE("steel in a block is the right size in a metre file") {
   CHECK(b.max.z == doctest::Approx(4.5).epsilon(0.001));
   CHECK(b.max.x - b.min.x == doctest::Approx(6.3).epsilon(0.01));  // 6 m between 300 deep columns
   CHECK(b.max.x == doctest::Approx(8.15).epsilon(0.01));  // placed 2 m along
+}
+
+// A use at the origin is the case that was refused, and one away from it the other.
+TEST_CASE("changing the unit or exporting works with a block of steel in the file") {
+  Document d;
+  d.begin("Units");
+  d.setUnits(LengthUnit::Millimetre);
+  d.commit();
+  run(d, "SteelColumn Profile=ISMB300 Top=4500 Bottom=0 0,0,0 enter");
+  const std::vector<Object> members{*d.get(d.objectIds().front())};
+  const int block = blocks::define(d, "Column", members, Plane{});
+  d.begin("Use");
+  const ObjectId home = d.add(blocks::use(d, block, blocks::Matrix{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}));
+  const ObjectId use = d.add(blocks::use(d, block, blocks::Matrix{1, 0, 0, 3000, 0, 1, 0, 0, 0, 0, 1, 0}));
+  d.commit();
+  const auto size = [&] { return geom::boundingBox(d.get(use)->shape); };
+  const double tall = size().max.z, along = size().max.x;
+  for (const bool keepSize : {true, false}) {
+    CAPTURE(keepSize);
+    units::change(d, LengthUnit::Metre, keepSize);
+    CHECK(size().max.z == doctest::Approx(tall / 1000).epsilon(0.001));  // steel is its real size either way
+    if (keepSize) CHECK(size().max.x == doctest::Approx(along / 1000).epsilon(0.001));
+    Document mm;
+    units::copyInMm(d, mm);  // as STEP and IFC are written
+    CHECK(geom::boundingBox(mm.get(use)->shape).max.z == doctest::Approx(tall).epsilon(0.001));
+    CHECK(geom::boundingBox(mm.get(home)->shape).max.z == doctest::Approx(tall).epsilon(0.001));
+    CHECK(geom::boundingBox(d.get(home)->shape).max.z == doctest::Approx(tall / 1000).epsilon(0.001));
+    CHECK(d.undo());
+    CHECK(size().max.z == doctest::Approx(tall).epsilon(0.001));
+  }
 }

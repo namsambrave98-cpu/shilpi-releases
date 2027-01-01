@@ -11,6 +11,8 @@
 #include <akriti/surfaces.hpp>
 #include <akriti/nurbs.hpp>
 
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
 #include <ShapeFix_Shape.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -129,6 +131,15 @@ static TopoDS_Shape sound(const TopoDS_Shape& from, const TopoDS_Shape& made) {
 TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f, bool asSplines) {
   if (s.IsNull()) return s;
   if (auto m = mesh::of(s)) return mesh::toShape(mesh::mapped(*m, [&](const Vec3& p) { return f(p); }, f.det() < 0));
+  // A compound with meshes in it, as a use of a block with steel or meshes: the kernel cannot move a mesh
+  // face, so each piece is mapped by itself.
+  if (const auto pieces = mesh::mixed(s); !pieces.empty()) {
+    TopoDS_Compound all;
+    BRep_Builder build;
+    build.MakeCompound(all);
+    for (const auto& piece : pieces) build.Add(all, apply(piece, f, asSplines));
+    return all;
+  }
   if (auto g = f.similarity()) {
     BRepBuilderAPI_Transform mk(s, *g, true);
     if (!mk.IsDone()) throw GeometryError("the transform failed");
