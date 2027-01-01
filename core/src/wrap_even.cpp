@@ -384,7 +384,7 @@ void setSizes(Even& e, double least, double most, double follow, double scale) {
       for (std::size_t q = from[i]; q < from[i + 1] && !crossed[i]; ++q) crossed[i] = was[std::size_t(to[q])];
   }
   for (std::size_t i = 0; i < n; ++i)
-    if (!crossed[i]) bend[i] = std::max(bend[i], 0.6 * early[i]);
+    if (!crossed[i]) bend[i] = std::max(bend[i], 0.75 * early[i]);
   const double usual = std::sqrt(least * most), power = std::max(follow, 0.0) / 0.4;
   e.size.resize(n);
   for (std::size_t i = 0; i < n; ++i) {
