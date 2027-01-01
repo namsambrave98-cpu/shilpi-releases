@@ -37,6 +37,11 @@ TopoDS_Shape displayShape(const Entity& e, int holeSides = 12);
 inline constexpr std::size_t kHolesDrawnUpTo = 4000;
 // The exact shape of a member, plate or bolt group, in model coordinates.
 TopoDS_Shape exactShape(const Entity& e);
+// How much larger the shape shown is than the one the numbers make, about the origin. Not 1 when the document
+// is in another unit than the one the numbers are in, or was copied into millimetres: then go by what is shown.
+double shownScale(const Entity& e, const TopoDS_Shape& shown);
+// exactShape, brought to the size of what is shown.
+TopoDS_Shape exactShape(const Entity& e, const TopoDS_Shape& shown);
 
 double memberLength(const PartData& p);     // along the reference line, after offsets
 double cutLength(const Entity& e);          // the piece as sawn: end to end after fittings

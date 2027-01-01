@@ -951,6 +951,7 @@ static void withoutMeshes(std::vector<ObjectPtr>& objs, const char* what) {
 // not a part, so both stay out; grids and construction lines go as the lines they are.
 static void withExactSteel(std::vector<ObjectPtr>& objs) {
   work::Job* job = work::current();
+  std::vector<ObjectId> failed(objs.size(), 0);
   inParallel(objs.size(), [&](std::size_t i) {
     const steel::Entity* e = objs[i]->steel.get();
     if (!e || (job && job->cancelled())) return;
@@ -958,11 +959,15 @@ static void withExactSteel(std::vector<ObjectPtr>& objs) {
       objs[i] = nullptr;
     } else if (e->as<steel::PartData>() || e->as<steel::BoltData>()) {
       auto solid = std::make_shared<Object>(*objs[i]);
-      solid->shape = steel::exactShape(*e);
+      solid->shape = steel::exactShape(*e, objs[i]->shape);
+      if (solid->shape.IsNull() && !objs[i]->shape.IsNull()) failed[i] = objs[i]->id;
       objs[i] = solid->shape.IsNull() ? nullptr : ObjectPtr(solid);
     }
   });
   work::check();
+  // A part that is on the screen is never left out of the file without a word.
+  for (ObjectId id : failed)
+    if (id) throw std::runtime_error("could not make the exact solid of steel object #" + std::to_string(id) + "; hide it or leave it out to export the rest");
   objs.erase(std::remove(objs.begin(), objs.end(), nullptr), objs.end());
 }
 
@@ -981,10 +986,12 @@ void exportStep(const Document& doc, const std::string& path, const ExportOption
     BRep_Builder build;
     build.MakeCompound(all);
     for (auto& o : objs) build.Add(all, o->shape);
-    const int before = Interface_Static::IVal("write.step.assembly");
-    Interface_Static::SetIVal("write.step.assembly", 1);
+    struct Assembly {  // the setting is the whole program's: put back whatever happens
+      int before = Interface_Static::IVal("write.step.assembly");
+      Assembly() { Interface_Static::SetIVal("write.step.assembly", 1); }
+      ~Assembly() { Interface_Static::SetIVal("write.step.assembly", before); }
+    } const assembly;
     const auto done = w.Transfer(all, STEPControl_AsIs);
-    Interface_Static::SetIVal("write.step.assembly", before);
     if (done != IFSelect_RetDone) throw std::runtime_error("could not convert the model to STEP");
   } else {
     // The writer looks through all it holds after each object, unless told not to: with many objects that

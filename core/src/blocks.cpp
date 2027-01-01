@@ -160,7 +160,14 @@ Object placed(const Document& doc, const Object& src, const Matrix& m) {
   const xf::Map f = mapOf(m);
   Object o = src;
   if (o.steel) {
-    o.steel = std::make_shared<const steel::Entity>(steel::mapped(*o.steel, f.m, f.t));
+    // A use of a block is not followed as parts in the model are: its holes and bolt places go along as they are.
+    auto e = steel::mapped(*o.steel, f.m, f.t);
+    for (const Vec3& p : o.steel->boltAt) e.boltAt.push_back(f(p));
+    for (parts::Hole h : o.steel->holes) {
+      h.at = f(h.at), h.dir = f.turn(h.dir), h.slotDir = f.turn(h.slotDir);
+      e.holes.push_back(h);
+    }
+    o.steel = std::make_shared<const steel::Entity>(std::move(e));
     o.shape = steel::displayShape(*o.steel);
     return o;
   }

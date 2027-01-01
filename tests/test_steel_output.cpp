@@ -2,6 +2,9 @@
 #include "steel_helpers.hpp"
 
 #include <akriti/bim.hpp>
+#include <akriti/units.hpp>
+#include <akriti/geometry.hpp>
+#include <akriti/blocks.hpp>
 #include <akriti/clash.hpp>
 #include <akriti/io.hpp>
 #include <akriti/steel/nc.hpp>
@@ -213,4 +216,54 @@ TEST_CASE("Clash on steel: crossing members clash, connected ones only touch") {
   CHECK(crossed.list[0].at.x == doctest::Approx(3000).epsilon(0.05));
   // With a clearance, what only rests against each other is too near.
   CHECK_FALSE(clashes(f.doc, {f.beam}, all, 5).list.empty());
+}
+
+TEST_CASE("STEP and Clash go by the size on screen when the document is in another unit") {
+  for (const LengthUnit unit : {LengthUnit::Inch, LengthUnit::Metre}) {
+    CAPTURE(unitName(unit));
+    Document d;
+    d.begin("Units");
+    d.setUnits(unit);
+    d.commit();
+    run(d, "SteelColumn Profile=ISMB300 Top=180 Bottom=0 0,0,0 enter");
+    const auto box = run(d, "Box 2000,0,0 2010,10,0 10");
+    REQUIRE(box.size() == 1);
+    const ObjectId column = d.objectIds().front();
+    CHECK(clashes(d, {column}, box, 0).list.empty());
+    const BBox shown = geom::boundingBox(d.get(column)->shape);
+    const auto path = (std::filesystem::temp_directory_path() / "steel_units.step").string();
+    io::exportFile(d, path);
+    Document back;
+    io::importFile(back, path);
+    BBox all;
+    for (ObjectId id : back.objectIds()) all.add(geom::boundingBox(back.get(id)->shape));
+    // The file is read into millimetres; the column is as tall there as it was shown.
+    CHECK(all.max.z == doctest::Approx(shown.max.z * unitToMm(unit)).epsilon(0.001));
+    std::filesystem::remove(path);
+  }
+}
+
+TEST_CASE("steel in a block keeps its holes and bolts in STEP") {
+  Frame f;
+  run(f.doc, "SteelConnect 144 #" + std::to_string(f.left) + " #" + std::to_string(f.beam));
+  const auto path = (std::filesystem::temp_directory_path() / "steel_block.step").string();
+  const auto solids = [&](const Document& of) {
+    io::exportFile(of, path);
+    Document back;
+    io::importFile(back, path);
+    std::size_t n = 0;
+    for (ObjectId id : back.objectIds())
+      for (TopExp_Explorer s(back.get(id)->shape, TopAbs_SOLID); s.More(); s.Next()) ++n;
+    return n;
+  };
+  const std::size_t loose = solids(f.doc);
+  std::vector<Object> members;
+  for (ObjectId id : f.doc.objectIds()) members.push_back(*f.doc.get(id));
+  Document with;
+  const int block = blocks::define(with, "Frame", members, Plane{});
+  with.begin("Use");
+  with.add(blocks::use(with, block, blocks::Matrix{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}));
+  with.commit();
+  CHECK(solids(with) == loose);
+  std::filesystem::remove(path);
 }

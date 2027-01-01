@@ -8,6 +8,7 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Builder.hxx>
@@ -418,7 +419,10 @@ TopoDS_Shape boltGroupShape(const Entity& e, const BoltData& b) {
     if (m.f.empty()) return {};
     s = mesh::toShape(std::move(m));
     std::lock_guard<std::mutex> g(lock);
-    if (kept.size() > 20000) kept.clear();
+    if (kept.size() >= 2000) {  // first those no object holds any more
+      std::erase_if(kept, [](const auto& kv) { return kv.second.TShape()->GetRefCount() == 1; });
+      if (kept.size() >= 2000) kept.clear();
+    }
     kept[key] = s;
   }
   parts::Frame there;
@@ -597,6 +601,23 @@ TopoDS_Shape exactShape(const Entity& e) {
     return all.empty() ? TopoDS_Shape{} : compoundOf(all);
   }
   return displayShape(e);
+}
+
+double shownScale(const Entity& e, const TopoDS_Shape& shown) {
+  const auto a = mesh::of(shown), b = mesh::of(displayShape(e));
+  if (!a || !b) return 1;
+  const double is = mesh::box(*a).diagonal(), made = mesh::box(*b).diagonal();
+  if (is <= 0 || made <= 0 || std::fabs(is / made - 1) < 1e-6) return 1;
+  return is / made;
+}
+
+TopoDS_Shape exactShape(const Entity& e, const TopoDS_Shape& shown) {
+  const TopoDS_Shape s = exactShape(e);
+  const double f = s.IsNull() ? 1 : shownScale(e, shown);
+  if (f == 1) return s;
+  gp_Trsf t;
+  t.SetScale(gp_Pnt(0, 0, 0), f);
+  return BRepBuilderAPI_Transform(s, t, true).Shape();
 }
 
 }  // namespace ak::steel

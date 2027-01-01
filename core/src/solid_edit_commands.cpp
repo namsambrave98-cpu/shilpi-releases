@@ -1295,6 +1295,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
     c.doc().selectOnly({hit.begin(), hit.end()});
     const auto n = found.list.size();
     c.resultMessage = n ? std::to_string(n) + (n == 1 ? " clash" : " clashes") : "No clashes";
+    if (found.unchecked) c.resultMessage += "; " + std::to_string(found.unchecked) + " could not be checked";
     if (found.touching) c.resultMessage += "; steel only touches in " + std::to_string(found.touching) + (found.touching == 1 ? " place" : " places");
     if (found.meshes) c.resultMessage += "; " + std::to_string(found.meshes) + (found.meshes == 1 ? " mesh was" : " meshes were") + " not checked";
   }, true);
