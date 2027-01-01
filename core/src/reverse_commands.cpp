@@ -236,7 +236,10 @@ void registerReverseCommands(CommandRegistry& r) {
                    Mesh m = *meshOf(c.doc(), id);
                    if (a.on("RepairFirst") && reverse::examine(m).problems() > 0) {
                      std::string done;
-                     m = reverse::repair(m, reverse::beforeSurfaces(m), &done);
+                     auto how = reverse::beforeSurfaces(m);
+                     // the scan engine follows crossing faces as they are: cut out and filled flat they leave a mark
+                     if (reverse::takesScanEngine(m, o)) how.crossing = false;
+                     m = reverse::repair(m, how, &done);
                      c.print("Mesh doctor: " + done);
                    }
                    const auto res = reverse::autoSurface(m, o, say(c));

@@ -42,6 +42,9 @@ struct Even {
   double across = 0;         // diagonal of the mesh's box
 };
 Even evenMesh(const Soup& s, const Progress& progress);
+// Where a mesh runs through itself, as a scan does in a knot of hair, some of its triangles look against their own
+// points. Those points, and a ring round them, are marked.
+std::vector<char> crossedPoints(const Even& e);
 // Sizes of the coarse triangles from how the form bends: from `least` to `most`, changing gradually. `follow`: 0 all
 // alike, 0.4 as the form asks, 1 far smaller where it bends. Long edges are then split to suit.
 void setSizes(Even& e, double least, double most, double follow, double scale);

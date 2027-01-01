@@ -194,6 +194,23 @@ void pointAreas(Even& e) {
 
 }  // namespace
 
+std::vector<char> crossedPoints(const Even& e) {
+  std::vector<char> at(e.p.size(), 0);
+  for (auto& t : e.t) {
+    const Vec3 r = (e.p[std::size_t(t[1])] - e.p[std::size_t(t[0])]).cross(e.p[std::size_t(t[2])] - e.p[std::size_t(t[0])]);
+    if (r.length() < 1e-6 * e.spacing * e.spacing) continue;  // a sliver looks any way
+    bool against = false;
+    for (int v : t) against = against || r.dot(e.n[std::size_t(v)]) < 0;
+    if (against)
+      for (int v : t) at[std::size_t(v)] = 1;
+  }
+  const std::vector<char> was = at;
+  for (auto& t : e.t)
+    if (was[std::size_t(t[0])] || was[std::size_t(t[1])] || was[std::size_t(t[2])])
+      for (int v : t) at[std::size_t(v)] = 1;
+  return at;
+}
+
 Even evenMesh(const Soup& in, const Progress& progress) {
   Soup s = in;
   singleSheet(s);
@@ -291,6 +308,9 @@ void setSizes(Even& e, double least, double most, double follow, double scale) {
       }
     }
   });
+  // Averaged over and over, a narrow rim that bends hard disappears into the flat beside it and gets patches far too
+  // large for it. So how it was after a few rounds is kept, and most of that still counts.
+  std::vector<double> early;
   for (int round = 0; round < 12; ++round) {
     pieces(n, 20000, [&](std::size_t lo, std::size_t hi) {
       for (std::size_t i = lo; i < hi; ++i) {
@@ -300,8 +320,18 @@ void setSizes(Even& e, double least, double most, double follow, double scale) {
       }
     });
     bend.swap(next);
+    if (round == 2) early = bend;
     work::check();
   }
+  // not where the mesh runs through itself: its bends there are no form, and small patches there only fold
+  std::vector<char> crossed = crossedPoints(e);
+  for (int ring = 0; ring < 6; ++ring) {
+    const std::vector<char> was = crossed;
+    for (std::size_t i = 0; i < n; ++i)
+      for (std::size_t q = from[i]; q < from[i + 1] && !crossed[i]; ++q) crossed[i] = was[std::size_t(to[q])];
+  }
+  for (std::size_t i = 0; i < n; ++i)
+    if (!crossed[i]) bend[i] = std::max(bend[i], 0.6 * early[i]);
   const double usual = std::sqrt(least * most), power = std::max(follow, 0.0) / 0.4;
   e.size.resize(n);
   for (std::size_t i = 0; i < n; ++i) {

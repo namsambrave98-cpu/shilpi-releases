@@ -147,6 +147,8 @@ struct AutoOptions {
 };
 // What the progress says first once there is a result that `enough` can settle for.
 inline constexpr const char* kBettering = "bettering: ";
+// Will autoSurface() take the mesh for a scan and lay one net over it? Such a mesh is best mended lightly.
+bool takesScanEngine(const Mesh& m, const AutoOptions& how);
 Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progress = {});
 
 // ---- machined parts -----------------------------------------------------------------------------

@@ -645,27 +645,67 @@ Layout coarsen(const Even& e, const Progress& progress) {
       for (int i : live)
         if (mate[std::size_t(i)] < 0) ++stamp, augment(augment, i, depth);
   }
+  // How many polygons meet at a point, as the pairs stand.
+  std::vector<int> polygons;
+  auto meets = [&](int v) {
+    polygons.clear();
+    for (int x : c.vt[std::size_t(v)]) {
+      const int r = mate[std::size_t(x)] < 0 ? x : std::min(x, mate[std::size_t(x)]);
+      if (std::find(polygons.begin(), polygons.end(), r) == polygons.end()) polygons.push_back(r);
+    }
+    return int(polygons.size());
+  };
   // No corner may end up with two patches only. Parting a pair that meets there on both sides gives it more; parting
   // one whose other half lies elsewhere would not. Parting changes the count at other corners, so until none is left.
-  for (bool again = true; again;) {
-    again = false;
-    for (std::size_t v = 0; v < N; ++v) {
-      if (c.vt[v].empty() || c.onLine(int(v))) continue;
-      std::vector<int> polygons;
-      for (int x : c.vt[v]) {
-        const int r = mate[std::size_t(x)] < 0 ? x : std::min(x, mate[std::size_t(x)]);
-        if (std::find(polygons.begin(), polygons.end(), r) == polygons.end()) polygons.push_back(r);
-      }
-      if (polygons.size() > 2) continue;
-      for (int x : c.vt[v]) {
-        const int y = mate[std::size_t(x)];
-        if (y < 0 || std::find(c.vt[v].begin(), c.vt[v].end(), y) == c.vt[v].end()) continue;
-        mate[std::size_t(x)] = mate[std::size_t(y)] = -1;
-        again = true;
-        break;
+  auto noTwos = [&] {
+    for (bool again = true; again;) {
+      again = false;
+      for (std::size_t v = 0; v < N; ++v) {
+        if (c.vt[v].empty() || c.onLine(int(v)) || meets(int(v)) > 2) continue;
+        for (int x : c.vt[v]) {
+          const int y = mate[std::size_t(x)];
+          if (y < 0 || std::find(c.vt[v].begin(), c.vt[v].end(), y) == c.vt[v].end()) continue;
+          mate[std::size_t(x)] = mate[std::size_t(y)] = -1;
+          again = true;
+          break;
+        }
       }
     }
-  }
+  };
+  noTwos();
+  // Nor may seven or more meet at one: drawn out into thin wedges there, the patches ripple. Two triangles side by side
+  // at such a point become a pair (their partners, if any, lie elsewhere and are left alone), the squarest that leaves
+  // every other point round them with no fewer than three and no more than six.
+  for (int pass = 0; pass < 3; ++pass)
+    for (std::size_t v = 0; v < N; ++v) {
+      if (c.vt[v].size() < 7 || c.onLine(int(v)) || meets(int(v)) < 7) continue;
+      const auto& here = c.vt[v];
+      auto at = [&](int t) { return std::find(here.begin(), here.end(), t) != here.end(); };
+      double least = 1e30;
+      int first = -1, second = -1;
+      for (int x : here)
+        for (const auto& [y, cost] : can[std::size_t(x)]) {
+          if (mate[std::size_t(x)] == y || !at(y)) continue;
+          double all = cost;
+          bool fits = true;
+          for (int z : {x, y}) {
+            const int w = mate[std::size_t(z)];
+            if (w < 0) continue;
+            fits = fits && !at(w);
+            all += 30;
+            for (int q : c.t[std::size_t(w)]) fits = fits && (q == int(v) || c.onLine(q) || meets(q) < 6);
+          }
+          for (int q : c.t[std::size_t(x)])  // the ends of the side taken out lose one
+            if (q != int(v) && !c.onLine(q) && std::find(c.t[std::size_t(y)].begin(), c.t[std::size_t(y)].end(), q) != c.t[std::size_t(y)].end())
+              fits = fits && meets(q) > 3;
+          if (fits && all < least) least = all, first = x, second = y;
+        }
+      if (first < 0) continue;
+      for (int z : {first, second})
+        if (mate[std::size_t(z)] >= 0) mate[std::size_t(mate[std::size_t(z)])] = -1;
+      mate[std::size_t(first)] = second, mate[std::size_t(second)] = first;
+    }
+  noTwos();
 
   // ---- each split at its middle: patches
   Layout L;

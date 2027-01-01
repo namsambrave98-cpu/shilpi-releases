@@ -596,6 +596,10 @@ Result fit(const Mesh& m, const Mesh& network, const FitOptions& how, const Prog
   return std::move(r.r);
 }
 
+bool takesScanEngine(const Mesh& m, const AutoOptions& how) {
+  return how.engine == AutoOptions::Engine::New || (how.engine == AutoOptions::Engine::Auto && isScan(welded(m)));
+}
+
 Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progress) {
   FitOptions fo = how.fit;
   const LayoutOptions& lay = how.layout;
