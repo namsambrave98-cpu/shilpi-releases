@@ -9,6 +9,9 @@
 
 #include <BRepCheck_Analyzer.hxx>
 #include <TopAbs_ShapeEnum.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopExp_Explorer.hxx>
 
 #include <doctest.h>
@@ -380,6 +383,18 @@ Mesh torus(double R, double r, int n, int k, Vec3 at = {0, 0, 0}) {
     for (int j = 0; j < k; ++j) m.f.push_back({id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)});
   return m;
 }
+// Corners inside the surface where only two patches meet: one of the two turns back on itself there.
+int pinched(const TopoDS_Shape& shape) {
+  TopTools_IndexedDataMapOfShapeListOfShape faces, edges;
+  TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_VERTEX, TopAbs_FACE, faces);
+  TopExp::MapShapesAndUniqueAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edges);
+  TopTools_IndexedMapOfShape border;
+  for (int i = 1; i <= edges.Extent(); ++i)
+    if (edges(i).Extent() < 2) TopExp::MapShapes(edges.FindKey(i), TopAbs_VERTEX, border);
+  int n = 0;
+  for (int i = 1; i <= faces.Extent(); ++i) n += faces(i).Extent() < 3 && !border.Contains(faces.FindKey(i));
+  return n;
+}
 void report(const char* what, const reverse::Result& r) {
   MESSAGE(what << ": " << r.patches << " patches, largest " << r.deviation.max << ", folded " << r.folded << ", kinked " << r.kinked << ", worst " << r.worstKink << ", valid " << r.valid << ", solid " << r.solid);
 }
@@ -410,12 +425,14 @@ TEST_CASE("The scan engine closes a ball and a ring into solids, and keeps two r
   const auto ball_ = net(ball(100, 30));
   report("ball", ball_);
   CHECK(ball_.valid);
+  CHECK(pinched(ball_.shape) == 0);
   CHECK(ball_.solid);
   CHECK(ball_.folded == 0);
   CHECK(geom::volume(ball_.shape) == doctest::Approx(4.0 / 3 * kPi * 1e6).epsilon(0.005));
   const auto ring = net(torus(100, 30, 96, 32));
   report("ring", ring);
   CHECK(ring.valid);
+  CHECK(pinched(ring.shape) == 0);
   CHECK(ring.solid);
   CHECK(ring.folded == 0);
   CHECK(geom::volume(ring.shape) == doctest::Approx(2 * kPi * kPi * 100 * 900).epsilon(0.01));
@@ -463,4 +480,5 @@ TEST_CASE("The scan engine does not turn a surface back on itself in a narrow sl
   report("slit", r);
   CHECK(r.valid);
   CHECK(r.folded == 0);
+  CHECK(pinched(r.shape) == 0);
 }

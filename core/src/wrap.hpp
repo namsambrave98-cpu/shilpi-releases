@@ -40,8 +40,6 @@ struct Even {
   std::vector<double> size;  // how long the coarse triangles are to be there
   double spacing = 0;        // the usual length of a side of the mesh's triangles
   double across = 0;         // diagonal of the mesh's box
-  std::vector<char> crossed;  // where the mesh runs through itself: its points there count for little
-  int mended = 0;             // and in how many places
 };
 Even evenMesh(const Soup& s, const Progress& progress);
 // Sizes of the coarse triangles from how the form bends: from `least` to `most`, changing gradually. `follow`: 0 all

@@ -258,8 +258,7 @@ std::vector<Sample> samplesOf(const Even& e, const Layout& L, int k, const Vec3&
   out.reserve(N * 2);
   auto put = [&](std::size_t i, const Spot& s) {
     // a patch corner that is on the border is a place the edge must go through
-    const bool crossed = i < e.crossed.size() && e.crossed[i];  // points put between come after, and are not marked
-    const double w = std::clamp(share[i], 1e-3, 2.0) * (e.given[i] ? 1 : .5) * (odd[i] ? .02 : 1) * (crossed ? .05 : 1) * (L.pin[i] == 2 ? 20 : 1);
+    const double w = std::clamp(share[i], 1e-3, 2.0) * (e.given[i] ? 1 : .5) * (odd[i] ? .02 : 1) * (L.pin[i] == 2 ? 20 : 1);
     out.push_back({s.f, float(s.u), float(s.v), float(w), floats(e.p[i] - middle), floats(e.n[i]), L.pin[i] != 0});
   };
   for (std::size_t i = 0; i < N; ++i) {
@@ -306,8 +305,6 @@ std::vector<Sample> samplesOf(const Even& e, const Layout& L, int k, const Vec3&
     const bool sharp = e.sharp[std::size_t(t[0])] || e.sharp[std::size_t(t[1])] || e.sharp[std::size_t(t[2])];
     const bool on = e.onLine[std::size_t(t[0])] || e.onLine[std::size_t(t[1])] || e.onLine[std::size_t(t[2])];
     double doubt = odd[std::size_t(t[0])] || odd[std::size_t(t[1])] || odd[std::size_t(t[2])] ? .02 : 1;
-    for (int v : t)
-      if (std::size_t(v) < e.crossed.size() && e.crossed[std::size_t(v)]) doubt = std::min(doubt, .05);
     for (int a = 0; a <= m; ++a)
       for (int b = 0; a + b <= m; ++b) {
         const int c = m - a - b;

@@ -2,8 +2,6 @@
 // triangles at every point.
 #include "wrap.hpp"
 
-#include <numeric>
-
 #include <queue>
 
 namespace ak::reverse::wrap {
@@ -196,42 +194,6 @@ void pointAreas(Even& e) {
 
 }  // namespace
 
-// Where a mesh passes through itself, as a scan does in a knot of hair or the corner of an eye, some of its triangles
-// look against their own points, and no smooth surface follows that without turning back. Those places are noted, a
-// ring round them too: the fit leans on them very little. A mesh that is like that all over is left as it is.
-void findCrossings(Even& e) {
-  std::vector<char> at(e.p.size(), 0);
-  std::size_t bad = 0;
-  for (auto& t : e.t) {
-    const Vec3 r = (e.p[std::size_t(t[1])] - e.p[std::size_t(t[0])]).cross(e.p[std::size_t(t[2])] - e.p[std::size_t(t[0])]);
-    if (r.length() < 1e-6 * e.spacing * e.spacing) continue;  // a sliver looks any way
-    bool against = false;
-    for (int v : t) against |= r.dot(e.n[std::size_t(v)]) < 0;
-    if (!against) continue;
-    ++bad;
-    for (int v : t) at[std::size_t(v)] = 1;
-  }
-  if (!bad || bad > e.t.size() / 500) return;
-  const std::vector<char> was = at;
-  for (auto& t : e.t)
-    if (was[std::size_t(t[0])] || was[std::size_t(t[1])] || was[std::size_t(t[2])])
-      for (int v : t) at[std::size_t(v)] = 1;
-  // in how many places
-  std::vector<int> group(e.p.size());
-  std::iota(group.begin(), group.end(), 0);
-  auto root = [&](int x) {
-    while (group[std::size_t(x)] != x) x = group[std::size_t(x)] = group[std::size_t(group[std::size_t(x)])];
-    return x;
-  };
-  for (auto& t : e.t)
-    for (std::size_t k = 0; k < 3; ++k) {
-      const int a = t[k], b = t[(k + 1) % 3];
-      if (at[std::size_t(a)] && at[std::size_t(b)]) group[std::size_t(root(a))] = root(b);
-    }
-  for (std::size_t v = 0; v < e.p.size(); ++v) e.mended += at[v] && root(int(v)) == int(v);
-  e.crossed = std::move(at);
-}
-
 Even evenMesh(const Soup& in, const Progress& progress) {
   Soup s = in;
   singleSheet(s);
@@ -271,7 +233,6 @@ Even evenMesh(const Soup& in, const Progress& progress) {
   e.spacing = usualSide(s);
   e.p = std::move(s.v), e.t = std::move(s.t);
   pointNormals(e);
-  findCrossings(e);
   e.sharp.assign(e.p.size(), 0);
   for (auto& t : e.t) {
     const Vec3 r = (e.p[std::size_t(t[1])] - e.p[std::size_t(t[0])]).cross(e.p[std::size_t(t[2])] - e.p[std::size_t(t[0])]);
