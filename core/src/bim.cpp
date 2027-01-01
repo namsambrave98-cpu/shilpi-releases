@@ -9,6 +9,11 @@
 #include <akriti/units.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/tessellate.hpp>
+#include <TopLoc_Location.hxx>
+#include <gp_XYZ.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_Mat.hxx>
+#include <akriti/work.hpp>
 #include <akriti/version.hpp>
 
 #include <nlohmann/json.hpp>
@@ -271,13 +276,12 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
 
   std::map<std::string, std::vector<int>> byStorey, byMaterial;
   IfcReport rep;
-  for (auto& o : objs) {
-    std::string level = (o->bim && !o->bim->level.empty()) ? o->bim->level : levels(doc).front().name;
-    if (!storeyId.count(level)) level = storeys.empty() ? "" : storeyId.begin()->first;
-    double elev = elevationOf(doc, level);
-    // Body: triangles in storey coordinates (model z minus the storey elevation).
-    DisplayMesh m = tessellate(o->shape);
-    if (m.indices.empty()) continue;
+  // Steel repeats itself: a shape that several elements stand on is written once, as a map, and each element
+  // only says where it puts it.
+  std::map<const void*, int> uses, mapOf;
+  for (auto& o : objs)
+    if (o->steel && !o->shape.IsNull()) ++uses[o->shape.TShape().get()];
+  auto faceSet = [&](const DisplayMesh& m, double elev, bool closed) {
     std::ostringstream pts, idx;
     pts << "IFCCARTESIANPOINTLIST3D((";
     for (std::size_t i = 0; i < m.positions.size(); i += 3) {
@@ -286,12 +290,53 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
     }
     pts << "))";
     int pl = w.add(pts.str());
-    idx << "IFCTRIANGULATEDFACESET(" << Writer::ref(pl) << ",$," << (o->kind() == GeomKind::Solid ? ".T." : ".F.") << ",(";
+    idx << "IFCTRIANGULATEDFACESET(" << Writer::ref(pl) << ",$," << (closed ? ".T." : ".F.") << ",(";
     for (std::size_t i = 0; i < m.indices.size(); i += 3)
       idx << (i ? "," : "") << '(' << m.indices[i] + 1 << ',' << m.indices[i + 1] + 1 << ',' << m.indices[i + 2] + 1 << ')';
     idx << "),$)";
-    int fs = w.add(idx.str());
-    int sr = w.add("IFCSHAPEREPRESENTATION(" + Writer::ref(body) + ",'Body','Tessellation',(" + Writer::ref(fs) + "))");
+    return w.add(idx.str());
+  };
+  std::map<std::string, int> directions;
+  auto direction = [&](const gp_XYZ& d) {
+    const std::string text = "IFCDIRECTION((" + real(d.X()) + "," + real(d.Y()) + "," + real(d.Z()) + "))";
+    int& id = directions[text];
+    if (!id) id = w.add(text);
+    return id;
+  };
+  for (auto& o : objs) {
+    work::check();
+    std::string level = (o->bim && !o->bim->level.empty()) ? o->bim->level : levels(doc).front().name;
+    if (!storeyId.count(level)) level = storeys.empty() ? "" : storeyId.begin()->first;
+    double elev = elevationOf(doc, level);
+    // Body: triangles in storey coordinates (model z minus the storey elevation).
+    const bool closed = o->kind() == GeomKind::Solid;
+    const gp_Trsf at = o->shape.Location().Transformation();
+    const bool shared = o->steel && !o->shape.IsNull() && uses[o->shape.TShape().get()] > 1 && !at.IsNegative() &&
+                        std::abs(at.ScaleFactor() - 1) < 1e-12;
+    int sr = 0;
+    if (shared) {
+      int& map = mapOf[o->shape.TShape().get()];
+      if (!map) {
+        const DisplayMesh m = tessellate(o->shape.Located(TopLoc_Location()));
+        if (m.indices.empty()) continue;
+        const int fs = faceSet(m, 0, closed);
+        const int own = w.add("IFCSHAPEREPRESENTATION(" + Writer::ref(body) + ",'Body','Tessellation',(" + Writer::ref(fs) + "))");
+        map = w.add("IFCREPRESENTATIONMAP(" + Writer::ref(worldAx) + "," + Writer::ref(own) + ")");
+      }
+      const gp_Mat turn = at.VectorialPart();
+      const gp_XYZ to = at.TranslationPart();
+      const int where = w.add("IFCCARTESIANPOINT((" + real(to.X()) + "," + real(to.Y()) + "," + real(to.Z() - elev) + "))");
+      const int x = direction(turn.Column(1)), y = direction(turn.Column(2)), z = direction(turn.Column(3));
+      const int op = w.add("IFCCARTESIANTRANSFORMATIONOPERATOR3D(" + Writer::ref(x) + "," + Writer::ref(y) + "," + Writer::ref(where) +
+                           ",1.," + Writer::ref(z) + ")");
+      const int item = w.add("IFCMAPPEDITEM(" + Writer::ref(map) + "," + Writer::ref(op) + ")");
+      sr = w.add("IFCSHAPEREPRESENTATION(" + Writer::ref(body) + ",'Body','MappedRepresentation',(" + Writer::ref(item) + "))");
+    } else {
+      const DisplayMesh m = tessellate(o->shape);
+      if (m.indices.empty()) continue;
+      const int fs = faceSet(m, elev, closed);
+      sr = w.add("IFCSHAPEREPRESENTATION(" + Writer::ref(body) + ",'Body','Tessellation',(" + Writer::ref(fs) + "))");
+    }
     int pds = w.add("IFCPRODUCTDEFINITIONSHAPE($,$,(" + Writer::ref(sr) + "))");
     int epl = placement(storeyPlacement.count(level) ? storeyPlacement[level] : bldPl, 0);
 
@@ -320,7 +365,7 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
     std::string head = upper + "(" + ifcStr(guid) + ",$," + ifcStr(name) + ",$," + objectType + "," + Writer::ref(epl) + "," +
                        Writer::ref(pds) + "," + ifcStr("#" + std::to_string(o->id));
     std::string tail = attributeCount(cls) == 13 ? ",$,$,.NOTDEFINED.,.NOTDEFINED.,$)" : ",.NOTDEFINED.)";
-    if (sb) tail = ",$," + real(sb->size) + "," + real(o->steel->boltLength) + ",.BOLT.)";
+    if (sb) tail = "," + real(sb->size) + "," + real(o->steel->boltLength) + ",.BOLT.)";
     int el = w.add(head + tail);
     byStorey[level].push_back(el);
     ++rep.elements;

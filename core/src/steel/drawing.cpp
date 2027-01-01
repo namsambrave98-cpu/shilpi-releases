@@ -11,6 +11,7 @@
 #include <akriti/steel/report.hpp>
 #include <akriti/steel/steel.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/work.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -18,12 +19,42 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 
 namespace ak::steel {
 namespace {
+
+// Marks and assemblies are worked out over the whole model. While a set of drawings is written the model
+// stands still, so they are worked once for the set and not once for every drawing.
+struct Known {
+  const Document* doc = nullptr;
+  std::optional<std::map<ObjectId, Marks>> marks;
+  std::optional<std::vector<Assembly>> groups;
+};
+thread_local Known* known = nullptr;
+
+struct Keep {
+  Known here;
+  Known* before = known;
+  explicit Keep(const Document& doc) { here.doc = &doc, known = &here; }
+  ~Keep() { known = before; }
+  Keep(const Keep&) = delete;
+};
+
+std::map<ObjectId, Marks> marksOf(const Document& doc) {
+  if (!known || known->doc != &doc) return marks(doc);
+  if (!known->marks) known->marks = marks(doc);
+  return *known->marks;
+}
+
+std::vector<Assembly> assembliesOf(const Document& doc) {
+  if (!known || known->doc != &doc) return assemblies(doc);
+  if (!known->groups) known->groups = assemblies(doc);
+  return *known->groups;
+}
 
 using sheet::Panel;
 using sheet::Point;
@@ -544,14 +575,14 @@ std::string partLine(const Document& doc, ObjectId id, int quantity) {
 }
 
 Sheet renderPart(const Document& doc, const DrawingRecord& r) {
-  const auto all = marks(doc);
+  const auto all = marksOf(doc);
   const ObjectId id = partWithMark(doc, r.mark, all);
   if (id == kNoObject) throw std::runtime_error("No part carries the mark " + r.mark + " any more.");
   int quantity = 0;
   for (auto& [k, m] : all) quantity += m.part == r.mark;
   // Which assemblies the piece goes into: how many of each, and how many of the piece in one.
   std::map<std::string, std::pair<int, int>> into;
-  for (const Assembly& a : assemblies(doc)) {
+  for (const Assembly& a : assembliesOf(doc)) {
     int here = 0;
     for (ObjectId part : a.parts)
       if (auto m = all.find(part); m != all.end() && m->second.part == r.mark) ++here;
@@ -616,8 +647,8 @@ Box3 boxOf(const Piece& p, const parts::Frame* f = nullptr) {
 }
 
 Sheet renderAssembly(const Document& doc, const DrawingRecord& r) {
-  const auto all = marks(doc);
-  const auto groups = assemblies(doc);
+  const auto all = marksOf(doc);
+  const auto groups = assembliesOf(doc);
   const Assembly* a = nullptr;
   int quantity = 0;
   for (const Assembly& g : groups) {
@@ -829,7 +860,7 @@ Sheet renderConnection(const Document& doc, const DrawingRecord& r) {
   if (!je || !je->as<JointData>()) throw std::runtime_error("The connection of " + r.mark + " is gone.");
   const JointData& j = *je->as<JointData>();
   const Connection c = connectionOf(doc, joint);
-  const auto all = marks(doc);
+  const auto all = marksOf(doc);
   int used = 0;
   const std::string key = connectionKey(doc, joint);
   for (ObjectId id : steelObjects(doc))
@@ -1097,7 +1128,7 @@ Sheet renderArrangement(const Document& doc, const DrawingRecord& r) {
   const GaView v = gaView(r.view);
   const std::vector<ObjectId> ids = inView(doc, v);
   if (ids.empty()) throw std::runtime_error("Nothing lies in this view any more.");
-  const auto all = marks(doc);
+  const auto all = marksOf(doc);
   std::vector<Piece> pieces;
   for (ObjectId id : ids) pieces.push_back(pieceOf(doc, id));
   view::Camera cam = v.kind == "plan" ? camera({1, 0, 0}, {0, 1, 0})
@@ -1217,7 +1248,7 @@ Sheet renderArrangement(const Document& doc, const DrawingRecord& r) {
 }
 
 std::uint64_t arrangementSignature(const Document& doc, const std::string& viewText) {
-  const auto all = marks(doc);
+  const auto all = marksOf(doc);
   std::ostringstream os;
   for (ObjectId id : inView(doc, gaView(viewText))) {
     const Entity& e = *entityOf(doc, id);
@@ -1264,7 +1295,7 @@ const DrawingRecord* findDrawing(const Project& pr, int id) {
 
 std::vector<int> createDrawings(Document& doc, char type, const std::vector<ObjectId>& only) {
   Project pr = project(doc);
-  const auto all = marks(doc);
+  const auto all = marksOf(doc);
   const std::set<ObjectId> chosen(only.begin(), only.end());
   auto wanted = [&](ObjectId id) { return chosen.empty() || chosen.count(id); };
   std::vector<DrawingRecord> make;
@@ -1383,7 +1414,7 @@ void issueDrawings(Document& doc, const std::vector<int>& ids, const std::string
 }
 
 std::vector<std::string> drawingStates(const Document& doc, const std::vector<DrawingRecord>& records) {
-  const auto all = marks(doc);
+  const auto all = marksOf(doc);
   std::vector<std::string> out;
   for (const DrawingRecord& r : records) {
     bool present = false, current = false;
@@ -1464,7 +1495,9 @@ std::vector<std::string> exportDrawings(const Document& doc, const std::vector<i
   std::map<LayerId, std::string> names;
   for (int l = sheet::kSeen; l <= sheet::kAxis; ++l) names[LayerId(l)] = sheet::layerName(l);
   std::vector<std::string> out;
+  const Keep keep(doc);
   for (const DrawingRecord* d : which) {
+    work::check();
     const Sheet s = renderDrawing(doc, *d);
     std::string name;
     for (unsigned char c : d->mark + (d->revision.empty() ? "" : "_" + d->revision))

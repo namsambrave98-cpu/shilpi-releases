@@ -10,6 +10,10 @@
 - Large steel models take less memory: equal bolt groups share one shape, and equal parts and bolts share one copy on
   the graphics card. In STEP each shape is written once and placed many times: on the test computer 2,000 bolted joints
   took 4 seconds and a 28 MB file.
+- IFC with steel writes a part or bolt group that repeats once and places it where each stands. A model of 500 joints
+  went from 48 MB to 3 MB.
+- Fixed: bolt groups in IFC had one value too many for IFC4.
+- Steel drawings export about six times faster: the marks and assemblies are worked out once for the set.
 
 ## 0.7.0 (31 Dec 2026)
 

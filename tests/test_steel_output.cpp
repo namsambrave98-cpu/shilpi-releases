@@ -133,6 +133,41 @@ TEST_CASE("IFC carries columns, beams, plates, bolts and assemblies") {
     CAPTURE(what);
     CHECK(s.find(what) != std::string::npos);
   }
+  // A bolt group has eleven values in IFC4; with one more, readers may refuse it.
+  const std::size_t at = s.find("IFCMECHANICALFASTENER(");
+  const std::string bolt = s.substr(at, s.find(";\n", at) - at);
+  std::size_t commas = 0;
+  bool quoted = false;
+  for (char ch : bolt) {
+    if (ch == '\'') quoted = !quoted;
+    else if (ch == ',' && !quoted) ++commas;
+  }
+  CHECK(commas == 10);
+  std::filesystem::remove(path);
+}
+
+TEST_CASE("IFC writes a part that repeats once and places it where each stands") {
+  Frame f;
+  run(f.doc, "SteelConnect 144 #" + std::to_string(f.left) + " #" + std::to_string(f.beam));
+  // The same bay again, 3 m along y.
+  const ObjectId column = run(f.doc, "SteelColumn Profile=ISMB300 Top=4500 Bottom=0 0,3000,0 enter").front();
+  const ObjectId beam = run(f.doc, "SteelBeam Profile=ISMB250 Depth=Behind 0,3000,4000 6000,3000,4000").front();
+  run(f.doc, "SteelConnect 144 #" + std::to_string(column) + " #" + std::to_string(beam));
+  const auto path = (std::filesystem::temp_directory_path() / "steel_maps.ifc").string();
+  bim::exportIfc(f.doc, path);
+  std::ifstream in(path);
+  std::stringstream all;
+  all << in.rdbuf();
+  const std::string s = all.str();
+  in.close();
+  const auto times = [&](const char* what) {
+    std::size_t n = 0;
+    for (std::size_t at = s.find(what); at != std::string::npos; at = s.find(what, at + 1)) ++n;
+    return n;
+  };
+  // The two columns with their joints, the two end plates and the two bolt groups are alike.
+  CHECK(times("IFCMAPPEDITEM(") >= 6);
+  CHECK(times("IFCREPRESENTATIONMAP(") < times("IFCMAPPEDITEM("));
   std::filesystem::remove(path);
 }
 
