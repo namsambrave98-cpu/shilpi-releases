@@ -446,6 +446,7 @@ std::vector<Seen> hiddenLines(const std::vector<TopoDS_Shape>& shapes, const Det
   }
   Handle(HLRBRep_PolyAlgo) poly = new HLRBRep_PolyAlgo();
   for (auto& s : shapes) {
+    if (shadedFinerThanUsual(s)) meshForDisplay(s);  // or the view would keep these coarser ones
     BRepMesh_IncrementalMesh(s, std::max(defl, 0.01), false, 0.2, true);
     poly->Load(s);
   }

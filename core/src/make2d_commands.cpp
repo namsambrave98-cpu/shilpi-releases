@@ -312,6 +312,7 @@ std::vector<Line> draw(const Document& doc, const std::vector<ObjectId>& ids, co
     if (!done) {
       Handle(HLRBRep_PolyAlgo) poly = new HLRBRep_PolyAlgo();
       for (auto& s : solids) {
+        if (shadedFinerThanUsual(s.shape)) meshForDisplay(s.shape);  // or the view would keep these coarser ones
         BRepMesh_IncrementalMesh(s.shape, std::max(size * 2e-4, 0.01), false, 0.2, true);
         poly->Load(s.shape);
       }
