@@ -1,4 +1,6 @@
 #include "steel/json.hpp"
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
 #include <akriti/steel/geometry.hpp>
 #include <akriti/steel/model.hpp>
 #include <akriti/work.hpp>
@@ -928,11 +930,25 @@ void exportStep(const Document& doc, const std::string& path, const ExportOption
   STEPControl_Writer w;
   Interface_Static::SetCVal("write.step.unit", "MM");
   Interface_Static::SetCVal("write.step.schema", "AP214IS");
-  // The writer looks through all it holds after each object, unless told not to: with many objects that
-  // took longer and longer. Once, after the last, is enough.
-  for (std::size_t i = 0; i < objs.size(); ++i)
-    if (w.Transfer(objs[i]->shape, STEPControl_AsIs, i + 1 == objs.size()) != IFSelect_RetDone)
-      throw std::runtime_error("could not convert object #" + std::to_string(objs[i]->id) + " to STEP");
+  if (std::any_of(objs.begin(), objs.end(), [](const ObjectPtr& o) { return o->steel != nullptr; })) {
+    // Steel repeats itself: as one assembly, a part or bolt that stands in a thousand places is written once.
+    // Without this 200 bolted joints took 100 MB and 1 GB of memory to write.
+    TopoDS_Compound all;
+    BRep_Builder build;
+    build.MakeCompound(all);
+    for (auto& o : objs) build.Add(all, o->shape);
+    const int before = Interface_Static::IVal("write.step.assembly");
+    Interface_Static::SetIVal("write.step.assembly", 1);
+    const auto done = w.Transfer(all, STEPControl_AsIs);
+    Interface_Static::SetIVal("write.step.assembly", before);
+    if (done != IFSelect_RetDone) throw std::runtime_error("could not convert the model to STEP");
+  } else {
+    // The writer looks through all it holds after each object, unless told not to: with many objects that
+    // took longer and longer. Once, after the last, is enough.
+    for (std::size_t i = 0; i < objs.size(); ++i)
+      if (w.Transfer(objs[i]->shape, STEPControl_AsIs, i + 1 == objs.size()) != IFSelect_RetDone)
+        throw std::runtime_error("could not convert object #" + std::to_string(objs[i]->id) + " to STEP");
+  }
   if (w.Write(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not write " + path);
 }
 

@@ -595,9 +595,12 @@ void SceneCache::show(Entry& e, const ObjectPtr& o, const std::string& quality, 
   const TopoDS_Shape& shape = o->shape;
   const bool polygons = shape.IsNull() || mesh::isMesh(shape) || !mesh::mixed(shape).empty();
   // Nothing but the shape says how it looks.
-  const bool plain = !polygons && !o->subd && !o->annotation && !o->userText.count("Thickness") && !o->userText.count("Deviation") && edgelooks::hidden(*o).empty();
+  const bool unmarked = !o->subd && !o->annotation && !o->userText.count("Thickness") && !o->userText.count("Deviation") && edgelooks::hidden(*o).empty();
+  const bool plain = !polygons && unmarked;
+  // Steel's triangles are shared between equal parts and bolt groups, so one copy on the graphics card does for all.
+  const bool steel = polygons && unmarked && o->steel && mesh::isMesh(shape);
   Same* same = nullptr;
-  if (plain) {
+  if (plain || steel) {
     // Uses of a block have the same shape at other places. A mirrored or scaled one is a shape of its own.
     const gp_Trsf at = shape.Location().Transformation();
     if (!at.IsNegative() && std::abs(at.ScaleFactor() - 1) < 1e-12) {
@@ -623,7 +626,8 @@ void SceneCache::show(Entry& e, const ObjectPtr& o, const std::string& quality, 
     s->back = shape.Location().Transformation().Inverted();
     upload(s->shape, *t, curve, false);
     const std::size_t triangles = t->triangleCount();
-    t->dropFaces(), addFaces(*t, shape, displayQuality(quality), triangles);   // without the room to spare that it was made with
+    // Without the room to spare that it was made with. A mesh keeps its own: its faces are not read back the same.
+    if (plain) t->dropFaces(), addFaces(*t, shape, displayQuality(quality), triangles);
     s->shape.kept = std::move(t);
     same->shared = s;
     return lend(e, same->shared);

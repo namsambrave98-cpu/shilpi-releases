@@ -1,3 +1,4 @@
+#include <akriti/mesh.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/render/detail.hpp>
 #include <akriti/mapping.hpp>
@@ -554,6 +555,50 @@ TEST_CASE("objects that share one shape look, pick and measure as if each had it
   a.render(none, cam, opt);
   CHECK(cache.sharing() == 0);
   CHECK(cache.entries().empty());
+}
+
+TEST_CASE("steel with the same parts and bolt groups shares them on screen and looks the same") {
+  Document d;
+  CommandSession::runLine(d, "SteelColumn Profile=ISMB300 Top=4000 Bottom=0 0,0,0 enter");
+  CommandSession::runLine(d, "SteelBeam Profile=ISMB250 Depth=Behind 0,0,4000 2500,0,4000");
+  const auto first = d.objectIds();
+  CommandSession::runLine(d, "SteelConnect 144 #" + std::to_string(first[0]) + " #" + std::to_string(first[1]));
+  for (int i = 1; i < 40; ++i) {
+    const std::string x = std::to_string(i * 900);
+    CommandSession::runLine(d, "SteelColumn Profile=ISMB300 Top=4000 Bottom=0 " + x + ",0,0 enter");
+    const ObjectId column = d.objectIds().back();
+    CommandSession::runLine(d, "SteelBeam Profile=ISMB250 Depth=Behind " + x + ",0,4000 " + x + ",2500,4000");
+    CommandSession::runLine(d, "SteelConnect 144 #" + std::to_string(column) + " #" + std::to_string(d.objectIds().back()));
+  }
+  // The same triangles, every object its own.
+  Document apart;
+  apart.begin("Make");
+  for (ObjectId id : d.objectIds()) {
+    Object o = *d.get(id);
+    if (!mesh::isMesh(o.shape)) continue;
+    o.steel = nullptr;
+    o.shape = mesh::toShape(*mesh::of(o.shape));
+    apart.add(std::move(o));
+  }
+  apart.commit();
+  Gpu gpu;
+  SceneCache cache(gpu), each(gpu);
+  ViewportRenderer a(gpu, cache), b(gpu, each);
+  a.resize(480, 360), b.resize(480, 360);
+  Camera cam;
+  cam.kind = ViewKind::Perspective;
+  BBox near;
+  near.add({0, -300, 3500}), near.add({5000, 600, 4200});
+  cam.zoomExtents(near, 480.0 / 360.0);
+  DisplayOptions opt;
+  opt.waitForTextures = true;
+  a.render(d, cam, opt), b.render(apart, cam, opt);
+  const auto p = a.readPixels(), q = b.readPixels();
+  std::size_t differ = 0;
+  for (std::size_t i = 0; i < p.size(); i += 4) differ += std::abs(p[i] - q[i]) + std::abs(p[i + 1] - q[i + 1]) + std::abs(p[i + 2] - q[i + 2]) > 24;
+  CHECK(differ < 480 * 360 / 100);
+  CHECK(cache.sharing() > 100);
+  CHECK(each.sharing() == 0);
 }
 
 TEST_CASE("work with a mistake in it is left out, and the program goes on") {

@@ -13,11 +13,16 @@
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Trsf.hxx>
+#include <TopLoc_Location.hxx>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <map>
 #include <mutex>
+#include <tuple>
 
 namespace ak::steel {
 
@@ -389,6 +394,38 @@ void boltInto(Mesh& m, const BoltData& b, const Vec3& at, double grip, double le
   if (b.nut2) addPrism(m, at, u, v, n, rHead, 6, nutAt, nutAt + z.nut);
 }
 
+// Framed steel repeats the same bolt group again and again, and bolts are many triangles: groups that
+// differ only in where they are share one mesh, moved into place.
+TopoDS_Shape boltGroupShape(const Entity& e, const BoltData& b) {
+  if (e.boltAt.empty()) return {};
+  const Vec3 first = e.boltAt.front();
+  std::vector<std::int64_t> key;
+  const auto fine = [&key](double v) { key.push_back(std::llround(v * 1000)); };
+  for (double v : {b.size, e.grip, e.boltLength, b.normal.x * 1000, b.normal.y * 1000, b.normal.z * 1000}) fine(v);
+  key.push_back(b.washer1 | b.bolt << 1 | b.washer2 << 2 | b.nut1 << 3 | b.nut2 << 4);
+  for (const Vec3& at : e.boltAt) fine(at.x - first.x), fine(at.y - first.y), fine(at.z - first.z);
+  static std::mutex lock;
+  static std::map<std::vector<std::int64_t>, TopoDS_Shape> kept;
+  TopoDS_Shape s;
+  {
+    std::lock_guard<std::mutex> g(lock);
+    auto it = kept.find(key);
+    if (it != kept.end()) s = it->second;
+  }
+  if (s.IsNull()) {
+    Mesh m;
+    for (const Vec3& at : e.boltAt) boltInto(m, b, at - first, e.grip, e.boltLength);
+    if (m.f.empty()) return {};
+    s = mesh::toShape(std::move(m));
+    std::lock_guard<std::mutex> g(lock);
+    if (kept.size() > 20000) kept.clear();
+    kept[key] = s;
+  }
+  parts::Frame there;
+  there.origin = first;
+  return parts::placed(s, there);
+}
+
 TopoDS_Shape weldShape(const WeldData& w) {
   Mesh m;
   const double leg = std::max(w.above.type ? w.above.size : w.below.size, 3.0);
@@ -471,11 +508,7 @@ TopoDS_Shape displayShape(const Entity& e, int holeSides) {
     }
     return mesh::toShape(std::move(joined));
   }
-  if (const BoltData* b = e.as<BoltData>()) {
-    Mesh m;
-    for (const Vec3& at : e.boltAt) boltInto(m, *b, at, e.grip, e.boltLength);
-    return m.f.empty() ? TopoDS_Shape{} : mesh::toShape(std::move(m));
-  }
+  if (const BoltData* b = e.as<BoltData>()) return boltGroupShape(e, *b);
   if (const WeldData* w = e.as<WeldData>()) return weldShape(*w);
   if (const JointData* j = e.as<JointData>()) {
     // A cone at the joint's place, as detailers know it.
@@ -516,21 +549,41 @@ TopoDS_Shape exactShape(const Entity& e) {
     const Vec3 n = unit(b->normal, {0, 0, 1});
     const BoltSize z = boltSize(b->size);
     std::vector<TopoDS_Shape> all;
+    // A washer, head, shank or nut of one size and direction is made once and moved to each place, so that
+    // files that can hold one shape many times (STEP) hold it once.
+    static std::mutex lock;
+    static std::map<std::tuple<double, double, double, double, double, double>, TopoDS_Shape> made;
+    const auto kept = [&](double hexFlats, double r, double length, const auto& build) {
+      const std::lock_guard<std::mutex> g(lock);
+      if (made.size() > 4000) made.clear();
+      TopoDS_Shape& s = made[{hexFlats, r, length, n.x, n.y, n.z}];
+      if (s.IsNull()) s = build();
+      return s;
+    };
+    auto put = [&](TopoDS_Shape s, const Vec3& to) {
+      gp_Trsf t;
+      t.SetTranslation(gp_Vec(to.x, to.y, to.z));
+      all.push_back(s.Moved(TopLoc_Location(t)));
+    };
     auto cyl = [&](const Vec3& at, double r, double from, double to) {
-      const Vec3 p = at + n * from;
-      all.push_back(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(p.x, p.y, p.z), gp_Dir(n.x, n.y, n.z)), r, to - from).Shape());
+      put(kept(0, r, to - from, [&] { return TopoDS_Shape(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(n.x, n.y, n.z)), r, to - from).Shape()); }),
+          at + n * from);
     };
     auto hex = [&](const Vec3& at, double from, double to) {
-      const Vec3 u = unit((std::fabs(n.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}) - n * (std::fabs(n.x) < 0.9 ? n.x : n.y), {1, 0, 0});
-      const Vec3 v = n.cross(u);
-      BRepBuilderAPI_MakePolygon poly;
-      for (int i = 0; i < 6; ++i) {
-        const double a = 2 * kPi * i / 6, r = z.flats / std::sqrt(3.0);
-        const Vec3 p = at + n * from + u * (r * std::cos(a)) + v * (r * std::sin(a));
-        poly.Add(gp_Pnt(p.x, p.y, p.z));
-      }
-      poly.Close();
-      all.push_back(BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(poly.Wire()).Face(), gp_Vec(n.x, n.y, n.z) * (to - from)).Shape());
+      put(kept(z.flats, 0, to - from,
+               [&] {
+                 const Vec3 u = unit((std::fabs(n.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}) - n * (std::fabs(n.x) < 0.9 ? n.x : n.y), {1, 0, 0});
+                 const Vec3 v = n.cross(u);
+                 BRepBuilderAPI_MakePolygon poly;
+                 for (int i = 0; i < 6; ++i) {
+                   const double a = 2 * kPi * i / 6, r = z.flats / std::sqrt(3.0);
+                   const Vec3 p = u * (r * std::cos(a)) + v * (r * std::sin(a));
+                   poly.Add(gp_Pnt(p.x, p.y, p.z));
+                 }
+                 poly.Close();
+                 return TopoDS_Shape(BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(poly.Wire()).Face(), gp_Vec(n.x, n.y, n.z) * (to - from)).Shape());
+               }),
+          at + n * from);
     };
     for (const Vec3& at : e.boltAt) {
       double head = -e.grip / 2;

@@ -7,6 +7,9 @@
 - Fixed: **Clash** found nothing between steel parts. It now works on the exact solids, on several processor cores, and
   Esc stops it. Steel that only rests against other steel is counted apart, and a bolt group is not held against what
   it bolts. Objects that are only mesh are not checked, and it says how many.
+- Large steel models take less memory: equal bolt groups share one shape, and equal parts and bolts share one copy on
+  the graphics card. In STEP each shape is written once and placed many times: on the test computer 2,000 bolted joints
+  took 4 seconds and a 28 MB file.
 
 ## 0.7.0 (31 Dec 2026)
 
