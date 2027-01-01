@@ -760,7 +760,8 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
   if (many) {
     std::vector<Vec3> best = x;
     int fewest = many, idle = 0;
-    for (int round = 0; round < 20 && many && idle < 5; ++round) {
+    bool deaf = false;  // has the fit stopped listening to crossing points anywhere
+    for (int round = 0; round < 24 && many && idle < 5; ++round) {
       std::vector<std::pair<std::size_t, float>> up;  // a cell, and how much stiffer it may grow
       auto cellOf = [&](int f, int a, int b) { return std::size_t(f) * cellsEach + std::size_t(b * k + a); };
       // one that holds out even so is pulled two ways by its points: they count for less there
@@ -771,7 +772,8 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
               for (auto& [g, c] : L.fan[std::size_t(v)]) lean[std::size_t(g)] = std::max(lean[std::size_t(g)] * (g == f ? .2f : .6f), .02f);
       // Where it still folds and the mesh runs through itself, the fit stops listening to that part of the mesh. Only
       // there: elsewhere such points are followed, or the surface would float into bumps over every small crossing.
-      if (round >= 4) {
+      if (round >= 4 || deaf) {
+        if (!deaf) deaf = true, idle = 0;  // a new thing to try: give it its rounds
         std::vector<char> here(static_cast<std::size_t>(F), 0);
         for (int f = 0; f < F; ++f)
           if (!where[std::size_t(f)].empty())

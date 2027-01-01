@@ -211,6 +211,36 @@ std::vector<char> crossedPoints(const Even& e) {
   return at;
 }
 
+// Where the mesh runs through itself the normals worked out from its triangles point anywhere, and the fit, which goes
+// by them, would take that for form. Those points take their normals from the sound ones round them.
+void mendNormals(Even& e) {
+  const std::vector<char> crossed = crossedPoints(e);
+  std::vector<std::pair<int, int>> beside;  // a crossed point and a neighbour
+  for (auto& t : e.t)
+    for (std::size_t k = 0; k < 3; ++k) {
+      const int a = t[k], b = t[(k + 1) % 3], c = t[(k + 2) % 3];
+      if (crossed[std::size_t(a)]) beside.push_back({a, b}), beside.push_back({a, c});
+    }
+  std::sort(beside.begin(), beside.end());
+  beside.erase(std::unique(beside.begin(), beside.end()), beside.end());
+  std::vector<char> known(e.p.size(), 1);
+  for (auto& [a, b] : beside) known[std::size_t(a)] = 0;
+  std::vector<Vec3> sum(e.p.size());
+  // from the edge of each such place inwards, then evened out
+  for (int round = 0; round < 60; ++round) {
+    const std::vector<char> was = known;
+    for (auto& [a, b] : beside) sum[std::size_t(a)] = {};
+    for (auto& [a, b] : beside)
+      if (was[std::size_t(b)]) sum[std::size_t(a)] += e.n[std::size_t(b)];
+    bool waiting = false;
+    for (auto& [a, b] : beside) {
+      if (sum[std::size_t(a)].length() > 0.5) e.n[std::size_t(a)] = sum[std::size_t(a)].normalized(), known[std::size_t(a)] = 1;
+      waiting = waiting || !known[std::size_t(a)];
+    }
+    if (!waiting && round >= 8) break;
+  }
+}
+
 Even evenMesh(const Soup& in, const Progress& progress) {
   Soup s = in;
   singleSheet(s);
@@ -250,6 +280,7 @@ Even evenMesh(const Soup& in, const Progress& progress) {
   e.spacing = usualSide(s);
   e.p = std::move(s.v), e.t = std::move(s.t);
   pointNormals(e);
+  mendNormals(e);
   e.sharp.assign(e.p.size(), 0);
   for (auto& t : e.t) {
     const Vec3 r = (e.p[std::size_t(t[1])] - e.p[std::size_t(t[0])]).cross(e.p[std::size_t(t[2])] - e.p[std::size_t(t[0])]);

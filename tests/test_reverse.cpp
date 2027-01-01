@@ -7,6 +7,11 @@
 #include <akriti/mesh.hpp>
 #include <akriti/reverse.hpp>
 
+#include <BRep_Tool.hxx>
+#include <BRepTools.hxx>
+#include <Geom_Surface.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -481,4 +486,55 @@ TEST_CASE("The scan engine does not turn a surface back on itself in a narrow sl
   CHECK(r.valid);
   CHECK(r.folded == 0);
   CHECK(pinched(r.shape) == 0);
+}
+
+TEST_CASE("AutoSurface leaves no mark on a scan where it folds back over itself a little") {
+  Mesh m;  // a gently waving sheet, as finely meshed as a scan, with a hairline crease that runs back under itself
+  const int n = 190;
+  for (int j = 0; j <= n; ++j)
+    for (int i = 0; i <= n; ++i) {
+      double x = i * 2.0 - n;
+      const double y = j * 2.0 - n;
+      if (i == n / 2 && std::abs(j - n / 2) < 8) x += 2.1;  // a hair past the points beside it, still on the wave
+      m.v.push_back({x, y, 8 * std::sin(x / 30) * std::cos(y / 35)});
+    }
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) m.f.push_back({j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i});
+  REQUIRE(reverse::examine(m).problems() > 0);
+  Document d;
+  Object o;
+  o.shape = mesh::toShape(m);
+  ObjectId id = 0;
+  {
+    Transaction tx(d, "add");
+    id = d.add(o);
+  }
+  std::string said;
+  CommandSession::runLine(d, "AutoSurface #" + std::to_string(id) + " Enter", Plane::worldXY(), [&](const std::string& line) { said += line + "\n"; });
+  CHECK(said.find("turn back") == std::string::npos);
+  // round the crease the surfaces still run with the wave
+  int looked = 0;
+  double worst = 0;
+  for (auto& [key, made] : d.state().objects) {
+    if (key == id) continue;
+    for (TopExp_Explorer x(made->shape, TopAbs_FACE); x.More(); x.Next()) {
+      const Handle(Geom_Surface) s = BRep_Tool::Surface(TopoDS::Face(x.Current()));
+      double u0, u1, v0, v1;
+      BRepTools::UVBounds(TopoDS::Face(x.Current()), u0, u1, v0, v1);
+      for (int a = 0; a <= 12; ++a)
+        for (int b = 0; b <= 12; ++b) {
+          gp_Pnt p;
+          gp_Vec du, dv;
+          s->D1(u0 + (u1 - u0) * a / 12, v0 + (v1 - v0) * b / 12, p, du, dv);
+          if (std::hypot(p.X(), p.Y()) > 30 || du.Crossed(dv).Magnitude() < 1e-9) continue;
+          const Vec3 right = Vec3{-8.0 / 30 * std::cos(p.X() / 30) * std::cos(p.Y() / 35), 8.0 / 35 * std::sin(p.X() / 30) * std::sin(p.Y() / 35), 1}.normalized();
+          const gp_Vec is = du.Crossed(dv).Normalized();
+          worst = std::max(worst, std::acos(std::min(1.0, std::abs(is.X() * right.x + is.Y() * right.y + is.Z() * right.z))) * 180 / kPi);
+          ++looked;
+        }
+    }
+  }
+  REQUIRE(looked > 100);
+  MESSAGE("crease: worst " << worst << " degrees off");
+  CHECK(worst < 15);  // on the hairline itself; a surface that takes the crossing for form stands 60 to 90 degrees off
 }
