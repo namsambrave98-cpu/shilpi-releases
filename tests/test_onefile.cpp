@@ -307,3 +307,35 @@ TEST_CASE("one file: letters are kept once, also after the file is opened again"
   CHECK_FALSE(r.model());
   CHECK_FALSE(r.drawing());
 }
+
+TEST_CASE("a second save writes what changed and reads back the same") {
+  Document d;
+  for (int i = 0; i < 20; ++i) d.addShape(BRepPrimAPI_MakeBox(gp_Pnt(i * 100.0, 0, 0), 40, 50, 60).Shape());
+  const std::string first = io::toAkrString(d);
+  CHECK(io::toAkrString(d) == first);
+  // One object changes its shape, one only its name, one goes, one comes.
+  const auto ids = d.objectIds();
+  d.begin("Change");
+  Object moved = *d.get(ids[3]);
+  moved.shape = BRepPrimAPI_MakeBox(gp_Pnt(0, 900, 0), 10, 10, 10).Shape();
+  d.replace(ids[3], moved);
+  Object named = *d.get(ids[4]);
+  named.name = "renamed";
+  d.replace(ids[4], named);
+  d.remove(ids[5]);
+  d.addShape(BRepPrimAPI_MakeBox(gp_Pnt(0, 1800, 0), 5, 5, 5).Shape());
+  d.commit();
+  const std::string second = io::toAkrString(d);
+  CHECK(second != first);
+  Document back;
+  io::fromAkrString(back, second);
+  REQUIRE(back.objectIds() == d.objectIds());
+  for (ObjectId id : d.objectIds()) {
+    CHECK(back.get(id)->name == d.get(id)->name);
+    const BBox a = geom::boundingBox(back.get(id)->shape), b = geom::boundingBox(d.get(id)->shape);
+    CHECK((a.min - b.min).length() < 1e-6);
+    CHECK((a.max - b.max).length() < 1e-6);
+  }
+  CHECK(d.undo());
+  CHECK(io::toAkrString(d) == first);
+}

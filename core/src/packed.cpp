@@ -4,6 +4,7 @@
 #include <akriti/io.hpp>
 
 #include "in_parallel.hpp"
+#include "squeeze.hpp"
 
 #include <miniz.h>
 
@@ -85,6 +86,23 @@ std::string unpackAny(const std::string& s) {
   return out;
 }
 }  // namespace
+
+std::string squeeze(const std::string& text) {
+  thread_local auto how = std::make_unique<tdefl_compressor>();
+  std::string out(mz_compressBound(mz_ulong(text.size())) + 64, '\0');
+  std::size_t in = text.size(), made = out.size();
+  if (tdefl_init(how.get(), nullptr, nullptr, int(tdefl_create_comp_flags_from_zip_params(1, -15, MZ_DEFAULT_STRATEGY))) != TDEFL_STATUS_OKAY ||
+      tdefl_compress(how.get(), text.data(), &in, out.data(), &made, TDEFL_FINISH) != TDEFL_STATUS_DONE)
+    return {};
+  return std::string(out.data(), made);
+}
+
+std::string unsqueeze(const std::string& packed, std::size_t size) {
+  std::string out(size, '\0');
+  const std::size_t made = tinfl_decompress_mem_to_mem(out.data(), size, packed.data(), packed.size(), TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+  if (made != size) return {};
+  return out;
+}
 
 bool isPacked(const std::string& bytes) { return bytes.size() > 2 && bytes[0] == '\x1f' && bytes[1] == '\x8b'; }
 

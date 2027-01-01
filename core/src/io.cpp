@@ -10,6 +10,8 @@
 
 #include <cstring>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <filesystem>
 #include <akriti/units.hpp>
@@ -28,6 +30,7 @@
 #include <akriti/layouts.hpp>
 
 #include "in_parallel.hpp"
+#include "squeeze.hpp"
 #include <akriti/sheets.hpp>
 #include <akriti/tessellate.hpp>
 
@@ -369,6 +372,46 @@ std::optional<CageGrid> gridFrom(const json& j) {
 // it stands: its shape comes from the definition. Steel keeps only its numbers.
 bool keptAsText(const Object& o) { return !o.block && !o.subd && !o.steel && !mesh::of(o.shape); }
 
+// Writing shapes is most of a save, and between two saves almost all of them are untouched. An object never
+// changes once it is in a document, so its shape's text is kept, packed to about a fifth, and used again:
+// only what changed is written anew.
+class ShapeTexts {
+ public:
+  std::string of(const ObjectPtr& o) {
+    std::string packed;
+    std::size_t size = 0;
+    {
+      const std::lock_guard<std::mutex> lock(lock_);
+      if (const auto it = kept_.find(o.get()); it != kept_.end() && it->second.of.lock() == o) packed = it->second.packed, size = it->second.size;
+    }
+    if (size)
+      if (std::string text = unsqueeze(packed, size); !text.empty()) return text;
+    std::string text = shapeToText(o->shape);
+    if (std::string small = squeeze(text); !small.empty()) {
+      const std::lock_guard<std::mutex> lock(lock_);
+      kept_[o.get()] = {o, std::move(small), text.size()};
+    }
+    return text;
+  }
+  void tidy() {  // forgets the objects that are no more
+    const std::lock_guard<std::mutex> lock(lock_);
+    std::erase_if(kept_, [](const auto& kv) { return kv.second.of.expired(); });
+  }
+
+ private:
+  struct Kept {
+    std::weak_ptr<const Object> of;
+    std::string packed;
+    std::size_t size = 0;
+  };
+  std::mutex lock_;
+  std::unordered_map<const Object*, Kept> kept_;
+};
+ShapeTexts& shapeTexts() {
+  static ShapeTexts texts;
+  return texts;
+}
+
 // `brep`: the shape's text, where it was already written.
 json objectJson(const ObjectPtr& o, std::string* brep = nullptr) {
   json jo;
@@ -599,13 +642,14 @@ json akrJson(const Document& doc, const std::map<std::string, std::string>& extr
   plotjson::writeState(j, st);
   texjson::writeState(j, st);
   // Writing the shapes is most of the work, and each is by itself: they are written on several threads.
-  std::vector<const Object*> all;
+  std::vector<const ObjectPtr*> all;
   for (auto& b : st.blocks)
-    for (auto& m : b->objects) all.push_back(m.get());
-  for (auto& [id, o] : st.objects) all.push_back(o.get());
+    for (auto& m : b->objects) all.push_back(&m);
+  for (auto& [id, o] : st.objects) all.push_back(&o);
   std::vector<std::string> texts(all.size());
+  shapeTexts().tidy();
   inParallel(all.size(), [&](std::size_t i) {
-    if (keptAsText(*all[i])) texts[i] = shapeToText(all[i]->shape);
+    if (keptAsText(**all[i])) texts[i] = shapeTexts().of(*all[i]);
   });
   std::size_t next = 0;
   for (auto& b : st.blocks) {

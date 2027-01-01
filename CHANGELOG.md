@@ -15,6 +15,7 @@
 - Fixed: bolt groups in IFC had one value too many for IFC4.
 - Steel drawings export about six times faster: the marks and assemblies are worked out once for the set.
 - Bolts and welds too far away to be seen are not drawn; they come back as you zoom in, and picked ones always show.
+- Saving again is quicker: only the shapes that changed since the last save are written anew.
 
 ## 0.7.0 (31 Dec 2026)
 
