@@ -8,6 +8,8 @@
   Not yet: sharp folds inside a scan are rounded off. Tested on Linux only.
 - Fixed: curved faces showed their triangles in Shaded views, most of all on wrapped scans. They are now lit by the surfaces'
   own shape, and a shape of very many free-form faces gets finer triangles, also when it comes from an older .ish file. Such files open up to about half as slow again.
+- Fixed: wrapped scans looked blotchy in places such as lips. Patches of four sides are now drawn as even grids of
+  triangles, which are smoother and quicker to draw.
 
 ## 0.7.0 (31 Dec 2026)
 

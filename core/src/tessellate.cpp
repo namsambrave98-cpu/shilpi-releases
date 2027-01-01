@@ -13,6 +13,12 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRep_Builder.hxx>
+#include <Geom_BezierSurface.hxx>
+#include <OSD_Parallel.hxx>
+#include <TColStd_Array1OfReal.hxx>
+#include <TopoDS_Iterator.hxx>
+#include <TopoDS_Wire.hxx>
 #include <IMeshTools_Parameters.hxx>
 #include <TopExp_Explorer.hxx>
 #include <akriti/work.hpp>
@@ -353,7 +359,247 @@ DisplayMesh together(const std::vector<DisplayMesh>& parts) {
 }
 
 namespace {
+
+// A patch of four sides (what a wrapped scan is made of) is drawn as a grid, rows and columns straight across. The
+// general mesher scatters its points, and the light shows every sliver.
+namespace grid {
+
+constexpr int kFew = 4, kMany = 16;   // divisions along a side
+constexpr double kStep = 5.5 * 3.14159265358979323846 / 180;   // how far the surface turns from one to the next
+
+struct Patch {
+  TopoDS_Face face;
+  Handle(Geom_Surface) surface;
+  gp_Trsf place;   // from the surface to where the face keeps its triangles
+  double u0 = 0, u1 = 0, v0 = 0, v1 = 0;
+  struct Side {
+    int edge = 0;               // in the map of edges, from 1
+    Handle(Geom2d_Curve) on;    // of the edge, on this face
+    double first = 0, last = 0;
+    bool alongU = true;         // v stays as it is
+  } side[4];                    // v0, u1, v1, u0
+  int nu = 0, nv = 0;           // 0: left to the mesher
+  Handle(Poly_Triangulation) made;
+  std::vector<int> border[4];   // nodes of each side, as the edge's parameter goes
+};
+
+// Is the face the whole rectangle of a free-form surface, with one edge along each side?
+bool read(Patch& p, const TopTools_IndexedMapOfShape& edges) {
+  TopLoc_Location loc;
+  p.surface = BRep_Tool::Surface(p.face, loc);
+  if (p.surface.IsNull() || !(p.surface->IsKind(STANDARD_TYPE(Geom_BSplineSurface)) || p.surface->IsKind(STANDARD_TYPE(Geom_BezierSurface)))) return false;
+  p.place = p.face.Location().Transformation().Inverted() * loc.Transformation();
+  TopoDS_Iterator wire(p.face.Oriented(TopAbs_FORWARD));
+  if (!wire.More() || wire.Value().ShapeType() != TopAbs_WIRE) return false;
+  const TopoDS_Wire w = TopoDS::Wire(wire.Value());
+  wire.Next();
+  if (wire.More()) return false;
+  BRepTools::UVBounds(p.face, p.u0, p.u1, p.v0, p.v1);
+  if (!(p.u1 > p.u0) || !(p.v1 > p.v0)) return false;
+  const double eu = (p.u1 - p.u0) * 1e-4, ev = (p.v1 - p.v0) * 1e-4;
+  int count = 0;
+  for (TopoDS_Iterator it(w); it.More(); it.Next(), ++count) {
+    const TopoDS_Edge e = TopoDS::Edge(it.Value());
+    if (count == 4 || BRep_Tool::Degenerated(e) || BRep_Tool::IsClosed(e, p.face)) return false;
+    double a, b;
+    const Handle(Geom2d_Curve) c = BRep_Tool::CurveOnSurface(e, p.face, a, b);
+    if (c.IsNull() || !(b > a)) return false;
+    gp_Pnt2d at[5];
+    for (int i = 0; i < 5; ++i) at[i] = c->Value(a + (b - a) * i / 4);
+    auto stays = [&](bool u, double value, double slack) {
+      for (auto& q : at)
+        if (std::fabs((u ? q.X() : q.Y()) - value) > slack) return false;
+      return true;
+    };
+    const int k = stays(false, p.v0, ev) ? 0 : stays(true, p.u1, eu) ? 1 : stays(false, p.v1, ev) ? 2 : stays(true, p.u0, eu) ? 3 : -1;
+    if (k < 0 || p.side[k].edge) return false;
+    const bool alongU = k == 0 || k == 2;
+    // from one corner to the other, and never back
+    const double lo = alongU ? p.u0 : p.v0, hi = alongU ? p.u1 : p.v1, slack = alongU ? eu : ev;
+    auto along = [&](int i) { return alongU ? at[i].X() : at[i].Y(); };
+    const bool up = along(4) > along(0);
+    if (std::fabs(std::min(along(0), along(4)) - lo) > slack || std::fabs(std::max(along(0), along(4)) - hi) > slack) return false;
+    for (int i = 1; i < 5; ++i)
+      if ((along(i) > along(i - 1)) != up) return false;
+    p.side[k] = {edges.FindIndex(e), c, a, b, alongU};
+    if (!p.side[k].edge) return false;
+  }
+  return count == 4;
+}
+
+// Divisions that follow how far the surface turns, each way.
+void divide(Patch& p) {
+  constexpr int n = 5;
+  gp_Vec normal[n][n];
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) {
+      gp_Pnt q;
+      gp_Vec du, dv;
+      p.surface->D1(p.u0 + (p.u1 - p.u0) * (i + (i == 0) * .02 - (i == n - 1) * .02) / (n - 1), p.v0 + (p.v1 - p.v0) * (j + (j == 0) * .02 - (j == n - 1) * .02) / (n - 1), q, du, dv);
+      normal[j][i] = du.Crossed(dv);
+    }
+  auto turn = [](const gp_Vec& a, const gp_Vec& b) { return a.Magnitude() > gp::Resolution() && b.Magnitude() > gp::Resolution() ? a.Angle(b) : 0.0; };
+  double u = 0, v = 0;
+  for (int j = 0; j < n; ++j) {
+    double a = 0, b = 0;
+    for (int i = 0; i + 1 < n; ++i) a += turn(normal[j][i], normal[j][i + 1]), b += turn(normal[i][j], normal[i + 1][j]);
+    u = std::max(u, a), v = std::max(v, b);
+  }
+  p.nu = std::clamp(int(std::ceil(u / kStep)), kFew, kMany), p.nv = std::clamp(int(std::ceil(v / kStep)), kFew, kMany);
+}
+
+// Where along an edge its pcurve reaches the value.
+double reach(const Patch::Side& s, double value) {
+  auto at = [&](double t) {
+    const gp_Pnt2d q = s.on->Value(t);
+    return s.alongU ? q.X() : q.Y();
+  };
+  double lo = s.first, hi = s.last;
+  const bool up = at(hi) > at(lo);
+  for (int i = 0; i < 40; ++i) {
+    const double mid = (lo + hi) / 2;
+    ((at(mid) < value) == up ? lo : hi) = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+// The triangles of one patch, whose sides are divided as `along` says (by the edges' parameters).
+void make(Patch& p, const std::vector<std::vector<double>>& along, double deflection) {
+  std::vector<gp_Pnt2d> uv;
+  auto node = [&](double u, double v) {
+    uv.emplace_back(u, v);
+    return int(uv.size());   // from 1
+  };
+  const int corner[4] = {node(p.u0, p.v0), node(p.u1, p.v0), node(p.u1, p.v1), node(p.u0, p.v1)};
+  // the chain of each side, from its lower value to its higher
+  std::vector<int> chain[4];
+  for (int k = 0; k < 4; ++k) {
+    const auto& s = p.side[k];
+    const auto& t = along[std::size_t(s.edge - 1)];
+    const int from = corner[k == 0 ? 0 : k == 1 ? 1 : k == 2 ? 3 : 0], to = corner[k == 0 ? 1 : k == 1 ? 2 : k == 2 ? 2 : 3];
+    const gp_Pnt2d a = s.on->Value(s.first), b = s.on->Value(s.last);
+    const bool up = s.alongU ? b.X() > a.X() : b.Y() > a.Y();
+    std::vector<int> inOrder;
+    inOrder.push_back(up ? from : to);
+    for (std::size_t i = 1; i + 1 < t.size(); ++i) {
+      const gp_Pnt2d q = s.on->Value(t[i]);
+      inOrder.push_back(s.alongU ? node(q.X(), k == 0 ? p.v0 : p.v1) : node(k == 1 ? p.u1 : p.u0, q.Y()));
+    }
+    inOrder.push_back(up ? to : from);
+    p.border[k] = inOrder;
+    if (!up) std::reverse(inOrder.begin(), inOrder.end());
+    chain[k] = std::move(inOrder);
+  }
+  const int nu = p.nu, nv = p.nv;
+  const int first = int(uv.size()) + 1;
+  for (int j = 1; j < nv; ++j)
+    for (int i = 1; i < nu; ++i) node(p.u0 + (p.u1 - p.u0) * i / nu, p.v0 + (p.v1 - p.v0) * j / nv);
+  auto inner = [&](int i, int j) { return first + (j - 1) * (nu - 1) + (i - 1); };
+  std::vector<Poly_Triangle> tris;
+  auto add = [&](int a, int b, int c) {
+    const gp_XY d = uv[std::size_t(b - 1)].XY() - uv[std::size_t(a - 1)].XY(), e = uv[std::size_t(c - 1)].XY() - uv[std::size_t(a - 1)].XY();
+    if (d.Crossed(e) < 0) std::swap(b, c);
+    tris.emplace_back(a, b, c);
+  };
+  for (int j = 1; j + 1 < nv; ++j)
+    for (int i = 1; i + 1 < nu; ++i) add(inner(i, j), inner(i + 1, j), inner(i + 1, j + 1)), add(inner(i, j), inner(i + 1, j + 1), inner(i, j + 1));
+  // Between each side and the row next to it: whichever is behind takes the next step.
+  for (int k = 0; k < 4; ++k) {
+    const bool alongU = k == 0 || k == 2;
+    std::vector<int> row;
+    for (int i = 1; i < (alongU ? nu : nv); ++i) row.push_back(alongU ? inner(i, k == 0 ? 1 : nv - 1) : inner(k == 1 ? nu - 1 : 1, i));
+    const auto& out = chain[k];
+    auto where = [&](int n) {
+      const gp_Pnt2d& q = uv[std::size_t(n - 1)];
+      return alongU ? (q.X() - p.u0) / (p.u1 - p.u0) : (q.Y() - p.v0) / (p.v1 - p.v0);
+    };
+    std::size_t a = 0, b = 0;
+    while (a + 1 < out.size() || b + 1 < row.size()) {
+      if (b + 1 >= row.size() || (a + 1 < out.size() && where(out[a]) + where(out[a + 1]) <= where(row[b]) + where(row[b + 1]))) add(out[a], out[a + 1], row[b]), ++a;
+      else add(out[a], row[b + 1], row[b]), ++b;
+    }
+  }
+  p.made = new Poly_Triangulation(int(uv.size()), int(tris.size()), true);
+  for (int i = 0; i < int(uv.size()); ++i) {
+    p.made->SetUVNode(i + 1, uv[std::size_t(i)]);
+    p.made->SetNode(i + 1, p.surface->Value(uv[std::size_t(i)].X(), uv[std::size_t(i)].Y()).Transformed(p.place));
+  }
+  for (int i = 0; i < int(tris.size()); ++i) p.made->SetTriangle(i + 1, tris[std::size_t(i)]);
+  p.made->Deflection(deflection);
+}
+
+// Gives every such face that has no triangles yet its grid; the mesher then keeps them and matches the faces beside.
+// Faces that have triangles are the mesher's to keep or make anew, as ever.
+void faces(const TopoDS_Shape& shape, double deflection) {
+  TopTools_IndexedMapOfShape all, edges;
+  TopExp::MapShapes(shape, TopAbs_FACE, all);
+  TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+  std::vector<std::vector<double>> along(std::size_t(edges.Extent()));
+  std::vector<int> count(std::size_t(edges.Extent()), 0);
+  std::vector<Patch> patch;
+  for (int i = 1; i <= all.Extent(); ++i) {
+    const TopoDS_Face& face = TopoDS::Face(all(i));
+    TopLoc_Location loc;
+    if (const Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(face, loc); !t.IsNull()) {
+      // faces beside it take their points from it
+      for (TopExp_Explorer x(face, TopAbs_EDGE); x.More(); x.Next()) {
+        const TopoDS_Edge e = TopoDS::Edge(x.Current());
+        const Handle(Poly_PolygonOnTriangulation) on = BRep_Tool::PolygonOnTriangulation(e, t, loc);
+        const int n = edges.FindIndex(e);
+        if (n && !on.IsNull() && on->HasParameters() && on->NbNodes() > 1) {
+          auto& to = along[std::size_t(n - 1)];
+          to.clear();
+          for (int k = 1; k <= on->NbNodes(); ++k) to.push_back(on->Parameter(k));
+        }
+      }
+      continue;
+    }
+    Patch p;
+    p.face = face;
+    try {
+      if (read(p, edges)) patch.push_back(std::move(p));
+    } catch (const Standard_Failure&) {
+    }
+  }
+  if (patch.empty()) return;
+  work::check();
+  OSD_Parallel::For(0, int(patch.size()), [&](int i) { divide(patch[std::size_t(i)]); });
+  for (auto& p : patch)
+    for (int k = 0; k < 4; ++k) {
+      int& n = count[std::size_t(p.side[k].edge - 1)];
+      n = std::max(n, p.side[k].alongU ? p.nu : p.nv);
+    }
+  for (auto& p : patch)
+    for (auto& s : p.side) {
+      auto& t = along[std::size_t(s.edge - 1)];
+      if (!t.empty()) continue;
+      const int n = count[std::size_t(s.edge - 1)];
+      const double lo = s.alongU ? p.u0 : p.v0, hi = s.alongU ? p.u1 : p.v1;
+      for (int i = 1; i < n; ++i) t.push_back(reach(s, lo + (hi - lo) * i / n));
+      std::sort(t.begin(), t.end());
+      t.insert(t.begin(), s.first), t.push_back(s.last);
+    }
+  work::check();
+  OSD_Parallel::For(0, int(patch.size()), [&](int i) { make(patch[std::size_t(i)], along, deflection); });
+  BRep_Builder build;
+  for (auto& p : patch) {
+    build.UpdateFace(p.face, p.made);
+    for (int k = 0; k < 4; ++k) {
+      const auto& t = along[std::size_t(p.side[k].edge - 1)];
+      TColStd_Array1OfInteger nodes(1, int(p.border[k].size()));
+      TColStd_Array1OfReal at(1, int(t.size()));
+      for (int i = 0; i < int(t.size()); ++i) nodes(i + 1) = p.border[k][std::size_t(i)], at(i + 1) = t[std::size_t(i)];
+      Handle(Poly_PolygonOnTriangulation) on = new Poly_PolygonOnTriangulation(nodes, at);
+      on->Deflection(deflection);
+      build.UpdateEdge(TopoDS::Edge(edges(p.side[k].edge)), on, p.made, p.face.Location());
+    }
+  }
+}
+
+}  // namespace grid
+
 void meshFaces(const TopoDS_Shape& shape, double linear, double angular, double inside = 0) {
+  if (inside > 0) grid::faces(shape, linear);
   IMeshTools_Parameters p;
   p.Deflection = linear, p.Angle = angular, p.Relative = false, p.InParallel = true;
   if (inside > 0) p.AngleInterior = inside;

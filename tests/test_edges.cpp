@@ -4,7 +4,13 @@
 #include <akriti/io.hpp>
 #include <akriti/tessellate.hpp>
 
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRep_Tool.hxx>
+#include <Poly_Triangulation.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <Geom_BSplineSurface.hxx>
@@ -19,6 +25,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <set>
 
 using namespace ak;
 
@@ -262,4 +269,89 @@ TEST_CASE("A file from before the finer triangles is drawn like a new import") {
     CAPTURE(quality);
     CHECK((opened(then) < fresh * 3 / 4) == (std::string(quality) == "Jagged"));
   }
+}
+
+namespace {
+// Triangle edges that only one triangle has, by where their ends are, and what normals meet at each place.
+struct Drawn {
+  std::vector<std::array<Vec3, 2>> open;
+  double apart = 0;   // degrees: between normals at one place
+};
+Drawn joined(const DisplayMesh& m) {
+  auto point = [&](std::uint32_t i) { return m.origin + Vec3{m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]}; };
+  auto key = [](const Vec3& p) { return std::array<long long, 3>{std::llround(p.x * 100), std::llround(p.y * 100), std::llround(p.z * 100)}; };
+  std::map<std::array<long long, 3>, std::vector<std::uint32_t>> at;
+  std::map<std::pair<std::array<long long, 3>, std::array<long long, 3>>, std::pair<int, std::array<Vec3, 2>>> used;
+  for (std::size_t t = 0; t < m.indices.size(); t += 3)
+    for (int k = 0; k < 3; ++k) {
+      const std::uint32_t a = m.indices[t + k], b = m.indices[t + (k + 1) % 3];
+      at[key(point(a))].push_back(a);
+      auto x = key(point(a)), y = key(point(b));
+      if (x == y) continue;
+      auto& u = used[x < y ? std::pair{x, y} : std::pair{y, x}];
+      ++u.first, u.second = {point(a), point(b)};
+    }
+  Drawn d;
+  for (auto& [_, u] : used)
+    if (u.first == 1) d.open.push_back(u.second);
+  for (auto& [_, corners] : at)
+    for (std::uint32_t i : corners) {
+      const float *a = &m.normals[i * 3], *b = &m.normals[corners.front() * 3];
+      d.apart = std::max(d.apart, std::acos(std::clamp(double(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]), -1.0, 1.0)) * 180 / 3.14159265358979323846);
+    }
+  return d;
+}
+}  // namespace
+
+TEST_CASE("Patches of four sides are drawn as grids that meet without cracks") {
+  Handle(Geom_BSplineSurface) surface;
+  const TopoDS_Shape sheet = wavySheet(15, surface, 900);
+  const DisplayMesh m = tessellate(sheet);
+  // rows and columns straight across: few different values each way inside a patch
+  int looked = 0;
+  for (TopExp_Explorer x(sheet, TopAbs_FACE); x.More() && looked < 20; x.Next(), ++looked) {
+    TopLoc_Location loc;
+    const Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(TopoDS::Face(x.Current()), loc);
+    REQUIRE(!t.IsNull());
+    std::set<long long> u, v;
+    for (int i = 1; i <= t->NbNodes(); ++i) u.insert(std::llround(t->UVNode(i).X() * 1e6)), v.insert(std::llround(t->UVNode(i).Y() * 1e6));
+    CHECK(u.size() <= 33);   // its own divisions and those of a finer neighbour on two sides
+    CHECK(v.size() <= 33);
+  }
+  // open only round the outside, where the sheet ends
+  const BBox box = m.box;
+  auto outside = [&](const Vec3& p) {
+    return std::fabs(p.x - box.min.x) < 0.5 || std::fabs(p.x - box.max.x) < 0.5 || std::fabs(p.y - box.min.y) < 0.5 || std::fabs(p.y - box.max.y) < 0.5;
+  };
+  const Drawn d = joined(m);
+  REQUIRE(!d.open.empty());
+  for (auto& e : d.open) CHECK((outside(e[0]) && outside(e[1])));
+  CHECK(d.apart < 1);
+  // the same where the object is placed elsewhere
+  gp_Trsf away;
+  away.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 0.5);
+  away.SetTranslationPart(gp_Vec(5000, -200, 30));
+  Handle(Geom_BSplineSurface) again;
+  const DisplayMesh there = tessellate(wavySheet(15, again, 900).Moved(TopLoc_Location(away)));
+  CHECK(there.triangleCount() == m.triangleCount());
+  CHECK(joined(there).open.size() == d.open.size());
+}
+
+TEST_CASE("A trimmed patch among grids goes to the mesher and still meets them") {
+  Handle(Geom_BSplineSurface) surface;
+  const TopoDS_Shape sheet = wavySheet(15, surface, 900);
+  const gp_Ax2 through(gp_Pnt(350, 350, -2000), gp_Dir(0, 0, 1));
+  const TopoDS_Shape holed = BRepAlgoAPI_Cut(sheet, BRepPrimAPI_MakeCylinder(through, 55, 4000).Shape()).Shape();
+  tessellate(sheet);   // the patches left whole keep the grids they have
+  const DisplayMesh m = tessellate(holed);
+  const BBox box = m.box;
+  int rim = 0;
+  for (auto& e : joined(m).open) {
+    const Vec3 p = e[0];
+    const bool outside = std::fabs(p.x - box.min.x) < 0.5 || std::fabs(p.x - box.max.x) < 0.5 || std::fabs(p.y - box.min.y) < 0.5 || std::fabs(p.y - box.max.y) < 0.5;
+    const bool hole = std::fabs(std::hypot(p.x - 350, p.y - 350) - 55) < 0.5;
+    CHECK((outside || hole));
+    rim += hole;
+  }
+  CHECK(rim > 12);
 }
