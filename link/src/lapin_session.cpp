@@ -125,7 +125,9 @@ void BimSync::load(const std::string* model) {
   fs::remove(fs::u8path(file_), ec);
   if (!model) {
     last_.clear();
-    return engine_->fresh();
+    engine_->fresh();
+    // Kept in the work file from the start, so that Ctrl+S in Lapin saves there instead of asking where to.
+    return engine_->save(file_);
   }
   {
     std::ofstream out(fs::u8path(file_), std::ios::binary | std::ios::trunc);
@@ -142,7 +144,8 @@ std::optional<std::string> BimSync::pull() {
   // A new project that nothing stands in is not a BIM model yet.
   const bool something = !last_.empty() || s.elements > 0;
   const bool ours = !s.path.empty() && fs::equivalent(fs::u8path(s.path), fs::u8path(file_), ec) && !ec;
-  if (something && (s.dirty || !ours)) engine_->save(file_);
+  if (!something) return std::nullopt;
+  if (s.dirty || !ours) engine_->save(file_);
   if (!fs::exists(fs::u8path(file_), ec)) return std::nullopt;
   std::string now = readBytes(file_);
   if (now.empty() || now == last_) return std::nullopt;

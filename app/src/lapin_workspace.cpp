@@ -10,6 +10,7 @@
 #include <akriti/ai/bim.hpp>
 #include <akriti/ai/revit.hpp>
 #include <akriti/bim_plans.hpp>
+#include <akriti/link/bim_make.hpp>
 #include <akriti/link/bim_families.hpp>
 #include <akriti/link/bim_library.hpp>
 #include <akriti/work.hpp>
@@ -39,6 +40,14 @@ fs::file_time_type changedAt(const std::string& file) {
 }
 }  // namespace
 
+// From the start, not from the first look at BIM: a command here must never find another window's Lapin, or
+// one installed on its own, and build into that model.
+void App::hookLapin() {
+  link::setLapinHooks([this] { return bimReady() ? lapin_->enginePort() : 0; }, [this] { bimPull(); });
+}
+
+void App::bimAgain() { bimProject_ = 0; }
+
 LapinScreen& App::lapinPage() {
   if (!lapin_) {
     void* hwnd = nullptr;
@@ -46,7 +55,6 @@ LapinScreen& App::lapinPage() {
     hwnd = glfwGetWin32Window(window_);
 #endif
     lapin_ = std::make_unique<LapinScreen>(hwnd);
-    link::setLapinHooks([this] { return bimReady() ? lapin_->enginePort() : 0; }, [this] { bimPull(); });
   }
   return *lapin_;
 }
@@ -68,7 +76,18 @@ bool App::bimReady() {
       bimProject_ = 0;
     }
     if (bimProject_ != project_ || bimLoaded_ != doc_.bimModel()) {
-      bim_->load(doc_.bimModel().get());
+      try {
+        bim_->load(doc_.bimModel().get());
+      } catch (const std::exception& e) {
+        if (bimRefused_ != project_) {  // said once, in front: what is drawn there has nowhere to go
+          bimRefused_ = project_;
+          revitReport_ = std::string("The BIM model in this file could not be opened: ") + e.what() +
+                         "\n\nThe file keeps it as it was. What you draw in BIM now will not be saved with the file."
+                         "\nA newer BIM add-on may open it.";
+        }
+        throw;
+      }
+      bimRefused_ = 0;
       bimProject_ = project_, bimLoaded_ = doc_.bimModel(), bimSaved_ = changedAt(bim_->workFile());
       link::runBimOpen(bim_->engine(), doc_);
       loadBimLibrary();
@@ -83,10 +102,15 @@ bool App::bimReady() {
   }
 }
 
-bool App::bimPull() {
+bool App::bimPull(bool leaving) {
   if (!bim_ || bimProject_ != project_ || bimLoaded_ != doc_.bimModel() || !lapin_ || !lapin_->running()) return false;
   try {
+    // The layers of this file shown in Lapin as a background are not part of the model: out while it is taken,
+    // or its surfaces would come back to 3D as second copies.
+    const bool background = !leaving && persona_ == Persona::Bim && !link::bimBackgroundLayers(doc_).empty();
+    if (background) link::hideBimBackground(bim_->engine());
     const bool changed = ai::bimTake(*bim_, doc_);
+    if (background) link::showBimBackground(bim_->engine(), doc_);
     bimSaved_ = changedAt(bim_->workFile());
     if (!changed) return false;
     bimLoaded_ = doc_.bimModel();
@@ -148,7 +172,7 @@ void App::leaveLapin() {
     } catch (const std::exception& e) {
       print(std::string("BIM: ") + e.what());
     }
-  bimPull();
+  bimPull(true);
   bim::forgetOfferedPlans();  // not taken when the model came back unchanged
   lapin_->hide();
 }
@@ -165,6 +189,16 @@ void App::lapinFrame() {
     }
     if (ImGui::MenuItem("Open Revit...") && revitWaiting_.empty()) revitWaiting_ = openFileDialog("Open a Revit project or family", {{"Revit project or family", {"rvt", "rte", "rfa"}}, {"Revit project", {"rvt", "rte"}}, {"Revit family", {"rfa"}}});
     screenTabs(false);
+    // The log is behind Lapin here: what was said last is shown in this bar for a while.
+    if (log_.size() != bimLogSize_ || (!log_.empty() && log_.back() != bimLogLast_)) {
+      bimLogSize_ = log_.size(), bimLogLast_ = log_.empty() ? std::string() : log_.back();
+      bimLogAt_ = ImGui::GetTime();
+    }
+    if (!bimLogLast_.empty() && ImGui::GetTime() - bimLogAt_ < 20.0) {
+      ImGui::TextDisabled("|");
+      ImGui::TextUnformatted(bimLogLast_.c_str());
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", bimLogLast_.c_str());
+    }
     ImGui::EndMainMenuBar();
   }
   auto& page = lapinPage();
@@ -208,9 +242,11 @@ void App::lapinFrame() {
   if (!bimReady()) return;
   if (library_ && library_->folder() != libraryLoaded_) loadBimLibrary();  // installed or removed
   if (!revitWaiting_.empty()) return readRevit();
-  // Saved from inside Lapin (Ctrl+S there): a .ish is saved along with it.
-  if (changedAt(bim_->workFile()) != bimSaved_ && bimPull() && currentPath_.size() > 4 && currentPath_.compare(currentPath_.size() - 4, 4, ".ish") == 0)
+  // Saved from inside Lapin (Ctrl+S there): the file is saved along with it, as the Save above does, or asks for its name.
+  if (changedAt(bim_->workFile()) != bimSaved_) {
+    bimSaved_ = changedAt(bim_->workFile());
     saveDocument(false);
+  }
 }
 
 }  // namespace ak::app

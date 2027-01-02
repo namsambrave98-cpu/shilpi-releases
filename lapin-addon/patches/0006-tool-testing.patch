@@ -1,0 +1,2319 @@
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Hvac/RoomSettings.cs b/engine/src/Modules/Mep/Lapin.Mep/Hvac/RoomSettings.cs
+index a9c90ed94..981c448d9 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/Hvac/RoomSettings.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/Hvac/RoomSettings.cs
+@@ -81,11 +81,21 @@ public sealed class RoomSettings
+     /// <summary>A use's value of a field, or null when its row does not give it.</summary>
+     public double? FieldOrNull(string use, string field) => uses.TryGetValue(use, out var row) && row.TryGetValue(field, out var v) ? v : null;
+ 
+-    /// <summary>The row a room takes: its function's, else its name's, else <c>*</c>.</summary>
++    /// <summary>Names people give rooms that are not a row's own word.</summary>
++    static readonly (string Word, string Use)[] OtherWords = [("toilet", "WC"), ("powder", "WC"), ("shower", "Bath"), ("corridor", "Circulation"), ("hallway", "Circulation"), ("lobby", "Circulation"), ("store", "Storage")];
++
++    /// <summary>The row a room takes: its function's, else its name's (the same word, then a word that starts with it: Bathroom is a Bath, Master bedroom 2 a Bedroom), else <c>*</c>.</summary>
+     public string UseOf(Entity room)
+     {
+         foreach (var x in new[] { room.Str("function"), room.Name })
+             if (!string.IsNullOrWhiteSpace(x) && uses.Keys.FirstOrDefault(k => string.Equals(k, x.Trim(), StringComparison.OrdinalIgnoreCase)) is { } k) return k;
++        foreach (var x in new[] { room.Str("function"), room.Name })
++        {
++            if (string.IsNullOrWhiteSpace(x)) continue;
++            bool Says(string word) => System.Text.RegularExpressions.Regex.IsMatch(x, @"(?<![\p{L}\p{N}])" + System.Text.RegularExpressions.Regex.Escape(word), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
++            if (uses.Keys.FirstOrDefault(k => k != Other && Says(k)) is { } k2) return k2;
++            if (OtherWords.FirstOrDefault(o => Says(o.Word) && uses.ContainsKey(o.Use)) is { Use: { } other }) return other;
++        }
+         return Other;
+     }
+ 
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/MepModule.cs b/engine/src/Modules/Mep/Lapin.Mep/MepModule.cs
+index 505b144f6..ab0b22cb7 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/MepModule.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/MepModule.cs
+@@ -121,7 +121,14 @@ public sealed class MepModule : ILapinModule
+             var type = (string?)a["typeId"] is { } tid ? ctx.Model.Get(tid) is { Class: DeviceTypes.Class } t ? t : throw new CommandException("There is no such device type.") : null;
+             var role = type != null ? DeviceTypes.RoleOfSpec(type.Attrs["spec"] as JsonObject) ?? throw new CommandException($"„{type.Name}” names no role.") : Roles.Require((string?)a["role"]);
+             var storey = (string?)a["storeyId"] is { } sid ? Spatial.Require(ctx.Model, sid, IfcClass.BuildingStorey) : Spatial.Storeys(ctx.Model).FirstOrDefault() ?? throw new CommandException("The project has no storey.");
+-            if (type != null && a["name"] == null) { a = (JsonObject)a.DeepClone(); a["name"] = $"{type.Name} {Nodes.All(ctx.Model).Count(n => DeviceTypes.TypeOf(ctx.Model, n)?.Id == type.Id) + 1}"; }
++            if (type != null && a["name"] == null) { a = (JsonObject)a.DeepClone(); a["name"] = Nodes.FreeName(Nodes.All(ctx.Model), type.Name, Nodes.All(ctx.Model).Count(n => DeviceTypes.TypeOf(ctx.Model, n)?.Id == type.Id) + 1); }
++            // Put down by hand near a wall: its back to it (Design Studio).
++            if (a["againstWall"] is JsonValue aw && aw.TryGetValue<bool>(out var against) && against && type == null && Json.Number(a["rotation"]) == null && Json.Number(a["x"]) is { } px && Json.Number(a["y"]) is { } py
++                && AgainstWall.Place(ctx.Model, storey.Id, role, new Vec2(px, py), Json.Number(a["width"]), Json.Number(a["depth"])) is { } spot)
++            {
++                a = (JsonObject)a.DeepClone();
++                a["x"] = spot.At.X; a["y"] = spot.At.Y; a["rotation"] = spot.Rotation;
++            }
+             var node = Nodes.Place(ctx, system, role, storey.Id, a);
+             if (type != null) ctx.Relate(IfcClass.RelDefinesByType, type.Id, node.Id);
+             // An endpoint placed with connect: joined to the system's network by a run of its own.
+@@ -298,7 +305,7 @@ public sealed class MepModule : ILapinModule
+         foreach (var k in new[] { "width", "depth", "height", "duty", "name" }) if (a[k] != null) args[k] = a[k]!.DeepClone();
+         // A terminal is mounted as its host's face says (a wall's side: on the wall), else as asked.
+         if (terminal) args[TerminalMounting.Key] = hosted ? TerminalMounting.ForFace((string?)host[HostedDevices.FaceKey]) : mounting;
+-        if (type != null && args["name"] == null) args["name"] = $"{type.Name} {Nodes.All(m).Count(n => DeviceTypes.TypeOf(m, n)?.Id == type.Id) + 1}";
++        if (type != null && args["name"] == null) args["name"] = Nodes.FreeName(Nodes.All(m), type.Name, Nodes.All(m).Count(n => DeviceTypes.TypeOf(m, n)?.Id == type.Id) + 1);
+         var node = Nodes.Place(ctx, system, role, storey.Id, args);
+         if (type != null) ctx.Relate(IfcClass.RelDefinesByType, type.Id, node.Id);
+         var attrs = node.CloneAttrs();
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Nodes.cs b/engine/src/Modules/Mep/Lapin.Mep/Nodes.cs
+index 03d75e254..a7eb2bf21 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/Nodes.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/Nodes.cs
+@@ -557,6 +557,14 @@ public static class Nodes
+     public static string? Flue(Entity e, Role role) => e.Str("flue") is "A" or "B" or "C" ? e.Str("flue") : role.Flue;
+ 
+     /// <summary>A node placed: on the storey, in the system, with the role's defaults and what the command gives over them.</summary>
++    /// <summary>A name not in use: the stem with the next number that is free, so that what was deleted never gives two the same name.</summary>
++    public static string FreeName(IEnumerable<Entity> others, string stem, int from)
++    {
++        var taken = others.Select(e => e.Name).ToHashSet();
++        while (taken.Contains($"{stem} {from}")) from++;
++        return $"{stem} {from}";
++    }
++
+     public static Entity Place(ICommandContext ctx, Entity system, Role role, string storeyId, JsonObject a)
+     {
+         var service = Systems.Service(system);
+@@ -582,7 +590,7 @@ public static class Nodes
+         if ((string?)a["toStoreyId"] is { } to) attrs["toStoreyId"] = Spatial.Require(ctx.Model, to, IfcClass.BuildingStorey).Id;
+         if ((string?)a["name"] is { Length: > 0 } nm) attrs["name"] = nm;
+         var count = Of(ctx.Model, system.Id).Count(n => n.Str("role") == role.Id) + 1;
+-        var node = new Entity(ctx.NewId(), role.IfcClass, (string?)a["name"] is { Length: > 0 } name ? name : $"{role.Label} {count}", attrs, TerminalMounting.Predefined(role, mounting));
++        var node = new Entity(ctx.NewId(), role.IfcClass, (string?)a["name"] is { Length: > 0 } name ? name : FreeName(Of(ctx.Model, system.Id), role.Label, count), attrs, TerminalMounting.Predefined(role, mounting));
+         ctx.Add(node);
+         Spatial.Contain(ctx, storeyId, node.Id);
+         return node;
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Runs.cs b/engine/src/Modules/Mep/Lapin.Mep/Runs.cs
+index 01e7f3c15..1db9fc017 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/Runs.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/Runs.cs
+@@ -610,7 +610,7 @@ public static partial class Runs
+         if (a["pair"] is JsonValue pv && pv.TryGetValue<bool>(out var pair)) attrs["pair"] = pair;
+         if ((string?)a["material"] is { Length: > 0 } mat) attrs["material"] = mat;
+         var count = Of(ctx.Model, system.Id).Count() + 1;
+-        var run = new Entity(ctx.NewId(), Services.RunClass(service), (string?)a["name"] is { Length: > 0 } name ? name : $"{Services.Label(service)} run {count}", attrs, "RIGIDSEGMENT");
++        var run = new Entity(ctx.NewId(), Services.RunClass(service), (string?)a["name"] is { Length: > 0 } name ? name : Nodes.FreeName(Of(ctx.Model, system.Id), $"{Services.Label(service)} run", count), attrs, type != null ? RunTypes.Segment(RunTypes.SpecOf(type).Material) : "RIGIDSEGMENT");
+         ctx.Add(run);
+         Spatial.Contain(ctx, storeyId, run.Id);
+         // Its type when the caller names one that is not its system's already.
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Studio/AgainstWall.cs b/engine/src/Modules/Mep/Lapin.Mep/Studio/AgainstWall.cs
+new file mode 100644
+index 000000000..9e9b536b0
+--- /dev/null
++++ b/engine/src/Modules/Mep/Lapin.Mep/Studio/AgainstWall.cs
+@@ -0,0 +1,67 @@
++using Lapin.Architecture;
++using Lapin.Geometry;
++using Lapin.Model;
++using Lapin.Platform;
++
++namespace Lapin.Mep;
++
++/// <summary>
++/// What stands with its back to a wall (Design Studio): a wash basin, a toilet, a sink, a machine, a board put down near one goes
++/// flush against its face, turned to the room, as a person places it; a side nearer a wall than a hand goes against that one too
++/// (a shower in its corner). It stays a free element: moved or turned afterwards, it is where it was put.
++/// </summary>
++public static class AgainstWall
++{
++    /// <summary>How far its back may be from a wall's face and still go to it (m).</summary>
++    const double Reach = 0.4;
++    /// <summary>A side this near a wall goes against it (m).</summary>
++    const double Corner = 0.2;
++
++    static readonly HashSet<string> Standing =
++    [
++        "basin", "sink", "wc", "urinal", "shower", "bath", "healthFaucet", "waterTap", "washingMachine", "dishwasher", "waterPurifier", "cooker",
++        "geyser", "waterHeater", "boiler", "gasBoiler", "oilBoiler", "radiator", "manifold", "acIndoor",
++        "panel", "energyMeter", "inverter", "isolator", "dataRack", "firePanel", "sounderBeacon",
++    ];
++
++    public static bool Takes(Role role) => Standing.Contains(role.Id);
++
++    /// <summary>Where its middle goes and how it is turned (degrees), for a click at <paramref name="p"/>; null when no wall is near.</summary>
++    public static (Vec2 At, double Rotation)? Place(IModelView m, string storeyId, Role role, Vec2 p, double? width = null, double? depth = null)
++    {
++        double w = width ?? role.Size.X, d = depth ?? role.Size.Y;
++        if (!Takes(role) || HostedDevices.WallFaceNear(m, storeyId, p, d / 2 + Reach) is not { } near) return null;
++        var (face, n) = Face(m, near);
++        var at = face + n * (d / 2);
++        // Its sides, along the wall: against a wall it runs into, or one a hand away.
++        var along = new Vec2(-n.Y, n.X);
++        foreach (var side in new[] { along, -along })
++        {
++            if (Ahead(m, storeyId, at, side, w / 2 + Corner) is not { } free) continue;
++            at += side * (free - w / 2);
++            break;
++        }
++        return (new Vec2(Math.Round(at.X, 6), Math.Round(at.Y, 6)), ((Math.Atan2(n.X, -n.Y) * 180 / Math.PI) % 360 + 360) % 360);
++    }
++
++    static (Vec2 At, Vec2 Out) Face(IModelView m, HostedDevices.WallFace near)
++    {
++        var f = Openings.FrameOf(m, near.Wall, near.Along);
++        var left = near.Side == "left";
++        return (f.Start + f.Dir * near.Along + f.Left * (left ? f.YMax : f.YMin), left ? f.Left : -f.Left);
++    }
++
++    /// <summary>How far a wall's face is from a point in a direction, when one facing it is within the reach.</summary>
++    static double? Ahead(IModelView m, string storeyId, Vec2 from, Vec2 dir, double reach)
++    {
++        for (var t = 0.05; t <= reach + 1e-9; t += 0.05)
++        {
++            if (HostedDevices.WallFaceNear(m, storeyId, from + dir * t, 0.05) is not { } hit) continue;
++            var (face, n) = Face(m, hit);
++            if (Vec2.Dot(n, dir) > -0.95) continue;
++            var free = Vec2.Dot(face - from, dir);
++            if (free >= 0 && free <= reach) return free;
++        }
++        return null;
++    }
++}
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Studio/CircuitFrom.cs b/engine/src/Modules/Mep/Lapin.Mep/Studio/CircuitFrom.cs
+index 5f31f70ea..5f6706236 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/Studio/CircuitFrom.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/Studio/CircuitFrom.cs
+@@ -20,7 +20,7 @@ public static class CircuitFrom
+         var boards = Nodes.All(m).Where(ElectricalCalc.IsBoard).ToList();
+         var storey = Spatial.StoreyOf(m, points[0].Id)?.Id;
+         var board = (string?)a["boardId"] is { } bid ? boards.FirstOrDefault(b => b.Id == bid) ?? throw new CommandException("There is no such board.")
+-            : boards.OrderBy(b => Spatial.StoreyOf(m, b.Id)?.Id == storey ? 0 : 1).ThenBy(b => (Nodes.Position(b) - Nodes.Position(points[0])).Length).FirstOrDefault() ?? throw new CommandException("There is no distribution board yet: place one (Electrical → Board).");
++            : boards.OrderBy(b => Spatial.StoreyOf(m, b.Id)?.Id == storey ? 0 : 1).ThenBy(b => (Nodes.Position(b) - Nodes.Position(points[0])).Length).FirstOrDefault() ?? throw new CommandException("There is no distribution board yet: place one (Systems > Electrical Equipment).");
+         var system = m.Get(board.Str("systemId")!)!;
+         var use = (string?)a["use"] is { } u ? ElectricalCalc.Uses.Contains(u) ? u : throw new CommandException("A circuit's use is lighting, power or other.")
+             : points.All(p => Nodes.RoleOf(p) is { } r && (r.IfcClass == "IfcLightFixture" || r.Id is "ceilingFan" or "exhaustFan")) ? ElectricalCalc.Lighting : ElectricalCalc.Power;
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Studio/ConnectPlanner.cs b/engine/src/Modules/Mep/Lapin.Mep/Studio/ConnectPlanner.cs
+index 2ffd7c5d9..08d051006 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/Studio/ConnectPlanner.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/Studio/ConnectPlanner.cs
+@@ -123,7 +123,8 @@ public sealed class ConnectPlanner
+         add = !(a["addMissing"] is JsonValue v && v.TryGetValue<bool>(out var b) && !b);
+         var asked = (a["services"] as JsonArray)?.Select(x => (string?)x).OfType<string>().ToList();
+         foreach (var s in asked ?? []) if (!Order.Contains(s)) throw new CommandException($"What connects by itself is one of: {string.Join(", ", Order)}.");
+-        services = asked is { Count: > 0 } ? [.. asked] : [.. Order];
++        // None ticked is none, not all of them.
++        services = asked != null ? [.. asked] : [.. Order];
+         plan = new ConnectPlan { StoreyId = storeyId, Style = style };
+         foreach (var r in m.OfClass(Rooms.Class))
+             if (Spatial.StoreyOf(m, r.Id)?.Id == storeyId && Rooms.Of(r, m, geometry) is { Outer.Count: >= 3 } o)
+@@ -316,6 +317,10 @@ public sealed class ConnectPlanner
+         if (services.Contains(Services.HotWater)) HotWater();
+         if (services.Contains(Services.Electrical)) Electrical();
+         if (services.Contains(Services.Data)) DataCables();
++        // What only other services reach is said, not passed over: a duct or a sprinkler's pipe is drawn by hand.
++        foreach (var f in fixtures)
++            if (!plan.Joined.Contains(f.Id) && f.Ports.All(p => !Order.Contains(p.Service)))
++                Skip(f, f.Ports[0].Service, $"Its {Services.Label(f.Ports[0].Service).ToLowerInvariant()} is not laid by itself: click the plus on its connection and draw to the main.");
+         return plan;
+     }
+ 
+@@ -855,7 +860,11 @@ public sealed class ConnectPlanner
+             if (there == null && !Nodes.All(m).Any(n => n.Str("role") == "switch" && Spatial.StoreyOf(m, n.Id)?.Id == storeyId && RoomAt(Nodes.Position(n)) == g.Key))
+             {
+                 var door = doors.Where(d => d.Rooms.Contains(g.Key)).OrderBy(d => d.Outside).FirstOrDefault();
+-                if (door.Rooms == null || SpotNear(door.At, 0.12, s => s.Room == g.Key, door.Half + 0.1) is not { } spot) continue;
++                if (door.Rooms == null || SpotNear(door.At, 0.12, s => s.Room == g.Key, door.Half + 0.1) is not { } spot)
++                {
++                    plan.Notes.Add($"No free wall by the door for a switch in {RoomOf(g.Key)?.Name ?? "a room"}: place a switch for its lights.");
++                    continue;
++                }
+                 there = Put("switch", system, spot.At + spot.Out * 0.02, Facing(spot.Out), null, "The room's lights had no switch.", spot);
+                 switches.Add(there);
+             }
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Studio/MepCheck.cs b/engine/src/Modules/Mep/Lapin.Mep/Studio/MepCheck.cs
+index f1a49a5d1..0906d5c31 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/Studio/MepCheck.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/Studio/MepCheck.cs
+@@ -56,12 +56,14 @@ public static class MepCheck
+             var service = Systems.Service(s);
+             var label = Services.Label(service).ToLowerInvariant();
+             var open = MepLayers.OpenEnds(m, s);
++            // What Generate Layout can join by itself; the rest is drawn.
++            var lays = ConnectPlanner.Order.Contains(service);
+             // Many of a floor with the same thing missing are one finding.
+             foreach (var g in open.Where(x => x.Kind == "port").GroupBy(x => Storey(x.Id)).Where(g => g.Key != null && g.Select(x => x.Id).Distinct().Count() > 3).ToList())
+             {
+                 var ids = g.Select(x => x.Id).Distinct().ToArray();
+-                Add(Warning, "notConnected", service, $"{ids.Length} fixtures on {m.Get(g.Key!)?.Name} have no {label}", string.Join(", ", ids.Take(6).Select(Name)) + (ids.Length > 6 ? "…" : ""), "Click the plus on each connection and draw to the main, or use Connect fixtures.", ids, g.First().At,
+-                    ("mep.connectFixtures", new JsonObject { ["storeyId"] = g.Key, ["ids"] = new JsonArray([.. ids.Select(i => (JsonNode)i)]), ["services"] = new JsonArray(service) }, "Connect them"));
++                Add(Warning, "notConnected", service, $"{ids.Length} fixtures on {m.Get(g.Key!)?.Name} have no {label}", string.Join(", ", ids.Take(6).Select(Name)) + (ids.Length > 6 ? "…" : ""), "Click the plus on each connection and draw to the main, or use Generate Layout.", ids, g.First().At,
++                    lays ? ("mep.connectFixtures", new JsonObject { ["storeyId"] = g.Key, ["ids"] = new JsonArray([.. ids.Select(i => (JsonNode)i)]), ["services"] = new JsonArray(service) }, "Connect them") : null);
+                 open = [.. open.Except(g)];
+             }
+             foreach (var x in open)
+@@ -72,8 +74,8 @@ public static class MepCheck
+                     Add(Warning, "openEnd", service, $"{x.Name} ends on nothing", $"Its {x.Where} is not joined to a pipe, a fixture or a cap.", "Drag the end onto what it should join, or put a cap on it.", [x.Id], x.At);
+                     continue;
+                 }
+-                Add(Warning, "notConnected", service, $"{x.Name} has no {label}", $"Its connection „{x.Where}” has nothing on it.", "Click the plus on its connection and draw to the main, or use Connect fixtures.", [x.Id], x.At,
+-                    Storey(x.Id) is { } on ? ("mep.connectFixtures", new JsonObject { ["storeyId"] = on, ["ids"] = new JsonArray(x.Id), ["services"] = new JsonArray(service) }, "Connect it") : null);
++                Add(Warning, "notConnected", service, $"{x.Name} has no {label}", $"Its connection „{x.Where}” has nothing on it.", "Click the plus on its connection and draw to the main, or use Generate Layout.", [x.Id], x.At,
++                    lays && Storey(x.Id) is { } on ? ("mep.connectFixtures", new JsonObject { ["storeyId"] = on, ["ids"] = new JsonArray(x.Id), ["services"] = new JsonArray(service) }, "Connect it") : null);
+             }
+             var nodes = Nodes.Of(m, s.Id).ToList();
+             if (Runs.Of(m, s.Id).Any() && service is not (Services.Drainage or Services.Electrical) && !HasSource(m, s, nodes))
+@@ -83,7 +85,7 @@ public static class MepCheck
+         {
+             var loose = m.OfClass(Nodes.FixtureClass).Where(e => !Nodes.IsNode(e) && fixtureOf(m, e) is { } f && Roles.Get(f.Role) != null).GroupBy(e => Storey(e.Id)).Where(g => g.Key != null);
+             foreach (var g in loose)
+-                Add(Warning, "notConnected", Services.ColdWater, $"{g.Count()} fixtures on {m.Get(g.Key!)?.Name} are not connected", string.Join(", ", g.Take(6).Select(e => e.Name)) + (g.Count() > 6 ? "…" : ""), "Connect fixtures joins them to water and drains.", [.. g.Select(e => e.Id)],
++                Add(Warning, "notConnected", Services.ColdWater, $"{g.Count()} fixtures on {m.Get(g.Key!)?.Name} are not connected", string.Join(", ", g.Take(6).Select(e => e.Name)) + (g.Count() > 6 ? "…" : ""), "Generate Layout joins them to water and drains.", [.. g.Select(e => e.Id)],
+                     action: ("mep.connectFixtures", new JsonObject { ["storeyId"] = g.Key, ["services"] = new JsonArray(Services.Drainage, Services.ColdWater, Services.HotWater) }, "Connect them"));
+         }
+ 
+@@ -133,16 +135,16 @@ public static class MepCheck
+         var net = ElectricalCalc.Network(m);
+         foreach (var s in net.Systems.Where(s => Mine(s.Id)))
+         {
+-            foreach (var b in s.Boards.Where(b => b.Overloaded)) Add(Error, "overload", Services.Electrical, $"{b.Name} is overloaded", $"It takes {N(b.Current, "0.#")} A on a main switch of {N(b.Rating ?? 0, "0")} A.", "Apply sizes chooses the switch, or move circuits to another board.", [b.Id]);
++            foreach (var b in s.Boards.Where(b => b.Overloaded)) Add(Error, "overload", Services.Electrical, $"{b.Name} is overloaded", $"It takes {N(b.Current, "0.#")} A on a main switch of {N(b.Rating ?? 0, "0")} A.", "Duct/Pipe Sizing chooses the switch, or move circuits to another board.", [b.Id]);
+             foreach (var c in s.AllCircuits)
+             {
+                 var ids = c.Runs.Select(r => r.RunId).Concat(c.Loads).Where(id => m.Get(id) != null).DefaultIfEmpty(c.BoardId).Take(40).ToArray();
+                 if (c.BoardId.Length == 0) Add(Error, "noBoard", Services.Electrical, $"{c.Name} is on no board", $"{c.Loads.Count} points have no supply.", "Choose its board in Circuits.", ids);
+                 if (!c.Ok) Add(Error, "drop", Services.Electrical, $"{c.Name} loses {N(c.DropPercent)} % of its voltage", $"The limit is {N(c.Limit)} %; it is {N(c.Length, "0")} m long on {N(c.Section)} mm².", $"Use {(c.Suggested is { } up ? $"{N(up)} mm²" : "a thicker cable")}, or split it.", ids, action: Sizes(s.Id));
+-                if (!c.CableOk) Add(Error, "cable", Services.Electrical, $"The cable of {c.Name} is too thin", $"It takes {N(c.Current, "0.#")} A; {N(c.Section)} mm² carries {N(c.Iz ?? 0, "0.#")} A as laid.", "Apply sizes chooses the cable.", ids, action: Sizes(s.Id));
+-                if (c.Device == null && c.Loads.Count > 0) Add(Warning, "breaker", Services.Electrical, $"{c.Name} has no breaker", $"It takes {N(c.Current, "0.#")} A.", "Apply sizes chooses one.", ids, action: Sizes(s.Id));
+-                else if (!c.ProtectionOk) Add(Error, "breaker", Services.Electrical, $"The breaker of {c.Name} does not protect its cable", c.Device is { } dv ? $"{ElectricalModule.DeviceLabel(dv)} on {N(c.Section)} mm²." : "", "Apply sizes matches the two.", ids, action: Sizes(s.Id));
+-                if (c.Unrouted.Count > 0) Add(Note, "unrouted", Services.Electrical, $"{c.Name} has no cable to {c.Unrouted.Count} of its points", "They are counted in its load, but no cable is drawn to them.", "Connect fixtures lays the cables.", [.. c.Unrouted]);
++                if (!c.CableOk) Add(Error, "cable", Services.Electrical, $"The cable of {c.Name} is too thin", $"It takes {N(c.Current, "0.#")} A; {N(c.Section)} mm² carries {N(c.Iz ?? 0, "0.#")} A as laid.", "Duct/Pipe Sizing chooses the cable.", ids, action: Sizes(s.Id));
++                if (c.Device == null && c.Loads.Count > 0) Add(Warning, "breaker", Services.Electrical, $"{c.Name} has no breaker", $"It takes {N(c.Current, "0.#")} A.", "Duct/Pipe Sizing chooses one.", ids, action: Sizes(s.Id));
++                else if (!c.ProtectionOk) Add(Error, "breaker", Services.Electrical, $"The breaker of {c.Name} does not protect its cable", c.Device is { } dv ? $"{ElectricalModule.DeviceLabel(dv)} on {N(c.Section)} mm²." : "", "Duct/Pipe Sizing matches the two.", ids, action: Sizes(s.Id));
++                if (c.Unrouted.Count > 0) Add(Note, "unrouted", Services.Electrical, $"{c.Name} has no cable to {c.Unrouted.Count} of its points", "They are counted in its load, but no cable is drawn to them.", "Generate Layout lays the cables.", [.. c.Unrouted]);
+             }
+         }
+         if (only == null || net.Systems.Any(s => Mine(s.Id)))
+@@ -150,7 +152,7 @@ public static class MepCheck
+             var bare = Nodes.All(m).Where(n => ElectricalCalc.Load(m, n) > 0 && !ElectricalCalc.IsBoard(n) && !net.CountedBy.ContainsKey(n.Id) && Circuits.Index.AssignedId(m, n) == null && !Frames.IsNested(m, n)
+                 && Nodes.RoleOf(n) is { } role && role.Ports.Any(p => p.Service == Services.Electrical) && role.KindIn(Services.Electrical) != "source" && !o.Any(i => i.Kind == "notConnected" && i.Service == Services.Electrical && i.Ids.Contains(n.Id))).GroupBy(n => Storey(n.Id));
+             foreach (var g in bare)
+-                Add(Warning, "noCircuit", Services.Electrical, $"{g.Count()} electrical points on {(g.Key != null ? m.Get(g.Key)?.Name : "no floor")} are on no circuit", string.Join(", ", g.Take(6).Select(e => e.Name)) + (g.Count() > 6 ? "…" : ""), "Select them and choose Circuit, or use Connect fixtures.", [.. g.Select(e => e.Id)],
++                Add(Warning, "noCircuit", Services.Electrical, $"{g.Count()} electrical points on {(g.Key != null ? m.Get(g.Key)?.Name : "no floor")} are on no circuit", string.Join(", ", g.Take(6).Select(e => e.Name)) + (g.Count() > 6 ? "…" : ""), "Select them and choose Circuit, or use Generate Layout.", [.. g.Select(e => e.Id)],
+                     action: g.Key == null ? null : ("mep.connectFixtures", new JsonObject { ["storeyId"] = g.Key, ["services"] = new JsonArray(Services.Electrical) }, "Wire them"));
+         }
+ 
+@@ -192,7 +194,7 @@ public static class MepCheck
+         {
+             if (!Runs.PortTaken(m, s, "out"))
+             {
+-                if (stacks.Any(u => Nodes.StoreyZ(m, u) < Nodes.StoreyZ(m, s) - 0.5 && (Nodes.StoreyZ(m, s) > 0.5 || (Nodes.Position(u) - Nodes.Position(s)).Length < 0.6))) add(Error, "stack", Services.Drainage, $"{s.Name} is not joined to the stack under it", "What drains into it goes nowhere.", "Connect floors joins the stacks that stand in line.", [s.Id], null, ("mep.connectFloors", new JsonObject { ["services"] = new JsonArray(Services.Drainage) }, "Connect floors"));
++                if (stacks.Any(u => Nodes.StoreyZ(m, u) < Nodes.StoreyZ(m, s) - 0.5 && (Nodes.StoreyZ(m, s) > 0.5 || (Nodes.Position(u) - Nodes.Position(s)).Length < 0.6))) add(Error, "stack", Services.Drainage, $"{s.Name} is not joined to the stack under it", "What drains into it goes nowhere.", "Connect Levels joins the stacks that stand in line.", [s.Id], null, ("mep.connectFloors", new JsonObject { ["services"] = new JsonArray(Services.Drainage) }, "Connect floors"));
+                 else add(Note, "outfall", Services.Drainage, $"{s.Name} has no drain leaving it", "Its foot is not joined to a chamber or a sewer.", "Place an inspection chamber outside and draw a drain to it.", [s.Id], null, null);
+             }
+             if (!Runs.PortTaken(m, s, "vent") && Nodes.StoreyZ(m, s) >= Nodes.StoreyZ(m, stacks[^1]) - 0.5)
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Studio/MepSizing.cs b/engine/src/Modules/Mep/Lapin.Mep/Studio/MepSizing.cs
+index 9f46d27bc..b849db5b1 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/Studio/MepSizing.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/Studio/MepSizing.cs
+@@ -179,12 +179,18 @@ public static class MepSizing
+     })]);
+ 
+     /// <summary>The sizes written, again until nothing changes (a circuit's cable follows its breaker), at most four times.</summary>
+-    public static List<SizeChange> Apply(ICommandContext ctx, HashSet<string>? systems)
++    public static List<SizeChange> Apply(ICommandContext ctx, HashSet<string>? systems, HashSet<string>? only = null)
+     {
+         var all = new List<SizeChange>();
+         for (var pass = 0; pass < 4; pass++)
+         {
+             var (changes, writes) = Work(ctx.Model, pass == 0 ? ctx.Query : null, systems);
++            // Only what was ticked, when the person chose.
++            if (only != null)
++            {
++                changes = [.. changes.Where(c => only.Contains(c.Id))];
++                foreach (var id in writes.Keys.Where(id => !only.Contains(id)).ToList()) writes.Remove(id);
++            }
+             if (writes.Count == 0) break;
+             foreach (var (id, a) in writes)
+             {
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Studio/Risers.cs b/engine/src/Modules/Mep/Lapin.Mep/Studio/Risers.cs
+index 1bb1b49d3..e948253eb 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/Studio/Risers.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/Studio/Risers.cs
+@@ -61,7 +61,7 @@ public static class Risers
+         var ids = new List<string>();
+         Entity? under = null;
+         // A riser needs a floor to go up to; a stack stands on each and goes through the roof at the last.
+-        if (!drain && storeys.Count < 2) throw new CommandException("A riser goes from one storey up to another: pick the storey it goes up to.");
++        if (!drain && storeys.Count < 2) throw new CommandException(Spatial.Storeys(m).Count() < 2 ? "A riser goes from one storey up to another, and the project has only one: add a level first." : "A riser goes from one storey up to another: pick two different ones, From and To.");
+         for (var i = 0; i < storeys.Count; i++)
+         {
+             var (here, next) = (storeys[i], i + 1 < storeys.Count ? storeys[i + 1] : null);
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Studio/RunTypes.cs b/engine/src/Modules/Mep/Lapin.Mep/Studio/RunTypes.cs
+index 55dbef0af..8bc5e77e6 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/Studio/RunTypes.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/Studio/RunTypes.cs
+@@ -117,6 +117,9 @@ public static class RunTypes
+         throw new CommandException($"„{key}” is not a run type (mep.runTypes lists them: {string.Join(", ", Presets.Select(p => p.Key))}).");
+     }
+ 
++    /// <summary>What IFC calls a length of it: flexible duct or pipe is a FLEXIBLESEGMENT.</summary>
++    public static string Segment(string? material) => material?.StartsWith("flex", StringComparison.Ordinal) == true ? "FLEXIBLESEGMENT" : "RIGIDSEGMENT";
++
+     static Entity Make(ICommandContext ctx, string name, RunSpec spec, string? preset)
+     {
+         var attrs = spec.ToJson();
+@@ -126,7 +129,7 @@ public static class RunTypes
+         var used = All(ctx.Model).Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+         var free = name;
+         for (var i = 2; used.Contains(free); i++) free = $"{name} {i}";
+-        var type = new Entity(ctx.NewId(), cls, free, attrs, cls == "IfcCableSegmentType" ? "CONDUCTORSEGMENT" : "RIGIDSEGMENT");
++        var type = new Entity(ctx.NewId(), cls, free, attrs, cls == "IfcCableSegmentType" ? "CONDUCTORSEGMENT" : Segment(spec.Material));
+         ctx.Add(type);
+         return type;
+     }
+diff --git a/engine/src/Modules/Mep/Lapin.Mep/Studio/StudioMep.cs b/engine/src/Modules/Mep/Lapin.Mep/Studio/StudioMep.cs
+index 9a5e86092..6206e3de5 100644
+--- a/engine/src/Modules/Mep/Lapin.Mep/Studio/StudioMep.cs
++++ b/engine/src/Modules/Mep/Lapin.Mep/Studio/StudioMep.cs
+@@ -53,8 +53,8 @@ public static class StudioMep
+         // {systemIds?} → the sizes the calculations would change.
+         // catalogue description: The sizes mep.applySizes would change (pipes, drains, ducts, cables, breakers, main switches, phases), each from what to what and why: {systemIds?}. Nothing changes.
+         r.Query("planSizes", (q, a) => MepSizing.Json(MepSizing.Work(q.Model, q, SystemIds(a)).Changes));
+-        // The calculations' suggested sizes written on every run, circuit and board of the systems given (all of them without): {systemIds?} → {changed: […]}.
+-        r.Command("applySizes", "Apply sizes", (ctx, a) => new JsonObject { ["changed"] = MepSizing.Json(MepSizing.Apply(ctx, SystemIds(a))) });
++        // The calculations' suggested sizes written on every run, circuit and board of the systems given (all of them without), or only on the elements given: {systemIds?, ids?} → {changed: […]}.
++        r.Command("applySizes", "Apply sizes", (ctx, a) => new JsonObject { ["changed"] = MepSizing.Json(MepSizing.Apply(ctx, SystemIds(a), (a["ids"] as JsonArray)?.Select(x => (string?)x).OfType<string>().ToHashSet())) });
+         // The values the calculations start from, on every electrical and plumbing system and those made later: {standard: "india" | "lapin"}.
+         r.Command("setStandard", "MEP values", (ctx, a) => new JsonObject { ["systems"] = MepStandards.Apply(ctx, (string?)a["standard"] ?? "india") });
+ 
+diff --git a/engine/src/Platform/Lapin.Platform/Views.cs b/engine/src/Platform/Lapin.Platform/Views.cs
+index c7e92d145..e1010ef3c 100644
+--- a/engine/src/Platform/Lapin.Platform/Views.cs
++++ b/engine/src/Platform/Lapin.Platform/Views.cs
+@@ -1278,11 +1278,20 @@ public static class Views
+         public (Vec2 Min, Vec2 Max)? Fit { get; init; }
+     }
+ 
++    /// <summary>A text's two ends in the view, by its usual width: what frames the view keeps "Ground floor +0.00" whole at its side.</summary>
++    static IEnumerable<Vec2> Ends(PenText t, double scale)
++    {
++        var width = 0.6 * t.Height / 1000 * scale * t.Text.Length;
++        var (from, to) = t.Anchor switch { "start" => (0, width), "end" => (-width, 0), _ => (-width / 2, width / 2) };
++        var (c, s) = (Math.Cos(t.Angle * Math.PI / 180), Math.Sin(t.Angle * Math.PI / 180));
++        return [new Vec2(t.At.X + from * c, t.At.Y + from * s), new Vec2(t.At.X + to * c, t.At.Y + to * s)];
++    }
++
+     /// <summary>
+     /// The model drawn and the annotations that lie near it (within a tenth of its size and a metre): a section's levels, its
+     /// dimensions and tags, not a level ten metres under the ground the section cuts. Null without a model drawn.
+     /// </summary>
+-    static (Vec2 Min, Vec2 Max)? FitOf((Vec2 Min, Vec2 Max)? model, IEnumerable<ViewMark> marks)
++    static (Vec2 Min, Vec2 Max)? FitOf((Vec2 Min, Vec2 Max)? model, IEnumerable<ViewMark> marks, double scale)
+     {
+         if (model is not var (lo, hi)) return null;
+         var grow = 0.1 * Math.Max(hi.X - lo.X, hi.Y - lo.Y) + 1;
+@@ -1290,7 +1299,7 @@ public static class Views
+         var (min, max) = (lo, hi);
+         foreach (var mk in marks)
+         {
+-            var pts = mk.Lines.SelectMany(l => new[] { l.A, l.B }).Concat(mk.Texts.Select(t => t.Item1.At)).ToList();
++            var pts = mk.Lines.SelectMany(l => new[] { l.A, l.B }).Concat(mk.Texts.SelectMany(t => Ends(t.Text, scale))).ToList();
+             if (pts.Count == 0) continue;
+             var (m0, m1) = (new Vec2(pts.Min(p => p.X), pts.Min(p => p.Y)), new Vec2(pts.Max(p => p.X), pts.Max(p => p.Y)));
+             if (m1.X < g0.X || m0.X > g1.X || m1.Y < g0.Y || m0.Y > g1.Y) continue;
+@@ -1771,7 +1780,7 @@ public static class Views
+             Window = spec.Span is { } sp && spec.Rise is { } rs ? (new Vec2(sp.Min, rs.Min), new Vec2(sp.Max, rs.Max)) : null,
+             Generated = drawing,
+             Seen = seenSurfaces,
+-            Fit = !paper && crop == null && spec.Kind is "section" or "elevation" ? FitOf(drawing.Bounds, marks) : null,
++            Fit = !paper && crop == null && spec.Kind is "section" or "elevation" ? FitOf(drawing.Bounds, marks, scale) : null,
+             Clip = clip,
+         };
+     }
+diff --git a/engine/src/Platform/Lapin.Protocol/catalogue.json b/engine/src/Platform/Lapin.Protocol/catalogue.json
+index 0f98be75b..82582cb29 100644
+--- a/engine/src/Platform/Lapin.Protocol/catalogue.json
++++ b/engine/src/Platform/Lapin.Protocol/catalogue.json
+@@ -710,7 +710,7 @@
+     {"name":"mep.addHandle","module":"mep","label":"Add handle","args":[{"name":"runId","type":"str"},{"name":"x","type":"float"},{"name":"y","type":"float"}]},
+     {"name":"mep.addPort","module":"mep","label":"Add port","args":[{"name":"id","type":"str"},{"name":"at"},{"name":"normal"},{"name":"onType","type":"bool"},{"name":"key","type":"str"},{"name":"service","type":"str"},{"name":"flow","type":"str"},{"name":"size"},{"name":"many"}]},
+     {"name":"mep.addRiser","module":"mep","label":"Riser","args":[{"name":"systemId","type":"str"},{"name":"service","type":"str"},{"name":"fromStoreyId","type":"str"},{"name":"storeyId","type":"str"},{"name":"toStoreyId","type":"str"},{"name":"size","type":"float"},{"name":"name","type":"str"},{"name":"elevation","type":"float"},{"name":"vent","type":"bool"},{"name":"x","type":"float"},{"name":"y","type":"float"}],"description":"Put a riser through the floors at a point: a drain's stack standing floor on floor with its vent over the roof, or a water, duct or cable riser: {systemId | service, x, y, fromStoreyId?, toStoreyId?, size?, elevation?, vent?, name?}. Each floor's runs then join it (its ports: a stack's \"in\", a riser's \"bottom\" and \"top\")."},
+-    {"name":"mep.applySizes","module":"mep","label":"Apply sizes","args":[{"name":"systemIds","type":"list"}]},
++    {"name":"mep.applySizes","module":"mep","label":"Apply sizes","args":[{"name":"ids","type":"list"},{"name":"systemIds","type":"list"}]},
+     {"name":"mep.assignCircuit","module":"mep","label":"Assign to circuit","args":[{"name":"circuitId","type":"str"},{"name":"ids","type":"list"},{"name":"id","type":"str"}]},
+     {"name":"mep.balancePhases","module":"mep","label":"Balance phases","args":[{"name":"boardId","type":"str"},{"name":"id","type":"str"}]},
+     {"name":"mep.circuitFrom","module":"mep","label":"Circuit from selection","args":[{"name":"boardId","type":"str"},{"name":"use","type":"str"},{"name":"name","type":"str"},{"name":"size","type":"bool"},{"name":"ids","type":"list"},{"name":"id","type":"str"}],"description":"Put lights, sockets or machines on a new circuit of a board, with its breaker and cable sized: {ids, boardId?, use?, name?, size?}. Points on another circuit come off it."},
+@@ -752,7 +752,7 @@
+     {"name":"mep.moveCircuit","module":"mep","label":"Move circuit to system","args":[{"name":"circuitId","type":"str"},{"name":"systemId","type":"str"}]},
+     {"name":"mep.placeDevice","module":"mep","label":"Place device","args":[{"name":"typeId","type":"str"},{"name":"kind","type":"str"},{"name":"role","type":"str"},{"name":"host","type":"str"},{"name":"storeyId","type":"str"},{"name":"systemId","type":"str"},{"name":"face","type":"str"},{"name":"rotation","type":"float"},{"name":"mount","type":"float"},{"name":"z","type":"float"},{"name":"mountFrom","type":"str"},{"name":"mountAt","type":"str"},{"name":"faceOffset","type":"float"},{"name":"recess","type":"bool"},{"name":"recessDepth","type":"float"},{"name":"width"},{"name":"depth"},{"name":"height"},{"name":"duty"},{"name":"name"},{"name":"x","type":"float"},{"name":"y","type":"float"}]},
+     {"name":"mep.placeFan","module":"mep","label":"Exhaust fan","args":[{"name":"storeyId","type":"str"},{"name":"typeId","type":"str"},{"name":"kind","type":"str"},{"name":"preset","type":"str"},{"name":"rotation","type":"float"},{"name":"height","type":"float"},{"name":"x","type":"float"},{"name":"y","type":"float"}]},
+-    {"name":"mep.placeNode","module":"mep","label":"Place","args":[{"name":"systemId","type":"str"},{"name":"typeId","type":"str"},{"name":"role","type":"str"},{"name":"storeyId","type":"str"},{"name":"name","type":"str"},{"name":"connect","type":"bool"},{"name":"onRunId","type":"str"},{"name":"x","type":"float"},{"name":"y","type":"float"},{"name":"rotation","type":"float"},{"name":"flue","type":"str"},{"name":"placement","type":"str"},{"name":"height","type":"float"},{"name":"toStoreyId","type":"str"},{"name":"elevation","type":"float"},{"name":"width","type":"float"},{"name":"depth","type":"float"},{"name":"duty","type":"float"},{"name":"toElevation","type":"float"},{"name":"consumption","type":"float"},{"name":"capacity","type":"float"},{"name":"coverage","type":"float"},{"name":"hoseLength","type":"float"},{"name":"jetLength","type":"float"},{"name":"power","type":"float"}]},
++    {"name":"mep.placeNode","module":"mep","label":"Place","args":[{"name":"systemId","type":"str"},{"name":"typeId","type":"str"},{"name":"role","type":"str"},{"name":"storeyId","type":"str"},{"name":"name","type":"str"},{"name":"againstWall","type":"bool"},{"name":"rotation","type":"float"},{"name":"x","type":"float"},{"name":"y","type":"float"},{"name":"width","type":"float"},{"name":"depth","type":"float"},{"name":"connect","type":"bool"},{"name":"onRunId","type":"str"},{"name":"flue","type":"str"},{"name":"placement","type":"str"},{"name":"height","type":"float"},{"name":"toStoreyId","type":"str"},{"name":"elevation","type":"float"},{"name":"duty","type":"float"},{"name":"toElevation","type":"float"},{"name":"consumption","type":"float"},{"name":"capacity","type":"float"},{"name":"coverage","type":"float"},{"name":"hoseLength","type":"float"},{"name":"jetLength","type":"float"},{"name":"power","type":"float"}]},
+     {"name":"mep.placeSystem","module":"mep","label":"New system","args":[{"name":"service","type":"str"},{"name":"storeyId","type":"str"},{"name":"x","type":"float"},{"name":"y","type":"float"},{"name":"to","type":"list"},{"name":"name","type":"str"}]},
+     {"name":"mep.redrawRun","module":"mep","label":"Redraw run","args":[{"name":"points"},{"name":"legs","type":"list"},{"name":"levels","type":"list"},{"name":"id","type":"str"},{"name":"runId","type":"str"}]},
+     {"name":"mep.removePort","module":"mep","label":"Remove port","args":[{"name":"id","type":"str"},{"name":"key","type":"str"}]},
+diff --git a/engine/tests/Lapin.Engine.Tests/StudioToolTestingTests.cs b/engine/tests/Lapin.Engine.Tests/StudioToolTestingTests.cs
+new file mode 100644
+index 000000000..0102bbb97
+--- /dev/null
++++ b/engine/tests/Lapin.Engine.Tests/StudioToolTestingTests.cs
+@@ -0,0 +1,143 @@
++using System.Text.Json.Nodes;
++using Lapin.Architecture;
++using Lapin.Drafting;
++using Lapin.Furniture;
++using Lapin.Geometry;
++using Lapin.Mep;
++using Lapin.Model;
++
++namespace Lapin.Engine.Tests;
++
++/// <summary>What testing the services tools by mouse and keyboard found (Design Studio): each fault held here so it does not come back.</summary>
++public sealed class StudioToolTestingTests
++{
++    static JsonArray Arr(params string[] s) => new([.. s.Select(x => (JsonNode)x)]);
++
++    /// <summary>A bathroom 2.4 by 2.4 m, its walls round (0, 0)–(2.4, 2.4).</summary>
++    sealed class Room
++    {
++        public readonly Fixture F = new(new ArchitectureModule(), new FurnitureModule(), new DraftingModule(), new MepModule());
++        public readonly string Cold;
++        public Room()
++        {
++            F.Wall(0, 0, 2.4, 0, height: 3); F.Wall(2.4, 0, 2.4, 2.4, height: 3); F.Wall(2.4, 2.4, 0, 2.4, height: 3); F.Wall(0, 2.4, 0, 0, height: 3);
++            Cold = (string)F.Run("mep.createSystem", new() { ["service"] = "coldWater" })!["id"]!;
++        }
++        public Entity Put(string role, double x, double y, bool against = true) =>
++            F.Model.Get((string)F.Run("mep.placeNode", new() { ["systemId"] = Cold, ["role"] = role, ["storeyId"] = F.Storey, ["x"] = x, ["y"] = y, ["againstWall"] = against })!["id"]!)!;
++        /// <summary>The wall's half thickness, from its plan body.</summary>
++        public double Half => (HostedDevices.WallFaceNear(F.Model, F.Storey, new Vec2(1.2, 0.5), 5) is { } w ? 0.5 - w.Distance : 0);
++    }
++
++    [Fact]
++    public void A_basin_put_near_a_wall_stands_with_its_back_to_it()
++    {
++        var r = new Room();
++        var half = r.Half;
++        Assert.True(half > 0.02);
++        // North wall: as it was drawn (its back is +y); south: turned round; east: a quarter.
++        var north = r.Put("basin", 1.2, 2.1); var south = r.Put("basin", 1.2, 0.3); var east = r.Put("basin", 2.1, 1.2);
++        Assert.Equal(0, north.Num("rotation"), 6);
++        Assert.Equal(2.4 - half - 0.225, north.Num("y"), 3);
++        Assert.Equal(1.2, north.Num("x"), 6);
++        Assert.Equal(180, south.Num("rotation"), 6);
++        Assert.Equal(half + 0.225, south.Num("y"), 3);
++        Assert.Equal(270, east.Num("rotation"), 6);
++        Assert.Equal(2.4 - half - 0.225, east.Num("x"), 3);
++        // Clicked on the wall itself it goes to the face on that side too.
++        Assert.Equal(2.4 - half - 0.225, r.Put("basin", 1.2, 2.39).Num("y"), 3);
++    }
++
++    [Fact]
++    public void A_shower_by_a_corner_goes_into_it_and_what_has_no_back_stays_where_it_is_clicked()
++    {
++        var r = new Room();
++        var half = r.Half;
++        var size = Roles.Require("shower").Size;
++        var shower = r.Put("shower", 1.85, 0.55);
++        Assert.Equal(half + size.Y / 2, shower.Num("y"), 3);
++        Assert.Equal(2.4 - half - size.X / 2, shower.Num("x"), 3);
++        // In the middle of a big room, or asked as it is clicked: no wall takes it.
++        var free = r.Put("wc", 1.2, 2.0, against: false);
++        Assert.Equal((1.2, 2.0, 0), (free.Num("x"), free.Num("y"), free.Num("rotation")));
++    }
++
++    [Fact]
++    public void No_service_ticked_lays_nothing()
++    {
++        var r = new Room();
++        r.Put("basin", 1.2, 2.1);
++        var none = (JsonObject)r.F.Session.Query("mep.planConnect", new JsonObject { ["storeyId"] = r.F.Storey, ["services"] = new JsonArray() })!;
++        Assert.Empty((JsonArray)none["services"]!);
++        var all = (JsonObject)r.F.Session.Query("mep.planConnect", new JsonObject { ["storeyId"] = r.F.Storey })!;
++        Assert.NotEmpty((JsonArray)all["services"]!);
++    }
++
++    [Fact]
++    public void A_diffuser_is_said_to_need_its_duct_drawn_and_the_check_offers_no_button_that_fails()
++    {
++        var r = new Room();
++        var air = (string)r.F.Run("mep.createSystem", new() { ["service"] = "supplyAir" })!["id"]!;
++        var id = (string)r.F.Run("mep.placeNode", new() { ["systemId"] = air, ["role"] = "diffuser", ["storeyId"] = r.F.Storey, ["x"] = 1.2, ["y"] = 1.2 })!["id"]!;
++        var plan = (JsonObject)r.F.Session.Query("mep.planConnect", new JsonObject { ["storeyId"] = r.F.Storey, ["ids"] = Arr(id) })!;
++        Assert.Contains("supply air", plan["skipped"]!.ToJsonString());
++        var check = r.F.Session.Query("mep.check", [])!.ToJsonString();
++        Assert.Contains("has no supply air", check);
++        Assert.DoesNotContain("Connect it", check);
++    }
++
++    [Fact]
++    public void Sizing_writes_only_what_was_ticked()
++    {
++        var r = new Room();
++        r.Put("basin", 0.6, 2.1); r.Put("basin", 1.8, 2.1); r.Put("sink", 1.2, 0.3);
++        r.F.Run("mep.connectFixtures", new() { ["storeyId"] = r.F.Storey, ["services"] = Arr("coldWater", "drainage"), ["size"] = false });
++        JsonArray Plan() => (JsonArray)r.F.Session.Query("mep.planSizes", [])!;
++        var ids = Plan().Select(x => (string)x!["id"]!).Distinct().ToList();
++        Assert.True(ids.Count >= 2, $"{ids.Count} sizes to choose");
++        var (ticked, left) = (ids[0], ids[^1]);
++        var before = r.F.Model.Get(left)!.Num("size");
++        r.F.Run("mep.applySizes", new() { ["ids"] = Arr(ticked) });
++        var after = Plan().Select(x => (string)x!["id"]!).ToHashSet();
++        Assert.DoesNotContain(ticked, after);
++        Assert.Contains(left, after);
++        Assert.Equal(before, r.F.Model.Get(left)!.Num("size"), 6);
++    }
++
++    [Theory]
++    [InlineData("Bathroom", "Bath")]
++    [InlineData("Bathroom 2", "Bath")]
++    [InlineData("Master bedroom", "Bedroom")]
++    [InlineData("LIVING ROOM", "Living")]
++    [InlineData("Toilet", "WC")]
++    [InlineData("WC", "WC")]
++    [InlineData("Prayer room", "*")]
++    public void A_room_takes_the_values_its_name_says(string name, string use)
++    {
++        var r = new Room();
++        var room = r.F.Model.Get((string)r.F.Run("architecture.addRoom", new() { ["storeyId"] = r.F.Storey, ["x"] = 1.2, ["y"] = 1.2, ["name"] = name })!["id"]!)!;
++        Assert.Equal(use, RoomSettings.Default().UseOf(room));
++    }
++
++    [Fact]
++    public void A_deleted_fixtures_number_is_never_given_twice()
++    {
++        var r = new Room();
++        var a = r.Put("basin", 0.6, 2.1); r.Put("basin", 1.8, 2.1);
++        r.F.Run("element.delete", new() { ["ids"] = Arr(a.Id) });
++        r.Put("basin", 0.6, 0.3); r.Put("basin", 1.8, 0.3);
++        var names = r.F.Model.Entities.Where(e => e.Str("role") == "basin").Select(e => e.Name).ToList();
++        Assert.Equal(3, names.Count);
++        Assert.Equal(names.Count, names.Distinct().Count());
++    }
++
++    [Fact]
++    public void A_flexible_duct_is_one_in_ifc_too()
++    {
++        var r = new Room();
++        var air = (string)r.F.Run("mep.createSystem", new() { ["service"] = "supplyAir" })!["id"]!;
++        string Draw(string? type) => (string)r.F.Run("mep.drawRun", new() { ["systemId"] = air, ["storeyId"] = r.F.Storey, ["type"] = type, ["points"] = new JsonArray(new JsonArray(0.3, 1), new JsonArray(2.0, 1)) })!["id"]!;
++        Assert.Equal("FLEXIBLESEGMENT", r.F.Model.Get(Draw("duct-flex"))!.PredefinedType);
++        Assert.Equal("RIGIDSEGMENT", r.F.Model.Get(Draw(null))!.PredefinedType);
++    }
++}
+diff --git a/ui/src/app/interfaceStyle.test.ts b/ui/src/app/interfaceStyle.test.ts
+index 23fd7ea1e..4fdbd68fe 100644
+--- a/ui/src/app/interfaceStyle.test.ts
++++ b/ui/src/app/interfaceStyle.test.ts
+@@ -66,7 +66,7 @@ describe('the interface style (issue #112)', () => {
+     expect(usePrefs.getState()).toMatchObject({ navStyle: 'sketchup', interfaceStyle: 'sketchup', viewCube: true });
+ 
+     applyInterfaceStyle('revit');
+-    expect(useInterface.getState()).toMatchObject({ preset: 'comfortable', workspace: 'architecture' });
++    expect(useInterface.getState()).toMatchObject({ preset: 'comfortable', workspace: 'all' });
+     expect(usePrefs.getState().navStyle).toBe('revit');
+   });
+ 
+diff --git a/ui/src/app/interfaceStyle.ts b/ui/src/app/interfaceStyle.ts
+index b2e1ef9d9..f9484f8dc 100644
+--- a/ui/src/app/interfaceStyle.ts
++++ b/ui/src/app/interfaceStyle.ts
+@@ -7,11 +7,12 @@
+  * (the Beginner workspace), the view first, the tips on. Skipping keeps everything as it is.
+  */
+ 
+-import { withPreset, setInterface, useInterface, type InterfacePreset, type WorkspaceId } from './interface';
++import { withPart, withPreset, setInterface, useInterface, type InterfacePreset, type WorkspaceId } from './interface';
+ import { setKeymap, useKeymap, type PresetId } from './shortcuts';
+ import { setPrefs, turnOffFlowExtras, turnOnFlowExtras, usePrefs, type InterfaceStyleId } from './prefs';
+ import type { NavStyleId } from './navStyle';
+ import { useSafeMode } from './safeMode';
++import { arrangement } from '../platform/arrangement';
+ 
+ export interface InterfaceStyle {
+   id: InterfaceStyleId;
+@@ -31,8 +32,8 @@ export interface InterfaceStyle {
+ export const INTERFACE_STYLES: readonly InterfaceStyle[] = [
+   { id: 'beginner', title: 'Beginner', note: 'Few tabs, the view first and tips along the way: the simplest start.',
+     preset: 'flow', workspace: 'beginner', keys: 'revit', letters: true, nav: 'lapin', flowExtras: true },
+-  { id: 'revit', title: 'Revit-like', note: 'The Architecture tabs, two-letter shortcuts (WA, DR, WN) and Revit\'s mouse.',
+-    preset: 'comfortable', workspace: 'architecture', keys: 'revit', letters: true, nav: 'revit', flowExtras: false },
++  { id: 'revit', title: 'Revit-like', note: 'Revit\'s tabs, two-letter shortcuts (WA, DR, PI) and Revit\'s mouse.',
++    preset: 'comfortable', workspace: 'all', keys: 'revit', letters: true, nav: 'revit', flowExtras: false },
+   { id: 'autocad', title: 'AutoCAD-like', note: 'Every tab, commands typed into the command line (L, C, TR and Enter) and AutoCAD\'s mouse.',
+     preset: 'comfortable', workspace: 'all', keys: 'classic', letters: false, nav: 'autocad', flowExtras: false },
+   { id: 'sketchup', title: 'SketchUp-like', note: 'Few tabs, the view first, one-letter tools (L, R, P, M, Q) and SketchUp\'s mouse.',
+@@ -55,7 +56,10 @@ export function applyInterfaceStyle(id: InterfaceStyleId, opts: { compact?: bool
+   const style = styleOf(id);
+   const ui = useInterface.getState();
+   const preset: InterfacePreset = opts.compact && style.preset === 'comfortable' ? 'compact' : style.preset;
+-  setInterface({ ...withPreset(preset, ui), workspace: style.workspace });
++  let parts = withPreset(preset, ui);
++  // Revit's ribbon has the tools of both rails on its own tabs (app/revitRibbon.ts): the Revit style leaves the rails off.
++  if (id === 'revit' && arrangement()?.id === 'revit') parts = withPart(withPart(parts, 'quickTools', 'off'), 'rightRail', 'off');
++  setInterface({ ...parts, workspace: style.workspace });
+   setKeymap({ ...useKeymap.getState(), preset: style.keys, letters: style.letters });
+   if (style.flowExtras) turnOnFlowExtras(); else turnOffFlowExtras();
+   setPrefs({ navStyle: style.nav, interfaceStyle: id, styleAsked: true });
+diff --git a/ui/src/app/promptPlace.ts b/ui/src/app/promptPlace.ts
+new file mode 100644
+index 000000000..f487dd8e0
+--- /dev/null
++++ b/ui/src/app/promptPlace.ts
+@@ -0,0 +1,14 @@
++/**
++ * Where the active tool's prompt and the segment's typed fields stand: over the view (the Comfortable and Flow layouts) or
++ * aside, in the command line. With Revit's ribbon the bar above the view says what to click and the value typed shows at
++ * the cursor, so nothing is laid over the middle of the drawing, where it hid the grid crossings and took the clicks on them.
++ */
++import { arrangement } from '../platform/arrangement';
++import { useInterface } from './interface';
++import { useLayoutStyle } from './layoutStyle';
++
++export function usePromptAside(): boolean {
++  const inLine = useInterface((s) => s.parts.prompt === 'commandLine');
++  const bar = useLayoutStyle((s) => s.style === 'infoBar' && s.parts.infoBar !== false);
++  return inLine || (bar && arrangement()?.id === 'revit');
++}
+diff --git a/ui/src/app/revitContext.ts b/ui/src/app/revitContext.ts
+index 38df8f726..48092acbe 100644
+--- a/ui/src/app/revitContext.ts
++++ b/ui/src/app/revitContext.ts
+@@ -11,11 +11,19 @@ import type { PanelSpec } from './revitTabs';
+ const NAMES: Record<string, string> = {
+   IfcPipeSegment: 'Pipes', IfcDuctSegment: 'Ducts', IfcCableSegment: 'Wires', IfcCableCarrierSegment: 'Cable Trays', IfcPipeFitting: 'Pipe Fittings', IfcDuctFitting: 'Duct Fittings', IfcValve: 'Pipe Accessories', IfcFilter: 'Pipe Accessories', IfcFlowMeter: 'Pipe Accessories', IfcFlowInstrument: 'Pipe Accessories', IfcWasteTerminal: 'Pipe Accessories', IfcInterceptor: 'Pipe Accessories',
+   IfcDamper: 'Duct Accessories', IfcDuctSilencer: 'Duct Accessories', IfcAirTerminal: 'Air Terminals', IfcSanitaryTerminal: 'Plumbing Fixtures', IfcFireSuppressionTerminal: 'Sprinklers', IfcLightFixture: 'Lighting Fixtures', IfcOutlet: 'Electrical Fixtures', IfcElectricAppliance: 'Electrical Fixtures', IfcSwitchingDevice: 'Lighting Devices',
+-  IfcElectricDistributionBoard: 'Electrical Equipment', IfcJunctionBox: 'Electrical Equipment', IfcElectricGenerator: 'Electrical Equipment', IfcSolarDevice: 'Electrical Equipment', IfcSensor: 'Fire Alarm Devices', IfcAlarm: 'Fire Alarm Devices', IfcCommunicationsAppliance: 'Communication Devices', IfcAudioVisualAppliance: 'Security Devices',
++  IfcElectricDistributionBoard: 'Electrical Equipment', IfcJunctionBox: 'Electrical Equipment', IfcElectricGenerator: 'Electrical Equipment', IfcSolarDevice: 'Electrical Equipment', IfcElectricFlowStorageDevice: 'Electrical Equipment', IfcTransformer: 'Electrical Equipment', IfcStackTerminal: 'Pipe Accessories', IfcDistributionChamberElement: 'Pipe Accessories', IfcSensor: 'Fire Alarm Devices', IfcAlarm: 'Fire Alarm Devices', IfcCommunicationsAppliance: 'Communication Devices', IfcAudioVisualAppliance: 'Security Devices',
+   IfcBoiler: 'Mechanical Equipment', IfcSpaceHeater: 'Mechanical Equipment', IfcFan: 'Mechanical Equipment', IfcPump: 'Mechanical Equipment', IfcTank: 'Mechanical Equipment', IfcUnitaryEquipment: 'Mechanical Equipment',
+   IfcWall: 'Walls', IfcCurtainWall: 'Curtain Walls', IfcDoor: 'Doors', IfcWindow: 'Windows', IfcSlab: 'Floors', IfcRoof: 'Roofs', IfcColumn: 'Structural Columns', IfcBeam: 'Structural Framing', IfcMember: 'Structural Framing', IfcFooting: 'Structural Foundations', IfcPile: 'Structural Foundations',
+   IfcSpace: 'Rooms', IfcStair: 'Stairs', IfcRamp: 'Ramps', IfcRailing: 'Railings', IfcGrid: 'Grids', IfcBuildingStorey: 'Levels', LapinView: 'Views', LapinSheet: 'Sheets', LapinCeiling: 'Ceilings', IfcFurniture: 'Furniture', IfcAnnotation: 'Detail Items', IfcReinforcingBar: 'Rebar', IfcElementAssembly: 'Assemblies', IfcGroup: 'Model Groups',
++  LapinSteelNode: 'Structural Connections', LapinSteelMember: 'Structural Framing', LapinSteelJoist: 'Structural Framing', LapinSteelHall: 'Structural Framing', LapinRebar: 'Structural Rebar', LapinRebarSet: 'Structural Rebar', LapinRailing: 'Railings', LapinBalcony: 'Balconies', LapinSkirting: 'Wall Sweeps', LapinWallSweep: 'Wall Sweeps',
++  LapinComponent: 'Generic Models', IfcBuildingElementProxy: 'Generic Models', LapinEntourage: 'Entourage', LapinPlanting: 'Planting', LapinGrading: 'Graded Regions', LapinOpeningVoid: 'Openings',
+ };
++/** What a node is by its role, where its IFC class is another's too: a tap is an IfcValve, a ceiling fan an IfcFan. The tab it opens is the one of the tool that puts it down. */
++const ROLES: Record<string, string> = {
++  waterTap: 'Plumbing Fixtures', healthFaucet: 'Plumbing Fixtures', floorTrap: 'Plumbing Fixtures', washingMachine: 'Plumbing Fixtures', dishwasher: 'Plumbing Fixtures', waterPurifier: 'Plumbing Fixtures', cooker: 'Plumbing Fixtures',
++  energyMeter: 'Electrical Equipment', isolator: 'Electrical Equipment', inverter: 'Electrical Equipment', ceilingFan: 'Electrical Fixtures', exhaustFan: 'Electrical Fixtures', stack: 'Pipe Accessories', riser: 'Pipe Accessories',
++};
++const categoryOfNode = (n: NodeDto): string => ROLES[String(n.props?.role ?? '')] ?? categoryOf(n.type);
+ /** A class's name in Revit's words; one it has no word for, its own (IfcCivilElement: Civil Elements). */
+ export const categoryOf = (cls: string): string => NAMES[cls] ?? `${cls.replace(/^(Ifc|Lapin)/, '').replace(/([a-z])([A-Z])/g, '$1 $2')}s`;
+ 
+@@ -24,7 +32,7 @@ const EQUIPPED = ['Plumbing Fixtures', 'Mechanical Equipment', 'Air Terminals',
+ 
+ export function contextPanels(nodes: readonly NodeDto[]): { label: string; panels: PanelSpec[]; /** Whether cutting, joining and painting faces is for these: not for services. */ geometry: boolean } | null {
+   if (!nodes.length) return null;
+-  const kinds = [...new Set(nodes.map((n) => categoryOf(n.type)))];
++  const kinds = [...new Set(nodes.map(categoryOfNode))];
+   const all = (of: readonly string[]) => kinds.every((k) => of.includes(k));
+   const panels: PanelSpec[] = [];
+   if (all(RUNS)) panels.push({ label: 'Edit', small: ['mep.redrawRun', 'mep.detour', 'mep.addHandle', 'mep.connect', 'mep.disconnect', 'mep.convertRuns'] }, { label: 'System', big: ['mep.edit'], small: ['mep.applySizes', 'mep.runTypes', 'mep.tagSystem'] });
+@@ -34,7 +42,7 @@ export function contextPanels(nodes: readonly NodeDto[]): { label: string; panel
+   if (all(['Floors'])) panels.push({ label: 'Shape Editing', small: ['architecture.floorSlopePoint', 'architecture.floorSlopeLine', 'architecture.floorSlopeArrow', 'architecture.slabOpening'] });
+   if (all(['Rooms'])) panels.push({ label: 'Room', small: ['architecture.finishRoom', 'architecture.ceilingInRoom', 'architecture.roomTag', 'architecture.slopeRoom', 'mep.lightsInRoom'] });
+   if (all(['Roofs'])) panels.push({ label: 'Modify Roof', small: ['architecture.joinRoofs', 'architecture.roofWindow', 'architecture.roofDormer'] });
+-  return { label: kinds.length > 1 ? 'Multi-Select' : kinds[0], panels, geometry: !kinds.some((k) => [...RUNS, ...POINTS, ...EQUIPPED, 'Views', 'Sheets', 'Rooms', 'Grids', 'Levels', 'Detail Items'].includes(k)) };
++  return { label: kinds.length > 1 ? 'Multi-Select' : kinds[0], panels, geometry: !kinds.some((k) => [...RUNS, ...POINTS, ...EQUIPPED, 'Views', 'Sheets', 'Schedules', 'Rooms', 'Grids', 'Levels', 'Detail Items'].includes(k)) };
+ }
+ 
+ export const SELECTION_TAB = 'revit.context';
+diff --git a/ui/src/app/revitRibbon.test.ts b/ui/src/app/revitRibbon.test.ts
+index fd541d3e8..decf7370c 100644
+--- a/ui/src/app/revitRibbon.test.ts
++++ b/ui/src/app/revitRibbon.test.ts
+@@ -7,7 +7,8 @@ import type { RibbonTabDef, ToolDef } from '../platform/module';
+ import { MENUS } from '../shell/menus';
+ import { HOST_SECTIONS, fileActions } from '../shell/fileActions';
+ import { appCommandDefs, commands, current } from './commands';
+-import { visibleTabIds } from './interface';
++import { useInterface, visibleTabIds } from './interface';
++import { applyInterfaceStyle } from './interfaceStyle';
+ import { useKeymap } from './shortcuts';
+ import { REVIT_KEYS, REVIT_NAMES, REVIT_TABS } from './revitTabs';
+ import { categoryOf, contextPanels } from './revitContext';
+@@ -27,6 +28,15 @@ describe('the ribbon arranged as Revit\'s', () => {
+     expect(tabs.slice(12)).toEqual(expect.arrayContaining(['Interior', 'Wood', 'Studio', 'Draft', 'Construction']));
+   });
+ 
++  it('the Revit-like style shows every one of its tabs, Systems too, and no tool rails beside them', () => {
++    setRibbonStyle('revit');
++    applyInterfaceStyle('revit');
++    const s = useInterface.getState();
++    const shown = visibleTabIds(s, ribbonTabs());
++    expect(['architecture', 'structure', 'steel', 'mep'].filter((t) => !shown.includes(t))).toEqual([]);
++    expect([s.parts.quickTools, s.parts.rightRail]).toEqual(['off', 'off']);
++  });
++
+   it('loses no tool of the modules\' own tabs', () => {
+     const before = flat(moduleTabs()).filter((x) => !x.items?.length).map((x) => x.id);
+     setRibbonStyle('revit');
+@@ -94,6 +104,13 @@ describe('the tab of a selection', () => {
+     expect(contextPanels([node('IfcWall'), node('IfcDoor')])!.label).toBe('Multi-Select');
+     expect(categoryOf('IfcCivilElement')).toBe('Civil Elements');
+   });
++  it('goes by what a node is, not only by its class: a tap is a fixture, a ceiling fan an electrical one', () => {
++    const at = (type: string, role: string) => contextPanels([{ ...node(type), props: { role } } as NodeDto])!;
++    expect(at('IfcValve', 'waterTap').label).toBe('Plumbing Fixtures');
++    expect(at('IfcValve', 'ballValve').label).toBe('Pipe Accessories');
++    expect(at('IfcFan', 'ceilingFan').panels.flatMap((p) => p.big ?? [])).toContain('mep.circuitFrom');
++    expect(at('IfcFlowMeter', 'energyMeter').label).toBe('Electrical Equipment');
++  });
+   it('has tools there are, for what they work on', () => {
+     const known = new Set(allTools().map((t) => t.id));
+     for (const cls of ['IfcPipeSegment', 'IfcLightFixture', 'IfcSanitaryTerminal', 'IfcWall', 'IfcSlab', 'IfcSpace', 'IfcRoof']) {
+diff --git a/ui/src/app/revitTabs.ts b/ui/src/app/revitTabs.ts
+index 83177b797..0a816597c 100644
+--- a/ui/src/app/revitTabs.ts
++++ b/ui/src/app/revitTabs.ts
+@@ -13,7 +13,7 @@ const SELECT: PanelSpec = { label: 'Select', big: ['select'] };
+ const pull = (id: string, label: string, items: string[], split = false): Entry => ({ id: `revit.${id}`, label, items, split });
+ const one = (id: string, label: string, items: string[]): Entry => pull(id, label, items, true);
+ 
+-const DATUM: PanelSpec = { label: 'Datum', small: ['level', 'drafting.axis', pull('datum', 'Datum Tools', ['drafting.newLevels', 'manage.levels', 'drafting.grid', 'drafting.renumberAxes', 'drafting.axisStyles'])] };
++const DATUM: PanelSpec = { label: 'Datum', small: ['drafting.newLevels', 'drafting.axis', pull('datum', 'Datum Tools', ['manage.levels', 'drafting.grid', 'drafting.renumberAxes', 'drafting.axisStyles'])] };
+ const WORK_PLANE: PanelSpec = { label: 'Work Plane', small: ['studio.cplane', 'view.refPlanes', 'studio.refPlane'] };
+ const GROUPS = pull('modelGroup', 'Model Group', ['modify.group', 'modify.component', 'modify.unit', 'modify.ungroup', 'modify.editGroup', 'modify.removeFromGroup', 'manage.groupManager']);
+ const COMPONENT = pull('component', 'Component', ['manage.placeCatalog', 'furniture.place', 'studio.part', 'studio.revitFamily']);
+@@ -100,9 +100,9 @@ export const REVIT_TABS: TabSpec[] = [
+       SELECT,
+       {
+         label: 'Dimension', big: ['drafting.dimension'],
+-        small: ['cad.dimLinear', 'cad.dimAngular', 'cad.dimRadius', 'cad.dimDiameter', 'cad.dimArc', 'civil.spot', 'cad.dimCoord', 'cad.dimSlope', pull('autoDimension', 'Automatic Dimensions', ['drafting.roomDimensions', 'drafting.exteriorDimensions', 'drafting.dimensionRules', 'cad.dimAdd', 'cad.dimDel', 'drafting.tempDimensions'])],
++        small: ['cad.dimLinear', 'cad.dimAngular', 'cad.dimRadius', 'cad.dimDiameter', 'cad.dimArc', 'level', 'cad.dimCoord', 'cad.dimSlope', pull('autoDimension', 'Automatic Dimensions', ['drafting.roomDimensions', 'drafting.exteriorDimensions', 'drafting.dimensionRules', 'cad.dimAdd', 'cad.dimDel', 'drafting.tempDimensions'])],
+       },
+-      { label: 'Detail', big: ['cad.line'], small: [one('region', 'Region', ['cad.hatch', 'cad.wipeout', 'cad.hatchDraw']), 'cad.revcloud', 'modify.detailSet', pull('detailDraw', 'Draw', ['cad.pline', 'cad.spline', 'cad.rect', 'cad.circle', 'cad.arc', 'cad.ellipse', 'cad.polygon']), 'cad.linework'] },
++      { label: 'Detail', big: ['cad.line'], small: [one('region', 'Region', ['cad.hatchDraw', 'cad.hatch', 'cad.wipeout']), 'cad.revcloud', 'modify.detailSet', pull('detailDraw', 'Draw', ['cad.pline', 'cad.spline', 'cad.rect', 'cad.circle', 'cad.arc', 'cad.ellipse', 'cad.polygon']), 'cad.linework'] },
+       { label: 'Text', big: ['drafting.text'], small: ['drafting.textBox', 'drafting.leaderNote', 'drafting.table'] },
+       { label: 'Tag', big: ['cad.tag', 'drafting.tagByCategory'], small: ['tagOpenings', 'architecture.roomTag', 'mep.tagSystem', 'mep.tagDevices', 'drafting.tagParameter'] },
+       { label: 'Color Fill', small: ['architecture.colorLegend', 'mep.legend', 'architecture.areaLegend'] },
+@@ -205,7 +205,7 @@ export const REVIT_NAMES: Record<string, string> = {
+   // Insert.
+   'file.linkLapin': 'Link Project', 'file.linkIfc': 'Link IFC', 'file.linkDxf': 'Link CAD', 'file.linkPointCloud': 'Point Cloud', 'manage.links': 'Manage Links', 'drafting.importDxf': 'Import CAD', 'drafting.importTrace': 'Import PDF or Image', 'file.importMesh': 'Import 3D Shape', 'file.importProjectTypes': 'Transfer Types', 'manage.importTable': 'Import Table',
+   // Annotate.
+-  'drafting.dimension': 'Aligned Dimension', 'cad.dimLinear': 'Linear', 'cad.dimAngular': 'Angular', 'cad.dimRadius': 'Radial', 'cad.dimDiameter': 'Diameter', 'cad.dimArc': 'Arc Length', 'civil.spot': 'Spot Elevation', 'cad.dimCoord': 'Spot Coordinate', 'cad.dimSlope': 'Spot Slope', 'cad.line': 'Detail Line', 'cad.hatch': 'Filled Region', 'cad.wipeout': 'Masking Region', 'cad.hatchDraw': 'Filled Region by Points',
++  'drafting.dimension': 'Aligned Dimension', 'cad.dimLinear': 'Linear', 'cad.dimAngular': 'Angular', 'cad.dimRadius': 'Radial', 'cad.dimDiameter': 'Diameter', 'cad.dimArc': 'Arc Length', 'level': 'Spot Elevation', 'civil.spot': 'Terrain Spot Elevation', 'drafting.newLevels': 'Level', 'cad.dimCoord': 'Spot Coordinate', 'cad.dimSlope': 'Spot Slope', 'cad.line': 'Detail Line', 'cad.hatch': 'Fill Enclosed Area', 'cad.wipeout': 'Masking Region', 'cad.hatchDraw': 'Filled Region',
+   'modify.detailSet': 'Detail Group', 'cad.tag': 'Tag by Category', 'drafting.tagByCategory': 'Tag All', tagOpenings: 'Tag Doors and Windows', 'architecture.colorLegend': 'Color Fill Legend', 'drafting.leaderNote': 'Leader Text', 'cad.linework': 'Linework',
+   // Analyze, Massing & Site, Collaborate.
+   'analysis.cases': 'Load Cases', 'analysis.support': 'Boundary Conditions', 'analysis.run': 'Analyze Model', 'file.exportEnergy': 'Energy Model', 'studio.extrude': 'Extrusion', 'studio.sweep': 'Sweep', 'studio.revolve': 'Revolve', 'studio.loft': 'Blend',
+@@ -216,17 +216,17 @@ export const REVIT_NAMES: Record<string, string> = {
+   'view.sectionBoxFitSelection': 'Selection Box', 'view.split': 'Tile Views', 'view.window': 'New Window', 'app.nextTab': 'Switch Windows', 'app.placeOnSheet': 'Place View', 'manage.titleBlocks': 'Title Block', 'drafting.viewBoundary': 'Crop Region', 'manage.publish': 'Print and Export', 'app.toggleBrowser': 'Project Browser', 'app.toggleProps': 'Properties', 'app.shortcuts': 'Keyboard Shortcuts', 'cost.schedules': 'Schedule/Quantities', 'cost.takeoff': 'Material Takeoff',
+   'manage.projectInfo': 'Project Information', 'manage.projectSettings': 'Project Settings', 'manage.hatchPatterns': 'Fill Patterns', 'manage.types': 'Types', 'manage.purgePlanes': 'Purge Unused Planes', 'options.manage': 'Design Options', 'phases.manage': 'Phases', 'phases.created': 'Phase Created', 'phases.demolish': 'Demolish', 'view.quickSelect': 'Filter Selection', 'app.selectSimilar': 'Select All Instances', 'view.findById': 'Select by ID', 'manage.check': 'Review Warnings', 'graphs.panel': 'Visual Programming', 'scripting.panel': 'Script Editor', 'manage.location': 'Location', 'view.locationPoints': 'Coordinates',
+   'app.paste': 'Paste', 'app.copy': 'Copy to Clipboard', 'app.pasteInPlace': 'Paste Aligned', 'modify.match': 'Match Type Properties', 'architecture.finishPainter': 'Paint', 'architecture.paintSplitRect': 'Split Face', 'architecture.paintSplitLine': 'Split Face by Line', 'modify.solidSubtract': 'Cut Geometry', 'modify.solidUnion': 'Join Geometry', 'modify.solidRemove': 'Unjoin Geometry',
+-  'modify.trimExtend': 'Trim/Extend to Corner', 'modify.split': 'Split Element', 'modify.offset': 'Offset', 'modify.mirror': 'Mirror', 'modify.array': 'Array', 'cad.scale': 'Scale', 'modify.arrange': 'Align and Distribute', 'view.hide': 'Hide Elements', 'view.isolate': 'Isolate Element', 'view.unhide': 'Reset Temporary Hide/Isolate', 'modify.similar': 'Create Similar', 'modify.group': 'Create Group', 'modify.component': 'Create Assembly', 'modify.moveToStorey': 'Move to Level', 'modify.copyToStoreys': 'Copy to Levels',
++  'modify.trimExtend': 'Trim/Extend Element', 'modify.split': 'Split Element', 'modify.offset': 'Offset', 'modify.mirror': 'Mirror', 'modify.array': 'Array', 'cad.scale': 'Scale', 'modify.arrange': 'Align and Distribute', 'view.hide': 'Hide Elements', 'view.isolate': 'Isolate Element', 'view.unhide': 'Reset Temporary Hide/Isolate', 'modify.similar': 'Create Similar', 'modify.group': 'Create Group', 'modify.component': 'Create Assembly', 'modify.moveToStorey': 'Move to Level', 'modify.copyToStoreys': 'Copy to Levels',
+   'architecture.attachRoof': 'Attach Top', 'architecture.attachBottom': 'Attach Base', 'architecture.detachRoof': 'Detach Top', 'architecture.detachBottom': 'Detach Base', 'modify.convertToNative': 'Convert to Native',
+ };
+ 
+ /** Revit's letters, beside those the Revit-style shortcut set has already (app/shortcuts.ts); a letter pair given here is no other tool's. */
+ export const REVIT_KEYS: Record<string, string[]> = {
+   select: ['MD'], 'architecture.wall': ['WA'], 'architecture.door': ['DR'], 'architecture.window': ['WN'], 'manage.placeCatalog': ['CM'], 'structure.column': ['CL'], 'architecture.room': ['RM'], 'architecture.roomTag': ['RT'],
+-  level: ['LL'], 'drafting.axis': ['GR'], 'studio.refPlane': ['RP'], 'studio.sketch.line': ['LI'], 'structure.beam': ['BM'], 'structure.strip': ['FT'], 'structure.floor': ['SB'], 'architecture.slab': [],
++  'drafting.newLevels': ['LL'], 'drafting.axis': ['GR'], 'studio.refPlane': ['RP'], 'studio.sketch.line': ['LI'], 'structure.beam': ['BM'], 'structure.strip': ['FT'], 'structure.floor': ['SB'], 'architecture.slab': [],
+   'mep.duct': ['DT'], 'mep.ductFitting': ['DF'], 'mep.ductAccessory': ['DA'], 'mep.flexDuct': ['FD'], 'mep.airTerminal': ['AT'], 'mep.mechanicalEquipment': ['ME'], 'mep.pipe': ['PI'], 'mep.pipeFitting': ['PF'], 'mep.pipeAccessory': ['PA'], 'mep.flexPipe': ['FP'], 'mep.plumbingFixture': ['PX'], 'mep.sprinkler': ['SK'],
+   'mep.wire': ['EW'], 'mep.cableTray': ['CT'], 'mep.conduit': ['CN'], 'mep.electricalEquipment': ['EE'], 'mep.lightingFixture': ['LF'], 'mep.electricalSettings': ['ES'], 'mep.ventilationSettings': ['MS'], 'mep.check': ['PC'],
+-  'drafting.dimension': ['DI'], 'civil.spot': ['EL'], 'drafting.text': ['TX'], 'cad.line': ['DL'], 'cad.tag': ['TG'], 'cad.linework': ['LW'],
++  'drafting.dimension': ['DI'], level: ['EL'], 'civil.spot': [], 'drafting.text': ['TX'], 'cad.line': ['DL'], 'cad.tag': ['TG'], 'cad.linework': ['LW'],
+   'modify.move': ['MV'], 'modify.copy': ['CO', 'CC'], 'modify.rotate': ['RO'], 'modify.mirror': ['MM', 'DM'], 'modify.align': ['AL'], 'modify.offset': ['OF'], 'cad.offset': [], 'modify.trimExtend': ['TR'], 'cad.trim': [], 'modify.split': ['SL'], 'modify.array': ['AR'], 'cad.scale': ['RE'], 'modify.pin': ['PN'], 'modify.unpin': ['UP'], 'modify.delete': ['DE'],
+   'modify.match': ['MA'], 'modify.similar': ['CS'], 'modify.group': ['GP'], 'modify.ungroup': ['UG'], 'modify.editGroup': ['EG'], 'architecture.finishPainter': ['PT'], 'architecture.paintSplitRect': ['SF'], measure: [],
+   'view.graphicsVg': ['VG', 'VV'], 'view.layers': [], 'view.hide': ['HH', 'EH'], 'view.isolate': ['HI'], 'view.unhide': ['HR'], 'view.render': ['RR'], 'view.split': ['WT'], 'app.thinLines': ['TL'], 'view.sectionBoxFitSelection': ['BX'], 'view.sectionBox': [], 'view.settings': ['VP'],
+diff --git a/ui/src/modules/architecture/openingTool.tsx b/ui/src/modules/architecture/openingTool.tsx
+index 6b840f714..d13663039 100644
+--- a/ui/src/modules/architecture/openingTool.tsx
++++ b/ui/src/modules/architecture/openingTool.tsx
+@@ -79,6 +79,7 @@ export function openingTool(parts: Record<OpeningKind, ToolDef>): { tool: ToolDe
+     get anchor() { return part().anchor; },
+     get anchorTool() { return part().id; },
+     mode: () => openingKind(),
++    kindTool: () => part().id,
+     options: Options,
+     properties: Properties,
+     complete: async (input, ctx) => { await part().complete?.(input, ctx); },
+diff --git a/ui/src/modules/core/ViewSettings.tsx b/ui/src/modules/core/ViewSettings.tsx
+index d4f97c9ba..00d34ce36 100644
+--- a/ui/src/modules/core/ViewSettings.tsx
++++ b/ui/src/modules/core/ViewSettings.tsx
+@@ -336,8 +336,8 @@ export function ViewStylesDialog() {
+             <tbody>
+               {styles.map((s) => (
+                 <tr key={s.id}>
+-                  <td><input key={s.name} defaultValue={s.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== s.name) update(s.id, { name: v }); }} /></td>
+-                  <td><input key={s.discipline ?? ''} defaultValue={s.discipline ?? ''} placeholder="none" onBlur={(e) => { const v = e.target.value.trim(); if (v !== (s.discipline ?? '')) update(s.id, { discipline: v || null }); }} /></td>
++                  <td><input style={{ minWidth: 120 }} key={s.name} defaultValue={s.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== s.name) update(s.id, { name: v }); }} /></td>
++                  <td><input style={{ minWidth: 100 }} key={s.discipline ?? ''} defaultValue={s.discipline ?? ''} placeholder="none" onBlur={(e) => { const v = e.target.value.trim(); if (v !== (s.discipline ?? '')) update(s.id, { discipline: v || null }); }} /></td>
+                   <td><select data-testid="style-detail" value={s.detail ?? 350} onChange={(e) => update(s.id, { detail: Number(e.target.value) })}>{LODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
+                   <td><StructureSelect testId="style-structure-plan" value={styleStructure(s, 'plan')} onPick={(m) => update(s.id, { layersPlan: m })} /></td>
+                   <td><StructureSelect testId="style-structure-section" value={styleStructure(s, 'section')} onPick={(m) => update(s.id, { layersSection: m })} /></td>
+diff --git a/ui/src/modules/core/chainTool.tsx b/ui/src/modules/core/chainTool.tsx
+index bd21643a8..20b4af32f 100644
+--- a/ui/src/modules/core/chainTool.tsx
++++ b/ui/src/modules/core/chainTool.tsx
+@@ -136,5 +136,12 @@ export function chainTool(spec: ChainSpec): ToolDef {
+ 
+ /** An old Curved … tool: the chain tool, switched to Arc. */
+ export function arcAlias(def: Pick<ToolDef, 'id' | 'label' | 'icon' | 'shortcut'> & Partial<ToolDef>, chain: ToolDef): ToolDef {
+-  return { ...def, typed: chain.typed, properties: chain.properties, run: () => { setChainMode(chain.id, 'arc'); if (useUi.getState().tool !== chain.id) activate(chain); } };
++  return { ...def, typed: chain.typed, properties: chain.properties, run: () => {
++    const before = chainMode(chain.id);
++    setChainMode(chain.id, 'arc');
++    if (useUi.getState().tool !== chain.id) activate(chain);
++    // For this once: the tool left, its own button draws as it did before (Beam after Curved Beam drew arcs).
++    if (before === 'arc') return;
++    const off = useUi.subscribe((s) => { if (s.tool === chain.id) return; off(); if (chainMode(chain.id) === 'arc') setChainMode(chain.id, before); });
++  } };
+ }
+diff --git a/ui/src/modules/mep/carriers/tools.tsx b/ui/src/modules/mep/carriers/tools.tsx
+index 63778c7f2..bbaebc1fd 100644
+--- a/ui/src/modules/mep/carriers/tools.tsx
++++ b/ui/src/modules/mep/carriers/tools.tsx
+@@ -73,7 +73,7 @@ async function drawCarrier(points: Vec2[], ctx: ToolContext, type: string): Prom
+ /** A carrier along a polyline (Enter or a click on the last point finishes it); an end on another carrier joins it. */
+ export const cableTray: ToolDef = {
+   id: 'mep.cableTray', label: 'Cable tray', icon: Rows3, shortcut: 'CT',
+-  gesture: { kind: 'polyline', constrain: (placed, aimed) => step45(placed, aimed) },
++  gesture: { kind: 'polyline', keeps: true, constrain: (placed, aimed) => step45(placed, aimed) },
+   options: CarrierOptions,
+   cursorInfo: CarrierLevel,
+   complete: ({ points }, ctx) => drawCarrier(points, ctx, useCarrierPrefs.getState().type),
+diff --git a/ui/src/modules/mep/devices.tsx b/ui/src/modules/mep/devices.tsx
+index dff1e3eac..6a449d22d 100644
+--- a/ui/src/modules/mep/devices.tsx
++++ b/ui/src/modules/mep/devices.tsx
+@@ -74,8 +74,8 @@ function DeviceOptions() {
+ const whatOf = (role: string): [string, string] => (role.includes(':') ? role.split(':') as [string, string] : ['role', role]);
+ 
+ /** A device put at a point, as the bar has it: `role` is what the bar's list picks (a kind, a type or a bare role). */
+-export async function placeDeviceAt(p: { x: number; y: number }, ctx: ToolContext, role: string): Promise<void> {
+-  const { host, mount, recess } = useDevicePrefs.getState();
++export async function placeDeviceAt(p: { x: number; y: number }, ctx: ToolContext, role: string, own?: { host: string; mount: number | null; recess: boolean }): Promise<void> {
++  const { host, mount, recess } = own ?? useDevicePrefs.getState();
+   const [by, id] = whatOf(role);
+   const args: Record<string, unknown> = { [by === 'type' ? 'typeId' : by === 'kind' ? 'kind' : 'role']: id, storeyId: ctx.storeyId, x: p.x, y: p.y, host };
+   if (mount != null) args.mount = mount;
+@@ -89,7 +89,7 @@ export async function placeDeviceAt(p: { x: number; y: number }, ctx: ToolContex
+ /** Device: a light, switch, outlet or terminal on the wall face, ceiling or floor at the click. */
+ export const device: ToolDef = {
+   id: 'mep.device', label: 'Device', icon: Lightbulb, shortcut: 'DV',
+-  gesture: { kind: 'point' },
++  gesture: { kind: 'point', sided: true },
+   options: DeviceOptions,
+   complete: ({ points: [p] }, ctx) => placeDeviceAt(p, ctx, useDevicePrefs.getState().role),
+ };
+diff --git a/ui/src/modules/mep/electrical.tsx b/ui/src/modules/mep/electrical.tsx
+index 354c7b5a4..9910c3de4 100644
+--- a/ui/src/modules/mep/electrical.tsx
++++ b/ui/src/modules/mep/electrical.tsx
+@@ -460,7 +460,7 @@ export function ElectricalDialog() {
+   return (
+     <div className="dialog-backdrop" onMouseDown={backdropClose(close)}>
+       <div className="dialog wide" role="dialog" aria-label="Electrical calculation" data-dialog="mep-electrical" onClick={(e) => e.stopPropagation()}>
+-        <header className="dialog-head"><span className="panel-title">Electrical calculation</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
++        <header className="dialog-head"><span className="panel-title">Electrical Settings</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
+         <div className="dialog-body">
+           {!systemId && <p className="muted">The project has no electrical system yet.</p>}
+           {systemId && (
+diff --git a/ui/src/modules/mep/heating.tsx b/ui/src/modules/mep/heating.tsx
+index 7cb96b53e..925be6052 100644
+--- a/ui/src/modules/mep/heating.tsx
++++ b/ui/src/modules/mep/heating.tsx
+@@ -184,7 +184,7 @@ export function HeatingDialog() {
+   return (
+     <div className="dialog-backdrop" onMouseDown={backdropClose(close)}>
+       <div className="dialog wide" role="dialog" aria-label="Heating calculation" data-dialog="mep-heating" onClick={(e) => e.stopPropagation()}>
+-        <header className="dialog-head"><span className="panel-title">Heating calculation</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
++        <header className="dialog-head"><span className="panel-title">Heating Settings</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
+         <div className="dialog-body">
+           <h4>Pipes and emitters</h4>
+           {!systemId && <p className="muted">The project has no heating system yet.</p>}
+diff --git a/ui/src/modules/mep/index.tsx b/ui/src/modules/mep/index.tsx
+index 3159d2ff8..9ef5edee5 100644
+--- a/ui/src/modules/mep/index.tsx
++++ b/ui/src/modules/mep/index.tsx
+@@ -73,7 +73,7 @@ const SystemsDialog = lazyPart(() => import('./SystemsDialog').then((m) => m.Sys
+ const FanTypesDialog = lazyPart(() => import('./fans/FanTypesDialog').then((m) => m.FanTypesDialog), { title: 'Exhaust fan types' });
+ const DeviceTypesDialog = lazyPart(() => import('./DeviceTypesDialog').then((m) => m.DeviceTypesDialog), { title: 'Device types' });
+ const SymbolSetsDialog = lazyPart(() => import('./SymbolSetsDialog').then((m) => m.SymbolSetsDialog), { title: 'MEP symbols' });
+-const ConnectDialog = lazyPart(() => import('./studio/ConnectDialog').then((m) => m.ConnectDialog), { title: 'Connect fixtures' });
++const ConnectDialog = lazyPart(() => import('./studio/ConnectDialog').then((m) => m.ConnectDialog), { title: 'Generate Layout' });
+ const BoardsDialog = lazyPart(() => import('./studio/BoardsDialog').then((m) => m.BoardsDialog), { title: 'Boards and phases' });
+ const SizesDialog = lazyPart(() => import('./studio/SizesDialog').then((m) => m.SizesDialog), { title: 'Apply sizes' });
+ const ServicesPanel = lazyPart(() => import('./studio/ServicesPanel').then((m) => m.ServicesPanel), { title: 'Services' });
+@@ -165,7 +165,7 @@ const placeNode = async (r: RoleTool, p: Vec2, storeyId: string, execute: (comma
+   const systemId = under && (r.services.includes('*') || r.services.includes(service)) ? under : await systemFor(r.services);
+   if (!systemId) return;
+   // An endpoint joins the system's network by a run of its own (an inline fitting sits on a run instead).
+-  const args: Record<string, unknown> = { systemId, role: r.id, storeyId, x: p.x, y: p.y, connect: !r.inline };
++  const args: Record<string, unknown> = { systemId, role: r.id, storeyId, x: p.x, y: p.y, connect: !r.inline, againstWall: true };
+   if (r.inline) {
+     const net = (await networkQuery(systemId))?.[0];
+     const on = net ? nearestRun(net.runs, p, 0.3) : null;
+@@ -190,7 +190,7 @@ function PlaceProperties() { return <div className="pad new-element"><label clas
+ /** One tool places every node (S8, audit 2026-11-15; it was one button per role): the role is chosen in the bar, one node at a click. */
+ const place: ToolDef = {
+   id: 'mep.place', label: 'Place node', icon: Thermometer,
+-  gesture: { kind: 'point' },
++  gesture: { kind: 'point', sided: true },
+   options: RolePicker,
+   properties: PlaceProperties,
+   complete: async ({ points: [p] }, ctx) => { await placeNode(role(usePlaceRole.getState().role), p, ctx.storeyId, ctx.execute); },
+@@ -228,7 +228,7 @@ const runLevels: LevelSource = {
+ const run: ToolDef = {
+   id: 'mep.run', label: 'Run', icon: Spline, shortcut: 'RN',
+   gesture: {
+-    kind: 'polyline',
++    kind: 'polyline', keeps: true,
+     constrain: (placed, aimed) => { trackLegs(placed, runLevels); return layRun(editedSystem() ?? useMep.getState().systemId, placed, aimed); },
+   },
+   options: RunBar,
+@@ -242,14 +242,14 @@ const run: ToolDef = {
+     if (points.length < 2) return;
+     // Started on a pipe or a free port: it is that one's system, whatever the bar said (Revit takes it from the connector too).
+     const kind = editedSystem() ? null : runKind();
+-    const systemId = (editedSystem() ? null : await systemAt(points[0], ctx.storeyId, useMep.getState().systemId)) ?? await (kind ? systemFor(kind.services) : runSystem());
++    const systemId = (editedSystem() ? null : await systemAt(points[0], ctx.storeyId, useMep.getState().systemId, undefined, kind?.services)) ?? await (kind ? systemFor(kind.services) : runSystem());
+     if (!systemId) return;
+     if (!editedSystem()) setMep({ systemId });
+     const start = await endSpec(systemId, points[0]);
+     const end = await endSpec(systemId, points[points.length - 1]);
+     await ctx.execute('mep.drawRun', {
+       systemId, storeyId: ctx.storeyId, points: points.map((p) => [p.x, p.y]),
+-      ...(start ? { start } : {}), ...(end ? { end } : {}), ...runOwn(systemId), ...runFlags(useMep.getState()), ...runHeights(points.length, legs, systemDefaults(systemId)),
++      ...(start ? { start } : {}), ...(end ? { end } : {}), ...(kind?.type ? { type: kind.type } : {}), ...runOwn(systemId), ...runFlags(useMep.getState()), ...runHeights(points.length, legs, systemDefaults(systemId)),
+     });
+   },
+ };
+diff --git a/ui/src/modules/mep/network.ts b/ui/src/modules/mep/network.ts
+index 27c39b871..04ed7f5f9 100644
+--- a/ui/src/modules/mep/network.ts
++++ b/ui/src/modules/mep/network.ts
+@@ -186,10 +186,12 @@ export async function endSpec(systemId: string, p: Vec2, tol = 0.3, except?: str
+  * The system of what a point is on, on a floor: a free port of a node, by that port's service, else a run; the system `prefer`
+  * first when it has something there. Null: nothing there.
+  */
+-export async function systemAt(p: Vec2, storeyId: string | null, prefer: string | null, tol = 0.15): Promise<string | null> {
++export async function systemAt(p: Vec2, storeyId: string | null, prefer: string | null, tol = 0.15, services?: readonly string[]): Promise<string | null> {
+   const here = <T extends { storeyId: string | null }>(xs: T[]) => xs.filter((x) => !storeyId || x.storeyId === storeyId);
+   const nets = (await networkQuery() ?? []).map((n) => ({ ...n, nodes: here(n.nodes), runs: here(n.runs) })).sort((a, b) => Number(b.id === prefer) - Number(a.id === prefer));
+   for (const n of nets) {
++    // A duct started over a pipe is a duct still: only the services asked for are looked at (Design Studio).
++    if (services && !services.includes(String(n.service))) continue;
+     const own = { ...n, nodes: n.nodes.map((x) => ({ ...x, ports: x.ports.filter((q) => q.service === '*' || q.service === n.service) })) };
+     if (portNear(own, p, tol) || nearestRun(n.runs, p, tol)) return n.id;
+   }
+diff --git a/ui/src/modules/mep/plumbing.tsx b/ui/src/modules/mep/plumbing.tsx
+index 290632b15..07de772e5 100644
+--- a/ui/src/modules/mep/plumbing.tsx
++++ b/ui/src/modules/mep/plumbing.tsx
+@@ -181,7 +181,7 @@ export function PlumbingDialog() {
+   return (
+     <div className="dialog-backdrop" onMouseDown={backdropClose(close)}>
+       <div className="dialog wide" role="dialog" aria-label="Plumbing calculation" data-dialog="mep-plumbing" onClick={(e) => e.stopPropagation()}>
+-        <header className="dialog-head"><span className="panel-title">Plumbing calculation</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
++        <header className="dialog-head"><span className="panel-title">Pipe Settings</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
+         <div className="dialog-body">
+           {!systemId && <p className="muted">The project has no water or drainage system yet.</p>}
+           {systemId && info && (
+diff --git a/ui/src/modules/mep/studio/BoardsDialog.tsx b/ui/src/modules/mep/studio/BoardsDialog.tsx
+index 41ca8e0d9..37cc7ea78 100644
+--- a/ui/src/modules/mep/studio/BoardsDialog.tsx
++++ b/ui/src/modules/mep/studio/BoardsDialog.tsx
+@@ -38,6 +38,7 @@ function Loads({ board }: { board: Board }) {
+ }
+ 
+ const SPREAD = 'The circuits are spread over R, Y and B.';
++const THREE = 'The board is three-phase now, its circuits spread over R, Y and B.';
+ 
+ export function BoardsDialog() {
+   const version = useSession((s) => s.version);
+@@ -48,13 +49,13 @@ export function BoardsDialog() {
+     void query<Board[]>('mep.boards').then((r) => { if (live) setBoards(r ?? []); });
+     return () => { live = false; };
+   }, [version]);
+-  const balance = (b: Board) => void execute('mep.balancePhases', { boardId: b.id }).then((r) => { if (r) notify(SPREAD); });
++  const balance = (b: Board) => void execute('mep.balancePhases', { boardId: b.id }).then((r) => { if (r) notify(b.phases === 3 ? SPREAD : THREE); });
+   return (
+     <div className="dialog-backdrop" onMouseDown={backdropClose(close)}>
+-      <div className="dialog wide" role="dialog" aria-label="Boards and phases" data-dialog="mep-boards" onClick={(e) => e.stopPropagation()} style={{ width: 'min(1080px, 94vw)' }}>
+-        <header className="dialog-head"><span className="panel-title">Boards and phases</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
++      <div className="dialog wide" role="dialog" aria-label="Panel Schedules" data-dialog="mep-boards" onClick={(e) => e.stopPropagation()} style={{ width: 'min(1080px, 94vw)' }}>
++        <header className="dialog-head"><span className="panel-title">Panel Schedules</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
+         <div className="dialog-body">
+-          {boards?.length === 0 && <p className="muted">No board yet. Connect fixtures adds one, or place a consumer unit.</p>}
++          {boards?.length === 0 && <p className="muted">No board yet. Generate Layout adds one, or place a consumer unit.</p>}
+           {boards?.map((b) => (
+             <section key={b.id} data-board={b.id} style={{ marginBottom: 18 }}>
+               <div className="row">
+@@ -62,7 +63,7 @@ export function BoardsDialog() {
+                 <span className="muted small" data-no-i18n>{`${b.phases === 3 ? '415 V, 3 ph' : '1 ph'} · ${b.rating ?? '—'} A · ${kw(b.connected)} · ${b.current} A`}</span>
+                 {b.overloaded && <span className="error-text">over its rating</span>}
+                 <span className="grow" />
+-                <button type="button" className="btn small" data-testid="mep-balance" onClick={() => balance(b)} title="Three phases, the largest circuits first; the phases you chose are kept">Balance R, Y, B</button>
++                <button type="button" className="btn small" data-testid="mep-balance" onClick={() => balance(b)} title={b.phases === 3 ? 'The largest circuits first; the phases you chose are kept' : 'Gives this single-phase board a three-phase supply and spreads its circuits over R, Y and B'}>{b.phases === 3 ? 'Balance R, Y, B' : 'Make three-phase'}</button>
+                 <button type="button" className="btn small" onClick={() => { close(); drawSingleLine(b.systemId); }}><Workflow size={13} /> Single-line diagram</button>
+               </div>
+               <Loads board={b} />
+diff --git a/ui/src/modules/mep/studio/ConnectDialog.tsx b/ui/src/modules/mep/studio/ConnectDialog.tsx
+index c1ddb89d8..25380dedc 100644
+--- a/ui/src/modules/mep/studio/ConnectDialog.tsx
++++ b/ui/src/modules/mep/studio/ConnectDialog.tsx
+@@ -71,9 +71,9 @@ export function ConnectDialog() {
+   const some = !!plan && plan.services.length > 0;
+   return (
+     <div className="dialog-backdrop" onMouseDown={backdropClose(close)}>
+-      <div className="dialog wide" role="dialog" aria-label="Connect fixtures" data-dialog="mep-connect" onClick={(e) => e.stopPropagation()} style={{ width: 'min(1080px, 94vw)' }}>
+-        <header className="dialog-head"><span className="panel-title">Connect fixtures</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
+-        <div className="dialog-body" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.5fr) minmax(260px, 1fr)', gap: 16 }}>
++      <div className="dialog wide" role="dialog" aria-label="Generate Layout" data-dialog="mep-connect" onClick={(e) => e.stopPropagation()} style={{ width: 'min(1080px, 94vw)' }}>
++        <header className="dialog-head"><span className="panel-title">Generate Layout</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
++        <div className="dialog-body" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.5fr) minmax(260px, 1fr)', gap: 16, alignContent: 'start', minHeight: 'min(64vh, 620px)' /* the ticks stay under the cursor as the answer grows */ }}>
+           <div>
+             {plan ? <Drawing plan={plan} /> : <p className="muted" style={{ height: 460 }}>{busy ? 'Working out the routes…' : 'Nothing to draw.'}</p>}
+             <p className="muted small">Orange marks are added. Nothing is made until you press Connect.</p>
+@@ -103,7 +103,7 @@ export function ConnectDialog() {
+             {plan && (
+               <div data-testid="mep-connect-summary">
+                 <h4 className="eyebrow" style={{ marginTop: 12 }}>What it makes</h4>
+-                {some ? <ul className="plain">{plan.services.map((s) => <li key={s.service}><span>{serviceLabel(s.service)}</span> <span className="muted" data-no-i18n>{summaryText(s, t)}</span></li>)}</ul> : <p className="muted">Everything here is connected already.</p>}
++                {some ? <ul className="plain">{plan.services.map((s) => <li key={s.service}><span>{serviceLabel(s.service)}</span> <span className="muted" data-no-i18n>{summaryText(s, t)}</span></li>)}</ul> : <p className="muted">{!prefs.services.length ? 'Tick a service to lay.' : plan.skipped.length ? 'Nothing here is laid by itself.' : 'Everything here is connected already.'}</p>}
+                 {plan.added.length > 0 && <><h4 className="eyebrow">Adds</h4><ul className="plain">{together(plan.added).map((a) => <li key={a.label + a.why}><span>{a.label}</span>{a.count > 1 && <b data-no-i18n>{` × ${a.count}`}</b>} <span className="muted small">{a.why}</span></li>)}</ul></>}
+                 {plan.skipped.length > 0 && <><h4 className="eyebrow">Not connected</h4><ul className="plain" data-testid="mep-connect-skipped">{plan.skipped.map((s, i) => <li key={i}><TriangleAlert size={12} /> <span data-no-i18n>{s.name}</span> <span className="muted small">{s.why}</span></li>)}</ul></>}
+                 {plan.notes.map((n, i) => <p key={i} className="muted small">{n}</p>)}
+diff --git a/ui/src/modules/mep/studio/RunBar.tsx b/ui/src/modules/mep/studio/RunBar.tsx
+index d956e5e65..03074219e 100644
+--- a/ui/src/modules/mep/studio/RunBar.tsx
++++ b/ui/src/modules/mep/studio/RunBar.tsx
+@@ -42,7 +42,10 @@ function RunChoices({ labels }: { labels?: boolean }) {
+   const own = runChoices(systemId, c);
+   const types = useRunTypes(service);
+   const ofSystem = typeof system?.props.runTypeId === 'string' ? system.props.runTypeId : null;
+-  const type = types.find((t) => t.id === (own.type ?? ofSystem));
++  const type = types.find((t) => t.id === (own.type ?? ofSystem)) ?? types.find((t) => own.type && t.preset === own.type);
++  // A ready type becomes the project's own, under a new id, with its first run: the choice goes on to it.
++  const moved = own.type && type && type.id !== own.type ? type.id : null;
++  useEffect(() => { if (systemId && moved) setRunChoice(systemId, { type: moved }); }, [systemId, moved]);
+   const d = systemDefaults(systemId);
+   const air = service === 'supplyAir' || service === 'extractAir';
+   // Duct, Pipe or Wire (studio/kindTools.tsx): its own kind's systems, and those it can make.
+@@ -60,7 +63,7 @@ function RunChoices({ labels }: { labels?: boolean }) {
+       {systemId && (
+         <>
+           <L>Type</L>
+-          <select value={own.type ?? ''} data-testid="mep-run-type" title="Its type: material, sizes, how it turns, branches and joins" onChange={(e) => (e.target.value === '…' ? useUi.setState({ dialog: 'mepRunTypes' }) : setRunChoice(systemId, { type: e.target.value || null, size: null }))}>
++          <select value={own.type ? type?.id ?? '' : ''} data-testid="mep-run-type" title="Its type: material, sizes, how it turns, branches and joins" onChange={(e) => (e.target.value === '…' ? useUi.setState({ dialog: 'mepRunTypes' }) : setRunChoice(systemId, { type: e.target.value || null, size: null, height: null, byTool: null }))}>
+             <option value="">as the system</option>
+             {types.map((t) => <option key={t.id} value={t.id} data-no-i18n={!t.builtin || undefined}>{t.name}</option>)}
+             <option value="…">Edit types…</option>
+diff --git a/ui/src/modules/mep/studio/RunTypeRow.tsx b/ui/src/modules/mep/studio/RunTypeRow.tsx
+index e4cae3fdc..583996bce 100644
+--- a/ui/src/modules/mep/studio/RunTypeRow.tsx
++++ b/ui/src/modules/mep/studio/RunTypeRow.tsx
+@@ -17,7 +17,7 @@ export function RunTypeRow({ node, service }: { node: NodeDto; service: string |
+       <dt>Type</dt>
+       <dd>
+         <select value={types.some((t) => t.id === own) ? own : ''} disabled={!node.editable} data-field="run-type" title="Its material, sizes, elbows and joints"
+-          onChange={(e) => { if (e.target.value === '…') useUi.setState({ dialog: 'mepRunTypes' }); else if (e.target.value) void execute('mep.setRunType', { ids, type: e.target.value }); }}>
++          onChange={(e) => { if (e.target.value === '…') useUi.setState({ dialog: 'mepRunTypes' }); else if (e.target.value || ofSystem) void execute('mep.setRunType', { ids, type: e.target.value || ofSystem!.id }); }}>
+           <option value="" data-no-i18n={ofSystem ? true : undefined}>{ofSystem ? ofSystem.name : 'as its material'}</option>
+           {types.map((t) => <option key={t.id} value={t.id} data-no-i18n={!t.builtin || undefined}>{t.name}</option>)}
+           <option value="…">Edit types…</option>
+diff --git a/ui/src/modules/mep/studio/RunTypesDialog.tsx b/ui/src/modules/mep/studio/RunTypesDialog.tsx
+index 5dfcab286..812dd4d90 100644
+--- a/ui/src/modules/mep/studio/RunTypesDialog.tsx
++++ b/ui/src/modules/mep/studio/RunTypesDialog.tsx
+@@ -3,7 +3,7 @@
+  * it turns, branches and joins (Revit's routing preferences), its colour; made from another, changed for every run of it, put on
+  * the selected runs or on a whole system.
+  */
+-import { useEffect, useMemo, useState } from 'react';
++import { useEffect, useMemo, useRef, useState } from 'react';
+ import { Copy, Trash2, X } from 'lucide-react';
+ import { notify, useUi } from '../../../app/store';
+ import { execute, useSession } from '../../../engine/session';
+@@ -56,9 +56,12 @@ export function RunTypesDialog() {
+   const [id, setId] = useState<string | null>(null);
+   const [error, setError] = useState<string | null>(null);
+   const close = () => useUi.setState({ dialog: null });
+-  const t = types.find((x) => x.id === id) ?? types[0];
+-  // A ready type changed is one of the project's now: the list has it under its new id.
+-  useEffect(() => { if (id && types.length && !types.some((x) => x.id === id)) setId(null); }, [types, id]);
++  // A type just made, or a ready one changed (the project's own now), is in the list under its new id only once that is asked for again:
++  // till then the one in hand stays shown, so what is typed next never lands on the first of the list.
++  const last = useRef<{ list: RunType[]; t: RunType } | null>(null);
++  const found = types.find((x) => x.id === id);
++  const t = found ?? (id && last.current?.list === types ? last.current.t : types[0]);
++  useEffect(() => { if (found || !id) last.current = t ? { list: types, t } : null; }, [types, found, id, t]);
+   if (!t) return null;
+   const save = async (patch: Record<string, unknown>) => {
+     setError(null);
+diff --git a/ui/src/modules/mep/studio/ServicesPanel.tsx b/ui/src/modules/mep/studio/ServicesPanel.tsx
+index 4a01571fe..8dc347235 100644
+--- a/ui/src/modules/mep/studio/ServicesPanel.tsx
++++ b/ui/src/modules/mep/studio/ServicesPanel.tsx
+@@ -193,7 +193,7 @@ function Layers() {
+       {!viewId && <p className="muted small">Open a plan or the 3D view to turn layers on and off.</p>}
+       {viewId && <p className="muted small svc-in"><span>Layers of</span> <b data-no-i18n>{viewName ?? (viewId === '3d' ? '3D' : activeStorey()?.name)}</b></p>}
+       <div className="svc-tree" data-testid="svc-tree">
+-        {shown.disciplines.length === 0 && <p className="muted">{text ? 'Nothing by that name.' : 'No service yet. Place fixtures, then use Connect fixtures, or New system.'}</p>}
++        {shown.disciplines.length === 0 && <p className="muted">{text ? 'Nothing by that name.' : 'No service yet. Place fixtures, then use Generate Layout, or Create System.'}</p>}
+         {shown.disciplines.map((d) => (
+           <section key={d.id}>
+             <h4 className="eyebrow">{d.label}</h4>
+diff --git a/ui/src/modules/mep/studio/SizesDialog.tsx b/ui/src/modules/mep/studio/SizesDialog.tsx
+index 3bad63b76..68be1192a 100644
+--- a/ui/src/modules/mep/studio/SizesDialog.tsx
++++ b/ui/src/modules/mep/studio/SizesDialog.tsx
+@@ -13,8 +13,13 @@ export function SizesDialog() {
+   const nodes = useSession((s) => s.nodes);
+   const [systemId, setSystemId] = useState('');
+   const [changes, setChanges] = useState<Change[] | null>(null);
++  /** The elements left as they are: everything is ticked at first. */
++  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
++  const ids = [...new Set((changes ?? []).map((c) => c.id))];
++  const on = ids.filter((id) => !off.has(id));
++  const tick = (id: string) => setOff((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
+   const close = () => useUi.setState({ dialog: null });
+-  const args = systemId ? { systemIds: [systemId] } : {};
++  const args = { ...(systemId ? { systemIds: [systemId] } : {}), ...(on.length < ids.length ? { ids: on } : {}) };
+   useEffect(() => {
+     let live = true;
+     void query<Change[]>('mep.planSizes', systemId ? { systemIds: [systemId] } : {}).then((r) => { if (live) setChanges(r ?? []); });
+@@ -27,8 +32,8 @@ export function SizesDialog() {
+   });
+   return (
+     <div className="dialog-backdrop" onMouseDown={backdropClose(close)}>
+-      <div className="dialog wide" role="dialog" aria-label="Apply sizes" data-dialog="mep-sizes" onClick={(e) => e.stopPropagation()}>
+-        <header className="dialog-head"><span className="panel-title">Apply sizes</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
++      <div className="dialog wide" role="dialog" aria-label="Duct/Pipe Sizing" data-dialog="mep-sizes" onClick={(e) => e.stopPropagation()}>
++        <header className="dialog-head"><span className="panel-title">Duct/Pipe Sizing</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
+         <div className="dialog-body">
+           <div className="row" style={{ marginBottom: 8 }}>
+             <span className="muted">System</span>
+@@ -41,12 +46,12 @@ export function SizesDialog() {
+           </div>
+           {changes?.length === 0 ? <p className="muted">Every size already does.</p> : (
+             <table className="grid" data-testid="mep-sizes">
+-              <thead><tr><th>Element</th><th>Service</th><th>What</th><th>From</th><th>To</th><th>Why</th></tr></thead>
+-              <tbody>{changes?.map((c, i) => <tr key={`${c.id}${i}`}><td data-no-i18n>{c.name}</td><td>{serviceLabel(c.service)}</td><td>{c.what}</td><td data-no-i18n>{c.from}</td><td data-no-i18n><b>{c.to}</b></td><td className="muted">{c.why}</td></tr>)}</tbody>
++              <thead><tr><th><input type="checkbox" aria-label="Every size" data-testid="mep-sizes-all" checked={on.length === ids.length} ref={(x) => { if (x) x.indeterminate = on.length > 0 && on.length < ids.length; }} onChange={() => setOff(on.length === ids.length ? new Set(ids) : new Set())} /></th><th>Element</th><th>Service</th><th>What</th><th>From</th><th>To</th><th>Why</th></tr></thead>
++              <tbody>{changes?.map((c, i) => <tr key={`${c.id}${i}`} className={off.has(c.id) ? 'muted' : undefined}><td><input type="checkbox" aria-label={c.name} checked={!off.has(c.id)} onChange={() => tick(c.id)} /></td><td data-no-i18n>{c.name}</td><td>{serviceLabel(c.service)}</td><td>{c.what}</td><td data-no-i18n>{c.from}</td><td data-no-i18n><b>{c.to}</b></td><td className="muted">{c.why}</td></tr>)}</tbody>
+             </table>
+           )}
+         </div>
+-        <DialogFooter mode="commit" onClose={close} primary={{ label: 'Apply', onClick: apply, disabled: !changes?.length }} />
++        <DialogFooter mode="commit" onClose={close} primary={{ label: 'Apply', onClick: apply, disabled: !on.length }} />
+       </div>
+     </div>
+   );
+diff --git a/ui/src/modules/mep/studio/kindTools.test.ts b/ui/src/modules/mep/studio/kindTools.test.ts
+index 41b8e9a19..9d78dd789 100644
+--- a/ui/src/modules/mep/studio/kindTools.test.ts
++++ b/ui/src/modules/mep/studio/kindTools.test.ts
+@@ -5,6 +5,7 @@ import type { NodeDto } from '../../../engine/protocol';
+ import { findTool } from '../../../platform/modules';
+ import { DEVICE_ROLES } from '../devices';
+ import mep from '../index';
++import { runChoices, setRunChoice, useRunPrefs } from './runPrefs';
+ import { DEVICE_KINDS, PLACE_KINDS, RUN_KINDS, SYSTEM_NAMES, newSystemsOf, pickOf, roleOf, systemOfKind } from './kindTools';
+ 
+ const system = (id: string, service: string): NodeDto => ({ id, type: 'IfcDistributionSystem', name: id, props: { service } } as unknown as NodeDto);
+@@ -39,4 +40,14 @@ describe('the tools of one kind', () => {
+     expect(newSystemsOf(duct, nodes)).toEqual(['extractAir']);
+     for (const s of [...pipe.services, ...duct.services, ...wire.services]) expect(SYSTEM_NAMES[s]).toBeTruthy();
+   });
++
++  it('keep a chosen type and its size to their own system, and say when the tool chose it', () => {
++    useRunPrefs.setState({ systemId: null, type: null, size: null, height: null, slope: null, byTool: null });
++    setRunChoice('A', { type: 'duct-flex', byTool: 'mep.flexDuct' });
++    expect(runChoices('A')).toMatchObject({ type: 'duct-flex', byTool: 'mep.flexDuct' });
++    expect(runChoices('B').type).toBeNull();
++    setRunChoice('A', { size: 0.4, height: 0.2 });
++    setRunChoice('A', { type: 'spiral', size: null, height: null, byTool: null });
++    expect(runChoices('A')).toMatchObject({ type: 'spiral', size: null, height: null, byTool: null });
++  });
+ });
+diff --git a/ui/src/modules/mep/studio/kindTools.tsx b/ui/src/modules/mep/studio/kindTools.tsx
+index 3ad4c5ef9..ec2c57fd1 100644
+--- a/ui/src/modules/mep/studio/kindTools.tsx
++++ b/ui/src/modules/mep/studio/kindTools.tsx
+@@ -8,6 +8,7 @@ import {
+   AirVent, Bath, Bell, CircleDot, CloudDrizzle, Droplets, EthernetPort, Fan, GitMerge, Lamp, MonitorSpeaker, Phone, Plug, Shield, Spline, ToggleLeft, Waves, Wind, Wrench, Zap,
+ } from 'lucide-react';
+ import { useEffect } from 'react';
++import { create } from 'zustand';
+ import type { Icon } from '../../../icons';
+ import type { NodeDto } from '../../../engine/protocol';
+ import type { ToolDef } from '../../../platform/module';
+@@ -56,10 +57,10 @@ export function useRunKind(): RunKind | null {
+   useEffect(() => { if (kind && id !== current) setMep({ systemId: id }); }, [kind, id, current]);
+   useEffect(() => {
+     if (!kind || !id) return;
+-    const flexible = RUN_KINDS.map((k) => k.type).filter(Boolean);
+     const chosen = useRunPrefs.getState();
+-    if (kind.type) setRunChoice(id, { type: kind.type, size: null });
+-    else if (chosen.systemId === id && flexible.includes(chosen.type ?? '')) setRunChoice(id, { type: null, size: null });
++    const by = chosen.systemId === id ? chosen.byTool : null;
++    if (kind.type && by !== kind.id) setRunChoice(id, { type: kind.type, size: null, height: null, byTool: kind.id });
++    else if (!kind.type && by) setRunChoice(id, { type: null, size: null, height: null, byTool: null });
+   }, [kind, id]);
+   return kind;
+ }
+@@ -115,9 +116,13 @@ export function pickOf(d: DeviceKindTool, current: string, nodes: Map<string, No
+   return first ? `type:${first.id}` : d.picks[0];
+ }
+ 
++/** The offset typed for each device tool: a socket's 300 is not the next light's (Design Studio). */
++const useKindMount = create<Record<string, number | null>>(() => ({}));
++
+ function DeviceBar({ kind, labels }: { kind: DeviceKindTool; labels?: boolean }) {
+   const nodes = useSession((s) => s.nodes);
+-  const { role, mount } = useDevicePrefs();
++  const { role } = useDevicePrefs();
++  const mount = useKindMount((s) => s[kind.id] ?? null);
+   const types = typesOfKind(kind, nodes);
+   const made = new Set(types.map(specKind));
+   const label = (p: string) => (p.startsWith('kind:') ? deviceKinds().find((k) => k.key === p.slice(5))?.label : DEVICE_ROLES.find(([id]) => id === p.slice(5))?.[1]) ?? p.slice(5);
+@@ -129,7 +134,7 @@ function DeviceBar({ kind, labels }: { kind: DeviceKindTool; labels?: boolean })
+         {kind.picks.filter((p) => !made.has(p.slice(5)) || !p.startsWith('kind:')).map((p) => <option key={p} value={p}>{label(p)}</option>)}
+       </select>
+       <span className="muted">Offset</span>
+-      <LengthField metres={mount} placeholder="Default" title="To its centre over the finished floor, or how far it hangs under its ceiling" blank onCommit={(v) => useDevicePrefs.setState({ mount: v })} />
++      <LengthField metres={mount} placeholder="Default" title="To its centre over the finished floor, or how far it hangs under its ceiling" blank onCommit={(v) => useKindMount.setState({ [kind.id]: v })} />
+     </span>
+   );
+ }
+@@ -167,7 +172,7 @@ export function kindTools({ run, place, roles, putRole }: KindToolParts): ToolDe
+       ...device, id: k.id, label: k.label, icon: k.icon, shortcut: undefined,
+       options: () => <DeviceBar kind={k} />,
+       properties: () => <div className="pad new-element"><DeviceBar kind={k} labels /></div>,
+-      complete: ({ points: [p] }, ctx) => placeDeviceAt(p, ctx, pickOf(k, useDevicePrefs.getState().role, useSession.getState().nodes)),
++      complete: ({ points: [p] }, ctx) => placeDeviceAt(p, ctx, pickOf(k, useDevicePrefs.getState().role, useSession.getState().nodes), { host: 'auto', mount: useKindMount.getState()[k.id] ?? null, recess: false }),
+     })),
+   ];
+ }
+diff --git a/ui/src/modules/mep/studio/runPrefs.ts b/ui/src/modules/mep/studio/runPrefs.ts
+index b0cc6994d..b41e28b31 100644
+--- a/ui/src/modules/mep/studio/runPrefs.ts
++++ b/ui/src/modules/mep/studio/runPrefs.ts
+@@ -11,13 +11,15 @@ export interface RunPrefs {
+   size: number | null;
+   height: number | null;
+   slope: number | null;
++  /** The tool that chose the type (Flex Duct), not the person: another tool drops it. */
++  byTool: string | null;
+ }
+-const NONE: Omit<RunPrefs, 'systemId'> = { type: null, size: null, height: null, slope: null };
++const NONE: Omit<RunPrefs, 'systemId'> = { type: null, size: null, height: null, slope: null, byTool: null };
+ export const useRunPrefs = create<RunPrefs>(() => ({ systemId: null, ...NONE }));
+ 
+ /** The choices that hold for a system. */
+ export function runChoices(systemId: string | null, s: RunPrefs = useRunPrefs.getState()): Omit<RunPrefs, 'systemId'> {
+-  return systemId && s.systemId === systemId ? { type: s.type, size: s.size, height: s.height, slope: s.slope } : NONE;
++  return systemId && s.systemId === systemId ? { type: s.type, size: s.size, height: s.height, slope: s.slope, byTool: s.byTool } : NONE;
+ }
+ export function setRunChoice(systemId: string, patch: Partial<Omit<RunPrefs, 'systemId'>>): void {
+   useRunPrefs.setState((s) => ({ systemId, ...runChoices(systemId, s), ...patch }));
+diff --git a/ui/src/modules/mep/studio/tools.ts b/ui/src/modules/mep/studio/tools.ts
+index bd99f73b9..607d3e771 100644
+--- a/ui/src/modules/mep/studio/tools.ts
++++ b/ui/src/modules/mep/studio/tools.ts
+@@ -60,6 +60,7 @@ export const runTypes: ToolDef = {
+ 
+ const PICK_POINTS = 'Select lights, sockets or machines first.';
+ const NO_FLOOR_LEFT = 'The floors are joined.';
++const NO_FLOOR_TO_JOIN = 'Nothing to join: no floor has a stack, a water meter or a board with one waiting for it on another floor.';
+ 
+ /** Circuit from selection: the picked points on a new circuit of the nearest board, breaker and cable sized. */
+ export const circuitFrom: ToolDef = {
+@@ -83,7 +84,7 @@ export const connectFloors: ToolDef = {
+   run: () => void execute('mep.connectFloors', {}).then((r) => {
+     const c = r as { joined: unknown[]; left: { name: string; why: string }[] } | null;
+     if (!c) return;
+-    if (!c.left.length) { notify(NO_FLOOR_LEFT); return; }
++    if (!c.left.length) { notify(c.joined.length ? NO_FLOOR_LEFT : NO_FLOOR_TO_JOIN); return; }
+     notify(`${c.joined.length} joined. ${c.left[0].name}: ${c.left[0].why}${c.left.length > 1 ? ` (+${c.left.length - 1})` : ''}`);
+   }),
+ };
+@@ -110,15 +111,21 @@ export const isometric: ToolDef = {
+ };
+ 
+ /** What the Riser tool puts through the floors. */
+-const useRiser = create<{ service: string; size: number | null }>(() => ({ service: 'drainage', size: null }));
++const useRiser = create<{ service: string; size: number | null; /** The storeys it goes between; '': the lowest and the highest. */ from: string; to: string }>(() => ({ service: 'drainage', size: null, from: '', to: '' }));
+ function RiserChoices({ labels }: { labels?: boolean }) {
+-  const { service, size } = useRiser();
++  const { service, size, from, to } = useRiser();
++  const nodes = useSession((s) => s.nodes);
++  const storeys = [...nodes.values()].filter((n) => n.type === 'IfcBuildingStorey').sort((a, b) => Number(a.props.elevation) - Number(b.props.elevation));
++  const level = (key: 'from' | 'to', value: string, none: string, title: string) => createElement('select', { value: storeys.some((s) => s.id === value) ? value : '', 'data-testid': `mep-riser-${key}`, title, onChange: (e: ChangeEvent<HTMLSelectElement>) => useRiser.setState({ [key]: e.target.value }) },
++    createElement('option', { value: '' }, none), storeys.map((s) => createElement('option', { key: s.id, value: s.id, 'data-no-i18n': true }, s.name)));
+   return createElement('span', { className: labels ? 'svc-tool' : 'row svc-bar' },
+     labels ? createElement('span', { className: 'muted' }, 'Service') : null,
+     createElement('select', { value: service, 'data-testid': 'mep-riser-service', title: 'What rises there', onChange: (e: ChangeEvent<HTMLSelectElement>) => useRiser.setState({ service: e.target.value, size: null }) },
+       services().map((s) => createElement('option', { key: s.id, value: s.id }, s.label))),
+     labels ? createElement('span', { className: 'muted' }, 'Size') : null,
+-    createElement(LengthField, { metres: size, placeholder: 'usual size', blank: true, title: 'Its size', onCommit: (v: number | null) => useRiser.setState({ size: v || null }) }));
++    createElement(LengthField, { metres: size, placeholder: 'usual size', blank: true, title: 'Its size', onCommit: (v: number | null) => useRiser.setState({ size: v || null }) }),
++    createElement('span', { className: 'muted' }, 'From'), level('from', from, 'Lowest level', 'The level it starts on'),
++    createElement('span', { className: 'muted' }, 'To'), level('to', to, 'Highest level', 'The level it goes up to'));
+ }
+ const RiserOptions = () => createElement(RiserChoices);
+ const RiserProperties = () => createElement(RiserChoices, { labels: true });
+@@ -129,9 +136,10 @@ export const riser: ToolDef = {
+   options: RiserOptions,
+   properties: RiserProperties,
+   complete: async ({ points: [p] }, ctx) => {
+-    const { service, size } = useRiser.getState();
++    const { service, size, from, to } = useRiser.getState();
++    const has = (id: string) => !!id && useSession.getState().nodes.has(id);
+     const system = systemsOf(useSession.getState().nodes).find((s) => s.id === useMep.getState().systemId && s.props.service === service);
+-    const r = await ctx.execute('mep.addRiser', { ...(system ? { systemId: system.id } : { service }), x: p.x, y: p.y, ...(size ? { size } : {}) }) as { ids: string[] } | null;
++    const r = await ctx.execute('mep.addRiser', { ...(system ? { systemId: system.id } : { service }), x: p.x, y: p.y, ...(size ? { size } : {}), ...(has(from) ? { fromStoreyId: from } : {}), ...(has(to) ? { toStoreyId: to } : {}) }) as { ids: string[] } | null;
+     const here = activeStorey()?.id;
+     const id = r?.ids.find((x) => useSession.getState().nodes.get(x)?.storeyId === here) ?? r?.ids[0];
+     if (id) useUi.setState({ selected: [id], selection: id });
+diff --git a/ui/src/modules/mep/ventilation.tsx b/ui/src/modules/mep/ventilation.tsx
+index 322068c4a..8ce45232b 100644
+--- a/ui/src/modules/mep/ventilation.tsx
++++ b/ui/src/modules/mep/ventilation.tsx
+@@ -218,7 +218,7 @@ export function VentilationDialog() {
+   return (
+     <div className="dialog-backdrop" onMouseDown={backdropClose(close)}>
+       <div className="dialog wide" role="dialog" aria-label="Ventilation calculation" data-dialog="mep-ventilation" onClick={(e) => e.stopPropagation()}>
+-        <header className="dialog-head"><span className="panel-title">Ventilation calculation</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
++        <header className="dialog-head"><span className="panel-title">Duct Settings</span><button type="button" className="icon" onClick={close} title="Close" aria-label="Close"><X size={15} /></button></header>
+         <div className="dialog-body">
+           <h4>Ducts</h4>
+           {!systemId && <p className="muted">The project has no supply or extract air system yet.</p>}
+diff --git a/ui/src/modules/structure/toolProps.tsx b/ui/src/modules/structure/toolProps.tsx
+index 6447f7bd4..0cefef767 100644
+--- a/ui/src/modules/structure/toolProps.tsx
++++ b/ui/src/modules/structure/toolProps.tsx
+@@ -15,7 +15,7 @@ function NewMember({ kind, children }: { kind: PickKind; children: React.ReactNo
+     <div className="pad new-element" data-field="new-element" data-testid={`tool-props-${kind}`}>
+       <div className="row" style={{ gap: 4, alignItems: 'center' }}>
+         <span className="eyebrow">Type</span>
+-        <TypeOption kind={kind} />
++        <TypeOption kind={kind} none="Default type" />
+         <button type="button" className="icon" title="Edit types…" aria-label="Edit types…" onClick={() => useUi.setState({ dialog: 'structureTypes' })}><Settings2 size={14} /></button>
+       </div>
+       <div className="col" style={{ gap: 4, marginTop: 6 }}>{children}</div>
+diff --git a/ui/src/modules/structure/typePick.tsx b/ui/src/modules/structure/typePick.tsx
+index 454234f2f..6b9c83449 100644
+--- a/ui/src/modules/structure/typePick.tsx
++++ b/ui/src/modules/structure/typePick.tsx
+@@ -22,12 +22,12 @@ export function typeArg(kind: PickKind): { typeId?: string } {
+ }
+ 
+ /** The type picker of a tool's bar. */
+-export function TypeOption({ kind }: { kind: PickKind }) {
++export function TypeOption({ kind, none }: { kind: PickKind; /** What to say while the project has no type of the kind (Tool Properties); the bar says nothing. */ none?: string }) {
+   const id = useTypePick((s) => s[kind]);
+   const nodes = useSession((s) => s.nodes);
+   const relations = useSession((s) => s.relations);
+   const types = typesFor(kind, { nodes, relations });
+-  if (!types.length) return null;
++  if (!types.length) return none ? <span className="muted small">{none}</span> : null;
+   return (
+     <span className="cad-layer on">
+       <select aria-label="Type" data-testid={`structure-type-${kind}`} title="The type it is placed with: the project's default, or one of the project's types"
+diff --git a/ui/src/platform/module.ts b/ui/src/platform/module.ts
+index 373c98a5f..d5cd0c4b0 100644
+--- a/ui/src/platform/module.ts
++++ b/ui/src/platform/module.ts
+@@ -28,7 +28,9 @@ export type Gesture =
+     /** What the hint over the view says the tool asks for, after its name (a contour dragged: press on it and drag); else the two points' own. */
+     hint?: string }
+   /** `ghost`: what the click would put there, as lines on the plan (metres), redrawn as the cursor moves (a family's outline, turned and mirrored). */
+-  | { kind: 'point'; ghost?: (at: Vec2) => Vec2[][] }
++  | { kind: 'point'; ghost?: (at: Vec2) => Vec2[][];
++    /** What it puts goes on the side of a wall the cursor is on (a socket, a basin): the wall's axis and the grid line in it are not snapped to, which would take it to either side (Design Studio). */
++    sided?: boolean }
+   | { kind: 'rectangle' }
+   /** Two points, then a third (a dimension's line; with `arc`, a point the arc passes through, or extended arc modes: forum topic 293). */
+   | {
+@@ -56,6 +58,8 @@ export type Gesture =
+     arcs?: boolean;
+     /** A click back on the first point (from three points on) closes the chain: the tool gets the first point again as the last (Measure's loop, forum topic 360). */
+     closes?: boolean;
++    /** Esc keeps the legs drawn instead of dropping them (a pipe, a duct, a wire: what was clicked is in the model, as in Revit); one undo takes the run away. */
++    keeps?: boolean;
+     /** The smooth curve through the points shown as they are placed (the Wall tool's Spline, GitHub #68), not straight legs. */
+     smooth?: boolean }
+   | {
+@@ -157,6 +161,8 @@ export interface ToolDef {
+   split?: boolean;
+   /** A button that stays lit while it is true (a choice among buttons: the shell's Built model); asked again with `refreshRibbon`. */
+   lit?: () => boolean;
++  /** A tool of several kinds (Opening: door, window…): the id of the button that stands for the kind in hand, lit and named in its place. */
++  kindTool?: () => string;
+   /** A button that works only for some selections (Create similar): false greys it out; asked as the selection changes. */
+   enabled?: () => boolean;
+   /** The mode the tool is in now (a chain tool's Line or Arc): its gesture follows it, so a change starts the gesture over. */
+diff --git a/ui/src/platform/modules.ts b/ui/src/platform/modules.ts
+index cc2bc7b74..3181eb810 100644
+--- a/ui/src/platform/modules.ts
++++ b/ui/src/platform/modules.ts
+@@ -177,6 +177,8 @@ onToolDefault(TYPE_PREFIX, (value, was, opened, key) => {
+ });
+ 
+ export const findTool = (id: string | null): ToolDef | null => (id ? allTools().find((t) => t.id === id) ?? null : null);
++/** The button a tool stands under now: a tool of several kinds (Opening) is called and lit as the one in hand (Door). */
++export const shownTool = (t: ToolDef | null): ToolDef | null => (t?.kindTool ? findTool(t.kindTool()) ?? t : t);
+ 
+ /**
+  * The current workspace's quick tool ids, slot by slot (decision 259). The role's own defaults (plan-ux-game-like.md) only
+diff --git a/ui/src/shell/InfoBar.test.tsx b/ui/src/shell/InfoBar.test.tsx
+index 2a60700db..96d4d9ce9 100644
+--- a/ui/src/shell/InfoBar.test.tsx
++++ b/ui/src/shell/InfoBar.test.tsx
+@@ -1,9 +1,10 @@
+ import { describe, expect, it } from 'vitest';
+ import { renderToStaticMarkup } from 'react-dom/server';
+-import { InfoBar, infoSubject, promptOf } from './InfoBar';
++import { askHint, InfoBar, infoSubject, promptOf } from './InfoBar';
+ import { builtLayoutParts, LayoutStyleChoice, partsAt } from './layoutParts';
+ import { LAYOUT_STYLE_DEFAULT, readLayoutStyle } from '../app/layoutStyle';
+ import { mainFields, MAIN_FIELDS } from './mainFields';
++import { setOpeningKind } from '../modules/architecture/openingTool';
+ import type { FieldDescriptor } from '../engine/protocol';
+ 
+ describe('the Info bar (docs/plan-archicad-interface.md, A2)', () => {
+@@ -55,6 +56,19 @@ describe('the Info bar (docs/plan-archicad-interface.md, A2)', () => {
+     expect(renderToStaticMarkup(<InfoBar look={{ ...look, tool: 'architecture.wall', folded: true }} />)).not.toContain('info-bar-type');
+   });
+ 
++  it('says what a tool waits for, the ones with no hint over the view too', () => {
++    expect(askHint('architecture.slab')).toMatch(/corners/);
++    expect(askHint('architecture.room')).not.toBeNull();
++    expect(askHint(null)).toBeNull();
++  });
++
++  it('calls the Opening tool by the kind it puts', () => {
++    setOpeningKind('window');
++    expect(renderToStaticMarkup(<InfoBar look={{ ...look, tool: 'architecture.opening' }} />)).toContain('<b>Window</b>');
++    setOpeningKind('door');
++    expect(renderToStaticMarkup(<InfoBar look={{ ...look, tool: 'architecture.opening' }} />)).toContain('<b>Door</b>');
++  });
++
+   it('folds to one line, kept', () => {
+     expect(renderToStaticMarkup(<InfoBar look={{ ...look, folded: true }} />)).toContain('info-bar folded');
+   });
+diff --git a/ui/src/shell/InfoBar.tsx b/ui/src/shell/InfoBar.tsx
+index 443488022..4fbc11e33 100644
+--- a/ui/src/shell/InfoBar.tsx
++++ b/ui/src/shell/InfoBar.tsx
+@@ -7,12 +7,15 @@
+  * follow-up options: the bar repeats its prompt, read-only, and never replaces it. Folds to one line; kept per user.
+  */
+ 
++import type { WheelEvent } from 'react';
+ import { ChevronDown, ChevronUp, TerminalSquare } from 'lucide-react';
+ import { useShallow } from 'zustand/react/shallow';
+ import { useUi } from '../app/store';
+ import { setLayoutStyle, useLayoutStyle } from '../app/layoutStyle';
+ import { useSession } from '../engine/session';
+-import { findTool, useToolTick } from '../platform/modules';
++import { findTool, shownTool, useToolTick } from '../platform/modules';
++import { methodsOf } from '../platform/drawMethods';
++import { t } from '../i18n';
+ import { findCommand, useCad } from '../viewport/cad/session';
+ import { FieldRow } from './PropertiesPanel';
+ import { ToolTypePicker } from './ToolPropertiesPanel';
+@@ -39,6 +42,27 @@ export function promptOf(s: { command: string | null; step: { prompt: string } |
+   return s.hint;
+ }
+ 
++/**
++ * What a tool asks for when it has no hint of its own over the view (a door, a floor, a room), as Revit's status bar always says:
++ * the method chosen in its bar, else the kind of click it waits for.
++ */
++export function askHint(id: string | null): string | null {
++  const tool = findTool(id);
++  if (!tool?.gesture) return null;
++  const methods = methodsOf(tool)?.get();
++  const chosen = methods?.items.find((m) => methods.on.includes(m.id));
++  const g = tool.gesture;
++  const ask = chosen ? chosen.hint
++    : g.kind === 'point' ? 'Click where it goes'
++    : g.kind === 'rectangle' ? 'Click one corner, then the opposite one'
++    : g.kind === 'polygon' ? 'Click the corners, then the first one again (or Enter)'
++    : g.kind === 'polyline' ? (g.keeps ? 'Click its points · Enter or Esc ends the run' : 'Click its points, then Enter')
++    : g.kind === 'threePoints' ? 'Click its start, its end, then the third point'
++    : g.kind === 'pick' ? (g.types.length && g.types.every((x) => x.startsWith('IfcWall')) ? 'Click a wall where it goes' : 'Click the element')
++    : g.kind === 'face' ? 'Click a face' : null;
++  return ask && (g.kind === 'polyline' && g.keeps ? t(ask) : `${t(ask)} · ${t('Esc cancels')}`);
++}
++
+ /** What the bar reads from the stores, given as is for a picture drawn apart (the tests). */
+ export interface InfoBarLook { folded: boolean; tool: string | null; selection: string | null; command: string | null; step: { prompt: string } | null }
+ 
+@@ -49,7 +73,7 @@ export function InfoBar({ look }: { look?: InfoBarLook } = {}) {
+   useToolTick((s) => s.n); // the tool's hint follows Space (a wall's line)
+   const { folded, tool, selection, command, step } = look ?? { folded: keptFolded, ...ui, ...cad };
+   const subject = infoSubject({ tool, command, selection });
+-  const prompt = promptOf({ command, step, hint: toolHint(tool) });
++  const prompt = promptOf({ command, step, hint: toolHint(tool) ?? askHint(tool) });
+   const fold = () => setLayoutStyle({ infoBarFolded: !folded });
+   return (
+     <div className={`info-bar${folded ? ' folded' : ''}`} role="region" aria-label="Info bar" data-testid="info-bar">
+@@ -69,6 +93,9 @@ export function InfoBar({ look }: { look?: InfoBarLook } = {}) {
+   );
+ }
+ 
++/** The wheel moves a bar longer than the window along. */
++const sideways = (e: WheelEvent<HTMLElement>) => { e.currentTarget.scrollLeft += e.deltaY || e.deltaX; };
++
+ /** A tool: its name, its type and what the type is, and the tool's own bar (methods, the line it draws on, its height…). */
+ function ToolInfo({ id, folded }: { id: string; folded: boolean }) {
+   useSession((s) => s.nodes);
+@@ -81,10 +108,11 @@ function ToolInfo({ id, folded }: { id: string; folded: boolean }) {
+   const Options = tool.options;
+   return (
+     <>
+-      <span className="info-bar-what"><tool.icon size={14} /> <b>{tool.label}</b></span>
++      <span className="info-bar-what"><tool.icon size={14} /> <b>{shownTool(tool)!.label}</b></span>
+       {!folded && tool.typed && <span className="info-bar-type"><ToolTypePicker tool={tool} testId="info-bar-type" /></span>}
+-      {!folded && about && <span className="muted small" data-no-i18n>{about}</span>}
+-      {!folded && Options && <span className="info-bar-options"><Options /></span>}
++      {/* With a bar of its own the type's make-up is left to Tool Properties, so the row stays one row. */}
++      {!folded && about && !Options && <span className="muted small" data-no-i18n>{about}</span>}
++      {!folded && Options && <span className="info-bar-options" onWheel={sideways}><Options /></span>}
+     </>
+   );
+ }
+@@ -94,8 +122,8 @@ function CommandInfo({ name, folded }: { name: string; folded: boolean }) {
+   const Options = findCommand(name)?.options;
+   return (
+     <>
+-      <span className="info-bar-what"><b data-no-i18n>{name}</b></span>
+-      {!folded && Options && <span className="info-bar-options"><Options /></span>}
++      <span className="info-bar-what" title={name}><b>{findCommand(name)?.label ?? name}</b></span>
++      {!folded && Options && <span className="info-bar-options" onWheel={sideways}><Options /></span>}
+     </>
+   );
+ }
+@@ -115,7 +143,7 @@ function SelectionInfo({ id, folded }: { id: string; folded: boolean }) {
+         {count > 1 && <span className="muted" data-no-i18n> · {count}</span>}
+         <span className="muted small" data-no-i18n> {node.name}</span>
+       </span>
+-      {!folded && fields.length > 0 && <dl className="fields info-bar-fields">{fields.map((f) => <FieldRow key={f.key} node={node} field={f} />)}</dl>}
++      {!folded && fields.length > 0 && <dl className="fields info-bar-fields" onWheel={sideways}>{fields.map((f) => <FieldRow key={f.key} node={node} field={f} />)}</dl>}
+     </>
+   );
+ }
+diff --git a/ui/src/shell/InterfaceStyleDialog.tsx b/ui/src/shell/InterfaceStyleDialog.tsx
+index 89ec8f3b4..e8e082993 100644
+--- a/ui/src/shell/InterfaceStyleDialog.tsx
++++ b/ui/src/shell/InterfaceStyleDialog.tsx
+@@ -15,7 +15,7 @@ const ICONS: Record<InterfaceStyleId, typeof Building2> = { beginner: Graduation
+ 
+ export function InterfaceStyleDialog() {
+   const current = usePrefs((p) => p.interfaceStyle);
+-  const [pick, setPick] = useState<InterfaceStyleId>(current ?? 'beginner');
++  const [pick, setPick] = useState<InterfaceStyleId>(current ?? 'revit');
+   useEffect(() => { if (!usePrefs.getState().styleAsked) setPrefs({ styleAsked: true }); }, []);
+   const small = typeof window !== 'undefined' && smallWindow(window.innerWidth, window.innerHeight);
+   // A small window starts with the Compact layout ticked (audit P28); it matters only where the style would be Comfortable.
+diff --git a/ui/src/shell/ProjectBrowser.tsx b/ui/src/shell/ProjectBrowser.tsx
+index 2d6f3920e..246ff1baa 100644
+--- a/ui/src/shell/ProjectBrowser.tsx
++++ b/ui/src/shell/ProjectBrowser.tsx
+@@ -20,7 +20,7 @@ import { ownPlanOf, storeyPlanView } from '../viewport/storeyPlan';
+ import { num, storeys } from '../engine/model';
+ import { useCamera } from '../viewport/camera';
+ import { forgetPose, key3d, savedPose } from '../viewport/viewState3d';
+-import { disciplineOf, groupItems, implicitPlan, itemOf, setsOf, SHEETABLE, THREE_D, VIEW_DRAG, VIEWS_DRAG, pickRows, type BrowserItem, type BrowserSet } from './browserSets';
++import { byLevel, disciplineOf, groupItems, implicitPlan, itemOf, setsOf, SHEETABLE, THREE_D, VIEW_DRAG, VIEWS_DRAG, pickRows, type BrowserItem, type BrowserSet } from './browserSets';
+ import { IfcTree } from './IfcTree';
+ import { ReferencesGroup } from './ReferencesGroup';
+ import { NEW_DRAFTING_VIEW_HINT, newDraftingView } from './draftingViews';
+@@ -135,7 +135,7 @@ export function ProjectBrowser({ show }: { show?: 'project' | 'levels' | 'ifc' }
+   const docOpen = useDocumentsDialog((s) => s.id);
+   // A level's default plan stands in until the level has a plan view of its own (made by the first drafting on it, or by hand): then that one is the level's plan, and the default is not listed beside it under the same name.
+   const ownPlan = new Set(levels.filter((s) => storeyPlanView(nodes, s.id)).map((s) => s.id));
+-  const items: BrowserItem[] = [...levels.filter((s) => !ownPlan.has(s.id)).map(implicitPlan), THREE_D, ...[...nodes.values()].map(itemOf).filter((i): i is BrowserItem => i !== null)];
++  const items: BrowserItem[] = byLevel([...levels.filter((s) => !ownPlan.has(s.id)).map(implicitPlan), THREE_D, ...[...nodes.values()].map(itemOf).filter((i): i is BrowserItem => i !== null)], levels);
+   // The site's drawings are the Site's, not the sets'.
+   const siteItems = items.filter((i) => i.kind === 'site');
+   const groups = groupItems(sets, items.filter((i) => i.kind !== 'site'));
+diff --git a/ui/src/shell/Ribbon.tsx b/ui/src/shell/Ribbon.tsx
+index 65bd5c6d2..beea7bfd8 100644
+--- a/ui/src/shell/Ribbon.tsx
++++ b/ui/src/shell/Ribbon.tsx
+@@ -15,7 +15,7 @@ import { TopMenu } from './TopMenus';
+ import { RichTooltip } from './RichTooltip';
+ import { BrandName } from './BrandMark';
+ import { useUi } from '../app/store';
+-import { ribbonTabs } from '../platform/modules';
++import { findTool, ribbonTabs, shownTool, useToolTick } from '../platform/modules';
+ import { useScope } from '../platform/scope';
+ import { useArrangement } from '../platform/arrangement';
+ import { SELECTION_TAB, leaveContextTab, useContextTab } from '../app/revitContext';
+@@ -207,6 +207,7 @@ function GroupIcon({ tool, group, ...p }: { tool: ToolDef; group: RibbonGroupDef
+ /** The band of the tab: large tools with their names and keys, or icons only. */
+ export function Band({ tab: all, icons, onPicked, drop, flyout }: { tab: RibbonTabDef; icons: boolean; onPicked?: () => void; drop?: boolean; flyout?: boolean }) {
+   const tool = useUi((s) => s.tool);
++  useToolTick((s) => s.n); // the Opening tool's kind lights its own button
+   const pulldownLast = usePulldownActive();
+   // A tool that works for some selections only (`enabled`) is asked again as the selection or the model changes.
+   useUi((s) => s.selected);
+@@ -247,7 +248,8 @@ export function Band({ tab: all, icons, onPicked, drop, flyout }: { tab: RibbonT
+     onMouseDown: () => { clearTimeout(tipTimer.current); setTip(null); },
+   });
+   // A pulldown is lit while one of its tools is on, and marked by its arrow.
+-  const on = (tl: ToolDef) => tool === tl.id || !!tl.lit?.() || !!tl.items?.some((x) => x.id === tool);
++  const lit = tool ? shownTool(findTool(tool))?.id ?? tool : null;
++  const on = (tl: ToolDef) => lit === tl.id || !!tl.lit?.() || !!tl.items?.some((x) => x.id === lit);
+   // A pulldown shows the tool of its list that is on, else the one picked from it last (its click still opens the list).
+   const shownOf = (tl: ToolDef): ToolDef => (tl.items?.length ? shownPulldownTool(tl, tool, pulldownLast) : tl);
+   const mark = (tl: ToolDef, size: number) => (tl.items?.length && !tl.split ? <ChevronDown className="pulldown-mark" size={size} strokeWidth={2} aria-hidden /> : null);
+@@ -395,7 +397,8 @@ export function Ribbon() {
+   const pickTab = (id: string) => {
+     if (mode === 'dropdown') setDropped(pinned ? true : !(dropped && id === tab?.id));
+     if (id === SELECTION_TAB) { leaveContextTab(false); return; }
+-    leaveContextTab(true);
++    // Left only while something is selected: the next selection opens its own tab, as in Revit.
++    leaveContextTab(useUi.getState().selected.length > 0);
+     useUi.setState({ tab: id });
+   };
+   // Office's key tips: the large tools' shortcuts show only while Alt is held down alone (their tooltips always have them).
+diff --git a/ui/src/shell/TabStrip.test.ts b/ui/src/shell/TabStrip.test.ts
+index 86d58c9d0..a5097856c 100644
+--- a/ui/src/shell/TabStrip.test.ts
++++ b/ui/src/shell/TabStrip.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest';
+-import { fitTabs, splitTabs } from './TabStrip';
++import { fitTabs, splitByWidth, splitTabs } from './TabStrip';
+ 
+ describe('the tab strip', () => {
+   it('keeps every tab when they fit, else as many as leave room for More', () => {
+@@ -30,4 +30,12 @@ describe('the tab strip', () => {
+     expect(splitTabs(tabs, 1, 'e', ['view']).shown.map((t) => t.id)).toEqual(['e']);
+     expect(splitTabs(tabs, 0, 'e', ['view']).shown.map((t) => t.id)).toEqual(['e']);
+   });
++
++  it('leaves room for More when the current tab is wider than the one it stands in for', () => {
++    const tabs = ['a', 'b', 'c', 'd', 'wide'].map((id) => ({ id }));
++    const widths = [60, 60, 60, 60, 150];
++    expect(splitByWidth(tabs, widths, 260, 60, 'a').shown.map((t) => t.id)).toEqual(['a', 'b', 'c']);
++    expect(splitByWidth(tabs, widths, 290, 60, 'wide').shown.map((t) => t.id)).toEqual(['a', 'wide']);
++    expect(splitByWidth(tabs, widths, 900, 60, 'wide').more).toEqual([]);
++  });
+ });
+diff --git a/ui/src/shell/TabStrip.tsx b/ui/src/shell/TabStrip.tsx
+index e90689d21..d50649343 100644
+--- a/ui/src/shell/TabStrip.tsx
++++ b/ui/src/shell/TabStrip.tsx
+@@ -68,10 +68,26 @@ export function splitTabs<T extends { id: string }>(tabs: T[], fit: number, curr
+   return { shown, more: tabs.filter((t) => !shown.includes(t)) };
+ }
+ 
++/** The space between two tabs (theme.css, .tab-strip's gap). */
++const GAP = 2;
++
++/**
++ * `splitTabs` with the widths of the tabs it really shows: a current tab wider than the one it stands in for (Modify | Schedules in
++ * place of View) takes more places, so More ▾ stays whole at the end of the strip instead of being cut.
++ */
++export function splitByWidth<T extends { id: string }>(tabs: T[], widths: number[], available: number, moreWidth: number, current: string | undefined, keep: readonly string[] = []): { shown: T[]; more: T[] } {
++  const wide = new Map(tabs.map((t, i) => [t.id, (widths[i] ?? 0) + GAP]));
++  for (let fit = fitTabs(tabs.map((t) => wide.get(t.id)!), available, moreWidth); ; fit--) {
++    const split = splitTabs(tabs, fit, current, keep);
++    const used = split.shown.reduce((a, t) => a + wide.get(t.id)!, split.more.length ? moreWidth : 0);
++    if (fit <= 1 || used <= available) return split;
++  }
++}
++
+ export function TabStrip({ tabs, current, open, onPick }: { tabs: RibbonTabDef[]; current: string | undefined; open: boolean; onPick: (id: string) => void }) {
+   const strip = useRef<HTMLDivElement>(null);
+   const measure = useRef<HTMLDivElement>(null);
+-  const [fit, setFit] = useState(tabs.length);
++  const [room, setRoom] = useState<{ widths: number[]; available: number; more: number } | null>(null);
+   const key = tabs.map((t) => t.id).join();
+   useLayoutEffect(() => {
+     const el = strip.current, m = measure.current;
+@@ -79,7 +95,7 @@ export function TabStrip({ tabs, current, open, onPick }: { tabs: RibbonTabDef[]
+     const update = () => {
+       const widths = [...m.children].map((c) => (c as HTMLElement).offsetWidth);
+       const more = (m.lastElementChild as HTMLElement | null)?.offsetWidth ?? 70;
+-      setFit(fitTabs(widths.slice(0, tabs.length), el.clientWidth - 2, more));
++      setRoom({ widths: widths.slice(0, tabs.length), available: el.clientWidth - 2, more });
+     };
+     update();
+     const ro = new ResizeObserver(update);
+@@ -88,7 +104,9 @@ export function TabStrip({ tabs, current, open, onPick }: { tabs: RibbonTabDef[]
+   }, [key, tabs.length]);
+   // The two tabs used last stay in sight with View (audit P27), not only the first ones that fit.
+   const recent = useRecentTabs((r) => r.tabs);
+-  const { shown, more } = splitTabs(tabs, fit, current, [...ALWAYS_SHOWN_TABS, ...recent]);
++  const keep = [...ALWAYS_SHOWN_TABS, ...recent];
++  // Before the strip is measured (and where nothing can be: no layout in the tests), every tab.
++  const { shown, more } = room ? splitByWidth(tabs, room.widths, room.available, room.more, current, keep) : { shown: tabs, more: [] as RibbonTabDef[] };
+   // A tool dragged from another tab onto the My tools tab goes in it (decision 479); held there a moment, the tab opens, so the tool can be dropped in its place.
+   const [hot, setHot] = useState<string | null>(null);
+   // A My tools tab's name typed in place (a double-click, or Rename in its menu).
+diff --git a/ui/src/shell/ToolPropertiesPanel.tsx b/ui/src/shell/ToolPropertiesPanel.tsx
+index 5509747c8..772a7234b 100644
+--- a/ui/src/shell/ToolPropertiesPanel.tsx
++++ b/ui/src/shell/ToolPropertiesPanel.tsx
+@@ -8,7 +8,7 @@
+ import { Settings2 } from 'lucide-react';
+ import { useUi } from '../app/store';
+ import { useSession } from '../engine/session';
+-import { findTool, typesOf } from '../platform/modules';
++import { findTool, shownTool, typesOf } from '../platform/modules';
+ import type { ToolDef } from '../platform/module';
+ import { typeKey, useToolDefault } from '../app/toolDefaults';
+ import { UseForNew } from './UseForNew';
+@@ -36,7 +36,7 @@ export function ToolPropertiesPanel() {
+       <div className="row between" style={{ marginBottom: 8 }}>
+         <span className="row" style={{ gap: 6 }}>
+           <tool.icon size={15} />
+-          <b>{tool.label}</b>
++          <b>{shownTool(tool)!.label}</b>
+         </span>
+         {tool.shortcut && <span className="muted small" data-no-i18n>{tool.shortcut}</span>}
+       </div>
+diff --git a/ui/src/shell/ViewControlBar.tsx b/ui/src/shell/ViewControlBar.tsx
+index ccd458597..ea6c76ab6 100644
+--- a/ui/src/shell/ViewControlBar.tsx
++++ b/ui/src/shell/ViewControlBar.tsx
+@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
+ import { useUi } from '../app/store';
+ import { toggleThinLines, useDisplay } from '../app/display';
+ import type { VisualStyle } from '../app/visualStyle';
+-import { execute, query, useSession } from '../engine/session';
++import { activeStorey, execute, query, useSession } from '../engine/session';
+ import { activate, findTool } from '../platform/modules';
+ import { ScalePicker } from '../viewport/ScaleChip';
+ import { frontView } from '../viewport/frontView';
+@@ -23,8 +23,10 @@ export const DETAIL_LEVELS: [number, string][] = [[100, 'Coarse'], [200, 'Medium
+ const STYLES: [VisualStyle, string][] = [['wireframe', 'Wireframe'], ['shaded', 'Shaded'], ['edges', 'Shaded with Edges'], ['xray', 'X-Ray']];
+ 
+ export function ViewControlBar() {
+-  const { view, storeyId, planViewId, view3dId, drawingViewId, visualStyle } = useUi();
++  // A project just opened shows its ground floor with no storey chosen yet.
++  const { view, storeyId: chosen, planViewId, view3dId, drawingViewId, visualStyle } = useUi();
+   const nodes = useSession((s) => s.nodes);
++  const storeyId = chosen ?? (view === 'plan' ? activeStorey()?.id ?? null : null);
+   const thin = useDisplay((d) => d.thinLines);
+   const id = view === '3d' ? view3dId ?? '3d' : view === 'drawing' ? drawingViewId : view === 'plan' && storeyId ? planViewIdOf(nodes, storeyId, planViewId) : null;
+   const node = id ? nodes.get(id) : undefined;
+diff --git a/ui/src/shell/ViewportHud.tsx b/ui/src/shell/ViewportHud.tsx
+index 848fa949c..057fe5a3a 100644
+--- a/ui/src/shell/ViewportHud.tsx
++++ b/ui/src/shell/ViewportHud.tsx
+@@ -14,7 +14,8 @@ import { useCad } from '../viewport/cad/session';
+ import { useInterface } from '../app/interface';
+ import { hint } from '../app/commands';
+ import { t } from '../i18n';
+-import { activateSlot, findTool, hotbarIds, putInSlot, quickSlot, resetSlots, swapSlots, typeSlot, typesOf, useToolTick } from '../platform/modules';
++import { usePromptAside } from '../app/promptPlace';
++import { activateSlot, findTool, shownTool, hotbarIds, putInSlot, quickSlot, resetSlots, swapSlots, typeSlot, typesOf, useToolTick } from '../platform/modules';
+ import { reach, SLOT_DRAG, SLOTS, TOOL_DRAG, useHotbars } from '../app/hotbar';
+ import { openContextMenu } from './ContextMenu';
+ import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
+@@ -131,7 +132,7 @@ export function useHudFacts() {
+   const storey = activeStorey();
+   const active = findTool(tool);
+   return {
+-    mode: active ? active.label.toUpperCase() : 'SELECT',
++    mode: active ? shownTool(active)!.label.toUpperCase() : 'SELECT',
+     level: (storey?.name ?? '—').toUpperCase(), elevation: level(num(storey ?? undefined, 'elevation')),
+     view: view === 'plan' ? 'PLAN' : view === 'drawing' ? 'DRAWING' : view === 'sheet' ? 'SHEET' : view === 'schedule' ? 'SCHEDULE' : view === 'gantt' ? 'GANTT' : view === 'estimate' ? 'ESTIMATE' : view === 'costTime' ? 'S-CURVE' : `3D · ${style === 'edges' ? 'EDGES' : style === 'xray' ? 'X-RAY' : style === 'wireframe' ? 'WIREFRAME' : 'SHADED'}`,
+     snap: snapStep > 0 ? `POINTS · GRID ${lengthText(snapStep)}` : 'POINTS',
+@@ -187,6 +188,8 @@ export function ViewportHud() {
+   const hintText = stepHint ?? toolHint(tool);
+   const xrayPeeking = useXrayPeek((s) => s.active);
+   const keycaps = usePrefs((p) => p.keycapHints);
++  // With Revit's ribbon the bar above the view asks it already, at its end: said once, and not over the drawing.
++  const aside = usePromptAside();
+   return (
+     <>
+       {xrayPeeking && <Docked at="tc" order={0}><div className="xray-peek-badge" data-overlay="xray-peek" role="status">X-Ray peek · release <kbd data-no-i18n>X</kbd></div></Docked>}
+@@ -204,8 +207,8 @@ export function ViewportHud() {
+       <ScopeBar />
+       <ImpactReviewBar />
+       {/* Keys drawn as keycaps is a Flow extra (Preferences → General); off, the hint reads as it did. */}
+-      {hintText && parts.prompt === 'banner' && (keycaps ? <KeycapHint text={hintText} /> : <PlainHint text={hintText} />)}
+-      {!hintText && parts.prompt === 'banner' && keycaps && <IdleHintBar tool={tool} />}
++      {hintText && !aside && (keycaps ? <KeycapHint text={hintText} /> : <PlainHint text={hintText} />)}
++      {!hintText && !aside && keycaps && <IdleHintBar tool={tool} />}
+       <DrillCrumbs />
+       {floating && hidden && (
+         <Docked at="bc" order={1}>
+diff --git a/ui/src/shell/browserSets.test.ts b/ui/src/shell/browserSets.test.ts
+index ecc9a5ed8..5f70e7fd4 100644
+--- a/ui/src/shell/browserSets.test.ts
++++ b/ui/src/shell/browserSets.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from 'vitest';
+ import type { NodeDto } from '../engine/protocol';
+-import { DEFAULT_SETS, disciplineOf, droppedViews, pickRows, groupItems, implicitPlan, itemOf, matches, setsOf, THREE_D, type BrowserItem } from './browserSets';
++import { byLevel, DEFAULT_SETS, disciplineOf, droppedViews, pickRows, groupItems, implicitPlan, itemOf, matches, setsOf, THREE_D, type BrowserItem } from './browserSets';
+ 
+ const node = (id: string, type: string, name: string, props: Record<string, unknown> = {}): NodeDto =>
+   ({ id, type, name, parentId: null, px: 0, py: 0, props, editable: true }) as unknown as NodeDto;
+@@ -19,6 +19,12 @@ describe('the browser sets', () => {
+     expect(matches({ phases: ['p1'] }, permit)).toBe(false);
+   });
+ 
++  it('lists the plans by level, a default plan or the level\'s own alike', () => {
++    const levels = [node('up', 'IfcBuildingStorey', 'First floor'), node('gf', 'IfcBuildingStorey', 'Ground floor'), node('fd', 'IfcBuildingStorey', 'Foundations')];
++    const own = item({ id: 'v1', name: 'Ground floor', storeyId: 'gf' });
++    expect(byLevel([implicitPlan(levels[0]), implicitPlan(levels[2]), THREE_D, own], levels).map((i) => i.id)).toEqual(['plan:up', 'v1', 'plan:fd', '3d']);
++  });
++
+   it('read views, sheets and schedules as items, with their discipline, scale and parameters', () => {
+     const section = itemOf(node('v1', 'LapinView', 'A-A', { kind: 'section', scale: 50, discipline: 'Structure', params: [{ name: 'Stage', kind: 'text', value: 'DTAC' }] }))!;
+     expect(section).toMatchObject({ kind: 'section', scale: 50, discipline: 'Structure', params: { Stage: 'DTAC' } });
+diff --git a/ui/src/shell/browserSets.ts b/ui/src/shell/browserSets.ts
+index 71667ca7d..bbe3ab5b3 100644
+--- a/ui/src/shell/browserSets.ts
++++ b/ui/src/shell/browserSets.ts
+@@ -119,6 +119,14 @@ export const implicitPlan = (storey: NodeDto): BrowserItem => ({
+   id: 'plan:' + storey.id, name: storey.name, kind: 'plan', discipline: DEFAULT_DISCIPLINE, storeyId: storey.id, scale: 100, phaseId: null, params: {}, node: null,
+ });
+ 
++/** The plans in the order of their levels (`levels`, top level first), whether a level's own plan or its default one; a level's several plans stay in their order, and everything else keeps its place after them. */
++export function byLevel(items: BrowserItem[], levels: NodeDto[]): BrowserItem[] {
++  const at = new Map(levels.map((s, i) => [s.id, i]));
++  const rank = (i: BrowserItem) => at.get(i.storeyId ?? '') ?? levels.length;
++  const plans = items.filter((i) => i.kind === 'plan');
++  return [...plans.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i), ...items.filter((i) => i.kind !== 'plan')];
++}
++
+ /** The 3D view the project always has. */
+ export const THREE_D: BrowserItem = { id: '3d', name: '3D', kind: '3d', discipline: DEFAULT_DISCIPLINE, storeyId: null, scale: null, phaseId: null, params: {}, node: null };
+ 
+diff --git a/ui/src/theme.css b/ui/src/theme.css
+index e0d9493be..a62d57cb1 100644
+--- a/ui/src/theme.css
++++ b/ui/src/theme.css
+@@ -403,7 +403,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--rule-str
+ .hud-map .strip line { stroke: var(--rule-strong); stroke-width: 1; }
+ .hud-map .strip .tick { stroke: var(--ink-muted); }
+ .hud-map .cam-h { fill: var(--accent); cursor: ns-resize; }
+-.hud-map-tools { display: flex; gap: 4px; margin-top: 6px; }
++.hud-map-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+ .hud-map-tools .mini-select { margin-inline-start: 0; max-width: 70px; }
+ .chip.scale { cursor: pointer; background: none; border-color: var(--rule-strong); color: var(--ink-muted); text-transform: none; letter-spacing: 0; font-size: 11px; font-variant-numeric: tabular-nums; margin: 0 0 4px; }
+ .chip.scale:hover { border-color: var(--accent); color: var(--accent); }
+@@ -1110,7 +1110,10 @@ button.link { background: none; border: none; padding: 0; color: inherit; text-d
+ .sheet-viewport.active foreignObject { opacity: 1; }
+ .sheet-vp-tools select.mini { height: 18px; font-size: 11px; max-width: 128px; padding: 0 2px; }
+ .sheet-guide { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 3; }
+-.sheet-warnings { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 10px; border-bottom: 1px solid var(--rule); }
++/* Along the sheet's foot: at its top the view's toolbar lay over them, and the paper moved down when one came. */
++.sheet-warnings { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px; pointer-events: none; }
++.sheet-warnings > * { pointer-events: auto; }
++.view-waiting { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); pointer-events: none; }
+ .chip.warn .link { margin-inline-start: 6px; border: none; background: none; color: inherit; text-decoration: underline; cursor: pointer; font-size: inherit; padding: 0; }
+ .schedule-body { display: flex; flex: 1; min-height: 0; }
+ /* The schedule's toolbar in the pane's flow, above its drawing and its side panels, wrapping when the tools outgrow it. */
+@@ -1690,10 +1693,36 @@ button.mode-chip:hover { color: var(--accent); }
+ /* Focus: the selection's card. */
+ /* The Info bar (shell/InfoBar.tsx; the optional Info bar layout): one row under the ribbon, wrapping when the tool's bar is long. */
+ .info-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 30px; padding: 3px 10px 3px 4px; background: var(--panel, var(--bg)); border-bottom: 1px solid var(--rule); font-size: 12px; }
++/* Revit's Options Bar keeps its height, so the drawing does not move as a tool starts or ends. */
++.revit-ribbon .info-bar:not(.folded) { min-height: 39px; }
++.revit-ribbon .topbar.ribbon-large .band { min-height: 97px; }
++/* One row whatever the window: what does not fit is a turn of the wheel over it away, and the drawing stays where it is. */
++.revit-ribbon .info-bar { flex-wrap: nowrap; }
++.revit-ribbon .info-bar-options, .revit-ribbon .info-bar-fields { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-inline-end: 18px; mask-image: linear-gradient(to left, transparent, #000 18px); }
++.revit-ribbon .info-bar-options > *, .revit-ribbon .info-bar-fields > *, .revit-ribbon .info-bar-what, .revit-ribbon .info-bar-type { flex: none; }
++.revit-ribbon .info-bar .svc-bar { flex-wrap: nowrap; }
+ .info-bar.folded { min-height: 24px; padding-top: 1px; padding-bottom: 1px; }
+ .info-bar-what { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+ .info-bar-type { min-width: 180px; max-width: 280px; }
++.revit-ribbon .info-bar-type { min-width: 0; }
++.revit-ribbon .info-bar-type select { width: 118px; }
+ .info-bar-options { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
++/* A tool's own bar in one low row: its buttons and fields as small as their words, whatever a dialog makes of them. */
++.info-bar-options { flex: 0 1 auto; min-width: 0; }
++.info-bar-options .btn { width: auto; padding: 3px 8px; font-size: 11px; letter-spacing: 0; text-transform: none; white-space: nowrap; }
++.info-bar-options .cad-opt { display: inline-flex; align-items: center; gap: 4px; }
++.info-bar-options .eyebrow { font-size: 11px; letter-spacing: 0; text-transform: none; white-space: nowrap; }
++.info-bar-options .cell-wrap { display: inline-flex; align-items: center; gap: 2px; width: auto; }
++.info-bar-options .cell-wrap .cell { width: 52px; min-width: 0; }
++.info-bar-options span.cad-layer { max-width: none; }
++.info-bar-options label.cad-layer { max-width: none; white-space: nowrap; font-family: inherit; font-size: 11px; }
++.info-bar-options select.cad-layer { width: auto; max-width: 118px; padding-inline: 6px 2px; }
++.info-bar-options ~ .grow { display: none; }
++/* What to do next takes the room the options leave. */
++.info-bar-options ~ .info-bar-prompt { flex: 1 1 0; min-width: 0; max-width: none; justify-content: flex-end; }
++.info-bar-options ~ .info-bar-prompt > span { overflow: hidden; text-overflow: ellipsis; }
++.info-bar-prompt svg { flex: none; }
++.info-bar-prompt > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+ .info-bar-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+ .info-bar-fields dd { margin: 0 6px 0 0; }
+ .info-bar-prompt { display: inline-flex; align-items: center; gap: 4px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@@ -3807,6 +3836,10 @@ body.panel-dragging, body.panel-dragging * { cursor: grabbing !important; user-s
+ .cad-prompt:not(.inline) > .cad-label { flex-shrink: 1; min-width: 8ch; }
+ .cad-prompt .cad-layer, .cad-prompt .cad-layer > span, .cad-prompt .btn { white-space: nowrap; }
+ .cad-prompt .grow { flex: 1 1 0; min-width: 0; }
++/* With Revit's ribbon what is asked and typed has a line of its own over the switches, so a longer prompt never makes the strip taller and moves the drawing under the cursor. */
++.revit-ribbon .cad-line:not(.floating) .cad-prompt:not(.inline) > .grow { flex: 0 0 100%; height: 0; margin-top: -4px; }
++.revit-ribbon .cad-line:not(.floating) .cad-prompt:not(.inline) > .cad-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 120px); }
++.revit-ribbon .cad-line:not(.floating) .cad-prompt:not(.inline) { min-height: 50px; align-content: flex-start; }
+ .cad-prompt .btn { width: auto; padding: 3px 8px; font-size: 11px; }
+ .cad-prompt label.cad-layer { max-width: none; }
+ .cad-prompt span.cad-layer { max-width: none; }
+@@ -3815,6 +3848,12 @@ body.panel-dragging, body.panel-dragging * { cursor: grabbing !important; user-s
+ .cad-prompt:not(.inline) select.cad-layer { max-width: 260px; }
+ /* The tool's shortcut at the header's right end stays clear of the side rail's edge. */
+ .tool-properties > .row.between { padding-inline-end: 26px; }
++/* A tool's own fields in Tool Properties: a name, then its box, one under the other (the bar's narrow labels made them lie over each other). */
++.tool-properties .new-element .col > label.cad-layer { max-width: none; display: grid !important; grid-template-columns: 96px minmax(0, 1fr); font: inherit; }
++.tool-properties .new-element .col > label.cad-layer > .cell-wrap > .cell { min-width: 0; }
++.revit-ribbon .info-bar .anchor-picker { grid-template-columns: repeat(3, 9px); gap: 1px; padding: 1px 2px; }
++.revit-ribbon .info-bar .anchor-picker.along { grid-template-columns: repeat(3, 12px); }
++.revit-ribbon .info-bar .anchor-cell { width: 9px; height: 9px; }
+ 
+ /* The profile editor (site grading T3): a panel docked under the plan, its graph, its cross sections, its marks in the plan. */
+ .profile-panel { position: absolute; left: 12px; right: 12px; bottom: 12px; height: min(46%, 380px); min-height: 250px; z-index: 6; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--rule-strong); border-radius: 3px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.16); }
+@@ -4162,7 +4201,7 @@ body.panel-dragging, body.panel-dragging * { cursor: grabbing !important; user-s
+ .dim-style-group .fields select { min-width: 0; }
+ 
+ /* The drawing methods palette (forum topic 352, decision 1021): a drawing tool's methods as icons, floating over the view. */
+-.method-palette { position: fixed; z-index: 30; display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px; border: 1px solid var(--rule); border-radius: 6px; background: var(--hud); backdrop-filter: blur(4px); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); user-select: none; }
++.method-palette { position: fixed; z-index: var(--z-dock); display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px; border: 1px solid var(--rule); border-radius: 6px; background: var(--hud); backdrop-filter: blur(4px); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); user-select: none; }
+ .method-palette .method-grip { display: inline-flex; padding: 2px 0; color: var(--ink-muted); cursor: grab; touch-action: none; }
+ .method-palette .method-grip:active { cursor: grabbing; }
+ .method-palette .method-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--ink); cursor: pointer; }
+@@ -5010,3 +5049,10 @@ html[data-ui-zoom] .dialog { zoom: var(--ui-zoom); max-width: calc((100vw - 32px
+ .view-control-bar .chip.scale-pick { width: auto; min-width: 0; height: 20px; border: 0; background: none; box-shadow: none; padding: 0 2px; font-weight: 500; }
+ .view-control-bar .icon { width: 24px; height: 22px; }
+ .view-control-bar .icon.on { background: var(--accent-wash); color: var(--accent); }
++
++/* The services' settings: a list of values (sizes, currents, a curve) is shown whole, and the window is as wide as it needs. */
++.dialog.wide:is([data-dialog="mep-electrical"], [data-dialog="mep-plumbing"]) { width: min(860px, 94vw); }
++[data-dialog^="mep-"] .fields dd > .row > input[type="text"] { flex: 1 1 auto; width: auto; min-width: 200px; text-align: left; }
++/* Tool Properties: a size's two boxes share the row (the height's ran out of the panel). */
++.tool-properties .svc-tool .row > .cell-wrap { flex: 1 1 0; width: auto; }
++.tool-properties .svc-tool .row > .cell-wrap > .cell { width: 100%; min-width: 0; }
+diff --git a/ui/src/viewport/DrawingView.tsx b/ui/src/viewport/DrawingView.tsx
+index bc1176210..dc13f73c9 100644
+--- a/ui/src/viewport/DrawingView.tsx
++++ b/ui/src/viewport/DrawingView.tsx
+@@ -580,6 +580,8 @@ export function DrawingView() {
+         </div>
+       </Docked>
+       <ViewZoom paper />
++      {/* A section of a whole building takes a moment: an empty pane would read as a broken view. */}
++      {id && !drawing && <div className="view-waiting muted" role="status" data-testid="view-waiting">Drawing the view…</div>}
+       {!paperSheet && node?.props.kind !== 'paper' && <KeyPlan mode="drawing" viewId={id} />}
+       <svg ref={ref} className={`plan-svg drawing-svg${canvasCursorClass({ gesture: tool?.gesture, placed: pts.length, hasTool: !!tool, stepWant: cadStep?.want, hasStep: !!cadStep, hovering: !!hoverId })}`} data-testid="drawing"
+         onWheel={(e) => {
+diff --git a/ui/src/viewport/LiveBox.tsx b/ui/src/viewport/LiveBox.tsx
+index 4f077f86a..f21752fb2 100644
+--- a/ui/src/viewport/LiveBox.tsx
++++ b/ui/src/viewport/LiveBox.tsx
+@@ -12,7 +12,7 @@ import type { Vec2 } from '../platform/module';
+ import { formatAngle, formatLength, liveAcceptAtCursor, liveCommit, liveCoordAllowed, liveCoords, liveFields, liveHintSeen, liveMeasure, liveSwitchCoord, liveToggleMode, useLive, type LiveField } from './liveInput';
+ import { segmentArc } from './angleDims';
+ import { unitLabel } from '../engine/unitsStore';
+-import { useInterface } from '../app/interface';
++import { usePromptAside } from '../app/promptPlace';
+ import { usePrefs } from '../app/prefs';
+ import { t } from '../i18n';
+ import { autoholdOn, useAutohold } from '../app/autohold';
+@@ -43,7 +43,7 @@ export function LiveBox({ toScreen }: { toScreen: ToScreen }) {
+     if (over > 0) el.style.left = `${Math.max(4, el.offsetLeft - over)}px`;
+   });
+   // A move's Δx and Δy at the cursor; in the status line instead when the prompt goes there (Compact): the inline bar shows them.
+-  const deltaHere = useInterface((s) => s.parts.prompt !== 'commandLine') && live.delta;
++  const deltaHere = !usePromptAside() && live.delta;
+   const m = live.owner ? liveMeasure(live) : null;
+   if (!dynamicInput || !live.owner || !m || !live.cursor) return null;
+   /** From a temporary reference point (viewport/datum.ts): the two fields are the offsets ΔX and ΔY from it. */
+@@ -99,7 +99,7 @@ export function LiveBox({ toScreen }: { toScreen: ToScreen }) {
+ /** The bar over the view, or (`inline`) the same fields in the command line when the interface puts the prompt there. */
+ export function LiveBar({ inline }: { inline?: boolean }) {
+   const live = useLive();
+-  const here = useInterface((s) => (s.parts.prompt === 'commandLine') === !!inline);
++  const here = usePromptAside() === !!inline;
+   const bar = useRef<HTMLDivElement>(null);
+   // Typing in the bar: when the focused field changes (a comma going on to Y, Tab), the keys go to that field's input.
+   useEffect(() => {
+diff --git a/ui/src/viewport/PlanView.tsx b/ui/src/viewport/PlanView.tsx
+index 1f32ddb8b..f0e937a57 100644
+--- a/ui/src/viewport/PlanView.tsx
++++ b/ui/src/viewport/PlanView.tsx
+@@ -198,6 +198,7 @@ export function PlanView() {
+   const peers = participants.length > 1 ? others(participants, welcome) : [];
+   const toolId = useUi((s) => s.tool);
+   const tool = findTool(toolId);
++  const sided = tool?.gesture?.kind === 'point' && !!tool.gesture.sided;
+   useEffect(() => { if (tool?.gesture?.kind !== 'face') setFaceHover(null); }, [tool]);
+   useEffect(() => { setRefPt(null); setPickRef(false); }, [tool?.id]);
+   useEffect(() => { if (pts.length > 0) { setRefPt(null); setPickRef(false); } }, [pts.length]);
+@@ -611,7 +612,7 @@ export function PlanView() {
+   const { aim, acquire } = useCadCanvas({
+     viewId: planViewOf, drawing, extra, scale: view.scale, pickAny: (p, o) => pick(p, undefined, !!o?.linked)?.id ?? null, pickModel: (p) => pick(p, ['*'])?.id ?? null, outlines,
+     inRegion: planInRegion, axes, turn: rot,
+-    wallAxes: snapWallAxes, gridAxes: snapGridAxes, curves: snapCurves,
++    sided, wallAxes: sided ? undefined : snapWallAxes, gridAxes: sided ? undefined : snapGridAxes, curves: snapCurves,
+     near: xrefs.length ? (p, tol) => xrefShapesNear(xrefs, p, tol) : undefined,
+   });
+   const cadStep = useCad((s) => s.step);
+diff --git a/ui/src/viewport/cad/CommandLine.tsx b/ui/src/viewport/cad/CommandLine.tsx
+index 0534eea92..7b4799521 100644
+--- a/ui/src/viewport/cad/CommandLine.tsx
++++ b/ui/src/viewport/cad/CommandLine.tsx
+@@ -15,6 +15,7 @@ import { useInterface } from '../../app/interface';
+ import { bindingText, useBindings } from '../../app/commands';
+ import { toolHint } from '../../shell/ViewportHud';
+ import { LiveBar } from '../LiveBox';
++import { usePromptAside } from '../../app/promptPlace';
+ import { dragPrompt, setDynamicInput, useLive } from '../liveInput';
+ import { findTool, useToolTick } from '../../platform/modules';
+ import { ROLES, findCommand, roleLabel, useCad } from './session';
+@@ -52,6 +53,7 @@ export function CadPrompt({ inline }: { inline?: boolean }) {
+   const thinLines = useDisplay((s) => s.thinLines);
+   const view = useUi((s) => s.view);
+   const promptHere = useInterface((s) => s.parts.prompt === 'commandLine');
++  const promptAside = usePromptAside();
+   useBindings();
+   const layers = useLayers();
+   useToolTick((s) => s.n); // Space while a tool is on changes what its hint says (a wall's line)
+@@ -72,7 +74,7 @@ export function CadPrompt({ inline }: { inline?: boolean }) {
+       <span className="cad-label" onClick={take}>{dragging ? <span data-testid="angle-lock-prompt">{t(dragging)}</span> : step ? `${command}: ${step.prompt}` : hint ?? 'Command'}</span>
+       <span className="cad-buffer" onClick={take}>{buffer}<span className="caret" /></span>
+       {takeAll && <span className="cad-takeall" data-no-i18n>{t('All typing goes to the command line')} · {(bindingText('app.commandLine').split(', ')[0] || '`')} {t('or Esc to leave')}</span>}
+-      {promptHere && !takeAll && <LiveBar inline />}
++      {promptAside && !takeAll && <LiveBar inline />}
+       <span className="grow" />
+       {!inOptionsBar && (() => { const Options = findTool(tool)?.options ?? (command ? findCommand(command)?.options : undefined); return Options ? <Options /> : null; })()}
+       {/* The fill new shapes take, chosen before drawing (in-app report #226, decision 1124). */}
+diff --git a/ui/src/viewport/cad/aim.ts b/ui/src/viewport/cad/aim.ts
+index 719bccdba..d86b9cd43 100644
+--- a/ui/src/viewport/cad/aim.ts
++++ b/ui/src/viewport/cad/aim.ts
+@@ -125,7 +125,7 @@ export function resolveAim(raw: Vec2, c: AimInput): Aimed {
+     if (h) {
+       // Where an acquired point's guide crosses the line, with no snap taken: held there too.
+       const cross = h.guides.length === 1 ? trackOnOrtho(h.point, h.anchor, pool.filter((q) => q !== h.anchor), tol) : null;
+-      const point = cross?.point ?? h.point;
++      const point = cross?.point ?? stepped(h, c.grid);
+       return { point, kind: 'point', guides: [{ ...h.guides[0], to: point }, ...h.guides.slice(1), ...(cross?.guides ?? [])], lock: 'ortho' };
+     }
+   }
+@@ -142,7 +142,10 @@ export function resolveAim(raw: Vec2, c: AimInput): Aimed {
+       const q = { x: from.x + dir.x * k, y: from.y + dir.y * k };
+       if (Math.hypot(q.x - raw.x, q.y - raw.y) <= tol) return { point: q, kind: 'point', guides: [{ from, to: q, kind: 'own' }], lock: 'polar' };
+     }
+-    if (t) return { point: t.point, kind: 'point', guides: t.guides, lock: t.guides.some((g) => g.kind === 'polar') ? 'polar' : 'tracking' };
++    if (t) {
++      const point = stepped(t, c.grid);
++      return { point, kind: 'point', guides: t.guides.length === 1 ? [{ ...t.guides[0], to: point }] : t.guides, lock: t.guides.some((g) => g.kind === 'polar') ? 'polar' : 'tracking' };
++    }
+   }
+   if (s) {
+     // Nearest (or along a wall axis), with the grid on: the point slides along the shape to the nearest grid line, so one axis is the object's and the other the grid's.
+@@ -160,6 +163,22 @@ export function resolveAim(raw: Vec2, c: AimInput): Aimed {
+   return { point: q, kind: 'free', guides: [], lock };
+ }
+ 
++/**
++ * A point held by one guide alone goes along it by the grid's step, as a free point does (Design Studio): a wall drawn level is 4000 long,
++ * not 4010.4. A line level or plumb takes the grid's own places; a polar angle, whole steps from where it starts.
++ */
++function stepped(t: { point: Vec2; guides: readonly Guide[] }, grid?: number): Vec2 {
++  const g = t.guides[0], p = t.point;
++  if (!grid || grid <= 0 || !g || t.guides.length !== 1) return p;
++  const r = (v: number) => Math.round(Math.round(v / grid) * grid * 1e6) / 1e6;
++  if (g.kind === 'h' || Math.abs(p.y - g.from.y) < 1e-9) return { x: r(p.x), y: p.y };
++  if (g.kind === 'v' || Math.abs(p.x - g.from.x) < 1e-9) return { x: p.x, y: r(p.y) };
++  const d = Math.hypot(p.x - g.from.x, p.y - g.from.y);
++  if (d < 1e-9) return p;
++  const k = r(d) / d;
++  return { x: g.from.x + (p.x - g.from.x) * k, y: g.from.y + (p.y - g.from.y) * k };
++}
++
+ /** The unit vector from b to a. */
+ function unit(a: Vec2, b: Vec2): Vec2 { const d = Math.hypot(a.x - b.x, a.y - b.y) || 1; return { x: (a.x - b.x) / d, y: (a.y - b.y) / d }; }
+ 
+@@ -269,6 +288,8 @@ export function useCadCanvas(o: {
+   turn?: number;
+   /** The shown walls' axes, for the Wall axis snap (forum topic 151). */
+   wallAxes?: Shape[];
++  /** What is put down goes on the side of a wall the cursor is on: a point across the wall is not reached for (a socket, a basin). */
++  sided?: boolean;
+   /** The shown grid's axes, for the Grid axis snap and "Grid only". */
+   gridAxes?: Shape[];
+   /** The shown elements' own curves (a curved wall's faces, an outline's curved edges), for the Tangent snap. */
+@@ -291,6 +312,8 @@ export function useCadCanvas(o: {
+   const indexedIndex = useMemo(() => new SnapIndex(indexed), [indexed]);
+   const wallAxesRef = useRef(o.wallAxes);
+   wallAxesRef.current = o.wallAxes;
++  const sidedRef = useRef(!!o.sided);
++  sidedRef.current = !!o.sided;
+   const gridAxesRef = useRef(o.gridAxes);
+   gridAxesRef.current = o.gridAxes;
+   const curvesRef = useRef(o.curves);
+@@ -378,7 +401,7 @@ export function useCadCanvas(o: {
+     const near = snapping ? nearRef.current?.(raw, tol) ?? [] : [];
+     const shapes = near.length ? indexed.concat(near) : indexed;
+     const index = near.length ? { query: (lo: Vec2, hi: Vec2) => [...indexedIndex.query(lo, hi), ...near.map((_, i) => indexed.length + i)] } : indexedIndex;
+-    const s = snapping ? findSnap(raw, shapes, index, { tolerance: tol, modes: modesFor(cad.snapOverride, prefs.snapModes, cad.gridOnly), from: base, wallAxes: wallAxesRef.current, gridAxes: gridAxesRef.current, curves: curvesRef.current, divisions: prefs.snapDivisions, distance: prefs.snapDistance, origins: planRef.current ? projectPoints(useLocation.getState().loc) : undefined }) : null;
++    const s = snapping ? findSnap(raw, shapes, index, { tolerance: sidedRef.current ? tol * 0.4 : tol, modes: modesFor(cad.snapOverride, prefs.snapModes, cad.gridOnly), from: base, wallAxes: wallAxesRef.current, gridAxes: gridAxesRef.current, curves: curvesRef.current, divisions: prefs.snapDivisions, distance: prefs.snapDistance, origins: planRef.current ? projectPoints(useLocation.getState().loc) : undefined }) : null;
+     const modes = modesFor(cad.snapOverride, prefs.snapModes, cad.gridOnly);
+     if (s && !isLineSnap(s)) {
+       // Resting on a snap acquires it for the guide lines, and an end of a line or an arc for the Extension snap (issue #189).
+diff --git a/ui/src/viewport/cad/gridSnap.test.ts b/ui/src/viewport/cad/gridSnap.test.ts
+index 45cc5dc72..ac065d24a 100644
+--- a/ui/src/viewport/cad/gridSnap.test.ts
++++ b/ui/src/viewport/cad/gridSnap.test.ts
+@@ -22,6 +22,14 @@ describe('grid axes', () => {
+     expect(gridAxisShapes([{ tag: 'X', a: [1, 1], b: [1, 1] }, { tag: 'Y' }, 'junk'])).toEqual([]);
+   });
+ 
++  it('takes the crossing under the cursor, not the corner of a wall standing on it (Design Studio)', () => {
++    const corner: Shape[] = [{ type: 'line', a: P(0.125, 0.125), b: P(5, 0.125) }];
++    const o = { tolerance: 0.2, modes: new Set<SnapMode>(['endpoint', 'gridAxis']), gridAxes: axes };
++    expect(findSnap(P(0.01, 0.01), corner, null, o)).toMatchObject({ mode: 'gridAxis', point: P(0, 0) });
++    expect(findSnap(P(0.11, 0.11), corner, null, o)).toMatchObject({ mode: 'endpoint' });
++    expect(findSnap(P(0.07, 0.07), corner, null, o)).toMatchObject({ mode: 'endpoint' });
++  });
++
+   it('finds the crossing of two axes, with the cursor near it', () => {
+     const s = findSnap(P(6.05, 3.95), [], null, { tolerance: 0.2, modes: new Set<SnapMode>(['gridAxis']), gridAxes: axes });
+     expect(s).toMatchObject({ mode: 'gridAxis', point: P(6, 4) });
+diff --git a/ui/src/viewport/cad/hvAlign.test.ts b/ui/src/viewport/cad/hvAlign.test.ts
+index 7bfce52c8..53525b641 100644
+--- a/ui/src/viewport/cad/hvAlign.test.ts
++++ b/ui/src/viewport/cad/hvAlign.test.ts
+@@ -71,3 +71,17 @@ describe('resolveAim with the H and V hold', () => {
+     expect(a.guides.some((g) => g.cue)).toBe(false);
+   });
+ });
++
++describe('the grid along a held line (Design Studio)', () => {
++  const aim = (raw: Vec2, more: Partial<AimInput> = {}) => resolveAim(raw, { base: P(0, 0.0104), ortho: false, polar: true, snap: null, acquired: [], tol, grid: 0.05, hv: { tol }, ...more });
++  it('steps a level or plumb segment by the grid, its held side as it is', () => {
++    expect(aim(P(4.0104, 0.04)).point).toEqual(P(4, 0.0104));
++    expect(aim(P(0.02, 3.0209)).point).toEqual(P(0, 3));
++  });
++  it('steps a tracked point and a polar angle too, and nothing with the grid snap off', () => {
++    expect(aim(P(7.013, 2.02), { acquired: [P(1, 2)], hv: undefined }).point).toEqual(P(7, 2));
++    const d = aim(P(2.02, 2.03), { base: P(0, 0), hv: undefined }).point;
++    expect(Math.hypot(d.x, d.y) / 0.05).toBeCloseTo(Math.round(Math.hypot(d.x, d.y) / 0.05), 6);
++    expect(aim(P(4.0104, 0.04), { grid: 0 }).point.x).toBeCloseTo(4.0104, 9);
++  });
++});
+diff --git a/ui/src/viewport/cad/snaps.ts b/ui/src/viewport/cad/snaps.ts
+index a0eb3f628..dcdb8aff4 100644
+--- a/ui/src/viewport/cad/snaps.ts
++++ b/ui/src/viewport/cad/snaps.ts
+@@ -100,6 +100,10 @@ export const isLineSnap = (s: { mode: SnapMode; along?: boolean }) => s.mode ===
+ type Key = SnapMode | 'axisPoint' | 'gridPoint' | 'gridPerp';
+ const ORDER: Key[] = ['endpoint', 'intersection', 'origin', 'axisPoint', 'gridPoint', 'midpoint', 'division', 'distance', 'tangent', 'center', 'quadrant', 'perpendicular', 'gridPerp'];
+ 
++/** The snaps at a point of its own, which the cursor may plainly be on, and how much nearer (of the reach) one must be to go before the order. */
++const POINTS: Key[] = ['endpoint', 'intersection', 'origin', 'axisPoint', 'gridPoint', 'midpoint'];
++const NEARER = 0.2;
++
+ /** Where a line from `from` touches the curve (a circle, an arc where it runs, an ellipse or an elliptical arc where it runs): none from inside it or on it. */
+ export function tangentPoints(s: Shape, from: Vec2): Vec2[] {
+   if (s.type === 'circle' || s.type === 'arc') {
+@@ -260,8 +264,14 @@ export function findSnap(p: Vec2, shapes: readonly Shape[], index: Pick<SnapInde
+   }
+   // The project's points (GitHub #230): a point of their own, after the drawn lines' ends and crossings.
+   for (const q of o.origins ?? []) offerAs('origin', { point: q, mode: 'origin', shape: -1 });
++  // The order decides between points about as near as each other; one clearly nearer the cursor is the one meant (Design Studio: a grid's
++  // crossing under the cursor, not the corner of the wall standing on it).
++  const first = ORDER.map((m) => best.get(m)).find((s) => !!s);
++  const near1 = first && POINTS.map((m) => best.get(m)).filter((s): s is Snap => !!s).sort((a, b) => dist(a.point, p) - dist(b.point, p))[0];
++  const meant = first && near1 && dist(first.point, p) - dist(near1.point, p) > tol * NEARER ? near1 : first;
+   for (const m of ORDER) {
+     const s = best.get(m);
++    if (meant && s !== meant) continue;
+     // A drawn end on one of them (the shown points' own marks, a corner at 0,0) is named for it.
+     if (s?.mode === 'endpoint' && o.modes.has('origin') && (o.origins ?? []).some((q) => dist(q, s.point) < 1e-9)) return { ...s, mode: 'origin' };
+     if (s) return s;
+diff --git a/ui/src/viewport/gestureKeys.test.ts b/ui/src/viewport/gestureKeys.test.ts
+index e6dd7033c..ef6c27451 100644
+--- a/ui/src/viewport/gestureKeys.test.ts
++++ b/ui/src/viewport/gestureKeys.test.ts
+@@ -11,6 +11,14 @@ const pickThen: Gesture = { kind: 'pickThenPoint', types: ['LapinRebar'] };
+ const point: Gesture = { kind: 'point' };
+ 
+ describe('Enter finishes', () => {
++  it('keeps the legs of a run at Esc, one point alone dropped', () => {
++    const run = { kind: 'polyline', keeps: true } as const;
++    expect(gestureKey('Escape', run, 3, false)).toBe('complete');
++    expect(gestureKey('Escape', run, 1, false)).toBe('clear');
++    expect(gestureKey('Escape', run, 0, false)).toBe('exit');
++    expect(gestureKey('Escape', { kind: 'polyline' }, 3, false)).toBe('clear');
++  });
++
+   it('closes an outline of 3 points or more, ends a polyline of 2 or more', () => {
+     expect(gestureKey('Enter', polygon, 3, false)).toBe('complete');
+     expect(gestureKey('Enter', polygon, 2, false)).toBeNull();
+diff --git a/ui/src/viewport/gestureKeys.ts b/ui/src/viewport/gestureKeys.ts
+index ea2660110..77957a61a 100644
+--- a/ui/src/viewport/gestureKeys.ts
++++ b/ui/src/viewport/gestureKeys.ts
+@@ -3,7 +3,7 @@
+  * Esc, the drafting commands with both). **Enter finishes**: it closes an outline (3 points or more), ends a polyline (2 or more),
+  * ends a chain (a wall, a beam: the pieces drawn stay) and ends a pick-then-point gesture at its pick. **Esc cancels the step in
+  * progress**: the points of what is not made yet go (what a chain already made stays), and with nothing in progress it leaves the
+- * tool. The drafting commands follow the same rule (Enter finishes, Esc cancels: viewport/cad/session.ts).
++ * tool; a run of pipe, duct or wire (`keeps`) is made with the legs drawn so far. The drafting commands follow the same rule (Enter finishes, Esc cancels: viewport/cad/session.ts).
+  */
+ import type { Gesture } from '../platform/module';
+ 
+@@ -11,6 +11,7 @@ export type GestureKeyAction = 'complete' | 'completePick' | 'clear' | 'exit' |
+ 
+ export function gestureKey(key: string, gesture: Gesture | undefined, points: number, picked: boolean): GestureKeyAction {
+   if (!gesture) return null;
++  if (key === 'Escape' && gesture.kind === 'polyline' && gesture.keeps && points >= 2) return 'complete';
+   if (key === 'Escape') return points ? 'clear' : 'exit';
+   if (key !== 'Enter' || !points) return null;
+   if (gesture.kind === 'pickThenPoint') return points === 1 && picked ? 'completePick' : null;
+diff --git a/ui/src/viewport/planPick.test.ts b/ui/src/viewport/planPick.test.ts
+index 7a8aa4034..d5fd2b3f3 100644
+--- a/ui/src/viewport/planPick.test.ts
++++ b/ui/src/viewport/planPick.test.ts
+@@ -35,6 +35,12 @@ describe('pickAt', () => {
+     expect(hit?.type).toBe('IfcGrid');
+   });
+ 
++  it('takes the wall standing on its axis where the cursor is nearer the wall\'s face (Design Studio)', () => {
++    const on: Mark[] = [{ id: 'g#B', segments: [-1, 0.125, 5, 0.125] }];
++    expect(pickAt(P(1, 0.02), 0.11, [wall, slab], nodes, on)?.id).toBe('w');
++    expect(pickAt(P(1, 0.12), 0.11, [wall, slab], nodes, on)?.id).toBe('g#B');
++  });
++
+   it('with classes asked for, skips annotations and the other classes', () => {
+     expect(pickAt(P(2.01, 0.1), 0.05, [wall, slab], nodes, marks, ['IfcSlab'])?.id).toBe('s');
+   });
+diff --git a/ui/src/viewport/planPick.ts b/ui/src/viewport/planPick.ts
+index 003b990be..4f63bfd1d 100644
+--- a/ui/src/viewport/planPick.ts
++++ b/ui/src/viewport/planPick.ts
+@@ -88,6 +88,24 @@ const near = (p: Vec2, s: number[], tol: number): boolean => {
+   for (let k = 0; k + 3 < s.length; k += 4) if (distToSegment(p, { x: s[k], y: s[k + 1] }, { x: s[k + 2], y: s[k + 3] }) < tol) return true;
+   return false;
+ };
++const segmentsDistance = (p: Vec2, s: number[]): number => {
++  let d = Infinity;
++  for (let k = 0; k + 3 < s.length; k += 4) d = Math.min(d, distToSegment(p, { x: s[k], y: s[k + 1] }, { x: s[k + 2], y: s[k + 3] }));
++  return d;
++};
++/** How far `p` is from the nearest line an element draws in the plan. */
++function lineDistance(p: Vec2, id: string, items: readonly RenderItem[]): number {
++  let d = Infinity;
++  for (const r of items) {
++    if (r.nodeId !== id) continue;
++    for (const it of r.plan) {
++      if (it.kind === 'label' || it.kind === 'grid' || it.kind === 'reach') continue;
++      const poly = pairs(it.points);
++      for (let i = 0; i < (it.closed ? poly.length : poly.length - 1); i++) d = Math.min(d, distToSegment(p, poly[i], poly[(i + 1) % poly.length]));
++    }
++  }
++  return d;
++}
+ const drawsInPlan = (r: RenderItem): boolean => r.plan.some((it) => it.kind !== 'label' && it.kind !== 'grid');
+ 
+ /** What lies under `p` within `tol` (metres); with `types`, only elements of those classes (annotations then are not picked). */
+@@ -137,6 +155,8 @@ export function pickAt(p: Vec2, tol: number, items: readonly RenderItem[], nodes
+       const hit = markOwner(m.id, nodes);
+       if (!hit) continue;
+       if (typeof m.data?.of === 'string' && m.data.of === best?.e.id) continue;
++      // A wall on its axis (Design Studio): the cursor nearer the wall's own line takes the wall, nearer the axis the axis.
++      if (best && best.prio <= PICK_PRIORITY.cut && hit.owner.type === 'IfcGrid' && hit.pick !== hit.owner.id && lineDistance(p, best.e.id, items) < segmentsDistance(p, m.segments)) continue;
+       if (hit.pick === hit.owner.id) return hit.owner;
+       // One axis of a grid (grid#tag), one railing of a stair (stair#railing:left): selected on its own.
+       const tag = m.id.slice(m.id.indexOf('#') + 1);

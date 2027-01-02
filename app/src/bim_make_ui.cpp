@@ -38,10 +38,10 @@ void frame(ImGuiContext*, ImGuiContextHook*) {
     pending.said.clear();
   }
   if (pending.reload) {
-    // Lapin loads the model again only when the file's copy of it is another one: hand it an equal
-    // one, so that the next look at BIM brings the 3D changes and the background in.
+    // So that the next look at BIM brings the 3D changes and the background in. The file is not changed by it:
+    // only looking at BIM must not ask to save on closing.
     pending.reload = false;
-    if (pending.doc && pending.doc->bimModel()) pending.doc->setBimModel(std::string(*pending.doc->bimModel()));
+    if (pending.doc && pending.doc->bimModel()) app->bimAgain();
   }
   if (!pending.ask) return;
   const char* title = "Deleted on one side##bim";
