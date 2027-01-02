@@ -824,6 +824,8 @@ class App {
   CommandSession session_;
   std::array<ViewPanel, 12> views_;          // four of the model, the layout page, the detail being worked in, and more of the model
   int activeView_ = 3;
+  int planeView_ = 3;   // the view whose construction plane the running command works on
+  void followActiveView();
   int maximized_ = -1;
   Persona persona_ = Persona::Model;
   std::unique_ptr<AiScreen> ai_;

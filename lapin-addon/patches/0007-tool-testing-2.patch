@@ -1,0 +1,212 @@
+diff --git a/ui/src/app/revitRibbon.test.ts b/ui/src/app/revitRibbon.test.ts
+index decf7370c..6eb380fc2 100644
+--- a/ui/src/app/revitRibbon.test.ts
++++ b/ui/src/app/revitRibbon.test.ts
+@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+ import { allTools, findTool, moduleTabs, ribbonTabs } from '../platform/modules';
+ import { setArrangement } from '../platform/arrangement';
+ import type { RibbonTabDef, ToolDef } from '../platform/module';
++import { shownPulldownTool } from '../shell/pulldown';
+ import { MENUS } from '../shell/menus';
+ import { HOST_SECTIONS, fileActions } from '../shell/fileActions';
+ import { appCommandDefs, commands, current } from './commands';
+@@ -89,6 +90,14 @@ describe('the ribbon arranged as Revit\'s', () => {
+     expect(ids.slice(0, 5)).toEqual(['mep', 'insert', 'annotate', 'analyze', 'collaborate']);
+   });
+ 
++  it('keeps a list\'s own name after a tool was picked from it, where a split button takes the tool\'s', () => {
++    setRibbonStyle('revit');
++    const all = flat(ribbonTabs());
++    const list = all.find((x) => x.id === 'revit.modelTools')!, split = all.find((x) => x.id === 'revit.floor')!;
++    expect(shownPulldownTool(list, 'transport.escalator', { [list.id]: 'transport.escalator' }).label).toBe('Elevator');
++    expect(shownPulldownTool(split, null, { [split.id]: 'architecture.balcony' }).id).toBe('architecture.balcony');
++  });
++
+   it('writes a name as Revit does', () => {
+     expect(titleCase('Trim/Extend elements')).toBe('Trim/Extend Elements');
+     expect(titleCase('Color schemes…')).toBe('Color Schemes');
+diff --git a/ui/src/modules/architecture/stairSketchBoard.test.ts b/ui/src/modules/architecture/stairSketchBoard.test.ts
+index a5cabfec4..35e608520 100644
+--- a/ui/src/modules/architecture/stairSketchBoard.test.ts
++++ b/ui/src/modules/architecture/stairSketchBoard.test.ts
+@@ -1,8 +1,8 @@
+-import { describe, expect, it } from 'vitest';
++import { describe, expect, it, vi } from 'vitest';
+ import type { NodeDto } from '../../engine/protocol';
+ import { boardOf, isBoardView } from '../../viewport/sketch/board';
+-import { ROLES } from '../../viewport/cad/session';
+-import { STAIR_SKETCH_ROLES } from './stairSketchBoard';
++import { ROLES, useCad } from '../../viewport/cad/session';
++import { drawAs, STAIR_SKETCH_ROLES } from './stairSketchBoard';
+ 
+ const node = (id: string, props: Record<string, unknown>, name = id): NodeDto => ({ id, type: 'LapinView', name, props } as unknown as NodeDto);
+ 
+@@ -28,4 +28,12 @@ describe('the stair by sketch board (Revit\'s stair by sketch, 19.11.2026)', ()
+   it('draws with roles the drafting session knows: boundary, riser, path and landing (report #373)', () => {
+     for (const r of STAIR_SKETCH_ROLES) expect(ROLES as readonly string[]).toContain(r.role);
+   });
++
++  it('starts drawing at a role\'s button: a line, or a rectangle for a landing', async () => {
++    drawAs('riser');
++    await vi.waitFor(() => expect(useCad.getState().command).toBe('LINE'));
++    drawAs('landing');
++    await vi.waitFor(() => expect(useCad.getState().command).toBe('RECTANGLE'));
++    expect(useCad.getState().role).toBe('landing');
++  });
+ });
+diff --git a/ui/src/modules/architecture/stairSketchBoard.tsx b/ui/src/modules/architecture/stairSketchBoard.tsx
+index 649959537..c0dceadc0 100644
+--- a/ui/src/modules/architecture/stairSketchBoard.tsx
++++ b/ui/src/modules/architecture/stairSketchBoard.tsx
+@@ -14,7 +14,7 @@ import { activeStorey, execute, query, useSession } from '../../engine/session';
+ import type { NodeDto } from '../../engine/protocol';
+ import { lengthText } from '../../engine/unitsStore';
+ import { hasModule } from '../../platform/brand';
+-import { useCad } from '../../viewport/cad/session';
++import { startCommand, useCad } from '../../viewport/cad/session';
+ import { registerBoard, rememberReturn, SKETCH_TOOLS, takeReturn, type Board } from '../../viewport/sketch/board';
+ import { enterSketchMode, leaveSketchMode } from '../../viewport/sketch/sketchMode';
+ 
+@@ -84,6 +84,12 @@ async function cancel(viewId: string): Promise<void> {
+   if (!useSession.getState().error) leave(viewId, typeof of === 'string' ? of : undefined);
+ }
+ 
++/** A role's button: what is drawn next takes it, and its drawing tool starts at once, as Revit's do: a landing's rectangle, else a line. */
++export function drawAs(role: (typeof STAIR_SKETCH_ROLES)[number]['role']): void {
++  useCad.setState({ role });
++  void startCommand(role === 'landing' ? 'RECTANGLE' : 'LINE');
++}
++
+ /** The side form: the role new lines take, the way it climbs, what the sketch makes so far. */
+ function StairSketchPanel({ board }: { board: Board }) {
+   const version = useSession((s) => s.version);
+@@ -101,7 +107,7 @@ function StairSketchPanel({ board }: { board: Board }) {
+         <span className="eyebrow">Draw</span>
+         {STAIR_SKETCH_ROLES.map((r) => (
+           <button key={r.role} type="button" className={`btn small${role === r.role ? ' on' : ''}`} data-action={`stair-sketch-${r.role}`} title={r.title}
+-            aria-pressed={role === r.role} onClick={() => useCad.setState({ role: r.role })}>{r.label}</button>
++            aria-pressed={role === r.role} onClick={() => drawAs(r.role)}>{r.label}</button>
+         ))}
+       </div>
+       <p className="muted small">Boundary: the two sides (a line with no role counts as one). Riser: from one side to the other. Landing: a closed outline marks a landing; a wide gap between two risers is one too.</p>
+diff --git a/ui/src/shell/pulldown.ts b/ui/src/shell/pulldown.ts
+index 17ea101a2..27967430d 100644
+--- a/ui/src/shell/pulldown.ts
++++ b/ui/src/shell/pulldown.ts
+@@ -20,6 +20,8 @@ export const usePulldownActive = create<Record<string, string>>(() => ({}));
+ /** Resolve the currently displayed sub-tool for a pulldown (active tool if in items, else last picked, else the pulldown itself). */
+ export function shownPulldownTool(tl: ToolDef, activeToolId: string | null, lastById: Record<string, string>): ToolDef {
+   if (!tl.items?.length) return tl;
++  // A list of Revit's ribbon (Component, Elevator, Device…) keeps its own name, as there: only a split button takes the last tool's.
++  if (!tl.split && tl.id.startsWith('revit.')) return tl;
+   const active = activeToolId ? tl.items.find((x) => x.id === activeToolId) : undefined;
+   if (active) return active;
+   const last = lastById[tl.id] ? tl.items.find((x) => x.id === lastById[tl.id]) : undefined;
+diff --git a/ui/src/theme.css b/ui/src/theme.css
+index a62d57cb1..4df78fe71 100644
+--- a/ui/src/theme.css
++++ b/ui/src/theme.css
+@@ -118,6 +118,8 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--rule-str
+ /* Buttons, Atrium style: square, thin-bordered; the main action filled. */
+ .btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 16px; border: 1px solid var(--rule-strong); border-radius: 3px; background: var(--panel); cursor: pointer; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; font-size: 12.5px; }
+ .btn:hover { border-color: var(--accent); }
++/* A button held down (the wall's other side, a stair sketch's role, a mode of two): seen as such everywhere. */
++.btn.on:not(.primary, :disabled) { background: var(--accent-wash); border-color: var(--accent); color: var(--accent); }
+ .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+ .btn.big { margin-bottom: 10px; }
+ /* A button that cannot be pressed looks it, in every theme: muted, no hover, the primary one losing its fill. */
+@@ -589,6 +591,9 @@ select, input { padding: 4px 6px; border: 1px solid var(--rule); border-radius:
+ .dialog { width: fit-content; min-width: min(560px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100vh - 64px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--rule-strong); border-radius: 3px; box-shadow: 0 12px 48px rgba(0, 0, 0, 0.2); }
+ /* Configurators grow to what they hold: no sideways scrolling inside them. */
+ .dialog.wide { min-width: min(860px, calc(100vw - 32px)); }
++/* A dialog of settings (Reinforcement Settings): as wide as its fields ask, its long notes wrapped; names whole, a unit beside its value. */
++.dialog.narrow { max-width: min(640px, calc(100vw - 32px)); }
++.dialog.narrow > .dialog-body .field-line:not(.check) { grid-template-columns: 150px minmax(0, 1fr) auto; margin-bottom: 6px; }
+ /* A dialog of a fixed size (the door and window styles, forum topic 325): picking a type, a family or a longer text never
+    resizes it; its list, its form and its preview each scroll in their own pane. Only the dialogs that name it. */
+ .dialog.fixed { width: min(960px, calc(100vw - 32px)); height: min(680px, calc(100vh - 64px)); min-width: 0; max-width: none; }
+diff --git a/ui/src/viewport/DrawingView.tsx b/ui/src/viewport/DrawingView.tsx
+index dc13f73c9..fccc4756b 100644
+--- a/ui/src/viewport/DrawingView.tsx
++++ b/ui/src/viewport/DrawingView.tsx
+@@ -292,6 +292,10 @@ export function DrawingView() {
+     picked.current = undefined;
+     const piece = tool.gesture?.kind === 'twoPoints' && tool.gesture.repeat && points.length >= 2 ? { from: points[points.length - 2], to: points[points.length - 1], run: pieceRun.current !== undefined ? pieceRun.current : chainRun.current } : null;
+     pieceRun.current = undefined;
++    // On before the engine has answered, as in the plan: a quick click starts from where this one ended.
++    const waits = tool.gesture?.kind === 'twoPoints' && !!tool.gesture.measure;
++    if (tool.gesture?.kind === 'twoPoints' && tool.gesture.repeat) setPts([points[points.length - 1]]);
++    else if (!waits) setPts([]);
+     // Drawn on an inset view: it goes on the source view, in its own coordinates, and shows here through the inset.
+     const inset = insetUnder(points);
+     if (inset && !PLACES_INSETS.has(tool.id)) {
+@@ -307,9 +311,8 @@ export function DrawingView() {
+         : drawing?.frame ? { ...drawing.frame, ...(drawing.depth != null ? { depth: drawing.depth } : {}) } : undefined;
+       await completeTool(tool, { points, entity, typed, ...(viewFrame ? { frame: viewFrame } : {}) });
+     }
+-    if (piece) trail.current = trailPush(trail.current, { ...piece, prev: null, seq: editSequence() });
+-    if (tool.gesture?.kind === 'twoPoints' && tool.gesture.repeat) setPts([points[points.length - 1]]);
+-    else setPts([]);
++    if (piece && chainNow.current.pts.length) trail.current = trailPush(trail.current, { ...piece, prev: null, seq: editSequence() });
++    if (waits) setPts([]);
+   }, [tool, insetUnder]);
+ 
+   // Undo of the chain's last piece, or Backspace: the reference point goes back to the piece's start (forum topic 477, issue 206);
+@@ -387,7 +390,7 @@ export function DrawingView() {
+           const step = chainClick(chainRun.current, pts, p, 8 / v.scale);
+           pieceRun.current = chainRun.current;
+           chainRun.current = step.run;
+-          if (step.closed) void complete(step.done!).then(() => { chainRun.current = null; setPts([]); });
++          if (step.closed) { void complete(step.done!); chainRun.current = null; setPts([]); }
+           else if (step.done) void complete(step.done);
+           else setPts(step.pts);
+           break;
+diff --git a/ui/src/viewport/PlanView.tsx b/ui/src/viewport/PlanView.tsx
+index f0e937a57..4c9212b90 100644
+--- a/ui/src/viewport/PlanView.tsx
++++ b/ui/src/viewport/PlanView.tsx
+@@ -758,13 +758,9 @@ export function PlanView() {
+     const piece = lineChain && points.length >= 2 ? { from: points[points.length - 2], to: points[points.length - 1], prev: chainPrev.current, dir: tangentDir.current, run: pieceRun.current !== undefined ? pieceRun.current : chainRun.current }
+       : arcChain ? { from: points[0], to: points[1], prev: chainPrev.current, dir: tangentDir.current, run: runBefore(chainRun.current, points[0]) } : null;
+     pieceRun.current = undefined;
+-    // An annotation drawn over an inset view goes on its source, in its own coordinates (decision 576); the model's tools stay on the plan.
+-    const inset = drawsThroughInsets(tool.id) ? insetUnder(drawing?.marks, points) : null;
+-    if (inset) await completeTool(tool, { points: points.map(inset.map), entity, typed, ...(rot ? { rotation: rot } : {}), ...(fullCircle ? { fullCircle } : {}) }, inset.source);
+-    else await completeTool(tool, { points, entity, face, typed, ...(rot ? { rotation: rot } : {}), ...(arcs?.some((r) => Math.abs(r) > 1e-6) ? { arcs } : {}), ...(ellipses?.some(Boolean) ? { ellipses } : {}), ...(fullCircle ? { fullCircle } : {}) });
+-    // Another tool picked while the engine worked: the new tool starts clean (its points were cleared when it was picked).
+-    if (epoch !== toolEpoch.current) return;
+-    if (piece) trail.current = trailPush(trail.current, { ...piece, seq: editSequence() });
++    // The view goes on before the engine has answered: a click made meanwhile starts from where this one ended, never from its old start
++    // (drawn quickly, a first wall's second piece came out from the first piece's start). A measure keeps its line till it is answered.
++    const waits = tool.gesture?.kind === 'twoPoints' && !!tool.gesture.measure;
+     // A chain goes on from the last point: the piece just drawn is what the next one's angle is measured from (decision 738).
+     if (lineChain) {
+       chainPrev.current = points.length >= 2 ? points[points.length - 2] : null;
+@@ -776,14 +772,23 @@ export function PlanView() {
+       const t = pieceTail(chainRun.current, points);
+       chainRun.current = t.run; chainPrev.current = t.prev; tangentDir.current = t.dir;
+       setPts([t.held]);
+-    } else setPts([]);
++    } else if (!waits) setPts([]);
++    // An annotation drawn over an inset view goes on its source, in its own coordinates (decision 576); the model's tools stay on the plan.
++    const inset = drawsThroughInsets(tool.id) ? insetUnder(drawing?.marks, points) : null;
++    if (inset) await completeTool(tool, { points: points.map(inset.map), entity, typed, ...(rot ? { rotation: rot } : {}), ...(fullCircle ? { fullCircle } : {}) }, inset.source);
++    else await completeTool(tool, { points, entity, face, typed, ...(rot ? { rotation: rot } : {}), ...(arcs?.some((r) => Math.abs(r) > 1e-6) ? { arcs } : {}), ...(ellipses?.some(Boolean) ? { ellipses } : {}), ...(fullCircle ? { fullCircle } : {}) });
++    // Another tool picked while the engine worked: the new tool starts clean (its points were cleared when it was picked).
++    if (epoch !== toolEpoch.current) return;
++    if (piece && chainNow.current.pts.length) trail.current = trailPush(trail.current, { ...piece, seq: editSequence() });
++    if (waits) setPts([]);
+   }, [tool, drawing, rot]);
+ 
+   /** The chain's last piece to its first point, then the chain ends there (forum topic 373). */
+   const closeChain = async (piece: [Vec2, Vec2]) => {
+-    const epoch = toolEpoch.current;
+-    await complete(piece);
+-    if (epoch === toolEpoch.current) { chainRun.current = null; setPts([]); }
++    const made = complete(piece);
++    chainRun.current = null;
++    setPts([]);
++    await made;
+   };
+ 
+   // C closes a chain that can close (forum topic 373): the view in front says when it can (keys.ts offers the letter then), and closes when asked.

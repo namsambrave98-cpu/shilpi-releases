@@ -1363,7 +1363,10 @@ void DraftUi::keys() {
     if (hit(ImGuiKey_Q)) run("QUIT");
     if (hit(ImGuiKey_Z, true)) doUndo(false);
     if (hit(ImGuiKey_Y, true)) doUndo(true);
-    if (hit(ImGuiKey_A)) run("SELECTALL");
+    if (hit(ImGuiKey_A)) {
+      if (!ses().busy()) run("SELECTALL");
+      else if (ses().ask() && (ses().ask()->want & draft::WantWindow)) ses().text("ALL"), requests();   // answers "Select objects"
+    }
     if (hit(ImGuiKey_C)) run(shift ? "COPYBASE" : "COPYCLIP");
     if (hit(ImGuiKey_X)) run("CUTCLIP");
     if (hit(ImGuiKey_V)) run(shift ? "PASTEBLOCK" : "PASTECLIP");

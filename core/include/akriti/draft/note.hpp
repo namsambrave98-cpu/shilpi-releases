@@ -20,6 +20,8 @@ using Settings = std::map<std::string, std::string>;
 
 // Millimetres in one unit of the drawing (1 when it says none).
 double drawingMm(const Tables& t);
+// How many times larger something measured in `from` is when it is written in `to` ("Inches" in "Millimeters": 25.4). 1 when either has no unit.
+double unitsApart(const std::string& from, const std::string& to);
 
 // Every setting of a style that differs from the standard one. `paper`: for something on a sheet.
 Settings dimSettings(const DimStyleDef& d, const Tables& t, bool paper = false);

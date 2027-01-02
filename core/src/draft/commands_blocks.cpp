@@ -1,5 +1,6 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/note.hpp>
 
 #include <algorithm>
 
@@ -111,6 +112,11 @@ Task<> cmdInsert(Session& s) {
   Entity e;
   e.type = EType::Insert;
   e.block = name;
+  // An attached drawing in other units comes in at its real size, whatever scale is typed.
+  const std::string& drawn = s.tables().block(name)->units;
+  const double unit = unitsApart(drawn, s.tables().insunits);
+  if (unit != 1) s.print("\"" + name + "\" is drawn in " + lower(drawn) + ": scaled by " + formatLength(unit, 2, 6) + " to fit " + lower(s.tables().insunits) + ".");
+  e.sx = e.sy = unit;
   const double base = s.tables().ucs.angle;
   e.rotation = base;
   bool askScale = true, askRot = true;
@@ -121,7 +127,7 @@ Task<> cmdInsert(Session& s) {
     if (p.key("Rotate")) { Reply k = co_await s.askAngle("Specify rotation angle", {}, {}, s.ang(e.rotation - base)); e.rotation = s.direction(k, e.rotation - base); askRot = false; continue; }
     if (p.kind == Reply::Key) {
       Reply k = co_await s.askDistance(p.key("Scale") ? "Specify scale factor for XYZ axes" : p.key("X") ? "Specify X scale factor" : "Specify Y scale factor", {}, {}, "1");
-      double f = k.kind == Reply::Number && k.n != 0 ? k.n : 1;
+      double f = (k.kind == Reply::Number && k.n != 0 ? k.n : 1) * unit;
       if (!p.key("Y")) e.sx = f;
       if (!p.key("X")) e.sy = f;
       askScale = false;
@@ -134,10 +140,9 @@ Task<> cmdInsert(Session& s) {
   e.v = {{at}};
   if (askScale) {
     Reply k = co_await s.askDistance("Enter X scale factor, specify opposite corner", {}, at, "1", [e](P2, Ents& out) { out.push_back(e); });
-    if (k.kind == Reply::Number && k.n != 0) e.sx = k.n;
-    std::string same = formatLength(e.sx, 2, 6);
+    if (k.kind == Reply::Number && k.n != 0) e.sx = k.n * unit;
     k = co_await s.askDistance("Enter Y scale factor", {}, at, "use X scale factor", [e](P2, Ents& out) { out.push_back(e); });
-    e.sy = k.kind == Reply::Number && k.n != 0 ? k.n : e.sx;
+    e.sy = k.kind == Reply::Number && k.n != 0 ? k.n * unit : e.sx;
   }
   if (askRot) {
     Reply k = co_await s.askAngle("Specify rotation angle", {}, at, "0", [e, at](P2 c, Ents& out) { Entity q = e; q.rotation = (c - at).angle(); out.push_back(q); });

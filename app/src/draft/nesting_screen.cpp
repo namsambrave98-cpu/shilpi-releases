@@ -1034,7 +1034,10 @@ void NestingScreen::dialogs() {
     wide();
     ImGui::InputText("Sheet Name", name_, sizeof name_);
     if (okCancel("OK", length_ > 0 && width_ > 0) && editSheet_ >= 0 && editSheet_ < static_cast<int>(job_.sheets.size())) {
-      job_.sheets[editSheet_] = {name_[0] ? name_ : num(length_) + "x" + num(width_), length_, width_, quantity_};
+      // A name that only says the size follows the size; one's own name stays.
+      const auto& was = job_.sheets[editSheet_];
+      const bool sized = !name_[0] || name_ == num(was.length) + "x" + num(was.width);
+      job_.sheets[editSheet_] = {sized ? num(length_) + "x" + num(width_) : name_, length_, width_, quantity_};
       changed();
     }
     ImGui::EndPopup();
