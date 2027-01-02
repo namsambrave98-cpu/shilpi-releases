@@ -14,6 +14,12 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRep_Builder.hxx>
+#include <Geom_BezierSurface.hxx>
+#include <OSD_Parallel.hxx>
+#include <TColStd_Array1OfReal.hxx>
+#include <TopoDS_Iterator.hxx>
+#include <TopoDS_Wire.hxx>
 #include <IMeshTools_Parameters.hxx>
 #include <TopExp_Explorer.hxx>
 #include <akriti/work.hpp>
@@ -116,8 +122,8 @@ std::optional<gp_Dir> normalAt(const Handle(Geom_Surface)& s, const gp_Trsf& at,
 struct EdgeFaces {
   int uses = 0, a = 0, b = 0;
 };
-std::vector<LineKind> kindsOf(const TopTools_IndexedMapOfShape& faces, const TopTools_IndexedMapOfShape& edges, std::vector<EdgeFaces>& of) {
-  of.assign(std::size_t(edges.Extent()), {});
+std::vector<EdgeFaces> facesRound(const TopTools_IndexedMapOfShape& faces, const TopTools_IndexedMapOfShape& edges) {
+  std::vector<EdgeFaces> of(std::size_t(edges.Extent()));
   for (int fi = 1; fi <= faces.Extent(); ++fi)
     for (TopExp_Explorer x(faces(fi), TopAbs_EDGE); x.More(); x.Next())
       if (const int i = edges.FindIndex(x.Current()); i > 0) {
@@ -125,6 +131,11 @@ std::vector<LineKind> kindsOf(const TopTools_IndexedMapOfShape& faces, const Top
         (e.uses == 0 ? e.a : e.b) = fi;
         ++e.uses;
       }
+  return of;
+}
+
+std::vector<LineKind> kindsOf(const TopTools_IndexedMapOfShape& faces, const TopTools_IndexedMapOfShape& edges, std::vector<EdgeFaces>& of) {
+  of = facesRound(faces, edges);
   std::vector<LineKind> kind(of.size(), LineKind::Sharp);
   for (int i = 1; i <= edges.Extent(); ++i) {
     const auto& u = of[std::size_t(i - 1)];
@@ -349,9 +360,306 @@ DisplayMesh together(const std::vector<DisplayMesh>& parts) {
 }
 
 namespace {
-void meshFaces(const TopoDS_Shape& shape, double linear, double angular) {
+
+// A patch of four sides (what a wrapped scan is made of) is drawn as a grid, rows and columns straight across. The
+// general mesher scatters its points, and the light shows every sliver.
+namespace grid {
+
+constexpr int kFew = 4, kMany = 32;   // divisions along a side
+constexpr double kStep = 5.5 * 3.14159265358979323846 / 180;   // how far the surface turns from one to the next
+
+struct Patch {
+  TopoDS_Face face;
+  Handle(Geom_Surface) surface;
+  gp_Trsf place;   // from the surface to where the face keeps its triangles
+  double u0 = 0, u1 = 0, v0 = 0, v1 = 0;
+  struct Side {
+    int edge = 0;               // in the map of edges, from 1
+    Handle(Geom2d_Curve) on;    // of the edge, on this face
+    double first = 0, last = 0;
+    bool alongU = true;         // v stays as it is
+  } side[4];                    // v0, u1, v1, u0
+  int nu = 0, nv = 0;           // 0: left to the mesher
+  Handle(Poly_Triangulation) made;
+  std::vector<int> border[4];   // nodes of each side, as the edge's parameter goes
+};
+
+// Is the face the whole rectangle of a free-form surface, with one edge along each side?
+bool read(Patch& p, const TopTools_IndexedMapOfShape& edges) {
+  TopLoc_Location loc;
+  p.surface = BRep_Tool::Surface(p.face, loc);
+  if (p.surface.IsNull() || !(p.surface->IsKind(STANDARD_TYPE(Geom_BSplineSurface)) || p.surface->IsKind(STANDARD_TYPE(Geom_BezierSurface)))) return false;
+  p.place = p.face.Location().Transformation().Inverted() * loc.Transformation();
+  TopoDS_Iterator wire(p.face.Oriented(TopAbs_FORWARD));
+  if (!wire.More() || wire.Value().ShapeType() != TopAbs_WIRE) return false;
+  const TopoDS_Wire w = TopoDS::Wire(wire.Value());
+  wire.Next();
+  if (wire.More()) return false;
+  BRepTools::UVBounds(p.face, p.u0, p.u1, p.v0, p.v1);
+  if (!(p.u1 > p.u0) || !(p.v1 > p.v0)) return false;
+  const double eu = (p.u1 - p.u0) * 1e-4, ev = (p.v1 - p.v0) * 1e-4;
+  int count = 0;
+  for (TopoDS_Iterator it(w); it.More(); it.Next(), ++count) {
+    const TopoDS_Edge e = TopoDS::Edge(it.Value());
+    if (count == 4 || BRep_Tool::Degenerated(e) || BRep_Tool::IsClosed(e, p.face)) return false;
+    double a, b;
+    const Handle(Geom2d_Curve) c = BRep_Tool::CurveOnSurface(e, p.face, a, b);
+    if (c.IsNull() || !(b > a)) return false;
+    gp_Pnt2d at[5];
+    for (int i = 0; i < 5; ++i) at[i] = c->Value(a + (b - a) * i / 4);
+    auto stays = [&](bool u, double value, double slack) {
+      for (auto& q : at)
+        if (std::fabs((u ? q.X() : q.Y()) - value) > slack) return false;
+      return true;
+    };
+    const int k = stays(false, p.v0, ev) ? 0 : stays(true, p.u1, eu) ? 1 : stays(false, p.v1, ev) ? 2 : stays(true, p.u0, eu) ? 3 : -1;
+    if (k < 0 || p.side[k].edge) return false;
+    const bool alongU = k == 0 || k == 2;
+    // from one corner to the other, and never back
+    const double lo = alongU ? p.u0 : p.v0, hi = alongU ? p.u1 : p.v1, slack = alongU ? eu : ev;
+    auto along = [&](int i) { return alongU ? at[i].X() : at[i].Y(); };
+    const bool up = along(4) > along(0);
+    if (std::fabs(std::min(along(0), along(4)) - lo) > slack || std::fabs(std::max(along(0), along(4)) - hi) > slack) return false;
+    for (int i = 1; i < 5; ++i)
+      if ((along(i) > along(i - 1)) != up) return false;
+    p.side[k] = {edges.FindIndex(e), c, a, b, alongU};
+    if (!p.side[k].edge) return false;
+  }
+  return count == 4;
+}
+
+// Between the corners of a triangle the light blends their normals; it may miss the surface's own by this much.
+constexpr double kMiss = 3.14159265358979323846 / 180;
+constexpr int kLooks = 24;   // steps along a side at which the turn is looked at closely
+
+// The steps each way that keep the blend that close. With N steps it misses by about c kLooks^2 / (8 N^2), where c is
+// the largest second difference of the unit normals kLooks steps apart: large where the turn is bunched up.
+std::pair<int, int> bunched(const Patch& p) {
+  std::vector<gp_Vec> normal(std::size_t(kLooks + 1) * (kLooks + 1));
+  for (int j = 0; j <= kLooks; ++j)
+    for (int i = 0; i <= kLooks; ++i) {
+      gp_Pnt q;
+      gp_Vec du, dv;
+      // a hair in from the sides, where a patch may have no normal of its own
+      p.surface->D1(p.u0 + (p.u1 - p.u0) * std::clamp(double(i) / kLooks, .005, .995), p.v0 + (p.v1 - p.v0) * std::clamp(double(j) / kLooks, .005, .995), q, du, dv);
+      gp_Vec n = du.Crossed(dv);
+      if (n.Magnitude() > gp::Resolution()) n.Normalize();
+      else n = gp_Vec(0, 0, 0);
+      normal[std::size_t(j * (kLooks + 1) + i)] = n;
+    }
+  double cu = 0, cv = 0;
+  for (int j = 0; j <= kLooks; ++j)
+    for (int i = 1; i < kLooks; ++i) {
+      auto look = [&](double& c, const gp_Vec& a, const gp_Vec& b, const gp_Vec& d) {
+        if (a.SquareMagnitude() > 0 && b.SquareMagnitude() > 0 && d.SquareMagnitude() > 0) c = std::max(c, (a + d - b * 2).Magnitude());
+      };
+      auto at = [&](int x, int y) -> const gp_Vec& { return normal[std::size_t(y * (kLooks + 1) + x)]; };
+      look(cu, at(i - 1, j), at(i, j), at(i + 1, j));
+      look(cv, at(j, i - 1), at(j, i), at(j, i + 1));
+    }
+  auto steps = [](double c) { return int(std::ceil(kLooks * std::sqrt(c / (8 * kMiss)))); };
+  return {steps(cu), steps(cv)};
+}
+
+// Divisions that follow how far the surface turns, each way: all of it, and where it is bunched up.
+void divide(Patch& p) {
+  constexpr int n = 5;
+  gp_Vec normal[n][n];
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) {
+      gp_Pnt q;
+      gp_Vec du, dv;
+      p.surface->D1(p.u0 + (p.u1 - p.u0) * (i + (i == 0) * .02 - (i == n - 1) * .02) / (n - 1), p.v0 + (p.v1 - p.v0) * (j + (j == 0) * .02 - (j == n - 1) * .02) / (n - 1), q, du, dv);
+      normal[j][i] = du.Crossed(dv);
+    }
+  auto turn = [](const gp_Vec& a, const gp_Vec& b) { return a.Magnitude() > gp::Resolution() && b.Magnitude() > gp::Resolution() ? a.Angle(b) : 0.0; };
+  double u = 0, v = 0;
+  for (int j = 0; j < n; ++j) {
+    double a = 0, b = 0;
+    for (int i = 0; i + 1 < n; ++i) a += turn(normal[j][i], normal[j][i + 1]), b += turn(normal[i][j], normal[i + 1][j]);
+    u = std::max(u, a), v = std::max(v, b);
+  }
+  const auto [bu, bv] = bunched(p);
+  p.nu = std::clamp(std::max(int(std::ceil(u / kStep)), bu), kFew, kMany), p.nv = std::clamp(std::max(int(std::ceil(v / kStep)), bv), kFew, kMany);
+}
+
+// Where along an edge its pcurve reaches the value.
+double reach(const Patch::Side& s, double value) {
+  auto at = [&](double t) {
+    const gp_Pnt2d q = s.on->Value(t);
+    return s.alongU ? q.X() : q.Y();
+  };
+  double lo = s.first, hi = s.last;
+  const bool up = at(hi) > at(lo);
+  for (int i = 0; i < 40; ++i) {
+    const double mid = (lo + hi) / 2;
+    ((at(mid) < value) == up ? lo : hi) = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+// The triangles of one patch, whose sides are divided as `along` says (by the edges' parameters).
+void make(Patch& p, const std::vector<std::vector<double>>& along, double deflection) {
+  std::vector<gp_Pnt2d> uv;
+  auto node = [&](double u, double v) {
+    uv.emplace_back(u, v);
+    return int(uv.size());   // from 1
+  };
+  const int corner[4] = {node(p.u0, p.v0), node(p.u1, p.v0), node(p.u1, p.v1), node(p.u0, p.v1)};
+  // the chain of each side, from its lower value to its higher
+  std::vector<int> chain[4];
+  for (int k = 0; k < 4; ++k) {
+    const auto& s = p.side[k];
+    const auto& t = along[std::size_t(s.edge - 1)];
+    const int from = corner[k == 0 ? 0 : k == 1 ? 1 : k == 2 ? 3 : 0], to = corner[k == 0 ? 1 : k == 1 ? 2 : k == 2 ? 2 : 3];
+    const gp_Pnt2d a = s.on->Value(s.first), b = s.on->Value(s.last);
+    const bool up = s.alongU ? b.X() > a.X() : b.Y() > a.Y();
+    std::vector<int> inOrder;
+    inOrder.push_back(up ? from : to);
+    for (std::size_t i = 1; i + 1 < t.size(); ++i) {
+      const gp_Pnt2d q = s.on->Value(t[i]);
+      inOrder.push_back(s.alongU ? node(q.X(), k == 0 ? p.v0 : p.v1) : node(k == 1 ? p.u1 : p.u0, q.Y()));
+    }
+    inOrder.push_back(up ? to : from);
+    p.border[k] = inOrder;
+    if (!up) std::reverse(inOrder.begin(), inOrder.end());
+    chain[k] = std::move(inOrder);
+  }
+  const int nu = p.nu, nv = p.nv;
+  const int first = int(uv.size()) + 1;
+  for (int j = 1; j < nv; ++j)
+    for (int i = 1; i < nu; ++i) node(p.u0 + (p.u1 - p.u0) * i / nu, p.v0 + (p.v1 - p.v0) * j / nv);
+  auto inner = [&](int i, int j) { return first + (j - 1) * (nu - 1) + (i - 1); };
+  std::vector<Poly_Triangle> tris;
+  auto add = [&](int a, int b, int c) {
+    const gp_XY d = uv[std::size_t(b - 1)].XY() - uv[std::size_t(a - 1)].XY(), e = uv[std::size_t(c - 1)].XY() - uv[std::size_t(a - 1)].XY();
+    if (d.Crossed(e) < 0) std::swap(b, c);
+    tris.emplace_back(a, b, c);
+  };
+  // Each square is cut along the diagonal whose ends face more alike: that one runs along a ridge crossing the
+  // patch aslant, where the other would cut across it and be seen as a sawtooth.
+  std::vector<gp_Vec> normal(uv.size());
+  std::vector<gp_Pnt> point(uv.size());
+  for (std::size_t i = 0; i < uv.size(); ++i) {
+    gp_Vec du, dv;
+    p.surface->D1(uv[i].X(), uv[i].Y(), point[i], du, dv);
+    gp_Vec n = du.Crossed(dv);
+    if (n.Magnitude() > gp::Resolution()) n.Normalize();
+    normal[i] = n;
+  }
+  auto alike = [&](int a, int b) { return normal[std::size_t(a - 1)].Dot(normal[std::size_t(b - 1)]); };
+  for (int j = 1; j + 1 < nv; ++j)
+    for (int i = 1; i + 1 < nu; ++i) {
+      const int a = inner(i, j), b = inner(i + 1, j), c = inner(i + 1, j + 1), d = inner(i, j + 1);
+      if (alike(a, c) >= alike(b, d)) add(a, b, c), add(a, c, d);
+      else add(a, b, d), add(b, c, d);
+    }
+  // Between each side and the row next to it: whichever is behind takes the next step.
+  for (int k = 0; k < 4; ++k) {
+    const bool alongU = k == 0 || k == 2;
+    std::vector<int> row;
+    for (int i = 1; i < (alongU ? nu : nv); ++i) row.push_back(alongU ? inner(i, k == 0 ? 1 : nv - 1) : inner(k == 1 ? nu - 1 : 1, i));
+    const auto& out = chain[k];
+    auto where = [&](int n) {
+      const gp_Pnt2d& q = uv[std::size_t(n - 1)];
+      return alongU ? (q.X() - p.u0) / (p.u1 - p.u0) : (q.Y() - p.v0) / (p.v1 - p.v0);
+    };
+    std::size_t a = 0, b = 0;
+    while (a + 1 < out.size() || b + 1 < row.size()) {
+      bool side = b + 1 >= row.size();  // take the step along the side, not along the row
+      if (!side && a + 1 < out.size()) {
+        const double ahead = where(out[a]) + where(out[a + 1]) - where(row[b]) - where(row[b + 1]);
+        // where both steps are as good by length, the same choice of diagonal as above
+        side = std::fabs(ahead) < .7 / (alongU ? nu : nv) + .7 / double(out.size()) ? alike(out[a + 1], row[b]) >= alike(out[a], row[b + 1]) : ahead <= 0;
+      }
+      if (side) add(out[a], out[a + 1], row[b]), ++a;
+      else add(out[a], row[b + 1], row[b]), ++b;
+    }
+  }
+  p.made = new Poly_Triangulation(int(uv.size()), int(tris.size()), true);
+  for (int i = 0; i < int(uv.size()); ++i) {
+    p.made->SetUVNode(i + 1, uv[std::size_t(i)]);
+    p.made->SetNode(i + 1, point[std::size_t(i)].Transformed(p.place));
+  }
+  for (int i = 0; i < int(tris.size()); ++i) p.made->SetTriangle(i + 1, tris[std::size_t(i)]);
+  p.made->Deflection(deflection);
+}
+
+// Gives every such face that has no triangles yet its grid; the mesher then keeps them and matches the faces beside.
+// Faces that have triangles are the mesher's to keep or make anew, as ever.
+void faces(const TopoDS_Shape& shape, double deflection) {
+  TopTools_IndexedMapOfShape all, edges;
+  TopExp::MapShapes(shape, TopAbs_FACE, all);
+  TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+  std::vector<std::vector<double>> along(std::size_t(edges.Extent()));
+  std::vector<int> count(std::size_t(edges.Extent()), 0);
+  std::vector<Patch> patch;
+  for (int i = 1; i <= all.Extent(); ++i) {
+    const TopoDS_Face& face = TopoDS::Face(all(i));
+    TopLoc_Location loc;
+    if (const Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(face, loc); !t.IsNull()) {
+      // faces beside it take their points from it
+      for (TopExp_Explorer x(face, TopAbs_EDGE); x.More(); x.Next()) {
+        const TopoDS_Edge e = TopoDS::Edge(x.Current());
+        const Handle(Poly_PolygonOnTriangulation) on = BRep_Tool::PolygonOnTriangulation(e, t, loc);
+        const int n = edges.FindIndex(e);
+        if (n && !on.IsNull() && on->HasParameters() && on->NbNodes() > 1) {
+          auto& to = along[std::size_t(n - 1)];
+          to.clear();
+          for (int k = 1; k <= on->NbNodes(); ++k) to.push_back(on->Parameter(k));
+        }
+      }
+      continue;
+    }
+    Patch p;
+    p.face = face;
+    try {
+      if (read(p, edges)) patch.push_back(std::move(p));
+    } catch (const Standard_Failure&) {
+    }
+  }
+  if (patch.empty()) return;
+  work::check();
+  OSD_Parallel::For(0, int(patch.size()), [&](int i) { divide(patch[std::size_t(i)]); });
+  for (auto& p : patch)
+    for (int k = 0; k < 4; ++k) {
+      int& n = count[std::size_t(p.side[k].edge - 1)];
+      n = std::max(n, p.side[k].alongU ? p.nu : p.nv);
+    }
+  for (auto& p : patch)
+    for (auto& s : p.side) {
+      auto& t = along[std::size_t(s.edge - 1)];
+      if (!t.empty()) continue;
+      const int n = count[std::size_t(s.edge - 1)];
+      const double lo = s.alongU ? p.u0 : p.v0, hi = s.alongU ? p.u1 : p.v1;
+      for (int i = 1; i < n; ++i) t.push_back(reach(s, lo + (hi - lo) * i / n));
+      std::sort(t.begin(), t.end());
+      t.insert(t.begin(), s.first), t.push_back(s.last);
+    }
+  work::check();
+  OSD_Parallel::For(0, int(patch.size()), [&](int i) { make(patch[std::size_t(i)], along, deflection); });
+  BRep_Builder build;
+  for (auto& p : patch) {
+    build.UpdateFace(p.face, p.made);
+    for (int k = 0; k < 4; ++k) {
+      const auto& t = along[std::size_t(p.side[k].edge - 1)];
+      TColStd_Array1OfInteger nodes(1, int(p.border[k].size()));
+      TColStd_Array1OfReal at(1, int(t.size()));
+      for (int i = 0; i < int(t.size()); ++i) nodes(i + 1) = p.border[k][std::size_t(i)], at(i + 1) = t[std::size_t(i)];
+      Handle(Poly_PolygonOnTriangulation) on = new Poly_PolygonOnTriangulation(nodes, at);
+      on->Deflection(deflection);
+      build.UpdateEdge(TopoDS::Edge(edges(p.side[k].edge)), on, p.made, p.face.Location());
+    }
+  }
+}
+
+}  // namespace grid
+
+void meshFaces(const TopoDS_Shape& shape, double linear, double angular, double inside = 0) {
+  if (inside > 0) grid::faces(shape, linear);
   IMeshTools_Parameters p;
   p.Deflection = linear, p.Angle = angular, p.Relative = false, p.InParallel = true;
+  if (inside > 0) p.AngleInterior = inside;
   BRepMesh_IncrementalMesh mesher(shape, p, work::Progress().range());
   work::check();  // a stopped mesher leaves faces out
 }
@@ -408,6 +716,7 @@ void takeFaces(DisplayMesh& m, const TopTools_IndexedMapOfShape& faces, bool fin
   m.positions.reserve(corners * 3), m.normals.reserve(corners * 3), m.indices.reserve(triangles * 3), m.triangleFace.reserve(triangles);
   if (starts) starts->assign(std::size_t(faces.Extent()) + 1, 0);
   std::vector<gp_XYZ> own;
+  std::vector<double> longest;   // the longest side, squared, of the triangles at each corner
   for (int fi = 1; fi <= faces.Extent(); ++fi) {
     const TopoDS_Face& face = TopoDS::Face(faces(fi));
     TopLoc_Location loc;
@@ -419,15 +728,19 @@ void takeFaces(DisplayMesh& m, const TopTools_IndexedMapOfShape& faces, bool fin
     // Left in the shape they would take as much memory again as these do: they are made here each time.
     if (!given) {
       own.assign(std::size_t(tri->NbNodes()), gp_XYZ(0, 0, 0));
+      longest.assign(std::size_t(tri->NbNodes()), 0.0);
       for (int i = 1; i <= tri->NbTriangles(); ++i) {
         int c[3];
         tri->Triangle(i).Get(c[0], c[1], c[2]);
         const gp_XYZ p = tri->Node(c[0]).XYZ(), n = (tri->Node(c[1]).XYZ() - p).Crossed(tri->Node(c[2]).XYZ() - p);
-        for (int k : c) own[std::size_t(k - 1)] += n;
+        const double side = std::max({tri->Node(c[0]).SquareDistance(tri->Node(c[1])), tri->Node(c[1]).SquareDistance(tri->Node(c[2])), tri->Node(c[2]).SquareDistance(tri->Node(c[0]))});
+        for (int k : c) own[std::size_t(k - 1)] += n, longest[std::size_t(k - 1)] = std::max(longest[std::size_t(k - 1)], side);
       }
     }
+    // A curved face is lit by how its surface lies, not by its triangles: with their normals every triangle shows.
     TopLoc_Location place;
-    const Handle(Geom_Surface) surface = fine && tri->HasUVNodes() ? BRep_Tool::Surface(face, place) : Handle(Geom_Surface)();
+    Handle(Geom_Surface) surface = tri->HasUVNodes() ? BRep_Tool::Surface(face, place) : Handle(Geom_Surface)();
+    if (!fine && !surface.IsNull() && BRepAdaptor_Surface(face, false).GetType() == GeomAbs_Plane) surface.Nullify();
     const std::uint32_t base = std::uint32_t(m.positions.size() / 3);
     if (starts) (*starts)[std::size_t(fi)] = base;
     for (int i = 1; i <= tri->NbNodes(); ++i) {
@@ -437,8 +750,12 @@ void takeFaces(DisplayMesh& m, const TopTools_IndexedMapOfShape& faces, bool fin
       else if (const gp_XYZ& q = own[std::size_t(i - 1)]; q.Modulus() > gp::Resolution()) n = gp_Dir(q);
       n.Transform(tr);
       if (reversed) n.Reverse();
-      if (!surface.IsNull())   // unless it is far from the triangles' own: there the surface is folded or pinched
-        if (const auto of = normalAt(surface, place.Transformation(), reversed, tri->UVNode(i)); of && of->Dot(n) > 0.5) n = *of;
+      // The surface's own, unless it is far from the triangles': there the surface is folded or pinched. But where
+      // there are only slivers (a point right beside an edge) the triangles say nothing.
+      if (!surface.IsNull())
+        if (const auto of = normalAt(surface, place.Transformation(), reversed, tri->UVNode(i));
+            of && (of->Dot(n) > 0.5 || (!given && own[std::size_t(i - 1)].Modulus() < 0.05 * longest[std::size_t(i - 1)])))
+          n = *of;
       m.normals.push_back(float(n.X()));
       m.normals.push_back(float(n.Y()));
       m.normals.push_back(float(n.Z()));
@@ -455,8 +772,37 @@ void takeFaces(DisplayMesh& m, const TopTools_IndexedMapOfShape& faces, bool fin
   }
 }
 
-double deflectionFor(const BBox& box, const TessellationOptions& opt) {
-  return opt.linearDeflection > 0 ? opt.linearDeflection : std::clamp(std::max(box.diagonal(), 1e-6) * opt.relativeQuality, 1e-5, 50.0);
+// How many faces are free-form surfaces, counted up to just past `enough`.
+int freeFormFaces(const TopTools_IndexedMapOfShape& faces, int enough) {
+  int n = 0;
+  for (int i = 1; i <= faces.Extent() && n <= enough; ++i) {
+    const GeomAbs_SurfaceType t = BRepAdaptor_Surface(TopoDS::Face(faces(i)), false).GetType();
+    n += t == GeomAbs_BSplineSurface || t == GeomAbs_BezierSurface;
+  }
+  return n;
+}
+
+// How far the triangles may lie from the surface, and how much they may turn from one to the next: along the edges,
+// and inside the faces (0: the mesher's own, twice that along the edges).
+struct Closeness {
+  double linear, angular, inside;  // mm, radians
+};
+Closeness closenessFor(const TopTools_IndexedMapOfShape& faces, const BBox& box, const TessellationOptions& opt) {
+  constexpr double kDegree = 3.14159265358979323846 / 180.0;
+  Closeness c{opt.linearDeflection > 0 ? opt.linearDeflection : std::clamp(std::max(box.diagonal(), 1e-6) * opt.relativeQuality, 1e-5, 50.0),
+              opt.angularDeflectionDeg * kDegree, 0};
+  // A big free-form shape (a wrapped scan) is looked at for its form: 20 degrees from one triangle to the next inside
+  // a face shows in the light. Of thousands of small patches even 8 degrees costs little beside opening them; of
+  // hundreds of large faces it would double the wait, so they get less. Not where a quality was chosen.
+  const TessellationOptions usual;
+  const bool chosen = !opt.fine && (opt.linearDeflection > 0 || opt.relativeQuality != usual.relativeQuality || opt.angularDeflectionDeg != usual.angularDeflectionDeg);
+  if (chosen) return c;
+  constexpr int kMany = 200, kVeryMany = 3000;
+  if (const int n = freeFormFaces(faces, kVeryMany); n > kVeryMany)
+    c.angular = std::min(c.angular, 12 * kDegree), c.inside = std::min(c.angular, 10 * kDegree);
+  else if (n > kMany)
+    c.inside = std::min(c.angular, 14 * kDegree);
+  return c;
 }
 }  // namespace
 
@@ -491,14 +837,24 @@ bool isRound(const TopoDS_Shape& shape) {
   return false;
 }
 
+bool shadedFinerThanUsual(const TopoDS_Shape& shape) {
+  if (shape.IsNull() || mesh::of(shape) || !mesh::mixed(shape).empty()) return false;
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  return closenessFor(faces, BBox{}, TessellationOptions{}).inside > 0;
+}
+
 void meshForDisplay(const TopoDS_Shape& shape, const TessellationOptions& opt) {
   if (shape.IsNull() || mesh::of(shape)) return;
   if (auto parts = mesh::mixed(shape); !parts.empty()) {
     for (auto& p : parts) meshForDisplay(p, opt);
     return;
   }
-  if (!TopExp_Explorer(shape, TopAbs_FACE).More()) return;
-  meshFaces(shape, deflectionFor(geom::boundingBox(shape), opt), opt.angularDeflectionDeg * 3.14159265358979323846 / 180.0);
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  if (!faces.Extent()) return;
+  const Closeness close = closenessFor(faces, geom::boundingBox(shape), opt);
+  meshFaces(shape, close.linear, close.angular, close.inside);
 }
 
 void DisplayMesh::dropFaces() {
@@ -527,8 +883,16 @@ void addFaces(DisplayMesh& m, const TopoDS_Shape& shape, const TessellationOptio
     TopLoc_Location loc;
     if (const Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(TopoDS::Face(faces(i)), loc); !t.IsNull()) there += std::size_t(t->NbTriangles());
   }
-  if (!there || there != triangles) meshFaces(shape, deflectionFor(m.box, opt), opt.angularDeflectionDeg * 3.14159265358979323846 / 180.0);
-  takeFaces(m, faces, false, nullptr);
+  if (!there || there != triangles) {
+    const Closeness close = closenessFor(faces, m.box, opt);
+    meshFaces(shape, close.linear, close.angular, close.inside);
+  }
+  std::vector<std::uint32_t> faceBase;
+  takeFaces(m, faces, false, &faceBase);
+  // The mesh still says which edges are smooth.
+  TopTools_IndexedMapOfShape edges;
+  TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+  if (m.edgeKind.size() == std::size_t(edges.Extent())) shareNormals(m, faces, edges, facesRound(faces, edges), faceBase);
 }
 
 DisplayMesh moved(const DisplayMesh& of, const gp_Trsf& at) {
@@ -569,18 +933,17 @@ DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt
   }
   m.box = geom::boundingBox(shape);
   m.origin = m.box.valid() ? m.box.center() : Vec3{};
-  double lin = deflectionFor(m.box, opt);
-  double ang = opt.angularDeflectionDeg * 3.14159265358979323846 / 180.0;
 
   TopTools_IndexedMapOfShape faces, edges, verts;
   TopExp::MapShapes(shape, TopAbs_FACE, faces);
   TopExp::MapShapes(shape, TopAbs_EDGE, edges);
   TopExp::MapShapes(shape, TopAbs_VERTEX, verts);
+  const auto [lin, ang, inside] = closenessFor(faces, m.box, opt);
 
-  if (faces.Extent() > 0) meshFaces(shape, lin, ang);
+  if (faces.Extent() > 0) meshFaces(shape, lin, ang, inside);
   // Edges are what is picked and snapped to: never coarser than usual, however rough the faces are.
   const TessellationOptions usual;
-  const double edgeLin = std::min(lin, deflectionFor(m.box, usual));
+  const double edgeLin = std::min(lin, std::clamp(std::max(m.box.diagonal(), 1e-6) * usual.relativeQuality, 1e-5, 50.0));
   const double edgeAng = std::min(ang, usual.angularDeflectionDeg * 3.14159265358979323846 / 180.0);
 
   std::vector<EdgeFaces> around;
@@ -590,7 +953,7 @@ DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt
   std::vector<std::uint32_t> faceBase;
   takeFaces(m, faces, opt.fine, &faceBase);
 
-  if (opt.fine) shareNormals(m, faces, edges, around, faceBase);
+  shareNormals(m, faces, edges, around, faceBase);
 
   // ---- edges, sampled by deflection so curves look smooth at any zoom
   for (int ei = 1; ei <= edges.Extent(); ++ei) {

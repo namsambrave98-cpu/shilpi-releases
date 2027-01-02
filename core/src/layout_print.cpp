@@ -24,7 +24,6 @@
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom_Plane.hxx>
-#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <HLRAlgo_Projector.hxx>
 #include <HLRBRep_Algo.hxx>
 #include <HLRBRep_HLRToShape.hxx>
@@ -65,9 +64,8 @@ std::vector<Vec3> samples(const TopoDS_Edge& e, double defl) {
   if (c.GetType() == GeomAbs_Line) {
     out = {occ::toVec(c.Value(c.FirstParameter())), occ::toVec(c.Value(c.LastParameter()))};
   } else {
-    GCPnts_QuasiUniformDeflection q(c, std::max(defl, 1e-6));
-    if (!q.IsDone()) return out;
-    for (int i = 1; i <= q.NbPoints(); ++i) out.push_back(occ::toVec(q.Value(i)));
+    for (const gp_Pnt& p : occ::pointsAlong(c, std::max(defl, 1e-6))) out.push_back(occ::toVec(p));
+    if (out.empty()) return out;
   }
   if (e.Orientation() == TopAbs_REVERSED) std::reverse(out.begin(), out.end());
   return out;
@@ -446,6 +444,7 @@ std::vector<Seen> hiddenLines(const std::vector<TopoDS_Shape>& shapes, const Det
   }
   Handle(HLRBRep_PolyAlgo) poly = new HLRBRep_PolyAlgo();
   for (auto& s : shapes) {
+    if (shadedFinerThanUsual(s)) meshForDisplay(s);  // or the view would keep these coarser ones
     BRepMesh_IncrementalMesh(s, std::max(defl, 0.01), false, 0.2, true);
     poly->Load(s);
   }

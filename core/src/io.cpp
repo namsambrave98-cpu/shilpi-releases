@@ -8,6 +8,7 @@
 #include "plot_json.hpp"
 #include "texture_json.hpp"
 
+#include "occt_util.hpp"
 #include <cstring>
 #include <map>
 #include <memory>
@@ -39,7 +40,6 @@
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
-#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <IGESControl_Controller.hxx>
 #include <IGESControl_Reader.hxx>
@@ -630,11 +630,16 @@ std::string fromB64(const std::string& s) {
 }  // namespace
 
 namespace {
+// Goes up when shapes are to be meshed anew for drawing: the triangles in an older file are then left out.
+// 2: free-form shapes of very many faces have finer ones.
+constexpr int kDrawing = 3;
+
 json akrJson(const Document& doc, const std::map<std::string, std::string>& extras) {
   const auto& st = doc.state();
   json j;
   j["format"] = "akriti";
   j["version"] = 1;
+  j["drawing"] = kDrawing;
   j["units"] = unitName(st.units);
   j["absoluteTolerance"] = st.absoluteTolerance;
   j["currentLayer"] = st.currentLayer;
@@ -705,8 +710,13 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
   const std::size_t inBlocks = kept.size();  // these stay exact: what the uses show is put together from them
   if (j.contains("objects")) want(j["objects"]);
   std::vector<Shape> shapes(kept.size());
+  // Not where a display quality was chosen: that file is drawn as it was. "Normal" is the usual one, chosen by name.
+  const std::string quality = notes.value("displayquality", std::string());
+  const bool older = j.value("drawing", 1) < kDrawing && (quality.empty() || quality == "Normal");
   inParallel(kept.size(), [&](std::size_t i) {
-    shapes[i] = shapeFromText((*kept[i])["brep"].get_ref<const std::string&>());
+    TopoDS_Shape exact = shapeFromText((*kept[i])["brep"].get_ref<const std::string&>());
+    if (older && shadedFinerThanUsual(exact)) BRepTools::Clean(exact);
+    shapes[i] = exact;
     if (i >= inBlocks) shapes[i].settle(true);
   });
   std::unordered_map<const json*, const Shape*> ready;
@@ -1113,12 +1123,7 @@ std::vector<Seg2> flatten2D(const Document& doc, const ExportOptions& opt) {
           s.a1 = ccw ? a1 : a0;
         }
       } else {
-        GCPnts_QuasiUniformDeflection d(c, opt.curveTolerance);
-        if (!d.IsDone()) continue;
-        for (int i = 1; i <= d.NbPoints(); ++i) {
-          gp_Pnt p = d.Value(i);
-          s.pts.push_back({p.X(), p.Y(), 0});
-        }
+        for (const gp_Pnt& p : occ::pointsAlong(c, opt.curveTolerance)) s.pts.push_back({p.X(), p.Y(), 0});
         if (s.pts.size() < 2) continue;
       }
       out.push_back(std::move(s));

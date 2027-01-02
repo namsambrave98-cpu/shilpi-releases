@@ -1,4 +1,5 @@
 // Akriti core: Make2D, flat line drawings of the model with hidden lines worked out.
+#include "occt_util.hpp"
 #include <akriti/mesh.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/clipping.hpp>
@@ -15,7 +16,6 @@
 #include <BRepLib.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Tool.hxx>
-#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <GeomAPI_PointsToBSpline.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomProjLib.hxx>
@@ -195,9 +195,7 @@ std::vector<Vec3> pointsOn(const Handle(Geom_Curve) & c, double f, double l, dou
   GeomAdaptor_Curve ad(c, f, l);
   std::vector<Vec3> out;
   if (ad.GetType() == GeomAbs_Line) return {occ::toVec(c->Value(f)), occ::toVec(c->Value(l))};
-  GCPnts_QuasiUniformDeflection d(ad, defl, f, l);
-  if (d.IsDone())
-    for (int i = 1; i <= d.NbPoints(); ++i) out.push_back(occ::toVec(d.Value(i)));
+  for (const gp_Pnt& p : occ::pointsAlong(ad, f, l, defl)) out.push_back(occ::toVec(p));
   if (out.size() < 2)
     for (int i = 0; i <= 16; ++i) out.push_back(occ::toVec(c->Value(f + (l - f) * i / 16)));
   return out;
@@ -312,6 +310,7 @@ std::vector<Line> draw(const Document& doc, const std::vector<ObjectId>& ids, co
     if (!done) {
       Handle(HLRBRep_PolyAlgo) poly = new HLRBRep_PolyAlgo();
       for (auto& s : solids) {
+        if (shadedFinerThanUsual(s.shape)) meshForDisplay(s.shape);  // or the view would keep these coarser ones
         BRepMesh_IncrementalMesh(s.shape, std::max(size * 2e-4, 0.01), false, 0.2, true);
         poly->Load(s.shape);
       }

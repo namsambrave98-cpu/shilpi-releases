@@ -226,6 +226,7 @@ void registerReverseCommands(CommandRegistry& r) {
                  o.fit.join = a.on("Join") ? 2.5 : 0;
                  o.fit.memory = a.num("Memory", 0) * 1e9;
                  o.fit.adaptive = a.opt("Method") != "Constant";
+                 if (a.opt("Method") == "Old") o.engine = reverse::AutoOptions::Engine::Old;
                  o.fit.tangent = a.opt("Continuity") != "Position";
                  o.fit.foldAngle = o.layout.foldAngle = a.num("FoldAngle", 35);
                  o.fit.fairness = a.num("Smoothness", 0.3);
@@ -235,16 +236,19 @@ void registerReverseCommands(CommandRegistry& r) {
                    Mesh m = *meshOf(c.doc(), id);
                    if (a.on("RepairFirst") && reverse::examine(m).problems() > 0) {
                      std::string done;
-                     m = reverse::repair(m, reverse::beforeSurfaces(m), &done);
+                     auto how = reverse::beforeSurfaces(m);
+                     // the scan engine follows crossing faces as they are: cut out and filled flat they leave a mark
+                     if (reverse::takesScanEngine(m, o)) how.crossing = false;
+                     m = reverse::repair(m, how, &done);
                      c.print("Mesh doctor: " + done);
                    }
                    const auto res = reverse::autoSurface(m, o, say(c));
-                   const double tol = o.fit.tolerance > 0 ? o.fit.tolerance : reverse::estimate(m).tolerance;
+                   const double tol = o.fit.tolerance > 0 ? o.fit.tolerance : reverse::defaultTolerance(m);
                    addSurfaces(c, id, res, tol, a.on("HideMesh"));
                  }
                }},
               {Opt::number("Tolerance", "0").as("Stay within (mm, 0 = by size)"), Opt::number("Patches", "0").as("Patches to start with (0 = auto)"),
-               Opt::number("MaxPatches", "0").as("Most patches (0 = no limit)"), Opt::list("Method", {"Adaptive", "Constant"}, "Adaptive").as("Fitting"),
+               Opt::number("MaxPatches", "0").as("Most patches (0 = no limit)"), Opt::list("Method", {"Adaptive", "Constant", "Old"}, "Adaptive").as("Fitting"),
                Opt::number("Outliers", "0.5").as("Stray points to ignore (% of points)"),
                Opt::number("Detail", "0").as("Control points per patch side (0 = auto)"), Opt::toggle("Join", true).as("Join patches into as few surfaces as possible"),
                Opt::number("FollowForm", "0.4").as("Smaller patches where it bends (0 = all alike, 1 = most)"), Opt::number("Memory", "0").as("Most memory (GB, 0 = 4)"),

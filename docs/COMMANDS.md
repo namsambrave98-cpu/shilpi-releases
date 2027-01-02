@@ -55,7 +55,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Audit` |  | All | Check every object of the document |
 | `Audit3dmFile` |  | All | Check a file without opening it in place of this one |
 | `AutomaticSubDFromMesh` | AutoSubDFromMesh | Model | A smooth SubD of few faces over a mesh |
-| `AutoSurface` | MeshToSurfaces | Model | Turn an organic mesh (sculpture, scan) into a smooth polysurface within a tolerance, ready for STEP |
+| `AutoSurface` | MeshToSurfaces | Model | Turn an organic mesh (sculpture, scan) into a smooth polysurface within a tolerance, ready for STEP. Dense scans get one smooth net over everything; Method=Old wraps them the former way |
 | `Bake` |  | All | Turn the colour patterns of objects into pictures, for programs that only know pictures |
 | `BakeMapping` |  | All | Turn a texture mapping into coordinates of the object's own, as it lies now; the UV editor can then change them |
 | `Bend` |  | All | Bend objects along a spine, by an angle or to where the end of the spine should point; Symmetric=Yes bends both ways from the start of the spine |

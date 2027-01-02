@@ -85,6 +85,9 @@ DisplayMesh moved(const DisplayMesh& mesh, const gp_Trsf& at);
 // Would a fine mesh of it look any different? Not when there is nothing but flat faces and straight edges.
 bool isRound(const TopoDS_Shape& shape);
 bool isRound(const Shape& shape);
+// A shape of very many free-form faces is drawn with finer triangles than usual. Triangles already on it are kept
+// by the mesher however coarse their turns are, so whoever brings coarser ones (an older file, a print) asks this.
+bool shadedFinerThanUsual(const TopoDS_Shape& shape);
 // Only the triangles of the faces, kept in the shape, so that tessellate() finds them ready.
 void meshForDisplay(const TopoDS_Shape& shape, const TessellationOptions& opt = {});
 void meshForDisplay(const Shape& shape, const TessellationOptions& opt = {});

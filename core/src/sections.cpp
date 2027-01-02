@@ -15,7 +15,6 @@
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
-#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -203,9 +202,8 @@ std::vector<Loop> loops(const TopoDS_Shape& region, const Plane& f, double defle
       std::vector<gp_Pnt> pts;
       if (c.GetType() == GeomAbs_Line) pts = {c.Value(c.FirstParameter()), c.Value(c.LastParameter())};
       else {
-        GCPnts_QuasiUniformDeflection q(c, std::max(deflection, 1e-5));
-        if (!q.IsDone()) continue;
-        for (int i = 1; i <= q.NbPoints(); ++i) pts.push_back(q.Value(i));
+        pts = occ::pointsAlong(c, std::max(deflection, 1e-5));
+        if (pts.empty()) continue;
       }
       if (ed.Orientation() == TopAbs_REVERSED) std::reverse(pts.begin(), pts.end());
       for (std::size_t i = loop.empty() ? 0 : 1; i < pts.size(); ++i) {

@@ -463,6 +463,13 @@ CageEdit bends objects by a few points round them. Pick the objects, then a box,
 - `MeshToNURB` turns a mesh into surfaces, one for each flat patch. `MeshRepair` tells what is wrong with a mesh and
   mends what it can. Colours given to vertices or faces are kept in files but not drawn yet.
 
+AutoSurface (the Wrap tab) turns a scan or sculpted mesh into surfaces that go to STEP. A dense scan, 50,000 triangles or
+more, is covered with one net of four-sided patches that run smoothly into each other, fitted all at once; a closed mesh
+becomes a solid. Sharp folds inside such a scan are rounded over; its open edges and their corners are kept. A crisp
+line such as the one where a flat plinth meets the form comes out a little ragged in close-up. Where the surfaces
+could not be brought back to the scan, the report says so and gives the place. Smaller
+meshes get as few surfaces as say the same, with their sharp edges.
+
 ShrinkWrap makes one closed mesh round anything, open or overlapping, for printing. ThicknessAnalysis colours where solids and closed meshes are thin; ThicknessAnalysisOff ends it.
 - Going in and out of sculpting: pick a brush, or press the *Sculpt* tab, and you are in; Esc, *Leave* or any other tool
   and you are out. There is nothing to accept, the work is in the model. Going back in, the sculpt is as you left it: undo
