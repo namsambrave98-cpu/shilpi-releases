@@ -501,8 +501,24 @@ void make(Patch& p, const std::vector<std::vector<double>>& along, double deflec
     if (d.Crossed(e) < 0) std::swap(b, c);
     tris.emplace_back(a, b, c);
   };
+  // Each square is cut along the diagonal whose ends face more alike: that one runs along a ridge crossing the
+  // patch aslant, where the other would cut across it and be seen as a sawtooth.
+  std::vector<gp_Vec> normal(uv.size());
+  std::vector<gp_Pnt> point(uv.size());
+  for (std::size_t i = 0; i < uv.size(); ++i) {
+    gp_Vec du, dv;
+    p.surface->D1(uv[i].X(), uv[i].Y(), point[i], du, dv);
+    gp_Vec n = du.Crossed(dv);
+    if (n.Magnitude() > gp::Resolution()) n.Normalize();
+    normal[i] = n;
+  }
+  auto alike = [&](int a, int b) { return normal[std::size_t(a - 1)].Dot(normal[std::size_t(b - 1)]); };
   for (int j = 1; j + 1 < nv; ++j)
-    for (int i = 1; i + 1 < nu; ++i) add(inner(i, j), inner(i + 1, j), inner(i + 1, j + 1)), add(inner(i, j), inner(i + 1, j + 1), inner(i, j + 1));
+    for (int i = 1; i + 1 < nu; ++i) {
+      const int a = inner(i, j), b = inner(i + 1, j), c = inner(i + 1, j + 1), d = inner(i, j + 1);
+      if (alike(a, c) >= alike(b, d)) add(a, b, c), add(a, c, d);
+      else add(a, b, d), add(b, c, d);
+    }
   // Between each side and the row next to it: whichever is behind takes the next step.
   for (int k = 0; k < 4; ++k) {
     const bool alongU = k == 0 || k == 2;
@@ -515,14 +531,20 @@ void make(Patch& p, const std::vector<std::vector<double>>& along, double deflec
     };
     std::size_t a = 0, b = 0;
     while (a + 1 < out.size() || b + 1 < row.size()) {
-      if (b + 1 >= row.size() || (a + 1 < out.size() && where(out[a]) + where(out[a + 1]) <= where(row[b]) + where(row[b + 1]))) add(out[a], out[a + 1], row[b]), ++a;
+      bool side = b + 1 >= row.size();  // take the step along the side, not along the row
+      if (!side && a + 1 < out.size()) {
+        const double ahead = where(out[a]) + where(out[a + 1]) - where(row[b]) - where(row[b + 1]);
+        // where both steps are as good by length, the same choice of diagonal as above
+        side = std::fabs(ahead) < .7 / (alongU ? nu : nv) + .7 / double(out.size()) ? alike(out[a + 1], row[b]) >= alike(out[a], row[b + 1]) : ahead <= 0;
+      }
+      if (side) add(out[a], out[a + 1], row[b]), ++a;
       else add(out[a], row[b + 1], row[b]), ++b;
     }
   }
   p.made = new Poly_Triangulation(int(uv.size()), int(tris.size()), true);
   for (int i = 0; i < int(uv.size()); ++i) {
     p.made->SetUVNode(i + 1, uv[std::size_t(i)]);
-    p.made->SetNode(i + 1, p.surface->Value(uv[std::size_t(i)].X(), uv[std::size_t(i)].Y()).Transformed(p.place));
+    p.made->SetNode(i + 1, point[std::size_t(i)].Transformed(p.place));
   }
   for (int i = 0; i < int(tris.size()); ++i) p.made->SetTriangle(i + 1, tris[std::size_t(i)]);
   p.made->Deflection(deflection);

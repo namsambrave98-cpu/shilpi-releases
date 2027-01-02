@@ -176,23 +176,46 @@ double turnOf(const Layout& L, const Spot& a, const Spot& b, const Spot& c, bool
 // ---- the surfaces --------------------------------------------------------------------------------
 struct Nets {
   int cells = 0;            // along a patch side
-  std::vector<Vec3> c;      // (cells + 3) by (cells + 3) control points for each patch
+  std::vector<int> each;    // patch by patch, where some have more (empty: all have `cells`)
+  std::vector<std::size_t> start;  // then where each patch's control points begin
+  std::vector<Vec3> c;      // (cells along a side + 3) squared control points for each patch, one after another
   std::vector<char> turned; // patches that turn back on themselves somewhere
   std::vector<Vec3> stray;  // places where, even after mending, the surfaces leave the mesh; the worst first
+  int along(int patch) const { return each.empty() ? cells : each[std::size_t(patch)]; }
+  const Vec3* of(int patch) const {
+    const std::size_t n = std::size_t(cells) + 3;
+    return c.data() + (start.empty() ? std::size_t(patch) * n * n : start[std::size_t(patch)]);
+  }
 };
 // For the net that stays: how close it should be, and (where given) whether the net as first fitted is that one.
 struct Last {
   double tolerance = 0;  // 0: no last look
   std::function<bool(const Nets&)> stays;
 };
-Nets solve(const Even& e, const Layout& L, int cells, double fair, const Progress& progress, const Last& last = {});
+// A fit of part of the surfaces only, as a change to the net they have.
+struct Part {
+  const Layout* full = nullptr;  // the layout the part was taken from
+  std::vector<int> index;        // its patches' places in the part; -1 for those outside
+  std::vector<Vec3> base;        // the net as it is, on the part's patches, in its cells
+  std::vector<char> held;        // control points that must stay where they are
+};
+// With `part`, `L` is the part's layout and `cells` its finer cells.
+Nets solve(const Even& e, const Layout& L, int cells, double fair, const Progress& progress, const Last& last = {}, const Part* part = nullptr);
+// A cubic on k cells as the very same cubic on twice as many: each of its 2k + 3 control points as a sum of the k + 3.
+std::vector<std::vector<double>> halved(int k);
+// A narrow ridge running slantwise over cells comes out as a staircase of ripples. Where the net that stays still
+// ripples, or leaves the mesh, the cells are halved in those patches and fitted again; the rows along the patches
+// outside are held, so nothing else moves. Kept only where it is better. Returns how many patches became finer.
+int finer(const Even& e, const Layout& L, Nets& N, double fair, double tolerance, const Progress& progress);
 // The cells of a patch, counted along u then v, where its surface folds. `faces`, where given, is the way the mesh
 // faces over each cell (nought where that is not known). True where the fold is beyond doubt, by the surface alone.
 bool foldedCells(const Nets& N, int patch, const Vec3* faces, std::vector<int>& cells);
 // Points of the mesh round which the fitted surfaces ripple: their lean away from the mesh changes quickly from point
 // to point where the mesh itself runs evenly. It happens where a narrow ridge crosses patches too large for it. Empty
 // when there is no such place.
-std::vector<char> ripples(const Even& e, const Layout& L, const Nets& N);
+// With `creases`, not judged within three rings of the points put by a crease either. The points are marked with
+// `rings` rings round them.
+std::vector<char> ripples(const Even& e, const Layout& L, const Nets& N, bool creases = false, int rings = 3);
 // The spot on the surfaces closest to `p`, looked for from `from` on; `away`, how far that is.
 Spot closest(const Layout& L, const Nets& N, const Vec3& p, Spot from, double* away = nullptr);
 // Places where the fitted surfaces have clearly left the mesh: over more than a few points they lean over 8 degrees from

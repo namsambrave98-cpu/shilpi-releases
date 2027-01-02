@@ -8,6 +8,9 @@ Meshes of more than 50,000 triangles go to `wrap::surfaces` (core/src/wrap*.cpp)
 2. `wrap_coarse.cpp`: coarse triangles by local steps that carry every point along; paired and split into quads.
 3. `wrap_relax.cpp`: every point's place on the patches, settled across patch borders.
 4. `wrap_net.cpp`: one linear solve for all control points (conjugate gradients); ten cells along a patch side.
+   Last, `finer()`: patches with ripples, on a ridge that stands off the mesh, or where the surfaces leave it, get twice
+   the cells and are fitted again, two rows held towards the rest. A group is kept only if it is better and its normals
+   do not swing much more sharply (a fine net can follow every facet of a crumb of rough mesh).
 5. `wrap_shell.cpp`: one bicubic spline face per patch, edges and corners shared; closed parts become solids.
 
 ## Traps met
@@ -35,6 +38,9 @@ Meshes of more than 50,000 triangles go to `wrap::surfaces` (core/src/wrap*.cpp)
   border there, which folds patches at the ends of the line.
 - A point where hundreds of triangles meet (the middle of a modelled disc) leaves a small pinch.
 - Patches meeting three or five at a corner are not exactly tangent: a few faint creases a few centimetres long.
+- At FollowForm .42 a crumple on one ear of the test scan stays, with finer cells too; the report names it.
+- The screen mesh has at most 16 steps along a patch side, so close up a small mark can show at a patch corner on a
+  ridge or a strongly curved place that a finer mesh of the same surfaces does not have.
 - `layout()` still shows the former network.
 - STEP file is about one and a half times that of other wrapping programs.
 - Not built or run on Windows.

@@ -743,3 +743,91 @@ TEST_CASE("Wrap mends a place where its surfaces have left the mesh") {
   CHECK(after * 20 < before);
   CHECK(mended.stray.size() <= 1);
 }
+
+TEST_CASE("Wrap gives a narrow ridge finer cells, with no gap or kink beside the patches that keep theirs") {
+  namespace wrap = reverse::wrap;
+  reverse::Soup s;  // a sheet with a broad swell, and a narrow ridge crossing it aslant
+  const int side = 160;
+  const double slant = .5;
+  auto off = [&](double x, double y) { return (y - 250 - slant * x) / std::sqrt(1 + slant * slant); };  // from the ridge
+  for (int j = 0; j <= side; ++j)
+    for (int i = 0; i <= side; ++i) {
+      const double x = i * 5.0, y = j * 5.0, d = off(x, y);
+      s.v.push_back({x, y, 60 * std::sin(x / 250) * std::cos(y / 300) + 5 * std::exp(-d * d / (2 * 5.0 * 5.0))});
+    }
+  for (int j = 0; j < side; ++j)
+    for (int i = 0; i < side; ++i) {
+      const int a = j * (side + 1) + i, b = a + 1, c = a + side + 1, d = c + 1;
+      s.t.push_back({a, b, d});
+      s.t.push_back({a, d, c});
+    }
+  wrap::Even e = wrap::evenMesh(s, {});
+  wrap::setSizes(e, 90, 100, .4, 1);  // patches too large for the ridge, whatever else
+  wrap::Layout L = wrap::coarsen(e, {});
+  wrap::relax(e, L, {});
+  const double tolerance = .1;
+  wrap::Nets N = wrap::solve(e, L, 10, 1e-3, {});
+  // how far the surfaces stand from the mesh over the ridge: the farthest point and the mean of all
+  auto stands = [&](const wrap::Nets& net) {
+    double worst = 0, sum = 0;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < e.p.size(); ++i) {
+      const Vec3& p = e.p[i];
+      if (std::abs(off(p.x, p.y)) > 30 || p.x < 100 || p.x > 700 || p.y < 100 || p.y > 700) continue;
+      double away = 0;
+      wrap::closest(L, net, p, L.at[i], &away);
+      worst = std::max(worst, away), sum += away, ++count;
+    }
+    REQUIRE(count > 500);
+    return std::pair{worst, sum / double(count)};
+  };
+  const auto before = stands(N);
+  const wrap::Nets was = N;
+  const std::vector<Vec3>& had = was.c;
+  const int finest = wrap::finer(e, L, N, 1e-3, tolerance, {});
+  const auto after = stands(N);
+  MESSAGE(finest << " of " << L.p.size() << " patches finer; over the ridge the mean went from " << before.second << " to " << after.second << ", the farthest from "
+                 << before.first << " to " << after.first);
+  REQUIRE(finest > 0);
+  CHECK(finest < int(L.p.size()));
+  CHECK(after.second * 2 < before.second);
+  CHECK(after.first < before.first);
+  // patches that were not made finer have not moved at all
+  std::size_t moved = 0, beside = 0;
+  for (int f = 0; f < int(L.p.size()); ++f)
+    if (N.along(f) == 10)
+      for (std::size_t i = 0; i < 13 * 13; ++i) moved += (N.of(f)[i] - had[std::size_t(f) * 13 * 13 + i]).length() > 0;
+  CHECK(moved == 0);
+  // and where a finer patch meets one that was not, the two share their edge and run on into each other
+  double gap = 0, kink = 0, added = 0;  // the angle there, and how much of it is new
+  for (int f = 0; f < int(L.p.size()); ++f)
+    for (int side4 = 0; side4 < 4; ++side4) {
+      const int g = L.p[std::size_t(f)].nb[std::size_t(side4)];
+      if (g < 0 || N.along(f) <= N.along(g)) continue;
+      ++beside;
+      for (int q = 0; q <= 40; ++q) {
+        double u, v, u2, v2;
+        wrap::fromLocal(side4, q / 40.0, 0, u, v);
+        wrap::fromLocal(L.p[std::size_t(f)].ns[std::size_t(side4)], 1 - q / 40.0, 0, u2, v2);
+        Vec3 a, b, c, d;
+        gap = std::max(gap, (wrap::onNet(N, f, u, v, &a, &b) - wrap::onNet(N, g, u2, v2, &c, &d)).length());
+        auto angle = [&] { return std::acos(std::clamp(a.cross(b).normalized().dot(c.cross(d).normalized()), -1.0, 1.0)) * 180 / kPi; };
+        const double now = angle();
+        wrap::onNet(was, f, u, v, &a, &b), wrap::onNet(was, g, u2, v2, &c, &d);
+        kink = std::max(kink, now), added = std::max(added, now - angle());
+      }
+    }
+  REQUIRE(beside > 0);
+  CHECK(gap < 1e-9);
+  MESSAGE(beside << " sides between finer and other patches: angle up to " << kink << " degrees, " << added << " of it new");
+  CHECK(added < .05);
+  // the surfaces made of it are sound
+  reverse::AutoOptions how;
+  how.layout.patches = 90, how.layout.follow = 0;  // all alike and too large for the ridge, so that some are made finer
+  const auto r = wrap::surfaces(s, how, tolerance, {});
+  CHECK(r.valid);
+  CHECK(r.folded == 0);
+  CHECK(std::any_of(r.notes.begin(), r.notes.end(), [](const std::string& n) { return n.find("finer control points") != std::string::npos; }));
+  MESSAGE(r.patches << " patches, " << r.controlPoints << " control points");
+  for (const auto& n : r.notes) MESSAGE(n);
+}

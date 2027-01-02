@@ -6,13 +6,14 @@
   fits them all at once, so the surfaces are smooth across every join and keep fine detail. It takes two or three minutes where the
   old one took many. Meshes of fewer than 50,000 triangles are wrapped as before. *AutoSurface Method=Old* is the old engine.
   It looks over its own result, mends the places where the surfaces have left the scan, and names in its report any it
-  could not. A long slight edge beside a flat face, such as where a plinth meets the form, is kept without dents below it.
+  could not. Where a narrow ridge crosses patches too large for it, those patches alone get twice the control points each way. A long slight edge beside a flat face, such as where a plinth meets the form, is kept without dents below it.
   Not yet: sharp folds inside a scan are rounded off, and such a line still looks a little ragged in close-up (about a
   millimetre on a scan of some metres). Tested on Linux only.
 - Fixed: curved faces showed their triangles in Shaded views, most of all on wrapped scans. They are now lit by the surfaces'
   own shape, and a shape of very many free-form faces gets finer triangles, also when it comes from an older .ish file. Such files open up to about half as slow again.
 - Fixed: wrapped scans looked blotchy in places such as lips. Patches of four sides are now drawn as even grids of
-  triangles, which are smoother and quicker to draw.
+  triangles, which are smoother and quicker to draw. The triangles run along a ridge that crosses a patch aslant, so it no
+  longer looks saw-toothed. A small mark can still show in close-up where patches meet; it is in the drawing, not the surface.
 - Fixed: a curve turned into points could cut across an S-shaped stretch. This touched DXF export, sections, drawing sheets,
   Make2D and printing.
 

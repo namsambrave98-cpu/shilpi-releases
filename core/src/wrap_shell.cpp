@@ -26,12 +26,16 @@ namespace ak::reverse::wrap {
 namespace {
 
 TopoDS_Shape shellOf(const Layout& L, const Nets& N, bool& solid) {
-  const int F = int(L.p.size()), k = N.cells, n = k + 3;
-  TColStd_Array1OfReal knots(1, k + 1);
-  TColStd_Array1OfInteger times(1, k + 1);
-  for (int i = 0; i <= k; ++i) knots(i + 1) = double(i) / k, times(i + 1) = i == 0 || i == k ? 4 : 1;
+  const int F = int(L.p.size());
+  // the knots of a patch of the usual cells [0], and of one with finer ones [1]
+  const int cells[2] = {N.cells, 2 * N.cells};
+  TColStd_Array1OfReal knots0(1, cells[0] + 1), knots1(1, cells[1] + 1);
+  TColStd_Array1OfInteger times0(1, cells[0] + 1), times1(1, cells[1] + 1);
+  for (int i = 0; i <= cells[0]; ++i) knots0(i + 1) = double(i) / cells[0], times0(i + 1) = i == 0 || i == cells[0] ? 4 : 1;
+  for (int i = 0; i <= cells[1]; ++i) knots1(i + 1) = double(i) / cells[1], times1(i + 1) = i == 0 || i == cells[1] ? 4 : 1;
+  const auto R = halved(N.cells);
   auto point = [&](int f, int i, int j) {
-    const Vec3& c = N.c[std::size_t(f) * std::size_t(n) * std::size_t(n) + std::size_t(j * n + i)];
+    const Vec3& c = N.of(f)[std::size_t(j * (N.along(f) + 3) + i)];
     // to a thousandth of a millimetre: far under any tolerance, and a STEP file a quarter smaller. Points that two
     // patches share round alike.
     auto round = [](double x) { return std::round(x * 1000) / 1000; };
@@ -40,7 +44,17 @@ TopoDS_Shape shellOf(const Layout& L, const Nets& N, bool& solid) {
   BRep_Builder B;
   constexpr double tol = 1e-4;
   std::vector<TopoDS_Vertex> vertex(std::size_t(L.corners));
+  // the point `a` steps along a patch's side, and where that is in its net
+  auto place = [&](int f, int s, int a) {
+    const int n = N.along(f) + 3;
+    return s == 0 ? std::pair{a, 0} : s == 1 ? std::pair{n - 1, a} : s == 2 ? std::pair{n - 1 - a, n - 1} : std::pair{0, n - 1 - a};
+  };
+  auto sidePoint = [&](int f, int s, int a) {
+    const auto [i, j] = place(f, s, a);
+    return point(f, i, j);
+  };
   for (int f = 0; f < F; ++f) {
+    const int n = N.along(f) + 3;
     const int at[4][2] = {{0, 0}, {n - 1, 0}, {n - 1, n - 1}, {0, n - 1}};
     for (std::size_t s = 0; s < 4; ++s) {
       TopoDS_Vertex& v = vertex[std::size_t(L.p[std::size_t(f)].v[s])];
@@ -68,9 +82,26 @@ TopoDS_Shape shellOf(const Layout& L, const Nets& N, bool& solid) {
   std::vector<std::array<TopoDS_Edge, 4>> edge(std::size_t(F), std::array<TopoDS_Edge, 4>{});
   for (int f = 0; f < F; ++f) {
     const Patch& p = L.p[std::size_t(f)];
+    const int n = N.along(f) + 3;
+    const bool fine = N.along(f) != N.cells;
+    const auto &knots = fine ? knots1 : knots0;
+    const auto &times = fine ? times1 : times0;
     TColgp_Array2OfPnt poles(1, n, 1, n);
     for (int j = 0; j < n; ++j)
       for (int i = 0; i < n; ++i) poles(i + 1, j + 1) = point(f, i, j);
+    // a finer patch beside a usual one takes that one's edge, in its own finer terms: no gap between them
+    for (int s = 0; fine && s < 4; ++s) {
+      const int g = p.nb[std::size_t(s)];
+      if (g < 0 || N.along(g) != N.cells) continue;
+      const int m = N.cells + 3;
+      for (int a = 0; a < n; ++a) {
+        gp_XYZ sum(0, 0, 0);
+        for (int b = 0; b < m; ++b)
+          if (R[std::size_t(a)][std::size_t(b)] != 0) sum += sidePoint(g, p.ns[std::size_t(s)], m - 1 - b).XYZ() * R[std::size_t(a)][std::size_t(b)];
+        const auto [i, j] = place(f, s, a);
+        poles(i + 1, j + 1) = gp_Pnt(sum);
+      }
+    }
     const Handle(Geom_BSplineSurface) surface = new Geom_BSplineSurface(poles, knots, knots, times, times, 3, 3);
     TopoDS_Face face;
     B.MakeFace(face, surface, tol);
@@ -81,10 +112,13 @@ TopoDS_Shape shellOf(const Layout& L, const Nets& N, bool& solid) {
       const bool mine = edge[std::size_t(f)][S].IsNull();
       if (p.nb[S] < 0) closed[std::size_t(part[std::size_t(f)])] = 0;
       if (mine) {
-        TColgp_Array1OfPnt along(1, n);
-        for (int i = 0; i < n; ++i) along(i + 1) = s == 0 ? point(f, i, 0) : s == 1 ? point(f, n - 1, i) : s == 2 ? point(f, n - 1 - i, n - 1) : point(f, 0, n - 1 - i);
+        const int g = p.nb[S];
+        const bool theirs = g >= 0 && N.along(g) < N.along(f);  // the coarser one's curve is both's
+        const int m = theirs ? N.along(g) + 3 : n;
+        TColgp_Array1OfPnt along(1, m);
+        for (int i = 0; i < m; ++i) along(i + 1) = theirs ? sidePoint(g, p.ns[S], m - 1 - i) : sidePoint(f, s, i);
         TopoDS_Edge e;
-        B.MakeEdge(e, new Geom_BSplineCurve(along, knots, times, 3), tol);
+        B.MakeEdge(e, new Geom_BSplineCurve(along, theirs ? knots0 : knots, theirs ? times0 : times, 3), tol);
         B.Range(e, 0, 1);
         TopoDS_Vertex v0 = vertex[std::size_t(p.v[S])], v1 = vertex[std::size_t(p.v[(S + 1) % 4])];
         v0.Orientation(TopAbs_FORWARD), v1.Orientation(TopAbs_REVERSED);
@@ -255,6 +289,13 @@ Result surfaces(const Soup& s, const AutoOptions& how, double tolerance, const P
     straighten(even);
     fitNet({tolerance, {}});
   }
+  // Ripples that are left are narrower than two cells: finer cells in those patches only. Not when the number of
+  // control points was asked for, or memory has made them fewer.
+  int finest = 0;
+  if (how.fit.control <= 0 && cells == 10) {
+    tell("finer detail where the surfaces still ripple");
+    finest = finer(even, L, N, fair, tolerance, progress);
+  }
 
   tell("making the surfaces");
   Result r;
@@ -262,12 +303,14 @@ Result surfaces(const Soup& s, const AutoOptions& how, double tolerance, const P
   r.faces = r.patches = int(L.p.size());
   r.freeform = r.faces;
   r.control = cells + 3;
-  r.controlPoints = L.p.size() * std::size_t(cells + 3) * std::size_t(cells + 3);
+  r.controlPoints = 0;
+  for (int f = 0; f < int(L.p.size()); ++f) r.controlPoints += std::size_t(N.along(f) + 3) * std::size_t(N.along(f) + 3);
   r.folded = int(std::count(N.turned.begin(), N.turned.end(), char(1)));
   kinks(L, N, r);
   tell("checking the result");
   r.valid = BRepCheck_Analyzer(r.shape).IsValid();
   r.deviation = distances(even, L, N, tolerance);
+  if (finest) r.notes.push_back(std::to_string(finest) + " patches have finer control points, to hold narrow detail");
   if (r.folded) r.notes.push_back(std::to_string(r.folded) + " patches turn back on themselves");
   if (!N.stray.empty()) {
     const auto at = [](const Vec3& p) { return "(" + std::to_string(std::llround(p.x)) + ", " + std::to_string(std::llround(p.y)) + ", " + std::to_string(std::llround(p.z)) + ")"; };
