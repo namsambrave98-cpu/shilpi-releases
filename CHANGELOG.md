@@ -3,10 +3,10 @@
 ## Next
 
 - Mesh to STEP (the Wrap tab), dense scans: a new engine. It lays one smooth net of four-sided patches over the whole scan and
-  fits them all at once, so the surfaces are smooth across every join and keep fine detail. It takes about a minute where the
+  fits them all at once, so the surfaces are smooth across every join and keep fine detail. It takes two or three minutes where the
   old one took many. Meshes of fewer than 50,000 triangles are wrapped as before. *AutoSurface Method=Old* is the old engine.
-  Not yet: sharp folds inside a scan are rounded off, and so is a sharp rim round an open base (by about a millimetre at
-  worst on a scan of some metres). Tested on Linux only.
+  Not yet: sharp folds inside a scan are rounded off, and a crisp line such as the one where a flat plinth meets the form
+  comes out a little ragged in close-up (off by about a millimetre at worst on a scan of some metres). Tested on Linux only.
 - Fixed: curved faces showed their triangles in Shaded views, most of all on wrapped scans. They are now lit by the surfaces'
   own shape, and a shape of very many free-form faces gets finer triangles, also when it comes from an older .ish file. Such files open up to about half as slow again.
 - Fixed: wrapped scans looked blotchy in places such as lips. Patches of four sides are now drawn as even grids of
