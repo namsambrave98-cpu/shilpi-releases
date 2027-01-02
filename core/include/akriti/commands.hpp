@@ -75,6 +75,7 @@ struct InputSpec {
   // or OffAxis, the distance from the line through the last two points given (Taper's radii).
   enum class Measure { Distance, Angle, Ratio, OffAxis } measure = Measure::Distance;
   int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
+  bool fromPick = false;                 // Point: the click that picked the object before it answers this too (Radius)
   // Point: a click means an object that passes this. It takes the one under the cursor and lands on it
   // (Trim, FilletSrf); the command reads which with pointObject. A typed point names no object.
   std::function<bool(const Object&)> onPick;

@@ -1514,6 +1514,13 @@ void App::viewport(ViewPanel& v, int index) {
                   sayPick(v, hit.id, hit, mx, my, pw, ph);
                   giveObjects({hit.id}, off);
                 }
+                // The same click answers a point prompt that asks where on the object just picked.
+                if (hit && session_.status() == CommandSession::Status::Collecting)
+                  if (auto* next = session_.currentInput(); next && next->fromPick)
+                    if (const auto at = pickPoint(v, hit, mx, my, pw, ph)) {
+                      session_.cplane = v.cam.cplane();
+                      session_.feedPoint(*at);
+                    }
               }
             } else if (auto o = hit && io.MouseClickedLastCount[0] == 2 && hit.edge > 0 && prefs_.subObjects ? doc_.get(hit.id) : nullptr;
                        o && o->subd && selectable(*o) && (!selFilter_.on || selFilter_.edges)) {

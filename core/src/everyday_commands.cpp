@@ -284,10 +284,12 @@ void registerEverydayCommands(CommandRegistry& r) {
   {
     InputSpec crvE = objs("Curve or edge", isCurve, 1, false);
     crvE.acceptEdges = true;
+    InputSpec on = onPicked(pt("Point on the curve"));
+    on.fromPick = true;  // one click on the curve names it and the place, as in Rhino
     add(r, {"Radius", {}, "Report the radius of a circle or arc, or the radius of curvature at a point", "Analyze",
-            Persona::All, {crvE, onPicked(pt("Point on the curve"))}, [radius](CommandContext& c) { radius(c, false); }, false});
+            Persona::All, {crvE, on}, [radius](CommandContext& c) { radius(c, false); }, false});
     add(r, {"Diameter", {}, "Report the diameter of a circle or arc", "Analyze", Persona::All,
-            {crvE, onPicked(pt("Point on the curve"))}, [radius](CommandContext& c) { radius(c, true); }, false});
+            {crvE, on}, [radius](CommandContext& c) { radius(c, true); }, false});
   }
   InputSpec bent = onPicked(pt("Point on it"));
   bent.options = {OptionSpec::toggle("MarkCurvature", false, false)};
