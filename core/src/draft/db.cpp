@@ -170,6 +170,7 @@ void attachDrawing(Tables& t, const std::string& name, const Tables& from, const
   if (auto* had = t.block(name)) k = *had;
   k.name = k.name.empty() ? name : k.name;
   k.unloaded = false;
+  k.units = from.insunits;
   k.entities = es;
   std::erase_if(k.entities, [](auto& e) { return e.type == EType::AttDef || e.type == EType::Viewport; });
   for (auto& e : k.entities) renamed(e, pre), e.handle.clear(), e.space.clear(), e.group.clear(), e.sources.clear();

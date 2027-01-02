@@ -6,10 +6,12 @@
 #include "../file_dialog.hpp"
 
 #include <akriti/draft/fields.hpp>
+#include <akriti/draft/note.hpp>
 #include <akriti/draft/pdf.hpp>
 #include <akriti/draft/spell.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/hatch.hpp>
+#include <akriti/units.hpp>
 
 #include <misc/cpp/imgui_stdlib.h>
 
@@ -124,7 +126,16 @@ void DraftUi::designCenter() {
         }
         if (!col) ImGui::TextDisabled("No blocks.");
         if (!pick.empty()) {
-          if (!here.block(pick)) changeTables("Block from " + shown, [&](Tables& to) { Entity e; e.type = EType::Insert; e.block = pick; e.v = {{{0, 0}}}; adoptTables(to, t, {e}); });
+          if (!here.block(pick)) {
+            // A drawing in other units: its blocks come in at their real size.
+            MemDb q;
+            q.setTables(t);
+            if (const double f = unitsApart(t.insunits, here.insunits); f != 1) {
+              units::changeDrawing(q, units::drawingUnit(here.insunits), f);
+              print("\"" + pick + "\" is drawn in " + lower(t.insunits) + ": made " + formatLength(f, 2, 6) + " times larger to fit " + lower(here.insunits) + ".");
+            }
+            changeTables("Block from " + shown, [&](Tables& to) { Entity e; e.type = EType::Insert; e.block = pick; e.v = {{{0, 0}}}; adoptTables(to, q.tables(), {e}); });
+          }
           else print("This drawing has a block called \"" + pick + "\" already, so that one is used.");
           ses().str["insname"] = pick;
           run("INSERT;");
@@ -334,7 +345,7 @@ void DraftUi::fieldWindow() {
     ImGui::BeginDisabled(!ready);
     if (ImGui::Button(editing_ ? "Put in the text" : "Place in the drawing", {170 * ui_, 0})) {
       f.open = false;
-      if (editing_) editText_ += code;
+      if (editing_) { const std::size_t at = std::min(std::size_t(std::max(0, editAt_)), editText_.size()); editText_.insert(at, code); editAt_ = editGo_ = int(at + code.size()); editWas_ = editText_; editFocus_ = true; }
       else { ses().str["fieldcode"] = code; run("-FIELD"); }
     }
     ImGui::EndDisabled();

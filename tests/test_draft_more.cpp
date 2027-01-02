@@ -217,6 +217,25 @@ TEST_CASE("draft attached drawings: attach, bind, detach") {
   CHECK(r.db.tables().layer("plan|Walls") == nullptr);
 }
 
+TEST_CASE("draft attached drawing in other units comes in at its real size") {
+  auto width = [](const char* theirs, const char* ours, const char* line) {
+    Rig r;
+    Tables t = r.db.tables(), o;
+    t.insunits = ours;
+    o.insunits = theirs;
+    attachDrawing(t, "plan", o, {makeLine({0, 0}, {10, 0})});
+    r.db.setTables(t);
+    r(line);
+    const Box2 b = r.db.box(r.db.order().at(0));
+    return b.hi.x - b.lo.x;
+  };
+  NEAR(width("Inches", "Millimeters", "INSERT plan;0,0 1 ; 0"), 254);
+  NEAR(width("Inches", "Millimeters", "INSERT plan;0,0 2 ; 0"), 508);
+  NEAR(width("Millimeters", "Meters", "INSERT plan;0,0 1 ; 0"), 0.01);
+  NEAR(width("Millimeters", "Millimeters", "INSERT plan;0,0 1 ; 0"), 10);
+  NEAR(width("Unitless", "Millimeters", "INSERT plan;0,0 1 ; 0"), 10);      // no unit known: the numbers as they are
+}
+
 TEST_CASE("draft SPLINEDIT") {
   Rig r;
   r("SPLINE 0,0 10,5 20,0 30,5 ;");

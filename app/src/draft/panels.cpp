@@ -1159,6 +1159,7 @@ void DraftUi::textEditor() {
     for (std::size_t p; (p = editText_.find("\\P")) != std::string::npos;) editText_.replace(p, 2, "\n");
     editStart_ = editWas_ = editText_;
     editSure_ = editFocus_ = false;
+    editAt_ = int(editText_.size()), editGo_ = -1;
     typed_.clear();
     ImGui::SetNextWindowFocus();
   }
@@ -1169,15 +1170,30 @@ void DraftUi::textEditor() {
   ImGui::SetNextWindowSize({430 * ui_, 210 * ui_}, ImGuiCond_Appearing);
   bool ok = false, open = true;
   if (ImGui::Begin("Text", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
-    for (auto [l, t] : {std::pair("\xC3\x98", "\xC3\x98"), {"\xC2\xB0", "\xC2\xB0"}, {"\xC2\xB1", "\xC2\xB1"}, {"\xC3\x97", "\xC3\x97"}, {"\xC2\xB2", "\xC2\xB2"}}) { if (ImGui::Button(l)) editText_ += t; ImGui::SameLine(); }
+    for (auto [l, t] : {std::pair("\xC3\x98", "\xC3\x98"), {"\xC2\xB0", "\xC2\xB0"}, {"\xC2\xB1", "\xC2\xB1"}, {"\xC3\x97", "\xC3\x97"}, {"\xC2\xB2", "\xC2\xB2"}}) {
+      if (ImGui::Button(l)) {   // where one was writing, not at the end
+        const std::size_t at = std::min(std::size_t(std::max(0, editAt_)), editText_.size());
+        editText_.insert(at, t);
+        editAt_ = editGo_ = int(at + std::string(t).size());
+        editWas_ = editText_;
+        editFocus_ = true;
+      }
+      ImGui::SameLine();
+    }
     if (ImGui::Button("Field")) field_.open = true;
     ImGui::SetItemTooltip("Put in a date, the sheet's name and so on");
     ImGui::SameLine();
     if (editSure_) ImGui::TextColored({1, 0.75f, 0.35f, 1}, "Esc again drops the text");
     else ImGui::TextDisabled("Ctrl+Enter when done");
     if (ImGui::IsWindowAppearing() || std::exchange(editFocus_, false)) ImGui::SetKeyboardFocusHere();
-    ok = ImGui::InputTextMultiline("##t", &editText_, {-FLT_MIN, -34 * ui_}, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CtrlEnterForNewLine * 0);
-    if (ImGui::IsItemActivated() && !ImGui::IsMouseDown(0)) if (auto* st = ImGui::GetInputTextState(ImGui::GetItemID())) st->ReloadUserBufAndMoveToEnd();   // go on writing at the end
+    const bool placed = editGo_ >= 0;
+    ok = ImGui::InputTextMultiline("##t", &editText_, {-FLT_MIN, -34 * ui_}, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_WordWrap | ImGuiInputTextFlags_CallbackAlways, [](ImGuiInputTextCallbackData* q) {
+      auto& u = *static_cast<DraftUi*>(q->UserData);
+      if (u.editGo_ >= 0) q->CursorPos = q->SelectionStart = q->SelectionEnd = std::min(std::exchange(u.editGo_, -1), q->BufTextLen);
+      u.editAt_ = q->CursorPos;
+      return 0;
+    }, this);
+    if (ImGui::IsItemActivated() && !ImGui::IsMouseDown(0) && !placed) if (auto* st = ImGui::GetInputTextState(ImGui::GetItemID())) st->ReloadUserBufAndMoveToEnd();   // go on writing at the end
     const bool ctrlEnter = ImGui::IsItemActive() && ImGui::GetIO().KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
     ok = ok || ctrlEnter;
     // Esc makes the box go back to what it held at first: put the typed words back, and drop them only when asked twice.

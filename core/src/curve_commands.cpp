@@ -801,19 +801,39 @@ void registerCurveCommands(CommandRegistry& r) {
       Chain y(taken("two"));
       const bool ring = x.closed() && y.closed();
       if (ring) {
-        // Start the second where it is nearest the start of the first, and go round the same way.
-        const double s = y.nearest(x.point(0));
+        // Start the second where it lies to its own middle as the first's start does to its middle, and go round the
+        // same way: the two may be far apart, and then the nearest places face each other instead of matching.
+        const int n = 64;
+        std::vector<Vec3> p, q;
+        Vec3 mp, mq;
+        for (int i = 0; i < n; ++i) {
+          p.push_back(x.point(x.atLength(x.length() * i / n))), q.push_back(y.point(y.atLength(y.length() * i / n)));
+          mp = mp + p.back() * (1.0 / n), mq = mq + q.back() * (1.0 / n);
+        }
+        double best = -1;
+        int from = 0;
+        bool back = false;
+        for (const bool b : {false, true})
+          for (int k = 0; k < n; ++k) {
+            double sum = 0;
+            for (int i = 0; i < n; ++i) {
+              const Vec3 g = (p[std::size_t(i)] - mp) - (q[std::size_t((b ? k - i + n : k + i) % n)] - mq);
+              sum += g.dot(g);
+            }
+            if (best < 0 || sum < best * (1 - 1e-9) - 1e-12) best = sum, from = k, back = b;
+          }
+        // The sample is near; the exact place is where the first's start would fall on it.
+        double s = y.atLength(y.length() * from / n);
+        const double exact = y.nearest(x.point(0) - mp + mq);
+        double off = std::abs(y.length(0, exact) - y.length() * from / n);
+        off = std::min(off, y.length() - off);
+        if (off < y.length() / n) s = exact;
         if (s > 1e-6 && s < y.end() - 1e-6) {
           Chain k = y.part(s, y.end());
           k.append(y.part(0, s));
           y = k;
         }
-        double same = 0, back = 0;
-        for (int i = 1; i < 8; ++i) {
-          const Vec3 p = x.point(x.atLength(x.length() * i / 8));
-          same += (p - y.point(y.atLength(y.length() * i / 8))).length(), back += (p - y.point(y.atLength(y.length() * (8 - i) / 8))).length();
-        }
-        if (back < same) y.reverse();
+        if (back) y.reverse();
       } else if ((x.point(0) - y.point(0)).length() + (x.point(x.end()) - y.point(y.end())).length() > (x.point(0) - y.point(y.end())).length() + (x.point(x.end()) - y.point(0)).length()) {
         y.reverse();
       }

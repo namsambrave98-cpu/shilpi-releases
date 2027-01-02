@@ -131,6 +131,10 @@ Settings everything(const DimStyleDef& d, const Tables& t, bool paper) {
 }
 }  // namespace
 
+double unitsApart(const std::string& from, const std::string& to) {
+  auto known = [](const std::string& u) { return u == "Millimeters" || units::drawingUnit(u) != LengthUnit::Millimetre; };
+  return known(from) && known(to) ? unitToMm(units::drawingUnit(from)) / unitToMm(units::drawingUnit(to)) : 1;
+}
 double drawingMm(const Tables& t) { return unitToMm(units::drawingUnit(t.insunits)); }
 
 Settings dimSettings(const DimStyleDef& d, const Tables& t, bool paper) {

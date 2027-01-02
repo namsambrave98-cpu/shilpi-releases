@@ -425,6 +425,7 @@ class DraftUi {
   int ribbonTab_ = 0;
   std::string editText_, editWas_, editStart_;
   bool editSure_ = false, editFocus_ = false;
+  int editAt_ = 0, editGo_ = -1;             // where the text cursor is in the text box, and where to put it
   bool editing_ = false;
   std::string layerFilter_, renaming_, renameText_;
   std::set<std::string> layerSel_;

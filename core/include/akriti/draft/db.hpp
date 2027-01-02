@@ -72,6 +72,7 @@ struct BlockDef {
   // A block whose contents are another drawing. They are read again each time and never saved here.
   std::string path;                     // as written in the file, "" for ordinary blocks
   bool overlay = false, unloaded = false;
+  std::string units;                    // what one unit is in that drawing ("Inches"); "" for ordinary blocks. Read with it, not saved here.
   bool operator==(const BlockDef&) const = default;
 };
 

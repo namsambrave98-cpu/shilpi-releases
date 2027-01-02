@@ -560,6 +560,7 @@ void App::runCommandLine(const std::string& typed) {
   if (session_.status() == CommandSession::Status::Collecting) {
     print(session_.prompt() + ": " + line);
     if (commandWantsObjects() && shapeCommand(line)) return;
+    followActiveView();
     session_.feedText(line);
   } else {
     print("Command: " + line);
@@ -857,7 +858,18 @@ bool App::lapinOn() const { return lapin_ && lapin_->installed(); }
 
 // ---- frame ------------------------------------------------------------------------------------
 
+// The construction plane goes with the active view, also in the middle of a command: an object picked in
+// another view, or a click on its title, makes what is typed next count on that view's plane.
+void App::followActiveView() {
+  const bool moved = planeView_ != activeView_;
+  planeView_ = activeView_;
+  if (!moved || session_.status() != CommandSession::Status::Collecting) return;
+  session_.cplane = views_[std::size_t(activeView_)].cam.cplane();
+  tellView(views_[std::size_t(activeView_)]);
+}
+
 void App::frame() {
+  followActiveView();
   iconLook();
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);

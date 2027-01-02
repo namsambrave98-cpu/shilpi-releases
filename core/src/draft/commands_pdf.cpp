@@ -102,7 +102,9 @@ Task<> cmdAttach(Session& s) {
 
 Task<> cmdImport(Session& s) {
   std::vector<std::string> keys{"File"};
-  for (;;) {
+  bool any = false;   // with none attached there is nothing to pick: straight to the file
+  for (auto& [n, b] : s.tables().blocks) any |= pdfPage(b->path).has_value();
+  while (any) {
     Reply r = co_await s.askEntity("Select an attached PDF", keys, false, "File");
     if (r.kind != Reply::Pick) break;
     const Entity e = *s.db.get(r.id);
