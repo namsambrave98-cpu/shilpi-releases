@@ -714,7 +714,16 @@ std::string CommandSession::prompt() const {
   if (in->kind == InputKind::Number && (in->measure == InputSpec::Measure::Angle || in->measure == InputSpec::Measure::Ratio) && lastPoint_)
     p += refPoint_ ? ", or click the second reference point" : ", or click the first reference point";
   if (in->repeat) p += in->kind == InputKind::Objects ? ". Enter when done" : ". Enter when done";
-  if (!in->defaultValue.empty()) p += " <" + usual(*in) + ">";
+  if (!in->defaultValue.empty()) {
+    // A size read off the drawing (97.222222222) is shown short; Enter still gives all of it.
+    std::string shown = usual(*in);
+    if (double d; (in->kind == InputKind::Number || in->kind == InputKind::Point) && shown.size() > 9 && parseDouble(shown, d)) {
+      char b[40];
+      std::snprintf(b, sizeof b, "%.7g", d);
+      shown = b;
+    }
+    p += " <" + shown + ">";
+  }
   return p;
 }
 
@@ -753,6 +762,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   repeatPoints_.clear();
   repeatObjects_.clear();
   created_.clear();
+  preselected_.clear();
   // A new command starts free: no rubber band or ortho lock from the last command's
   // point. Typed relative input (r5,0 or @5,0) may still start from it.
   if (lastPoint_) anchor_ = lastPoint_;
@@ -791,6 +801,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
         repeatObjects_.clear();
         if (!more) break;
       }
+      preselected_.insert(preselected_.end(), take.begin(), take.end());
       store(take);
       if (!some) break;
       std::erase_if(sel, [&](ObjectId id) { return std::find(take.begin(), take.end(), id) != take.end(); });
@@ -807,7 +818,9 @@ CommandSession::Status CommandSession::start(const std::string& line) {
 
 // Pass over inputs that the answers so far make pointless (InputSpec::when).
 void CommandSession::skipUnasked() {
-  while (def_ && index_ < def_->inputs.size() && def_->inputs[index_].when && !def_->inputs[index_].when(values_)) ++index_;
+  while (def_ && index_ < def_->inputs.size() &&
+         ((def_->inputs[index_].when && !def_->inputs[index_].when(values_)) || (def_->inputs[index_].byLineOnly && !lineGoesOn_)))
+    ++index_;
 }
 
 CommandSession::Status CommandSession::advance() {
@@ -1107,6 +1120,11 @@ std::optional<CommandPreview> CommandSession::preview(const std::optional<Vec3>&
       auto ps = repeatPoints_;
       if (cursor) ps.push_back(*cursor);
       if (!ps.empty()) next = ps;
+    } else if (cursor && in->orNumber && in->alongLine &&
+               std::abs((*cursor - in->from.value_or(in->alongLine->first)).dot(in->alongLine->second)) < 1e-9) {
+      // A height seen from straight above, where the mouse gives none: what Enter would give, or the base alone.
+      double d = 0;
+      next = parseDouble(usual(*in), d) ? d : 0.01;
     } else if (cursor) {
       next = *cursor;
     } else if (double d; in->orNumber && !in->defaultValue.empty() && parseDouble(usual(*in), d)) {
@@ -1231,6 +1249,7 @@ void CommandSession::feedTokens(const std::vector<std::string>& given, std::size
   std::vector<std::string> toks = given;
   std::size_t i = first;
   for (; i < toks.size() && status_ == Status::Collecting; ++i) {
+    lineGoesOn_ = true;
     skipUnasked();
     if (!currentInput()) {
       bool took = false;
@@ -1281,14 +1300,16 @@ void CommandSession::feedTokens(const std::vector<std::string>& given, std::size
     refused_ = false;
     // Do not run at the last answer while the line still has the values that may follow it.
     moreTyped_ = !def_->trailing.empty() && i + 1 < toks.size();
+    lineGoesOn_ = i + 1 < toks.size();
     feedToken(toks[i]);
-    moreTyped_ = false;
+    moreTyped_ = lineGoesOn_ = false;
     if (refused_ && !scripted_ && !wordsFollow_) {  // typed at a prompt: the rest of the line meant something else too
       ++i;
       break;
     }
     wordsFollow_ = true;
   }
+  lineGoesOn_ = false;
   // Words with nothing left to answer are said so, not dropped in silence.
   if (status_ == Status::Done || status_ == Status::Collecting) {
     std::string extra;
@@ -1301,7 +1322,11 @@ void CommandSession::feedTokens(const std::vector<std::string>& given, std::size
 CommandSession::Status CommandSession::feedToken(const std::string& typed) {
   // _Enter, _Yes: the underscore only says the word is English.
   const std::string tok = typed.size() > 1 && typed[0] == '_' && std::isalpha(static_cast<unsigned char>(typed[1])) ? typed.substr(1) : typed;
-  if (status_ == Status::Collecting) skipUnasked();
+  if (status_ == Status::Collecting) {
+    const bool more = std::exchange(lineGoesOn_, true);   // this word may be the answer only a line gives
+    skipUnasked();
+    lineGoesOn_ = more;
+  }
   auto* in = currentInput();
   std::string lt = lower(tok);
   if (!in) {
@@ -1776,6 +1801,16 @@ CommandSession::Status CommandSession::enter() {
     wantOption_.clear();
     return status_;
   }
+  // Enter with nothing given yet ends the command, as in Rhino: a right click that repeats one too many is undone by the next.
+  const bool nothing = !finishing_ && !scripted_ && !replaying_ && in->minCount > 0 && in->defaultValue.empty() && repeatPoints_.empty() && repeatObjects_.empty() &&
+                       (answered() == 0 || in->kind == InputKind::Objects);
+  if (nothing) {
+    if (in->kind == InputKind::Objects) say("Nothing picked");
+    status_ = Status::Cancelled;
+    step_.reset();
+    mod_ = {}, filterNext_ = filterHave_ = 0;
+    return status_;
+  }
   if (in->repeat && in->kind == InputKind::Point) {
     if ((int)repeatPoints_.size() < in->minCount) {
       say("Need at least " + std::to_string(in->minCount) + " points");
@@ -1908,7 +1943,15 @@ CommandSession::Status CommandSession::execute() {
     // its objects. Scripts and the app's own tools go on with what was made.
     if (!created_.empty()) {
       if (scripted_ || keepResult_ || replaying_) doc_.selectOnly(created_);
-      else doc_.clearSelection();
+      else {
+        // What was selected before the command stays so (Move, then Rotate); what was picked for it does not.
+        std::vector<ObjectId> keep;
+        if (def_->group != "Solid tools")   // those join, cut and round: what comes out is a new thing
+          for (auto id : preselected_)
+            if (doc_.get(refObject(id))) keep.push_back(refObject(id));
+        if (keep.empty()) doc_.clearSelection();
+        else doc_.selectOnly(keep);
+      }
     }
     if (!ctx.resultMessage.empty()) say(ctx.resultMessage);
     status_ = Status::Done;
@@ -2011,7 +2054,9 @@ CommandSession::Status CommandSession::finishWithDefaults() {
     // Enter that doesn't move on (too few objects picked) would only repeat the same complaint: stop.
     std::string before = prompt();
     std::size_t answered = def_->next ? values_.size() : index_;
+    finishing_ = true;
     enter();
+    finishing_ = false;
     if (status_ == Status::Collecting && (def_->next ? values_.size() : index_) == answered && prompt() == before) break;
   }
   return status_;

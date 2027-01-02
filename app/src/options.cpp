@@ -101,6 +101,7 @@ std::optional<std::pair<std::string, std::string>> App::aliasFor(const std::stri
     if (i->second.empty()) return std::nullopt;
     return *i;
   }
+  if (persona_ == Persona::Model && (t == "o" || t == "c")) return *usualNames().find(t);   // Rhino's Ortho and SelCrossing, as the Aliases page says
   if (CommandRegistry::instance().find(t) || findAppCommand(t)) return std::nullopt;   // a command of that name comes first
   if (auto i = usualNames().find(t); i != usualNames().end()) return *i;
   return std::nullopt;

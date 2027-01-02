@@ -65,6 +65,10 @@ BoltSize boltSize(double diameter);
 double stockLength(double needed);          // the next stock bolt length
 std::string boltName(const BoltData& b, double length);  // "M20x60"
 
+// "fillet", "V butt"... by the weld's number, and the numbers there are names for.
+std::string weldTypeName(int type);
+const std::vector<int>& weldTypes();
+
 Color classColor(int klass);
 
 }  // namespace ak::steel

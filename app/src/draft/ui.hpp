@@ -49,6 +49,7 @@ struct Drawing {
   std::uint64_t aboveRev = 0;                          // changes with `above`, never the same for two
   draft::MemDb db;
   draft::Session session;
+  std::unique_ptr<draft::Session> aside;     // a command that runs inside the one that waits, such as ZOOM
   std::string name, path;                    // path empty: never saved
   std::string source;                        // private copy of the DWG or DXF it came from
   std::uint64_t saved = 0;                   // db.change() when last saved
@@ -103,6 +104,7 @@ class DraftUi {
   struct Host {
     std::function<void()> toModel;           // switch to the 3D persona
     std::function<void()> toBim;
+    std::function<void()> toStructural;
     std::function<void()> toSketch;
     std::function<void()> sketchView;        // freeze the drawing area and sketch over it
     std::function<void(ImVec2)> sketchChoices;  // size and frame for that, shown at this corner
@@ -171,7 +173,8 @@ class DraftUi {
 
   Drawing& d() { return *docs_[std::size_t(cur_)]; }
   const Drawing& d() const { return *docs_[std::size_t(cur_)]; }
-  draft::Session& ses() { return d().session; }
+  draft::Session& ses() { return d().aside && d().aside->busy() ? *d().aside : d().session; }
+  bool startAside(const std::string& line);  // false when that command has to have the screen to itself
   // ui.cpp: bars, ribbon, command line, keys
   void quickBar(ImVec2 p, ImVec2 size);
   void ribbon(ImVec2 p, ImVec2 size);
@@ -378,13 +381,20 @@ class DraftUi {
   P2 raw_, cursor_;                          // mouse in the drawing, before and after snapping
   bool over_ = false;
   struct Hit { P2 p; unsigned kind = 0; } snap_;
-  struct Guide { P2 o; double angle; bool fromBase; };
+  struct Guide { P2 o; double angle; bool fromBase; const char* name = nullptr; };
   std::vector<Guide> guides_;                // lines the cursor is held to right now
   std::vector<P2> track_;                    // points picked up for tracking
   std::vector<std::pair<P2, double>> trackDirs_;   // the way the lines at those points run on
   P2 dwellAt_;
   double dwellSince_ = 0;
   bool windowing_ = false, windowDrag_ = false;
+  std::string windowFor_;                   // the question a selection window was begun at
+  // A line rested on, for a direction parallel to it; and a curve to be touched once the other end is known.
+  struct Along { P2 at, base; double angle = 0; };
+  std::optional<Along> along_;
+  P2 alongAt_;
+  double alongSince_ = 0;
+  std::optional<Entity> touch_;
   struct Press { Id id = 0; P2 at; ImVec2 on{0, 0}; bool shift = false, down = false; } press_;   // button down on an object, or on a grip (no id)
   bool dragMove_ = false, dragCopy_ = false;  // what is picked follows the mouse
   std::set<Id> dragIds_, dragKept_;
@@ -413,7 +423,8 @@ class DraftUi {
        sysvars_ = false, center_ = false, palettes_ = false;
   bool clean_ = false;
   int ribbonTab_ = 0;
-  std::string editText_;
+  std::string editText_, editWas_, editStart_;
+  bool editSure_ = false, editFocus_ = false;
   bool editing_ = false;
   std::string layerFilter_, renaming_, renameText_;
   std::set<std::string> layerSel_;

@@ -134,7 +134,8 @@ void App::steelSwitchRow() {
       const Kind& k = kKinds[i];
       bool& on = ui.pick.*(k.flag);
       const bool hit = button(i, "##kind", on, std::string("Select ") + k.name + (on ? "" : " (off)") + "\nDouble-click: only these");
-      if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+      // Told at the second release: done at the press, that release would switch this kind off again.
+      if (hit && ImGui::GetIO().MouseClickedLastCount[0] == 2) {
         for (const Kind& other : kKinds) ui.pick.*(other.flag) = other.flag == k.flag;
         changed = true;
       } else if (hit) {
@@ -152,7 +153,7 @@ void App::steelSwitchRow() {
       if (i < 3) ImGui::SameLine(0, 2 * u);
     }
   }
-  if (changed) savePrefs();
+  if (changed) ui.hoverMouse = {-1, -1}, savePrefs();   // what lights up under the pointer may be another now
 }
 
 }  // namespace ak::app

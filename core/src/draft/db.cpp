@@ -362,9 +362,25 @@ double pickDistance(const Entity& e, const Tables& t, P2 p, double limit) {
   return distanceTo(e, p);
 }
 
+std::optional<BlockDef> openBlock(const Db& db) {
+  const OpenBlock& o = db.tables().open;
+  const BlockDef* was = o ? db.tables().block(o.name) : nullptr;
+  if (!was) return std::nullopt;
+  BlockDef b = *was;
+  b.entities.clear();
+  const Xform back = Xform::move(b.base) * Xform::scale({}, 1 / o.sx, 1 / o.sy) * Xform::rotate({}, -o.rotation) * Xform::move(-o.at);
+  for (Id i : db.order()) if (const Entity& q = *db.get(i); q.group == kOpenBlock) {
+    Entity e = q;
+    e.group.clear(), e.sources.clear(), e.space.clear();
+    transform(e, back);
+    b.entities.push_back(std::move(e));
+  }
+  return b;
+}
+
 bool Db::visible(Id id) const {
   auto* e = get(id);
-  if (!e || hidden.count(id)) return false;
+  if (!e || away(id)) return false;
   auto* l = tables().layer(e->props.layer);
   return !l || (l->on && !l->frozen);
 }
@@ -378,7 +394,7 @@ std::vector<Id> Db::inBox(const Box2& b) const {
   std::vector<Id> out;
   std::map<std::string, bool> seen;
   auto look = [&](Id id) {
-    if (hidden.count(id)) return;
+    if (away(id)) return;
     auto [i, fresh] = seen.try_emplace(get(id)->props.layer, true);
     if (fresh) i->second = visible(id);
     if (i->second) out.push_back(id);
@@ -448,7 +464,7 @@ bool MemDb::lookUp(const Box2& b, std::vector<Id>& out) const {
 
 std::vector<Id> Db::withGroups(const std::vector<Id>& ids) const {
   std::set<std::string> g;
-  for (Id i : ids) if (auto* e = get(i); e && !e->group.empty()) g.insert(e->group);
+  for (Id i : ids) if (auto* e = get(i); e && !e->group.empty() && e->group != kOpenBlock) g.insert(e->group);
   if (g.empty()) return ids;
   std::vector<Id> out = ids;
   std::set<Id> have(ids.begin(), ids.end());

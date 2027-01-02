@@ -210,15 +210,22 @@ Point Panel::placeAny(const std::vector<Point>& tips, Point& tip, double width, 
   return chosen;
 }
 
-void Panel::weld(Point tip, Point at, const std::string& size, bool both, bool around, bool site) {
+void Panel::weld(Point tip, Point at, const std::string& size, int type, int other, bool around, bool site) {
   const bool left = at.x < tip.x;
   const Point shelf{left ? at.x + 12 : at.x, at.y};
   line(tip, shelf, kDim);
   line({at.x, at.y}, {at.x + 12, at.y}, kDim);
   arrow(tip, shelf);
   // ISO 2553: the symbol under the line is for the arrow side.
-  poly({{at.x + 6, at.y}, {at.x + 6, at.y - 3}, {at.x + 9, at.y}}, kDim);
-  if (both) poly({{at.x + 6, at.y}, {at.x + 6, at.y + 3}, {at.x + 9, at.y}}, kDim);
+  auto symbol = [&](int kind, double way) {
+    const double x = at.x + 6, y = at.y;
+    if (kind == 2) line({x, y}, {x, y + 3 * way}, kDim), line({x + 1.5, y}, {x + 1.5, y + 3 * way}, kDim);         // square butt
+    else if (kind == 3) line({x + 1.5, y}, {x, y + 3 * way}, kDim), line({x + 1.5, y}, {x + 3, y + 3 * way}, kDim);  // V
+    else if (kind == 4) line({x, y}, {x, y + 3 * way}, kDim), line({x, y}, {x + 3, y + 3 * way}, kDim);            // bevel
+    else if (kind) poly({{x, y}, {x, y + 3 * way}, {x + 3, y}}, kDim);
+  };
+  symbol(type, -1);
+  symbol(other, 1);
   text({at.x + 4.5, at.y - 2.8}, size, kText, 2.2, 0, 1);
   if (around) circle(shelf, 1.2, kDim);
   if (site) {

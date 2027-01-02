@@ -16,6 +16,7 @@
 #include <akriti/version.hpp>
 
 #include <misc/cpp/imgui_stdlib.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cmath>
@@ -1016,6 +1017,12 @@ void DraftUi::linetypeWindow() {
     Tables t = d().db.tables();
     double k = t.ltscale;
     if (numberField("Scale of all line types (LTSCALE)", k, 100 * ui_) && k > 0) changeTables("Line type scale", [&](Tables& q) { q.ltscale = k; });
+    // A purge, or a drawing from elsewhere, can leave only Continuous.
+    const auto usual = standardLinetypes(!sameName(t.insunits, "Inches"));
+    if (std::any_of(usual.begin(), usual.end(), [&](auto& l) { return !t.linetype(l.name); })) {
+      ImGui::SameLine(0, 20 * ui_);
+      if (ImGui::Button("Load the standard ones")) changeTables("Line types", [&](Tables& q) { for (auto& l : usual) if (!q.linetype(l.name)) q.linetypes.push_back(l); });
+    }
     if (ImGui::BeginTable("t", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV, {0, 0})) {
       ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 150 * ui_);
       ImGui::TableSetupColumn("Appearance", ImGuiTableColumnFlags_WidthFixed, 170 * ui_);
@@ -1144,12 +1151,14 @@ void DraftUi::insertWindow() {
 void DraftUi::textEditor() {
   auto& s = ses();
   const Ask* a = s.ask();
-  const bool want = s.busy() && a && s.wantsText() && (a->prompt == "MText" || a->prompt == "Enter new text");
+  const bool want = s.busy() && a && s.wantsText() && (a->prompt == "MText" || a->prompt == "Leader text" || a->prompt == "Enter new text");
   if (!want) { editing_ = false; return; }
   if (!editing_) {
     editing_ = true;
-    editText_ = a->prompt == "MText" ? "" : a->def;
+    editText_ = a->prompt == "Enter new text" ? a->def : "";
     for (std::size_t p; (p = editText_.find("\\P")) != std::string::npos;) editText_.replace(p, 2, "\n");
+    editStart_ = editWas_ = editText_;
+    editSure_ = editFocus_ = false;
     typed_.clear();
     ImGui::SetNextWindowFocus();
   }
@@ -1164,11 +1173,20 @@ void DraftUi::textEditor() {
     if (ImGui::Button("Field")) field_.open = true;
     ImGui::SetItemTooltip("Put in a date, the sheet's name and so on");
     ImGui::SameLine();
-    ImGui::TextDisabled("Ctrl+Enter when done");
-    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    if (editSure_) ImGui::TextColored({1, 0.75f, 0.35f, 1}, "Esc again drops the text");
+    else ImGui::TextDisabled("Ctrl+Enter when done");
+    if (ImGui::IsWindowAppearing() || std::exchange(editFocus_, false)) ImGui::SetKeyboardFocusHere();
     ok = ImGui::InputTextMultiline("##t", &editText_, {-FLT_MIN, -34 * ui_}, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CtrlEnterForNewLine * 0);
+    if (ImGui::IsItemActivated() && !ImGui::IsMouseDown(0)) if (auto* st = ImGui::GetInputTextState(ImGui::GetItemID())) st->ReloadUserBufAndMoveToEnd();   // go on writing at the end
     const bool ctrlEnter = ImGui::IsItemActive() && ImGui::GetIO().KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
     ok = ok || ctrlEnter;
+    // Esc makes the box go back to what it held at first: put the typed words back, and drop them only when asked twice.
+    if (ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+      editText_ = editWas_;
+      if (editSure_ || editText_ == editStart_) open = false;
+      else editSure_ = editFocus_ = true;
+    } else if (editText_ != editWas_) editSure_ = false;
+    editWas_ = editText_;
     if (ImGui::Button("OK", {80 * ui_, 0})) ok = true;
     ImGui::SameLine();
     if (ImGui::Button("Cancel", {80 * ui_, 0})) open = false;
@@ -1622,7 +1640,7 @@ void DraftUi::windows() {
   toolPalettes();
   plotWindow();
   // Quick properties beside a new selection
-  if (prefs_.qp && !ses().busy() && !ses().selection.empty() && !prefs_.properties) {
+  if (prefs_.qp && !ses().busy() && !ses().selection.empty()) {
     Box2 b;
     int n = 0;
     for (Id i : ses().selection) { b.add(d().db.box(i)); if (++n > 200) break; }

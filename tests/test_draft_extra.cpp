@@ -218,9 +218,10 @@ TEST_CASE("draft ACTRECORD plays back the same") {
   r.s.text("ERASE");
   r.s.window({{0, 0}, {20, 0}, {20, 3}, {0, 3}}, true);
   r.s.enter();
-  r("ACTSTOP");
+  r("ARS");
   REQUIRE(!r.s.requests.empty());
   const std::string all = r.s.requests.back().arg;
+  CHECK(all.find("ARS") == std::string::npos);              // stopping is no step, by its short form either
   Rig q;
   INFO(all);
   q(all);

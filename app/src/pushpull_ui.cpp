@@ -8,6 +8,8 @@
 #include "snaps.hpp"
 #include "tool_text.hpp"
 
+#include <Standard_Failure.hxx>
+
 #include <akriti/edge_looks.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/materials.hpp>
@@ -416,6 +418,8 @@ bool App::ppTry(const std::function<void()>& step) {
     return true;
   } catch (const std::exception& e) {
     print(e.what());
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("The shape does not allow that");
   }
   return false;
 }

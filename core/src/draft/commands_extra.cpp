@@ -127,7 +127,7 @@ Task<> cmdTxtexp(Session& s) {
       q.v = {{a}, {b}, {o.origin + P2{p.x3, p.y3}}, {o.origin + P2{p.x2, p.y2}}};
       out.push_back(q);
     }
-    for (auto& q : join(lines, e.height * 1e-5)) out.push_back(q);
+    for (auto& q : join(lines, e.height * 1e-5, nullptr, false)) out.push_back(q);
     if (out.empty()) continue;
     const std::string g = freeGroup(s, "Letters");
     s.db.erase(i);
@@ -338,7 +338,7 @@ Task<> cmdMstretch(Session& s) {
     }
     if (r.kind != Reply::Point) continue;
     const P2 a = r.p;
-    Reply c = co_await s.askPoint("Specify opposite corner", {}, a, [a](P2 q, Ents& out) { out.push_back(makePolyline({a, {q.x, a.y}, q, {a.x, q.y}}, true)); });
+    Reply c = co_await s.askPoint("Specify opposite corner", {}, a, [a](P2 q, Ents& out) { out.push_back(makePolyline({a, {q.x, a.y}, q, {a.x, q.y}}, true)); }, "", Session::Corner);
     if (c.kind == Reply::Point) wins.push_back({a, {c.p.x, a.y}, c.p, {a.x, c.p.y}});
   }
   std::set<Id> set;
@@ -837,7 +837,7 @@ Task<> cmdViewports(Session& s) {
   Reply a = co_await s.askPoint("Specify first corner", {"Fit"}, {}, {}, "Fit");
   if (a.kind == Reply::Point) {
     const P2 o = a.p;
-    Reply q = co_await s.askPoint("Specify opposite corner", {}, o, [o](P2 w, Ents& out) { out.push_back(makePolyline({o, {w.x, o.y}, w, {o.x, w.y}}, true)); });
+    Reply q = co_await s.askPoint("Specify opposite corner", {}, o, [o](P2 w, Ents& out) { out.push_back(makePolyline({o, {w.x, o.y}, w, {o.x, w.y}}, true)); }, "", Session::Corner);
     if (q.kind != Reply::Point) co_return;
     b.add(o), b.add(q.p);
   } else for (auto& l : s.tables().layouts) if (l.name == m->space) b = l.sheet(l.margin);

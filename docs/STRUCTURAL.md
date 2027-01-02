@@ -14,7 +14,7 @@ It is not from, endorsed by or compatible in file format with Trimble or IDEA St
 | Tool | What to pick |
 |---|---|
 | Grid | the origin; X and Y as spacings (click the option and type `0 4*6000`), Z as levels (`0 4000`) |
-| Column | one point per column; `Top` and `Bottom` are levels |
+| Column | one point per column, made as you click; `Top` and `Bottom` are levels |
 | Beam, Brace, Polybeam | the end points |
 | Contour plate | its corners |
 | Bolt, Weld | main part, the other parts, then the positions |
@@ -58,8 +58,9 @@ engineer size them. **Auto connection** (Ctrl+J) puts
    A single part drawing says which assemblies the piece goes into.
    **Drawing list** (Ctrl+L) shows them; double-click opens one. Export as PDF, DXF or SVG.
 3. **NC files**: DSTV `.nc1`, one per part mark. **Plate DXF**: one outline per plate mark.
-4. **Reports**: assembly, part, material (with 6 m and 12 m bars), bolt, weld, connection and
-   drawing lists, as text or CSV.
+4. **Reports** (Ctrl+B): assembly, part, material (with 6 m and 12 m bars), bolt, weld, connection and
+   drawing lists in a window, to read, copy to a spreadsheet or save as CSV. Files go beside the model
+   unless you give a folder.
 5. **Export IFC**: columns, beams, plates, bolts and assemblies. **STEP** and **IGES** get the exact solids
    with their holes.
 6. **Clash** (select the pieces, then the other set): what overlaps or comes too near. Connected steel rests
@@ -78,8 +79,9 @@ by name, and see the full list under Options, Keys, *Structural*.
 - Wheel zooms at the pointer, middle drag pans, Ctrl+middle drag turns, double middle click fits.
 - Right click gives the menu, with **Interrupt** while a command runs. A middle click finishes a
   multiple pick, or repeats the last command.
-- While picking a point, type a distance, or `x,y,z` (`@` from the last point, `$` on the work
-  plane, `!` in the model). X, Y and Z hold a coordinate.
+- While picking a point, type a distance, or `x,y,z` (`@` from the last point, `$` on the view's
+  plane, `!` in the model). Plain `x,y,z` are the model's in every view, unless you set a work plane of
+  your own. X, Y and Z hold a coordinate.
 - Snaps land on a member's own end points first, then on the shape.
 - **Ctrl+C** copy, **Ctrl+M** move, **Shift+C / Shift+V** copy and paste properties, **Alt+arrows**
   and **Alt+Space** move and turn the profile, **Shift+I** inquire, **F** measure, **Ctrl+L**
@@ -95,6 +97,7 @@ by name, and see the full list under Options, Keys, *Structural*.
 - A picked member or plate shows **handles**. Drag one (Shift: no snapping), or click a handle and
   move it alone with Ctrl+M. A member also shows its length: click it and type a new one. Handles of
   pieces a component made cannot be dragged.
+- Dragging from a piece that is not picked draws a selection box. Ctrl+click takes a piece in or out.
 - Double click a component for its **dialog**: a picture with the fields at the sizes, a tick beside
   each, OK, Apply, Modify, Get, and saved settings.
 - A small **toolbar** by the pick (Ctrl+K) has class, position, copy and paste, show only this, and

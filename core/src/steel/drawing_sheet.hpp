@@ -35,7 +35,7 @@ struct Panel {
   // A leader from `tip` to a note whose first line's baseline starts at `at`.
   void leader(Point tip, Point at, const std::string& note);
   // Weld symbol at the end of a leader: fillet triangle with its size, a ring for all round, a flag for site.
-  void weld(Point tip, Point at, const std::string& size, bool both, bool around, bool site);
+  void weld(Point tip, Point at, const std::string& size, int type, int other, bool around, bool site);
   // Dimension chains. `values` are what is written between consecutive places.
   void dimAcross(const std::vector<double>& xs, const std::vector<double>& values, double from, double at);
   void dimUp(const std::vector<double>& ys, const std::vector<double>& values, double from, double at);

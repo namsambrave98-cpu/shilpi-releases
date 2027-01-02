@@ -972,9 +972,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
   {
     InputSpec del = choice("Delete the cutters", {"Yes", "No"}, "Yes");
     del.options = {OptionSpec::toggle("DeleteInput", true, false)};
+    del.byLineOnly = true;   // the Enter after the cutters makes the cut; the option stands beside them
+    InputSpec cutters = objs("Objects to subtract with", hasFaces);
+    cutters.options = del.options;
     add(r, {"BooleanDifference", {"Difference", "BD", "Subtract"}, "Cut solids away from others (DeleteInput=No keeps the originals)",
             "Solid tools", Persona::Model,
-            {objs("Objects to subtract from", hasFaces), objs("Objects to subtract with", hasFaces), del},
+            {objs("Objects to subtract from", hasFaces), cutters, del},
             [](CommandContext& c) {
               auto targets = c.objects(0);
               auto cutters = c.objects(1);
@@ -1008,7 +1011,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               }
               if (c.created.empty()) throw GeometryError("the cutters do not reach the objects, so nothing was changed");
               if (missed) c.print(std::to_string(missed) + (missed == 1 ? " object is" : " objects are") + " not reached by the cutters and stayed as before");
-              if (c.text(2) == "Yes" && !keep)
+              if ((!c.has(2) || c.text(2) == "Yes") && !keep)
                 for (auto id : cutters) c.doc().remove(id);
             }});
   }
@@ -1079,6 +1082,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               }
               c.doc().remove(id);
             }
+            if (c.created.empty()) c.print("Nothing to take apart: that is one piece already");
           }});
   InputSpec sectionEnd = pt("End of section line");
   sectionEnd.options = {OptionSpec::toggle("ExtendSection", true)};

@@ -50,7 +50,7 @@ const std::vector<Key>& keys() {
       {"PageUp", "SteelZoom In", "", "Zoom in"},
       {"PageDown", "SteelZoom Out", "", "Zoom out"},
       {"Shift+Space", "Zoom All Selected", "", "Zoom to the picked objects"},
-      {"P", "Pan", "", "Pan with the mouse"},
+      {"P", "SteelPan", "", "Pan with the mouse: drag, Esc ends"},
       {"V", "SteelViewPoint", "", "Turn about the point under the pointer"},
       {"Shift+X", "ClippingPlane", "", "Clip plane"},
       {"F11", "Fullscreen", "", "Full screen"},

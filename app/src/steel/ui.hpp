@@ -9,6 +9,7 @@
 #include <akriti/steel/model.hpp>
 #include <akriti/steel/picture.hpp>
 #include <akriti/steel/numbering.hpp>
+#include <akriti/steel/report.hpp>
 #include <akriti/steel/select.hpp>
 
 #include <imgui.h>
@@ -24,6 +25,9 @@ struct App::SteelUi {
   int drawingType = 0;                 // 0 all, then W A J G
   std::set<int> chosen;
   int open = -1;                       // the drawing shown in place of the views
+  int openWas = -1;                    // the same a frame ago
+  std::string outputFolder;            // where files named without a folder go (told to steel::setOutputFolder)
+  std::string connectLine;             // "SteelConnect 146": the component being placed, or placed last
   std::uint64_t made = 0;              // the document's change count the sheet was made at
   int madeFor = -1;
   steel::Sheet sheet;
@@ -44,7 +48,7 @@ struct App::SteelUi {
   bool direct = true, smart = false, highlight = true;
   bool toolbar = true, barHidden = false;   // the small toolbar beside a pick
   std::vector<ObjectId> barFor;
-  ImVec2 barAt{0, 0};
+  ImVec2 barAt{0, 0}, barSize{0, 0};
   steel::Switches pick;                  // what a click takes
   steel::SelectIndex index;
   ImVec2 hoverMouse{-1, -1};             // where the pointer was when hoverIds were found
@@ -96,8 +100,18 @@ struct App::SteelUi {
   std::map<std::string, std::string> pending;
   std::vector<ObjectId> pendingFor;
   std::string creating;                  // the creation command the pane last turned to
+  int lineAxis = -1, lineIndex = 0;      // the grid line the view was last turned to
+  int lineView = 0;                      // that view, how it looks and the plane it was given: turned away, it gives the plane back
+  render::ViewKind lineKind = render::ViewKind::Perspective;
+  std::optional<Plane> linePlane;
   bool numberingOpen = false;            // the numbering setup window
   steel::NumberingSettings numbering;
+  // the report window: which list, and the list as it was at that change of the model
+  std::string reportKind;                // empty: shut. "preview" is what numbering would change
+  steel::Table report;
+  std::string reportNote;
+  bool reportFocus = false;
+  std::uint64_t reportAt = 0;
   bool typing = false;                   // the command line was clicked: letters are text there
   bool hold[3] = {false, false, false};  // X, Y, Z held at the last point's value
   char typedMode = 0;                    // 'r' from the last point, 'w' in the model, 0 the work plane
@@ -106,7 +120,8 @@ struct App::SteelUi {
   std::string copiedKind;
   bool quickOpen = false, quickFocus = false;
   std::string quick;
-  bool numberOpen = false, numberFocus = false;
+  bool numberOpen = false, numberFocus = false, numberActive = false;   // active: the box itself reads the keys
+  int numberLeft = -9;                   // the frame it was answered in
   std::string number;
   ImVec2 numberAt{0, 0};
 };

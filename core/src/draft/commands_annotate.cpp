@@ -88,7 +88,7 @@ Task<> cmdMtext(Session& s) {
   double h = s.tables().textHeight, rot = 0;                    // from the X of the UCS
   const double base = s.tables().ucs.angle;
   for (;;) {
-    r = co_await s.askPoint("Specify opposite corner", {"Height", "Justify", "Rotation"}, a, [a, &s](P2 c, Ents& out) { out.push_back(makePolyline(s.rect(a, c), true)); });
+    r = co_await s.askPoint("Specify opposite corner", {"Height", "Justify", "Rotation"}, a, [a, &s](P2 c, Ents& out) { out.push_back(makePolyline(s.rect(a, c), true)); }, "", Session::Corner);
     if (r.key("Height")) {
       Reply k = co_await s.askDistance("Specify height", {}, a, s.len(h));
       if (k.kind == Reply::Number && k.n > 0) {
@@ -133,6 +133,7 @@ Task<> cmdMtext(Session& s) {
 }
 
 Task<> cmdTextedit(Session& s) {
+  std::vector<std::pair<Id, Entity>> was;
   for (;;) {
     Reply r;
     if (s.selection.size() == 1) {
@@ -140,16 +141,24 @@ Task<> cmdTextedit(Session& s) {
       r.id = *s.selection.begin();
       s.selection.clear();
     } else r = co_await s.askEntity("Select an annotation object", {"Undo"});
-    if (r.kind == Reply::Enter || r.key("Undo")) co_return;
+    if (r.kind == Reply::Enter) co_return;
+    if (r.key("Undo")) {
+      if (was.empty()) { s.print("Nothing to undo."); continue; }
+      s.db.set(was.back().first, was.back().second);
+      was.pop_back();
+      continue;
+    }
     if (!r.id) continue;
     Id id = r.id;
     Entity e = *s.db.get(id);
+    const Entity old = e;
     if (e.type == EType::Insert) {
       if (e.attribs.empty()) { s.print("Object has no editable text."); continue; }
       for (auto& a : e.attribs) {
         Reply k = co_await s.askText(a.tag, a.field.empty() ? a.value : a.field);
         if (k.kind == Reply::Text) a.value = k.s;
       }
+      was.push_back({id, old});
       s.db.set(id, e);
       continue;
     }
@@ -163,6 +172,7 @@ Task<> cmdTextedit(Session& s) {
       if (e.type == EType::AttDef) { if (e.attribs.empty()) e.attribs.resize(1); e.attribs[0].tag = t; }
       else if (e.type == EType::Dimension) changeWords(e, t == "<>" ? "" : t);
       else typeWords(e, t);
+      was.push_back({id, old});
       s.db.set(id, e);
     }
   }
@@ -245,7 +255,11 @@ Entity dimOf(Session& s, const char* kind, std::vector<P2> pts, const Look& look
   dress(s, e);
   return e;
 }
-void tell(Session& s, const Entity& e) { s.print("Dimension text = " + dimensionText(e, s.tables())); }
+void tell(Session& s, const Entity& e) {
+  std::string t = dimensionText(e, s.tables());
+  if (t.rfind("\xE2\x8C\x92", 0) == 0) t.erase(0, 3);     // the arc sign is not in the letters of the command line
+  s.print("Dimension text = " + t);
+}
 std::string shown(const char* option, const std::string& now) { return std::string(option) + "=" + now; }
 std::string onOff(const char* option, bool on) { return shown(option, on ? "Yes" : "No"); }
 std::string styleKey(Session& s, const Look& k) { return shown("Style", k.style.empty() ? s.tables().dimStyle : k.style); }
@@ -689,7 +703,7 @@ Task<> chainDim(Session& s, bool baseline) {
   for (;;) {
     Entity b = *base;
     bool sd = side;
-    Reply r = co_await s.askPoint("Next dimension point", {"Select", "Undo"}, {}, [next, b, sd](P2 c, Ents& out) { out.push_back(next(b, c, sd)); }, "Select");
+    Reply r = co_await s.askPoint("Next dimension point", {"Select", "Undo"}, {}, [next, b, sd](P2 c, Ents& out) { out.push_back(next(b, c, sd)); }, made.empty() ? "Select" : "exit");
     if (r.kind == Reply::Enter && !made.empty()) co_return;
     if (r.key("Select") || r.kind == Reply::Enter) {
       Reply k = co_await s.askEntity(baseline ? "Select base dimension" : "Select continued dimension");
@@ -756,9 +770,16 @@ Task<> cmdSmartdim(Session& s) {
     bool have = false;
     if (e && e->type == EType::Line) l = *e, have = true;
     if (e && e->type == EType::Polyline) { double d = 1e300; for (auto& k : explode(*e)) if (distanceTo(k, r.p) < d) d = distanceTo(k, r.p), l = k, have = k.type == EType::Line; }
-    // Near an end, a click is a point; along the line, the line itself.
+    // Near an end, a click is that end; along the line, the line itself.
     if (have && std::min(dist(r.p, l.p(0)), dist(r.p, l.p(1))) > s.pickRadius) a = l.p(0), b = l.p(1);
     else {
+      if (e) {
+        std::vector<SnapPoint> ends;
+        staticSnaps(*e, SnapEnd | SnapNode, ends);
+        double near = s.pickRadius * 2;
+        for (auto& k : ends) if (dist(k.p, r.p) < near) near = dist(k.p, r.p), a = k.p;
+      }
+      s.lastPoint = a;
       Reply k = co_await s.askPoint("Second dimension point", {}, a);
       if (k.kind != Reply::Point) continue;
       b = k.p;
@@ -866,8 +887,15 @@ Task<> leader(Session& s, bool multi) {
     if (dist(r.p, q.back()) > 1e-12) q.push_back(r.p);
   }
   if (q.size() < 2) co_return;
-  Reply t = co_await s.askText("Text");
-  s.add(mk(q, t.kind == Reply::Text ? t.s : ""));
+  Ask w;                                                    // the app shows its text box beside the end of the leader
+  w.prompt = "Leader text";
+  w.want = WantText;
+  w.base = q.back();
+  w.band = false;
+  Reply t = co_await s.ask(std::move(w));
+  if (t.kind != Reply::Text) t.s.clear();
+  for (std::size_t p; (p = t.s.find("\\P")) != std::string::npos;) t.s.replace(p, 2, "\n");
+  s.add(mk(q, t.s));
 }
 Task<> cmdQleader(Session& s) { co_await leader(s, false); }
 Task<> cmdMleader(Session& s) { co_await leader(s, true); }

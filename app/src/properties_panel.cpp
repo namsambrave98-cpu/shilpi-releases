@@ -274,7 +274,7 @@ void PropertiesUi::header(const Picked& p) {
     if (page_ == "Steel")
       if (const steel::Entity* e = steel::entityOf(a_.doc_, o.id)) {
         if (const auto* part = e->as<steel::PartData>()) what = part->type;
-        else what = e->as<steel::JointData>() ? "Connection" : e->as<steel::BoltData>() ? "Bolt group" : e->as<steel::WeldData>() ? "Weld" : "Grid";
+        else what = e->as<steel::JointData>() ? "Connection" : e->as<steel::BoltData>() ? "Bolt group" : e->as<steel::WeldData>() ? "Weld" : e->as<steel::GridData>() ? "Grid" : "Construction line";
       }
     ImGui::Text("%s  ·  %s", page_.c_str(), what.c_str());
   } else if (p.objs.size() > 1) {

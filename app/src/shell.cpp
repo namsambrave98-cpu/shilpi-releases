@@ -211,7 +211,7 @@ void App::menuBar() {
     menuCommand("Cut", "Cut", false, sel);
     menuCommand("Copy", "CopyToClipboard", false, sel);
     menuCommand("Paste", "Paste", false, !clipboard_.empty());
-    menuCommand("Delete", "Delete", false, sel);
+    menuCommand("Delete", "Delete", false, sel || !subSel_.empty() || !cpSel_.empty());
     ImGui::Separator();
     list({"Select objects>", "All objects=SelAll", "None=SelNone", "Invert", "Previous selection=SelPrev",
           "Last created=SelLast", "-", "Points=SelPt", "Curves=SelCrv", "Open curves=SelOpenCrv", "Closed curves=SelClosedCrv",
@@ -587,7 +587,7 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
     const bool running = session_.status() == CommandSession::Status::Collecting;
     if (running && ImGui::MenuItem("Interrupt", "Esc")) session_.cancel();
     if (running && ImGui::MenuItem("Finish picking", "Enter")) session_.enter();
-    if (!running && !history_.empty() && ImGui::MenuItem(("Repeat " + history_.back()).c_str(), "Enter")) repeatLast();
+    if (!running && !lastRun_.empty() && ImGui::MenuItem(("Repeat " + lastRun_).c_str(), "Enter")) repeatLast();
     if (!running) steelViewsMenu();
     if (!running && !doc_.selection().empty()) {
       menuCommand("Properties", "Properties");
@@ -673,6 +673,8 @@ static const char* panelIcon(const std::string& n) {
   if (n == "Sculpt") return "Sculpt";
   if (n == "Brushes") return "SculptBrush Standard";
   if (n == "Sheets") return "Sheet";
+  if (n == "Components") return "SteelConnect 144";
+  if (n == "Drawings") return "SteelDrawings";
   return n == "Properties" ? "Properties" : n == "Materials" ? "Materials" : n == "Display" ? "Display" : n == "Python" ? "Python" : n == "Schedule" ? "Schedule" : "AI";
 }
 
@@ -1345,6 +1347,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
 
   std::string prompt = asking_ ? asking_->ask + (asking_->def.empty() ? "" : " <" + asking_->def + ">")
                        : session_.status() == CommandSession::Status::Collecting ? promptText()
+                       : !wantPoints_.empty()                                     ? "Select objects. Enter when done"
                        : pushPulling()                                           ? ppPrompt()
                                                                                  : "Command";
   if (std::string held = aidsText(); !held.empty() && !asking_) prompt += " [" + held + "]";
@@ -1367,6 +1370,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   }
   ImGui::SetNextItemWidth(-1);
   const ImGuiID boxId = ImGui::GetID("##cmd");
+  if (focusInput_ && wordsFirst_ > 0) focusInput_ = false;
   if (focusInput_) {
     // Asking again while the box has the keys would drop what is typed in this frame.
     if (ImGui::GetActiveID() != boxId) ImGui::SetKeyboardFocusHere();
@@ -1435,6 +1439,10 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   cmdActive_ = inputActive;
   if (ImGui::IsItemClicked() && persona_ == Persona::Structural) steelCommandClicked();
   enter = enter || spaceEnter_;
+  // A second Enter close on the first: the box has just come back and its own key routing is a picture behind.
+  if (!enter && inputActive && enterAt_ != ImGui::GetFrameCount() && !io.KeyCtrl &&
+      (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
+    enter = true;
   ImVec2 inputPos = ImGui::GetItemRectMin();
   const float under = ImGui::GetItemRectMax().y;
   if (ImGui::BeginPopupContextItem("recent")) {

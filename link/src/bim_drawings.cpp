@@ -246,7 +246,7 @@ void layersToBim(CommandContext& c, bool countOnly) {
     if (!id) throw std::runtime_error("there is no layer " + name);
     Job job{shownName(doc, *id), target, {}};
     for (auto& [oid, o] : doc.state().objects) {
-      if (o->layer != *id || o->userText.count(bim::kViewKey) || o->space != 0 || o->detail) continue;
+      if (o->layer != *id || o->hidden || o->userText.count(bim::kViewKey) || o->space != 0 || o->detail) continue;  // what is hidden is not in the window's count either
       if (made(*o, inModel)) {
         ++job.already, ++already;
       } else if (auto shape = shapeFor(*o, perMetre)) {
@@ -283,13 +283,21 @@ void layersToBim(CommandContext& c, bool countOnly) {
       bool known = false;
       for (auto& l : bim::levels(doc))
         if (lower(l.name) == lower(want)) known = true, want = l.name;
+      // A floor at that height is that floor, whatever it is called in BIM: no second one over it.
+      if (known)
+        for (auto& f : floors)
+          if (std::abs(f.elevation - bim::elevationOf(doc, want)) < 1.0) found = &f;
       if (!known) {
         std::string names;
         for (auto& f : floors) names += (names.empty() ? "" : ", ") + f.name;
         throw std::runtime_error("there is no floor " + want + (names.empty() ? std::string() : "; the floors are " + names));
       }
-      const json storey = execute(*lapin, "storey.create", {{"name", want}, {"elevation", bim::elevationOf(doc, want) / 1000.0}});
-      floorName = want, floorId = storey.value("id", "");
+      if (found) {
+        floorName = found->name, floorId = found->id;
+      } else {
+        const json storey = execute(*lapin, "storey.create", {{"name", want}, {"elevation", bim::elevationOf(doc, want) / 1000.0}});
+        floorName = want, floorId = storey.value("id", "");
+      }
     }
     const std::string view = "plan:" + floorId;
 

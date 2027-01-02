@@ -239,8 +239,11 @@ bool App::optionWidget(const OptionSpec& o, float width) {
       std::string text = it == optionEdit_.end() ? o.value : it->second;
       bool enter = false;
       if (o.kind == OptionSpec::Text && o.name == "Text") {
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();  // type the words straight away
+        // Type the words straight away. The command line asks for the keys at the same time, so it is held back for a moment.
+        if (ImGui::IsWindowAppearing()) wordsFirst_ = 4;
+        if (wordsFirst_ > 0) ImGui::SetKeyboardFocusHere();
         ImGui::InputTextMultiline("##v", &text, {-1, ImGui::GetTextLineHeight() * 4});
+        if (wordsFirst_ > 0) wordsFirst_ = ImGui::IsItemActive() ? 0 : wordsFirst_ - 1;
       } else {
         enter = ImGui::InputText("##v", &text, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         selectWholeOnDoubleClick();
@@ -267,6 +270,7 @@ bool App::optionWidget(const OptionSpec& o, float width) {
 
 void App::optionWindow() {
   if (session_.status() != CommandSession::Status::Collecting) {
+    wordsFirst_ = 0;
     optionEdit_.clear();
     return;
   }
@@ -283,6 +287,9 @@ void App::optionWindow() {
   std::string title = session_.command()->name + "###options";
   bool open = true;
   if (ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing)) {
+    // It keeps the place it had for a smaller command; a taller one must not hang its OK below the views.
+    const ImVec2 at = ImGui::GetWindowPos(), big = ImGui::GetWindowSize();
+    if (const float low = bottom - 10 * u; bottom > 0 && at.y + big.y > low + 1) ImGui::SetWindowPos({at.x, std::max(vp->WorkPos.y, low - big.y)});
     ImGui::TextWrapped("%s", in->prompt.c_str());
     ImGui::Separator();
     for (auto& o : session_.options())

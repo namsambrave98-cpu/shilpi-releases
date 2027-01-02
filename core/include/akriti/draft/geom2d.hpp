@@ -58,7 +58,8 @@ Entity chamferPolyline(const Entity& e, double d1, double d2, int* corners = nul
 std::vector<Entity> explode(const Entity& e);        // polyline to lines and arcs; others unchanged (empty result)
 Entity toPolyline(const Entity& e, double tol = 0.01);
 // Join touching curves into as few objects as possible; used[i] says which result took item i.
-std::vector<Entity> join(const std::vector<Entity>& in, double tol, std::vector<int>* used = nullptr);
+// `gaps`: lines on one infinite line become one also where they do not touch.
+std::vector<Entity> join(const std::vector<Entity>& in, double tol, std::vector<int>* used = nullptr, bool gaps = true);
 // Move the points inside any of the boxes (STRETCH); true when something moved.
 bool stretch(Entity& e, const std::vector<std::vector<P2>>& crossings, P2 delta);
 

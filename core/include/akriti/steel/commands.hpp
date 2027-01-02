@@ -10,6 +10,9 @@
 namespace ak::steel {
 
 void registerSteelCommands(CommandRegistry& r);
+// Files and folders named without a place (NC_Files, Drawings, list.csv) go in here. Empty: where the
+// program was started, as a command line expects.
+void setOutputFolder(const std::string& folder);
 // "0 4*6000" or "70 2*60": each number, or count*number repeated. Commas and spaces separate.
 std::vector<double> spread(const std::string& text);
 // The same read as places: each step added to the one before (grid X and Y).

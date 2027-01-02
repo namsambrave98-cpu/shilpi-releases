@@ -118,7 +118,7 @@ Task<> cmdMview(Session& s) {
     for (auto& l : s.tables().layouts) if (l.name == m->space) b = l.sheet(l.margin);
   } else if (a.kind == Reply::Point) {
     P2 o = a.p;
-    Reply c = co_await s.askPoint("Specify opposite corner", {}, o, [o](P2 q, Ents& out) { out.push_back(makePolyline({o, {q.x, o.y}, q, {o.x, q.y}}, true)); });
+    Reply c = co_await s.askPoint("Specify opposite corner", {}, o, [o](P2 q, Ents& out) { out.push_back(makePolyline({o, {q.x, o.y}, q, {o.x, q.y}}, true)); }, "", Session::Corner);
     if (c.kind != Reply::Point) co_return;
     b.add(o);
     b.add(c.p);

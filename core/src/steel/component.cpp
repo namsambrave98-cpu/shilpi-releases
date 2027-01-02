@@ -29,7 +29,9 @@ double JointContext::num(const std::string& key, double otherwise) const {
   if (it != joint.values.end() && !it->second.empty()) {
     char* end = nullptr;
     const double typed = std::strtod(it->second.c_str(), &end);
-    if (end != it->second.c_str()) v = typed;
+    while (*end && std::isspace(static_cast<unsigned char>(*end))) ++end;
+    if (end != it->second.c_str() && !*end) v = typed;
+    else unread[key] = it->second;
   }
   used[key] = plain(v);
   return v;
@@ -147,7 +149,7 @@ JointOutput solveJoint(const Document& doc, ObjectId jointId, const JointData& j
     out.fail("There is no component number " + std::to_string(joint.number) + ".");
     return out;
   }
-  JointContext c{doc, joint, {}};
+  JointContext c{doc, joint, {}, {}, {}};
   for (ObjectId id : joint.inputs) {
     const Entity* e = entityOf(doc, id);
     const PartData* p = e ? e->as<PartData>() : nullptr;
@@ -185,6 +187,9 @@ JointOutput solveJoint(const Document& doc, ObjectId jointId, const JointData& j
   }
   def->solve(c, out);
   out.used = c.used;
+  for (const auto& [key, typed] : c.unread)
+    for (const Field& f : def->fields)
+      if (f.key == key) out.problem(f.label + ": '" + typed + "' is not a number, so " + c.used[key] + " is used.");
   dropPlates(out);
   return out;
 }

@@ -14,6 +14,8 @@
 #include "app.hpp"
 #include "materials_panel.hpp"
 
+#include <Standard_Failure.hxx>
+
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/surfaces.hpp>
@@ -343,6 +345,7 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
       g.typedOpen = true;
       g.typedHandle = g.pending;
       g.typed.clear();
+      g.typedHasKeys = g.typedEnter = false;
       g.pending = Gumball::None;
       return;
     }
@@ -694,6 +697,8 @@ bool App::extrudeSolidFaces(const Vec3& delta) {
     std::vector<ObjectId> done;
     for (auto& [id, refs] : faces) done.push_back(id);
     doc_.selectOnly(done);
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("The gumball could not extrude that face: the shape does not allow it");
   } catch (const std::exception& e) {
     print(std::string("The gumball could not extrude that face: ") + e.what());
   }
@@ -740,6 +745,8 @@ void App::gumballCut(double distance, bool both, bool boss) {
       tx.cancel();
       print("The gumball could not cut there");
     }
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("The gumball could not cut there: the shape does not allow it");
   } catch (const std::exception& e) {
     print(std::string("The gumball could not cut there: ") + e.what());
   }
@@ -769,6 +776,8 @@ void App::gumballLoftTurn(double degrees, const Vec3& axis) {
     }
     if (made.empty()) return print("Ctrl on a rotation arc lofts curves; select a curve first");
     doc_.selectOnly(made);
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("The gumball could not loft that: the shape does not allow it");
   } catch (const std::exception& e) {
     print(std::string("The gumball could not loft that: ") + e.what());
   }
@@ -799,6 +808,8 @@ void App::gumballCopyParts(const std::function<Vec3(const Vec3&)>& f, const std:
     cpSel_.clear();
     doc_.selectOnly(made);
     print("Copied " + std::to_string(made.size()) + (made.size() == 1 ? " part" : " parts") + " as new objects");
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("Could not copy the picked parts: the shape does not allow it");
   } catch (const std::exception& e) {
     print(std::string("Could not copy the picked parts: ") + e.what());
   }
@@ -919,6 +930,28 @@ void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform
 
 // The small box that takes a typed value after a click on a handle. Shift with Enter, Tab,
 // Space or a right click goes the other way.
+// A number typed straight after the click on a handle, before its box is up, goes into that box.
+void App::gumballTypeAhead() {
+  Gumball& g = gumball_;
+  ImGuiIO& io = ImGui::GetIO();
+  if (g.pending >= 0 && !io.InputQueueCharacters.empty()) {
+    const ImWchar c = io.InputQueueCharacters[0];
+    if ((c < '0' || c > '9') && c != '.' && c != '-' && c != '+') return;
+    g.typedOpen = true, g.typedHandle = g.pending, g.pending = Gumball::None;
+    g.typed.clear();
+    g.typedHasKeys = g.typedEnter = false;
+  }
+  if (!g.typedOpen || g.typedHasKeys) return;
+  for (ImWchar c : io.InputQueueCharacters)
+    if (c < 128 && std::isprint(int(c))) g.typed += char(c);
+  io.InputQueueCharacters.resize(0);
+  if (!g.typed.empty() && g.typed.back() == ' ') g.typed.pop_back(), g.typedEnter = true;
+  for (ImGuiKey k : {ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Space}) {
+    if (k != ImGuiKey_Space && ImGui::IsKeyPressed(k, false)) g.typedEnter = true;
+    ImGui::SetKeyOwner(k, ImHashStr("##gumballkeys"), ImGuiInputFlags_LockThisFrame);   // not for the command line
+  }
+}
+
 void App::gumballTypedInput() {
   Gumball& g = gumball_;
   if (!g.typedOpen) return;
@@ -936,7 +969,14 @@ void App::gumballTypedInput() {
   if (isScale(h)) ImGui::Checkbox("All three axes", &g.typedUniform);
   ImGui::SetNextItemWidth(200);
   if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-  bool enter = ImGui::InputText("##v", &g.typed, ImGuiInputTextFlags_EnterReturnsTrue);
+  auto atEnd = [](ImGuiInputTextCallbackData* d) {
+    auto& box = *static_cast<Gumball*>(d->UserData);
+    if (!box.typedHasKeys && d->BufTextLen > 0) d->CursorPos = d->SelectionStart = d->SelectionEnd = d->BufTextLen;   // what was typed ahead stays
+    return 0;
+  };
+  bool enter = ImGui::InputText("##v", &g.typed, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways, atEnd, &g);
+  g.typedHasKeys = ImGui::IsItemActive();
+  if (std::exchange(g.typedEnter, false) && !g.typed.empty()) enter = true;
   if (!g.typed.empty() && g.typed.back() == ' ') g.typed.pop_back(), enter = true;  // Space is Enter here too
   ImGui::SameLine();
   bool ok = ImGui::Button("OK");
@@ -1054,7 +1094,8 @@ std::vector<render::OverlayLine> App::gumballPreview(int index) {
 void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                       std::uint32_t ph) {
   const Gumball& g = gumball_;
-  bool show = gumballOn_ && persona_ != Persona::Structural && !materialsUi_->handles().on() && session_.status() != CommandSession::Status::Collecting && (!doc_.selection().empty() || (g.parts && !(subSel_.empty() && cpSel_.empty())));
+  bool show = gumballOn_ && persona_ != Persona::Structural && !pushPulling() &&   // Push Pull has tools of its own
+              !materialsUi_->handles().on() && session_.status() != CommandSession::Status::Collecting && (!doc_.selection().empty() || (g.parts && !(subSel_.empty() && cpSel_.empty())));
   if (!show || (g.active >= 0 && g.view != index) || g.size <= 0) return;
   auto proj = [&](const Vec3& p, ImVec2& out) {
     double sx, sy;

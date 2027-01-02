@@ -2,6 +2,7 @@
 // the buttons Tekla users know.
 #include "ui.hpp"
 
+#include "../file_dialog.hpp"
 #include "../settings.hpp"
 
 #include <akriti/geometry.hpp>
@@ -13,6 +14,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <utility>
 
 namespace ak::app {
 
@@ -164,6 +167,89 @@ void App::steelNumberingDialog() {
       (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive()))
     ui.numberingOpen = false;
   ImGui::End();
+}
+
+void App::steelReportWindow() {
+  if (persona_ != Persona::Structural || !steel_ || steel_->reportKind.empty()) return;
+  SteelUi& ui = *steel_;
+  const bool preview = ui.reportKind == "preview";
+  if (ui.reportAt != doc_.contentCounter() + 1) {   // (one more, so that 0 is never current)
+    ui.reportAt = doc_.contentCounter() + 1;
+    ui.reportNote.clear();
+    try {
+      if (!preview) {
+        ui.report = steel::report(doc_, ui.reportKind);
+      } else {
+        const steel::NumberResult n = steel::number(doc_, {}, true);   // a look: nothing is changed
+        ui.report = {"What numbering would change", {"Piece", "Profile", "Mark of", "Now", "Would be"}, {}};
+        for (const steel::NumberChange& c : n.changes) {
+          const steel::PartData* p = steel::partOf(doc_, c.id);
+          ui.report.rows.push_back({"#" + std::to_string(c.id), p ? p->profile : "", c.assembly ? "assembly" : "part", c.before.empty() ? "-" : c.before,
+                                    c.after.empty() ? "-" : c.after});
+        }
+        ui.reportNote = n.changes.empty() ? "Every mark is up to date."
+                                          : "It would give " + std::to_string(n.partMarks) + " part marks and " + std::to_string(n.assemblyMarks) + " assembly marks.";
+      }
+    } catch (const std::exception& e) {
+      ui.report = {}, ui.reportNote = e.what();
+    }
+  }
+  const float u = uiPx();
+  const ImVec2 centre = ImGui::GetMainViewport()->GetWorkCenter();
+  ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, {0.5f, 0.5f});
+  ImGui::SetNextWindowSize({760 * u, 460 * u}, ImGuiCond_Appearing);
+  if (std::exchange(ui.reportFocus, false)) ImGui::SetNextWindowFocus();   // Esc closes it straight away
+  bool open = true;
+  if (ImGui::Begin(preview ? "Numbering preview###steelreport" : "Reports###steelreport", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+    if (!preview) {
+      const std::pair<const char*, const char*> kinds[] = {{"assembly", "Assembly list"}, {"assemblyparts", "Assembly part list"}, {"part", "Part list"},
+                                                           {"material", "Material list"}, {"bolt", "Bolt list"}, {"weld", "Weld list"},
+                                                           {"connection", "Connection list"}, {"drawing", "Drawing list"}};
+      const char* now = "";
+      for (const auto& [kind, name] : kinds)
+        if (ui.reportKind == kind) now = name;
+      ImGui::SetNextItemWidth(200 * u);
+      if (ImGui::BeginCombo("##kind", now)) {
+        for (const auto& [kind, name] : kinds)
+          if (ImGui::Selectable(name, ui.reportKind == kind)) ui.reportKind = kind, ui.reportAt = 0;
+        ImGui::EndCombo();
+      }
+      ImGui::SameLine();
+      ImGui::BeginDisabled(ui.report.rows.empty());
+      if (ImGui::Button("Save as CSV...")) {
+        const std::string file = saveFileDialog("Save the list", {{"Table", {"csv"}}}, (std::filesystem::path(steelFolder()) / (ui.report.name + ".csv")).generic_string());
+        if (!file.empty()) runCommandLine("SteelReport \"File=" + file + "\" " + ui.reportKind);
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("Copy")) ImGui::SetClipboardText(ui.report.csv().c_str()), print("The list is on the clipboard, for a spreadsheet");
+      ImGui::EndDisabled();
+    } else if (!ui.report.rows.empty() && ImGui::Button("Perform numbering")) {
+      runCommandLine("NumberModified");
+    }
+    if (!ui.reportNote.empty()) ImGui::TextWrapped("%s", ui.reportNote.c_str());
+    if (ui.report.rows.empty() && ui.reportNote.empty()) ImGui::TextDisabled("Nothing in the model for this list yet.");
+    const int columns = int(ui.report.columns.size());
+    if (columns > 0 && !ui.report.rows.empty() &&
+        ImGui::BeginTable(("list " + ui.report.name).c_str(), columns,
+                          ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInner | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit)) {
+      ImGui::TableSetupScrollFreeze(0, 1);
+      for (const std::string& c : ui.report.columns) ImGui::TableSetupColumn(c.c_str());
+      ImGui::TableHeadersRow();
+      ImGuiListClipper clip;
+      clip.Begin(int(ui.report.rows.size()));
+      while (clip.Step())
+        for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
+          ImGui::TableNextRow();
+          for (const std::string& cell : ui.report.rows[std::size_t(r)]) ImGui::TableNextColumn(), ImGui::TextUnformatted(cell.c_str());
+        }
+      ImGui::EndTable();
+    }
+  }
+  // (The command line takes the focus back after a click on the list: that is no reason for Esc to fail.)
+  const bool leave = ImGui::IsKeyPressed(ImGuiKey_Escape, false) && (!ImGui::IsAnyItemActive() || (cmdActive_ && input_.empty())) &&
+                     session_.status() != CommandSession::Status::Collecting && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+  ImGui::End();
+  if (!open || leave) ui.reportKind.clear();
 }
 
 void App::steelDialog() {

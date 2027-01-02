@@ -162,8 +162,11 @@ void LapinScreen::show(int x, int y, int w, int h) {
     if (HWND found = s.window()) s.take(found), trouble_.clear();
     else return;
   }
+  const bool coming = !IsWindowVisible(s.child);
   SetWindowPos(s.child, HWND_TOP, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
   s.keepPlain();
+  // Its keys (WA, Esc, Ctrl+S) work from the start, not only once the drawing is clicked.
+  if (coming && GetActiveWindow() == s.parent) SetFocus(s.child);
 }
 
 void LapinScreen::hide() {

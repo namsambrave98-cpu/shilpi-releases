@@ -105,6 +105,8 @@ struct Ask {
   Preview preview;
   bool snaps = true;                        // false: a place inside something, not a point on it
   bool selecting = false;                   // "Select objects": pick box instead of crosshair
+  bool corner = false;                      // the other corner of a box from `base`: Ortho and angles have no say
+  bool loose = false;                       // `base` still moves: it is where a tangent or a perpendicular will touch
 };
 
 struct Reply {
@@ -117,6 +119,9 @@ struct Reply {
   bool crossing = false, shift = false;
   std::vector<Id> ids;                      // Pick while selecting: many at once
   bool clicked = false;                     // Number: came from a point, kept in p
+  // Point: asked to touch this curve (SnapTangent, SnapPerpendicular), but what it is square to is not known yet.
+  std::shared_ptr<const Entity> touch;
+  unsigned touching = 0;
   // The option by its name; "Continue=No" is Continue.
   bool key(const char* k) const { return kind == Key && (s == k || (s.find('=') != std::string::npos && s.substr(0, s.find('=')) == k)); }
   explicit operator bool() const { return kind != None; }
@@ -177,6 +182,7 @@ class Session {
   bool start(const std::string& name);      // by name or alias; false when unknown
   void text(const std::string& s);          // a typed answer, or a command name when idle; "" = Enter
   void point(P2 p);
+  void touch(P2 p, const Entity& e, unsigned kind);   // a point on a curve that settles once the other end is known
   void pick(Id id, P2 at, bool shift = false);
   void window(const std::vector<P2>& poly, bool crossing, bool shift = false);
   void enter() { text(""); }
@@ -200,11 +206,15 @@ class Session {
   unsigned oneSnap = 0;                     // object snap typed for the next point only (END, MID ...)
   bool relativeInput = false;               // dynamic input: typed coordinates after the first are relative
 
+
   // ---- selection
   std::set<Id> selection;                   // objects with grips; also what a running command has gathered
   std::vector<Id> previous;                 // last set used by a command
   std::vector<Id> created;                  // by the last command
   std::vector<std::vector<P2>> crossings;   // crossing windows of the last selection, for STRETCH
+  std::vector<LayerDef> isolated;           // layers as they were before LAYISO, for LAYUNISO
+  // The one object picked before the command, as if it had just been clicked; nothing when there is not exactly one.
+  Reply picked();
   struct Hot { Id id; int index; };
   std::vector<Hot> hot;                     // grips being dragged, for the GRIPS command
   P2 hotAt;
@@ -236,7 +246,8 @@ class Session {
   std::optional<std::string> recording;
   double remembered(const char* k, double d) const { auto i = num.find(k); return i == num.end() ? d : i->second; }
 
-  Task<Reply> askPoint(std::string prompt, std::vector<std::string> keys = {}, std::optional<P2> base = {}, Preview pv = {}, std::string def = "");
+  enum How : unsigned { Plain = 0, Corner = 1, Loose = 2 };   // see Ask
+  Task<Reply> askPoint(std::string prompt, std::vector<std::string> keys = {}, std::optional<P2> base = {}, Preview pv = {}, std::string def = "", unsigned how = Plain);
   // A length: a number, or the distance from `base` (or between two points when there is no base).
   Task<Reply> askDistance(std::string prompt, std::vector<std::string> keys = {}, std::optional<P2> base = {}, std::string def = "", Preview pv = {});
   Task<Reply> askAngle(std::string prompt, std::vector<std::string> keys = {}, std::optional<P2> base = {}, std::string def = "", Preview pv = {});
@@ -279,6 +290,8 @@ class Session {
   const Command* cmd_ = nullptr;
   Command current_;
   std::string last_;
+  std::shared_ptr<const Entity> touch_;
+  unsigned touching_ = 0;
   Ask ask_;
   bool waiting_ = false, cancel_ = false, running_ = false;
   std::coroutine_handle<> handle_;

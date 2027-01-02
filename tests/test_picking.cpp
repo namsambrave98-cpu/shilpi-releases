@@ -426,3 +426,80 @@ TEST_CASE("PlanarSrf joins loose lines that close, and says so when they do not"
   CHECK(geom::area(shape(d, s)) == doctest::Approx(1200 - 25 * kPi));
   CHECK_THROWS(CommandSession::runLine(d, some));
 }
+
+// ---- as a hand uses it: found by drawing with the mouse and the keyboard
+
+TEST_CASE("What was selected before a command stays selected after it, what was picked for it does not") {
+  Document d;
+  const ObjectId box = run1(d, "Box 0,0 10,10 10");
+  CommandSession s(d);
+  d.selectOnly({box});
+  s.start("Move");
+  s.feedPoint({0, 0, 0});
+  s.feedPoint({5, 0, 0});
+  REQUIRE(s.status() == Status::Done);
+  CHECK(d.selection().count(box) == 1);   // Rotate can follow without picking it again
+  d.clearSelection();
+  s.start("Move");
+  s.pickObjects({box});
+  s.enter();
+  s.feedPoint({0, 0, 0});
+  s.feedPoint({5, 0, 0});
+  REQUIRE(s.status() == Status::Done);
+  CHECK(d.selection().empty());
+}
+
+TEST_CASE("Enter at the first question ends the command; later it still says what is missing") {
+  Document d;
+  CommandSession s(d);
+  s.start("Line");
+  CHECK(s.enter() == Status::Cancelled);
+  s.start("Move");   // nothing picked
+  CHECK(s.enter() == Status::Cancelled);
+  s.start("Curve");
+  s.feedText("0,0");
+  CHECK(s.enter() == Status::Collecting);   // one point is no curve, and no work to lose either
+  s.cancel();
+  s.start("Circle 0,0");
+  CHECK(s.status() == Status::Collecting);
+}
+
+TEST_CASE("BooleanDifference cuts at the Enter after the cutters") {
+  Document d;
+  const ObjectId a = run1(d, "Box 0,0 10,10 10"), b = run1(d, "Box 5,5 15,15 10");
+  CommandSession s(d);
+  d.clearSelection();
+  s.start("BooleanDifference");
+  s.pickObjects({a});
+  s.enter();
+  s.pickObjects({b});
+  CHECK(s.enter() == Status::Done);
+  CHECK(d.objectCount() == 1);
+  CHECK(geom::volume(shape(d, a)) == doctest::Approx(750));
+  // The old way of writing it in a script, with the answer to a question that is asked no more.
+  Document e;
+  const ObjectId p = run1(e, "Box 0,0 10,10 10"), q = run1(e, "Box 5,5 15,15 10");
+  CommandSession::runLine(e, "BooleanDifference " + ref(p) + " enter " + ref(q) + " enter No");
+  CHECK(e.objectCount() == 2);
+}
+
+TEST_CASE("A height looked at from straight above previews what Enter gives") {
+  Document d;
+  CommandSession s(d);
+  s.start("Box");
+  s.feedPoint({0, 0, 0});
+  s.feedPoint({10, 20, 0});
+  const auto p = s.preview(Vec3{10, 20, 0});   // the mouse, brought onto the vertical line: no height
+  REQUIRE(p);
+  CHECK(p->label.empty());
+  CHECK(!p->shapes.empty());
+}
+
+TEST_CASE("A control point can be taken from a curve that has just enough of them: the degree goes down") {
+  Document d;
+  const ObjectId id = run1(d, "Curve 0,0 10,20 20,-20 30,0 enter");
+  const auto less = nurbs::removeControlPoint(shape(d, id), {10, 20, 0});
+  CHECK(nurbs::controlPoints(less).at.size() == 3);
+  CHECK(ends(less, {0, 0, 0}, {30, 0, 0}));
+  CHECK(nurbs::controlPoints(nurbs::removeControlPoint(less, {20, -20, 0})).at.size() == 2);
+}

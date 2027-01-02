@@ -27,6 +27,7 @@
 #pragma pop_macro("Handle")
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_wgpu.h>
 
@@ -195,6 +196,29 @@ static void giveUp(render::Gpu& gpu, app::App& a, GLFWwindow* window, double sin
   (void)window;
   ak::leave(gpu.lost() ? 1 : 0);
 }
+
+// Ctrl+S pressed and let go quickly while one picture takes long: Ctrl's release would be seen together with the
+// press of S, and the key taken for a plain S. The release, and what came after it, waits for the next picture.
+struct KeepModifiers {
+  KeepModifiers() {
+    auto& q = ImGui::GetCurrentContext()->InputEventsQueue;
+    bool pressed = false;
+    for (int i = 0; i < q.Size; ++i) {
+      const ImGuiInputEvent& e = q[i];
+      const bool key = e.Type == ImGuiInputEventType_Key;
+      const bool modifier = key && ((e.Key.Key & ImGuiMod_Mask_) != 0 || (e.Key.Key >= ImGuiKey_LeftCtrl && e.Key.Key <= ImGuiKey_RightSuper));
+      if ((key && !modifier && e.Key.Down) || (e.Type == ImGuiInputEventType_MouseButton && e.MouseButton.Down)) pressed = true;
+      if (!pressed || !modifier || e.Key.Down) continue;
+      for (int k = i; k < q.Size; ++k) held.push_back(q[k]);
+      q.resize(i);
+      break;
+    }
+  }
+  ~KeepModifiers() {
+    for (const auto& e : held) ImGui::GetCurrentContext()->InputEventsQueue.push_back(e);
+  }
+  std::vector<ImGuiInputEvent> held;
+};
 
 static int run(int argc, char** argv) {
   trace::open(app::settingsFolder() / "startup-log.txt");
@@ -426,7 +450,10 @@ static int run(int argc, char** argv) {
     const double began = trace::Timer::now();
     ImGui_ImplWGPU_NewFrame();
     ImGui_ImplGlfw_NewFrame();
-    ImGui::NewFrame();
+    {
+      const KeepModifiers keep;   // Ctrl let go in the same picture as its letter was pressed
+      ImGui::NewFrame();
+    }
     application.frame();
     ImGui::Render();
     if (trace::Timer::on()) trace::Timer::took("the program", trace::Timer::now() - began);

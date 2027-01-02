@@ -132,6 +132,17 @@ struct Parameter {
   bool operator==(const Parameter&) const = default;
 };
 
+// The block open for editing in place (REFEDIT). Its parts lie in the drawing in the group kOpenBlock, and the insert
+// they came out of is not shown. Kept with the tables so that Undo takes all of it back together; never saved.
+struct OpenBlock {
+  std::string name;
+  Id ref = 0;
+  P2 at;
+  double rotation = 0, sx = 1, sy = 1;
+  explicit operator bool() const { return ref != 0; }
+};
+inline const std::string kOpenBlock = "*refedit";
+
 struct Tables {
   std::vector<LayerDef> layers{LayerDef{}};
   std::vector<LinetypeDef> linetypes;
@@ -160,6 +171,7 @@ struct Tables {
   std::string leaderStyle;                               // dimension style leaders use; "" = the current one
   std::vector<Constraint> constraints;                   // between the objects of this drawing only
   std::vector<Parameter> parameters;
+  OpenBlock open;
   P2 limLo, limHi{420, 297};
   std::uint64_t stamp = 0;                               // set by the drawing that holds them: the same stamp, the same tables
 
@@ -208,6 +220,7 @@ class Db {
   std::set<Id> hidden;                                  // by HIDEOBJECTS; not saved, not undone
 
   // Helpers built on the above.
+  bool away(Id id) const { return hidden.count(id) || (tables().open && tables().open.ref == id); }   // not shown, whatever its layer says
   bool visible(Id id) const;                            // layer on and thawed
   bool editable(Id id) const;                           // visible and on an unlocked layer
   std::vector<Id> inBox(const Box2& b) const;           // visible objects near a box
@@ -231,6 +244,8 @@ std::vector<Entity> expand(const Entity& e, const Tables& t, int depth = 0);
 // Only the parts of an insert or dimension that may lie in `area`, in place. Quick also for blocks with thousands of parts.
 // Colours and layers are left as the block has them.
 void partsIn(const Entity& e, const Tables& t, const Box2& area, const std::function<void(const Entity&)>& each, int depth = 0);
+// The block open for editing as it is now, its parts back in the block's own coordinates. Nothing when none is open.
+std::optional<BlockDef> openBlock(const Db& db);
 double pickDistance(const Entity& e, const Tables& t, P2 p, double limit = 1e300);   // beyond `limit` any large number
 
 // Takes out of `t` what nothing on the model or on any sheet uses, and gives it: {"layer", "Walls"}. `only`: one kind, or "" for all.

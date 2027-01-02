@@ -164,6 +164,8 @@ bool App::typedTracking(const std::string& text) {
     p = line.at + cp.xAxis * v[0] + cp.yAxis * v[1] + cp.normal() * (v.size() > 2 ? v[2] : 0.0);
   } else {
     double d;
+    // Where a number is an answer of its own (a height, a radius) it is that.
+    if (auto* in = session_.currentInput(); in && in->orNumber) return false;
     if (!parseLengthText(text, units, d) || d == 0) return false;
     p = tracking::along(line, heldBy_.point, d);
   }

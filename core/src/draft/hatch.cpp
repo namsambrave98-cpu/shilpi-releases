@@ -409,7 +409,7 @@ Loops loopsFrom(const std::vector<Entity>& curves) {
   }
   Box2 b;
   for (auto& c : open) b.add(bounds(c));
-  if (b.valid()) for (auto& e : join(open, dist(b.lo, b.hi) * 1e-6)) if (e.closed) out.push_back(e.v);
+  if (b.valid()) for (auto& e : join(open, dist(b.lo, b.hi) * 1e-6, nullptr, false)) if (e.closed) out.push_back(e.v);
   std::sort(out.begin(), out.end(), [](auto& a, auto& c) { return std::fabs(signedArea(a)) > std::fabs(signedArea(c)); });
   return out;
 }

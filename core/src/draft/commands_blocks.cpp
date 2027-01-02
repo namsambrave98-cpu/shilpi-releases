@@ -181,7 +181,8 @@ Task<> cmdAttdef(Session& s) {
 }
 
 Task<> cmdAttedit(Session& s) {
-  Reply r = co_await s.askEntity("Select block reference");
+  Reply r = s.picked();
+  if (!r) r = co_await s.askEntity("Select block reference");
   if (!r.id) co_return;
   Id id = r.id;
   Entity e = *s.db.get(id);
@@ -195,69 +196,63 @@ Task<> cmdAttedit(Session& s) {
 
 // Edit a block's contents in the drawing: the parts come out, BCLOSE or REFCLOSE puts them back.
 Task<> cmdRefedit(Session& s) {
-  Reply r = co_await s.askEntity("Select reference");
+  if (s.tables().open) throw Fail("A block is already open for editing. Save or discard its changes first (REFCLOSE).");
+  Reply r = s.picked();
+  if (!r) r = co_await s.askEntity("Select reference");
   if (!r.id) co_return;
   const Entity e = *s.db.get(r.id);
   if (e.type != EType::Insert) throw Fail("Object selected is not a block.");
-  if (s.str.count("refedit") && !s.str["refedit"].empty()) throw Fail("A block is already open for editing. Use REFCLOSE.");
+  if (!s.db.editable(r.id)) throw Fail("That block is on a locked layer.");
   if (std::fabs(std::fabs(e.sx) - std::fabs(e.sy)) > 1e-9 * std::fabs(e.sx)) throw Fail("Only evenly scaled references can be edited in place.");
   auto* b = s.tables().block(e.block);
   if (!b) co_return;
   Xform m = Xform::move(e.p()) * Xform::rotate({}, e.rotation) * Xform::scale({}, e.sx, e.sy) * Xform::move(-b->base);
-  for (auto q : b->entities) {
+  const std::vector<Entity> parts = b->entities;
+  for (auto q : parts) {
     transform(q, m);
-    q.group = "*refedit";
+    q.group = kOpenBlock;
     s.add(q, false);
   }
-  s.str["refedit"] = b->name;
-  s.num["refx"] = e.p().x; s.num["refy"] = e.p().y; s.num["refr"] = e.rotation; s.num["refsx"] = e.sx; s.num["refsy"] = e.sy;
-  Entity hold = e;
-  s.str["refref"] = std::to_string(r.id);
-  s.db.hidden.insert(r.id);
-  s.print("Editing block \"" + b->name + "\". Objects you add with REFSET join it. Use REFCLOSE to save or discard.");
+  Tables t = s.tables();
+  t.open = {b->name, r.id, e.p(), e.rotation, e.sx, e.sy};
+  s.db.setTables(t);
+  s.print("Editing block \"" + t.open.name + "\". What you draw now joins it. Save changes or Discard changes (REFCLOSE) when done.");
 }
 Task<> cmdRefset(Session& s) {
-  if (s.str["refedit"].empty()) throw Fail("No block is open for editing.");
+  if (!s.tables().open) throw Fail("No block is open for editing.");
   Reply k = co_await s.askKey("Transfer objects between the working set and the drawing", {"Add", "Remove"}, "Add");
   const auto found8 = co_await s.select();   // apart from the loop: GCC drops it otherwise
-  for (Id i : found8) { Entity e = *s.db.get(i); e.group = k.key("Add") ? "*refedit" : ""; s.db.set(i, e); }
+  for (Id i : found8) { Entity e = *s.db.get(i); e.group = k.key("Add") ? kOpenBlock : ""; s.db.set(i, e); }
 }
-std::vector<Id> beingEdited(Session& s) {
-  std::vector<Id> ids;
-  for (Id i : s.db.order()) if (s.db.get(i)->group == "*refedit") ids.push_back(i);
-  return ids;
-}
-void storeEdited(Session& s, const std::string& name) {
-  const auto ids = beingEdited(s);
+void storeEdited(Session& s) {
+  auto b = openBlock(s.db);
+  if (!b) return;
   Tables t = s.tables();
-  if (!t.block(name)) return;
-  BlockDef b = *t.block(name);
-  P2 at{s.num["refx"], s.num["refy"]};
-  Xform back = Xform::move(b.base) * Xform::scale({}, 1 / s.num["refsx"], 1 / s.num["refsy"]) * Xform::rotate({}, -s.num["refr"]) * Xform::move(-at);
-  b.entities.clear();
-  for (Id i : ids) { Entity e = *s.db.get(i); e.group.clear(); e.sources.clear(); transform(e, back); b.entities.push_back(e); }
-  if (std::any_of(b.entities.begin(), b.entities.end(), [&](const Entity& e) { return e.type == EType::Insert && holds(t, e.block, name); })) throw Fail("The block would contain itself.");
-  t.blocks[name] = std::make_shared<const BlockDef>(b);
+  const std::string name = b->name;
+  if (b->entities.empty()) throw Fail("Nothing is left in block \"" + name + "\". Undo, or discard the changes.");
+  if (std::any_of(b->entities.begin(), b->entities.end(), [&](const Entity& e) { return e.type == EType::Insert && holds(t, e.block, name); })) throw Fail("The block would contain itself.");
+  t.blocks[name] = std::make_shared<const BlockDef>(*b);
   s.db.setTables(t);
   // Every insert is drawn anew.
   for (Id i : std::vector<Id>(s.db.order())) if (s.db.get(i)->type == EType::Insert) s.db.set(i, *s.db.get(i));
   s.print("Block \"" + name + "\" saved.");
 }
 Task<> cmdBsave(Session& s) {
-  const std::string name = s.str["refedit"];
-  if (name.empty()) throw Fail("No block is open for editing.");
-  storeEdited(s, name);
+  if (!s.tables().open) throw Fail("No block is open for editing.");
+  storeEdited(s);
   co_return;
 }
 Task<> cmdRefclose(Session& s) {
-  const std::string name = s.str["refedit"];
-  if (name.empty()) throw Fail("No block is open for editing.");
+  if (!s.tables().open) throw Fail("No block is open for editing.");
   Reply k = co_await s.askKey("Enter option", {"Save", "Discard"}, "Save");
-  if (!k.key("Discard")) storeEdited(s, name);
-  const auto ids = beingEdited(s);
-  for (Id i : ids) s.db.erase(i);
-  s.db.hidden.erase(Id(std::strtoull(s.str["refref"].c_str(), nullptr, 10)));
-  s.str["refedit"].clear();
+  if (!k.key("Discard")) storeEdited(s);
+  else s.print("Changes to block \"" + s.tables().open.name + "\" discarded.");
+  std::vector<Id> parts;
+  for (Id i : s.db.order()) if (s.db.get(i)->group == kOpenBlock) parts.push_back(i);
+  for (Id i : parts) s.db.erase(i);
+  Tables t = s.tables();
+  t.open = {};
+  s.db.setTables(t);
 }
 
 Task<> cmdBase(Session& s) {

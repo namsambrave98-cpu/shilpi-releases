@@ -39,7 +39,7 @@ Task<> cmdZoom(Session& s) {
     if (r.key("Window")) r = co_await s.askPoint("Specify first corner");
     if (r.kind != Reply::Point) co_return;
     P2 a = r.p;
-    Reply b = co_await s.askPoint("Specify opposite corner", {}, a, boxFrom(a));
+    Reply b = co_await s.askPoint("Specify opposite corner", {}, a, boxFrom(a), "", Session::Corner);
     if (b.kind == Reply::Point) s.ui({"zoomwindow", "", {a, b.p}});
   }
 }

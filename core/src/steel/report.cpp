@@ -164,9 +164,6 @@ Table boltReport(const Document& doc) {
 
 Table weldReport(const Document& doc) {
   Table t{"Weld list", {"Type", "Size", "Where", "All round", "Length m"}, {}};
-  auto name = [](int type) {
-    return type == 10 ? "fillet" : type == 2 ? "square butt" : type == 3 ? "V butt" : type == 4 ? "bevel butt" : "other";
-  };
   std::map<std::tuple<std::string, double, bool, bool>, double> by;
   for (ObjectId id : steelObjects(doc)) {
     const WeldData* w = entityOf(doc, id)->as<WeldData>();
@@ -174,7 +171,7 @@ Table weldReport(const Document& doc) {
     double length = 0;
     for (auto& [a, b] : w->path) length += (b - a).length();
     for (const WeldSide& s : {w->above, w->below})
-      if (s.type) by[{name(s.type), s.size, w->site, w->around}] += length;
+      if (s.type) by[{weldTypeName(s.type), s.size, w->site, w->around}] += length;
   }
   for (auto& [k, v] : by)
     t.rows.push_back({std::get<0>(k), fix(std::get<1>(k), 0), std::get<2>(k) ? "site" : "shop", std::get<3>(k) ? "yes" : "no", fix(v / 1000, 2)});

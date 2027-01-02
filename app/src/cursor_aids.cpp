@@ -266,8 +266,16 @@ void App::pressTab() {
   if (hoverValid_ || aids_.lock != cursor::Aids::Lock::None) aids_.pressTab(hoverSnap_.point);
 }
 
+// What was clicked for a command that was broken off is let go of; what was selected before stays.
+void App::dropPicked() {
+  if (session_.status() == CommandSession::Status::Cancelled)
+    for (auto id : pickedFor_) doc_.select(id, false);
+  pickedFor_.clear();
+}
+
 // The aids set for one point end when that point is given or the command changes.
 void App::watchAids() {
+  if (!pickedFor_.empty() && session_.status() != CommandSession::Status::Collecting) dropPicked();
   AidsKey k{session_.command(), session_.currentInput(), session_.lastPoint(), session_.pendingPoints().size() + 1000 * session_.answered(),
             objDrag_.armed};
   if (k == aidsKey_) return;
@@ -448,8 +456,8 @@ void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint
   if (!hit) return;
   auto o = doc_.get(hit.id);
   if (!o || !selectable(*o)) return;
-  // Alt before the press, or the option in the settings: a drag from something not picked is a selection box.
-  if ((dragSelectedOnly_ || altDown()) && !doc_.selection().count(hit.id)) return;
+  // Alt before the press, or the option in the settings, and always among steel as in Tekla: a drag from something not picked is a selection box.
+  if ((dragSelectedOnly_ || altDown() || persona_ == Persona::Structural) && !doc_.selection().count(hit.id)) return;
   objDrag_ = ObjDrag{};
   objDrag_.view = index;
   objDrag_.hit = hit.id;
@@ -629,10 +637,12 @@ void App::pickSubObject(const render::PickHit& hit) {
   }
 }
 
-void App::pickSubObjectsIn(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph, bool crossing) {
+// The faces, or the edges, or the corners in a box.
+std::vector<ObjectId> App::partsIn(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph, bool crossing, bool faces,
+                                   bool edges, bool corners) {
+  std::vector<ObjectId> found;
   if (x1 < x0) std::swap(x0, x1);
   if (y1 < y0) std::swap(y0, y1);
-  const bool faces = !selFilter_.on || selFilter_.faces, edges = !selFilter_.on || selFilter_.edges, corners = !selFilter_.on || selFilter_.vertices;
   auto inside = [&](const Vec3& p) {
     double x, y;
     return v.cam.project(p, pw, ph, x, y) && x >= x0 && x <= x1 && y >= y0 && y <= y1;
@@ -644,10 +654,7 @@ void App::pickSubObjectsIn(const ViewPanel& v, double x0, double y0, double x1, 
       if (inside(p) == crossing) return crossing;
     return !crossing;
   };
-  int added = 0;
-  auto add = [&](ObjectId ref) {
-    if (std::find(subSel_.begin(), subSel_.end(), ref) == subSel_.end()) subSel_.push_back(ref), ++added;
-  };
+  auto add = [&](ObjectId ref) { found.push_back(ref); };
   for (auto id : rectSelect(v, x0, y0, x1, y1, pw, ph, true)) {
     const auto o = doc_.get(id);
     if (!o || !selectable(*o) || o->kind() == GeomKind::Curve || o->block || o->annotation) continue;
@@ -687,6 +694,13 @@ void App::pickSubObjectsIn(const ViewPanel& v, double x0, double y0, double x1, 
       if (taken(p)) add(faces ? faceRef(id, i) : edgeRef(id, i));
     }
   }
+  return found;
+}
+
+void App::pickSubObjectsIn(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph, bool crossing) {
+  int added = 0;
+  for (auto ref : partsIn(v, x0, y0, x1, y1, pw, ph, crossing, !selFilter_.on || selFilter_.faces, !selFilter_.on || selFilter_.edges, !selFilter_.on || selFilter_.vertices))
+    if (std::find(subSel_.begin(), subSel_.end(), ref) == subSel_.end()) subSel_.push_back(ref), ++added;
   if (added) doc_.clearSelection();
   print(added ? std::to_string(added) + (added == 1 ? " part" : " parts") + " picked in the box" : "No faces, edges or vertices in the box");
 }
@@ -988,6 +1002,8 @@ bool App::giveObjects(const std::vector<ObjectId>& ids, bool off) {
   const auto& left = session_.pendingObjects();
   for (auto id : done) {
     const ObjectId whole = refObject(id);
+    if (isSubRef(id) && !off) continue;   // an edge or a face lights up alone (drawSubObjects)
+    if (!off && !doc_.selection().count(whole)) pickedFor_.push_back(whole);
     if (off && std::any_of(left.begin(), left.end(), [&](ObjectId l) { return refObject(l) == whole; })) continue;
     doc_.select(whole, !off);
   }

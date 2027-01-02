@@ -274,7 +274,12 @@ std::optional<Entity> read(const std::vector<std::string_view>& f) {
 
 std::string writeDrawing(const MemDb& db, bool pictures, const std::string& folder) {
   std::string o = "AKRITI-DRAWING\t1\n";
-  const Tables& t = db.tables();
+  // A block open for editing goes into the file as it is now, so that a copy saved half way is whole.
+  Tables shut;
+  if (auto b = openBlock(db)) shut = db.tables(), shut.blocks[b->name] = std::make_shared<const BlockDef>(*b);
+  const bool open = bool(shut.open);
+  const Tables& t = open ? shut : db.tables();
+  auto loose = [&](Id i) { return open && db.get(i)->group == kOpenBlock; };
   Row(o, "U") << t.lunits << t.luprec << t.aunits << t.auprec << t.insunits << t.ltscale << t.textHeight << t.pointMode << t.pointSize << t.current.layer << t.textStyle << t.dimStyle << t.current.color << color(t.current.trueColor)
               << t.current.linetype << t.current.lineweight << t.current.ltscale << t.metric << t.tableObjects;
   for (auto& l : t.linetypes) { std::string d; numbers(d, l.dashes); Row(o, "T") << l.name << d << l.description; }
@@ -298,8 +303,8 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
   int drawn = 0;
   // What a hatch follows: by handle, or by its place in the list of objects when it has none yet.
   std::unordered_map<Id, std::size_t> place;
-  for (Id i : db.orderOf("")) place.emplace(i, place.size());
-  for (auto& l : t.layouts) for (Id i : db.orderOf(l.name)) place.emplace(i, place.size());
+  for (Id i : db.orderOf("")) if (!loose(i)) place.emplace(i, place.size());
+  for (auto& l : t.layouts) for (Id i : db.orderOf(l.name)) if (!loose(i)) place.emplace(i, place.size());
   for (auto& p : t.parameters) Row(o, "Q") << p.name << p.worth << p.value;
   for (auto& c : t.constraints) {
     std::string at, extra;
@@ -348,8 +353,8 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
     { Row r(o, "B"); r << b->name << b->base.x << b->base.y << b->description; if (!b->path.empty()) r << b->path << b->overlay << b->unloaded; }
     o += own + "/B\n";
   }
-  for (Id i : db.orderOf("")) each(after, *db.get(i));
-  for (auto& l : t.layouts) for (Id i : db.orderOf(l.name)) each(after, *db.get(i));
+  for (Id i : db.orderOf("")) if (!loose(i)) each(after, *db.get(i));
+  for (auto& l : t.layouts) for (Id i : db.orderOf(l.name)) if (!loose(i)) each(after, *db.get(i));
   if (pictures) {
     std::set<std::string> seen;
     auto note = [&](const Entity& e) {
@@ -666,7 +671,7 @@ layouts::Page plotPage(const MemDb& db, const PlotJob& j, std::map<std::string, 
     for (Id i : db.orderOf(space)) {
       const Entity& e = *db.get(i);
       auto* l = db.tables().layer(e.props.layer);
-      if ((l && (!l->on || l->frozen || !l->plot)) || db.hidden.count(i) || !db.box(i).overlaps(seen)) continue;
+      if ((l && (!l->on || l->frozen || !l->plot)) || db.away(i) || !db.box(i).overlaps(seen)) continue;
       ps.clear();
       pics.clear();
       display(e, db.tables(), d, ps, &pics);
