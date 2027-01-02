@@ -39,9 +39,19 @@ void applyTo(Session& s, const Ids& ids, const Xform& m) {
   }
 }
 void copyWith(Session& s, const Ids& ids, const Xform& m) {
+  // Copies of a group are a group of their own.
+  std::map<std::string, std::string> groups;
+  for (Id i : ids) if (auto& g = s.db.get(i)->group; !g.empty() && g != kOpenBlock) groups[g];
+  if (!groups.empty()) {
+    std::set<std::string> have;
+    for (Id i : s.db.order()) have.insert(s.db.get(i)->group);
+    int n = 1;
+    for (auto& [was, now] : groups) { while (have.count("*A" + std::to_string(n))) ++n; now = "*A" + std::to_string(n++); }
+  }
   for (Id i : ids) {
     Entity e = *s.db.get(i);
     transform(e, m);
+    if (auto g = groups.find(e.group); g != groups.end()) e.group = g->second;
     s.db.copies.push_back({i, s.add(e, false)});
   }
 }
@@ -211,8 +221,9 @@ Task<> cmdScale(Session& s) {
 
 Task<> cmdStretch(Session& s) {
   s.print("Select objects to stretch by crossing-window or crossing-polygon...");
-  s.crossings.clear();
-  auto ids = co_await s.select("Select objects", false);
+  // A crossing window made beforehand says which ends move.
+  if (s.selection.empty()) s.crossings.clear();
+  auto ids = co_await s.select("Select objects");
   if (ids.empty()) co_return;
   auto win = s.crossings;
   // Objects picked one by one move as a whole.
@@ -272,22 +283,23 @@ Task<> cmdOffset(Session& s) {
   }
   s.num["offset"] = d;
   std::vector<std::pair<Ids, std::optional<std::pair<Id, Entity>>>> undo;
+  auto back = [&] {
+    if (undo.empty()) { s.print("Nothing to undo."); return; }
+    for (Id i : undo.back().first) s.db.erase(i), std::erase(s.created, i);
+    if (undo.back().second) s.add(undo.back().second->second, false);
+    undo.pop_back();
+  };
   for (;;) {
     r = co_await s.askEntity("Select object to offset", {"Exit", "Undo"}, false, "Exit");
     if (r.kind == Reply::Enter || r.key("Exit")) co_return;
-    if (r.key("Undo")) {
-      if (undo.empty()) continue;
-      for (Id i : undo.back().first) s.db.erase(i), std::erase(s.created, i);
-      if (undo.back().second) s.add(undo.back().second->second, false);
-      undo.pop_back();
-      continue;
-    }
+    if (r.key("Undo")) { back(); continue; }
     if (!r.id) continue;
     Id src = r.id;
     Entity e = *s.db.get(src);
     if (!e.isCurve()) { s.print("Cannot offset that object."); continue; }
     s.selection = {src};
     bool multiple = false;
+    Ents from;                                              // in Multiple each one starts from the one before
     for (;;) {
       Preview pv = [e, d](P2 c, Ents& out) { for (auto& o : offset(e, d > 0 ? d : distanceTo(e, c), c)) out.push_back(o); };
       Strs keys{"Exit", "Multiple", "Undo"};
@@ -295,6 +307,13 @@ Task<> cmdOffset(Session& s) {
       std::string ask = d > 0 ? "Specify point on side to offset" : "Specify through point", dflt = multiple ? "next object" : "Exit";
       Reply p = co_await s.askPoint(ask, keys, {}, pv, dflt);
       if (p.key("Multiple")) { multiple = true; continue; }
+      if (p.key("Undo")) {
+        back();
+        if (!from.empty()) e = from.back(), from.pop_back();
+        if (s.db.get(src)) continue;
+        s.selection.clear();                                // it was made by the step that went
+        break;
+      }
       if (p.kind != Reply::Point) {
         s.selection.clear();
         if (p.key("Exit") || (p.kind == Reply::Enter && !multiple)) co_return;
@@ -308,7 +327,7 @@ Task<> cmdOffset(Session& s) {
         made.push_back(s.add(k, false));
       }
       undo.push_back({made, {}});
-      if (multiple && !o.empty()) { e = o[0]; continue; }
+      if (multiple && !o.empty()) { from.push_back(e); e = o[0]; continue; }
       if (erase && !o.empty()) undo.back().second = {src, *s.db.get(src)}, s.db.erase(src);
       break;
     }
@@ -446,7 +465,7 @@ Task<> trimExtend(Session& s, bool trim) {
       Reply a = co_await s.askPoint("Specify first corner");
       if (a.kind != Reply::Point) continue;
       P2 o = a.p;
-      Reply b = co_await s.askPoint("Specify opposite corner", {}, o, [o](P2 c, Ents& out) { out.push_back(makePolyline({o, {c.x, o.y}, c, {o.x, c.y}}, true)); });
+      Reply b = co_await s.askPoint("Specify opposite corner", {}, o, [o](P2 c, Ents& out) { out.push_back(makePolyline({o, {c.x, o.y}, c, {o.x, c.y}}, true)); }, "", Session::Corner);
       if (b.kind != Reply::Point) continue;
       trimAll({o, {b.p.x, o.y}, b.p, {o.x, b.p.y}, o});
       continue;
@@ -681,6 +700,7 @@ Task<> cmdBreak(Session& s) {
   Id id = r.id;
   if (!s.db.get(id)->isCurve()) throw Fail("Cannot break that object.");
   P2 a = r.p;
+  s.lastPoint = a;                                          // "@" means the same place again
   Reply p = co_await s.askPoint("Specify second break point", {"First point"}, {});
   if (p.key("First point")) {
     p = co_await s.askPoint("Specify first break point");
@@ -689,7 +709,6 @@ Task<> cmdBreak(Session& s) {
     p = co_await s.askPoint("Specify second break point");
   }
   if (p.kind != Reply::Point) co_return;
-  // "@" means the same place again.
   breakBetween(s, id, a, p.p);
 }
 Task<> cmdBreakAtPoint(Session& s) {
@@ -905,7 +924,8 @@ Task<> cmdLengthen(Session& s) {
 
 // ---- PEDIT ---------------------------------------------------------------------------------------------------
 Task<> cmdPedit(Session& s) {
-  Reply r = co_await s.askEntity("Select polyline", {"Multiple"});
+  Reply r = s.picked();
+  if (!r) r = co_await s.askEntity("Select polyline", {"Multiple"});
   Ids ids;
   if (r.key("Multiple")) {
     ids = co_await s.select("Select objects", false);
@@ -995,7 +1015,7 @@ Task<> cmdPedit(Session& s) {
       Ents in;
       for (Id i : pool) in.push_back(*s.db.get(i));
       std::vector<int> used;
-      auto out = join(in, fuzz, &used);
+      auto out = join(in, fuzz, &used, false);
       std::set<int> done;
       int n = 0;
       for (std::size_t i = 0; i < pool.size(); ++i) {
@@ -1154,26 +1174,36 @@ Task<> arrayPath(Session& s, Ids ids) {
   bool align = true;
   // The path end nearer the objects is the start.
   bool back = !isClosed(path) && dist(pointAt(path, range(path).hi), b.center()) < dist(pointAt(path, range(path).lo), b.center());
+  Ents g = ghosts(s, ids);
+  auto places = [&] {
+    auto at = [&](int i) {
+      const double x = isClosed(path) ? L * i / n : L * i / (n - 1), t = paramAtLength(path, back ? L - x : x);
+      return std::pair{pointAt(path, t), tangentAt(path, t).angle() + (back ? kPi : 0)};
+    };
+    std::vector<Xform> m;
+    const auto [p0, g0] = at(0);
+    for (int i = 1; i < n; ++i) { const auto [q, turn] = at(i); m.push_back(Xform::move(q - p0) * (align ? Xform::rotate(p0, turn - g0) : Xform{})); }
+    return m;
+  };
   for (;;) {
-    Reply r = co_await s.askKey("Select an option to edit array", {"Items", "Align items", "eXit"}, "eXit");
-    if (r.key("eXit")) break;
+    Ask a;
+    a.prompt = "Select an option to edit array";
+    a.keys = {"Items", "Align items", "eXit"};
+    a.def = "eXit";
+    a.want = 0;
+    a.preview = [g, m = places()](P2, Ents& out) {
+      std::size_t lim = 0;
+      for (auto& x : m) for (auto& e : g) { if (++lim > 4000) return; Entity k = e; transform(k, x); out.push_back(k); }
+    };
+    Reply r = co_await s.ask(std::move(a));
+    if (r.kind == Reply::Enter || r.key("eXit")) break;
     if (r.key("Items")) {
       Reply k = co_await s.askNumber("Enter number of items along path", {}, std::to_string(n));
       if (k.kind == Reply::Number && k.n >= 2 && k.n <= 32767) n = int(k.n);
     } else if (r.key("Align items")) align = (co_await s.askKey("Align arrayed items to path?", {"Yes", "No"}, "Yes")).key("Yes");
   }
   if (double(n) * double(ids.size()) > 200000) throw Fail("That would make more than 200,000 objects. Use fewer items.");
-  auto at = [&](int i) {
-    double x = isClosed(path) ? L * i / n : L * i / (n - 1);
-    double t = paramAtLength(path, back ? L - x : x);
-    double g = tangentAt(path, t).angle() + (back ? kPi : 0);
-    return std::pair{pointAt(path, t), g};
-  };
-  auto [p0, g0] = at(0);
-  for (int i = 1; i < n; ++i) {
-    auto [q, g] = at(i);
-    copyWith(s, ids, Xform::move(q - p0) * (align ? Xform::rotate(p0, g - g0) : Xform{}));
-  }
+  for (auto& m : places()) copyWith(s, ids, m);
 }
 Task<> cmdArray(Session& s) {
   auto ids = co_await s.select();
@@ -1212,7 +1242,8 @@ Task<> cmdReverse(Session& s) {
 }
 
 Task<> cmdMatchprop(Session& s) {
-  Reply r = co_await s.askEntity("Select source object");
+  Reply r = s.picked();
+  if (!r) r = co_await s.askEntity("Select source object");
   if (!r.id) co_return;
   Entity src = *s.db.get(r.id);
   s.print("Current active settings: Color Layer Ltype Ltscale Lineweight Text Dim Hatch");

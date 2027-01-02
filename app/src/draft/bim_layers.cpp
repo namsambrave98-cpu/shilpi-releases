@@ -51,7 +51,7 @@ std::map<std::string, Row> countLayers(const draft::MemDb& db) {
   std::map<std::string, Row> rows;
   for (auto id : db.orderOf("")) {
     const draft::Entity* e = db.get(id);
-    if (!e || db.hidden.count(id) || e->props.layer.rfind("BIM plan", 0) == 0) continue;
+    if (!e || db.away(id) || e->props.layer.rfind("BIM plan", 0) == 0) continue;
     Row& r = rows[e->props.layer];
     switch (e->type) {
       case EType::Line:

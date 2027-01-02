@@ -2,6 +2,7 @@
 
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/engine.hpp>
+#include <akriti/draft/file.hpp>
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/draft/hatch.hpp>
 
@@ -828,4 +829,170 @@ TEST_CASE("draft: the rest of the everyday commands do what they say") {
       CHECK(d.tables().layouts.size() == 1);
     });
   }
+}
+
+TEST_CASE("draft block open for editing: parts pick one by one, Undo leaves it whole, a saved file holds no loose parts") {
+  Rig r;
+  r("LINE 0,0 10,0 ;")("LINE 0,0 0,10 ;")("BLOCK k;0,0 ALL ; D")("INSERT k;100,0 1 ; 0");
+  const Id ref = r.newest();
+  auto parts = [&] { return r.db.tables().block("k")->entities.size(); };
+  r("REFEDIT 105,0");
+  CHECK(!r.db.visible(ref));
+  CHECK(r.count() == 3);
+  const auto one = r.s.pickAt({105, 0}, 0.2);
+  CHECK(r.db.withGroups({one}).size() == 1);
+  // Saved half way: one insert with what the block holds now.
+  r("ERASE 100,5 ;");
+  MemDb b;
+  std::string why;
+  REQUIRE(readDrawing(writeDrawing(r.db), b, why));
+  CHECK(b.order().size() == 1);
+  CHECK(b.tables().block("k")->entities.size() == 1);
+  r.db.undo();                                              // the part
+  r.db.undo();                                              // the opening
+  CHECK(r.count() == 1);
+  CHECK(r.db.visible(ref));
+  CHECK(parts() == 2);
+  r.log.clear();
+  r("REFCLOSE");
+  CHECK(r.said("No block is open"));
+  CHECK(parts() == 2);
+  // What is drawn meanwhile joins; Undo after saving opens it again.
+  r("REFEDIT 105,0")("CIRCLE 105,5 1")("REFCLOSE S");
+  CHECK(parts() == 3);
+  CHECK(r.count() == 1);
+  r.db.undo();
+  CHECK(bool(r.db.tables().open));
+  CHECK(parts() == 2);
+  r("REFCLOSE S");
+  CHECK(parts() == 3);
+  CHECK(r.db.visible(ref));
+  // Nothing left is refused, not stored.
+  r("REFEDIT 105,0")("ERASE ALL ;");
+  r("REFCLOSE S");
+  CHECK(parts() == 3);
+  r("REFCLOSE D");
+  CHECK(r.count() == 1);
+}
+
+TEST_CASE("draft: what was picked first is used, and stays out of new lines") {
+  Rig r;
+  r("PLINE 0,0 10,0 10,10 ;");
+  r.s.selection = {r.newest()};
+  r.s.script("PEDIT");
+  CHECK(r.s.prompt().rfind("Enter an option", 0) == 0);
+  r.s.escape();
+  r.s.selection = {r.newest()};
+  r("LINE 0,20 10,20 ;");
+  CHECK(r.s.selection.empty());
+}
+
+TEST_CASE("draft STRETCH takes a crossing window made beforehand") {
+  Rig r;
+  r("LINE 0,0 10,0 ;");
+  r.s.crossings = {{{5, -1}, {12, -1}, {12, 1}, {5, 1}}};
+  r.s.selection = {r.newest()};
+  r("STRETCH 10,0 15,0");
+  AT(r.e(0).p(0), 0, 0);
+  AT(r.e(0).p(1), 15, 0);
+}
+
+TEST_CASE("draft OFFSET undoes at the side, BREAK @, TEXTEDIT undo, MLINE kept on Esc, LAYUNISO per drawing") {
+  Rig r;
+  r("LINE 0,0 10,0 ;");
+  r("OFFSET 2 5,0 5,5 5,0 U ;");
+  CHECK(r.count() == 1);
+  r("OFFSET 2 5,0 M 5,5 5,5 5,5 U ;;");
+  REQUIRE(r.count() == 3);
+  NEAR(r.last().p(0).y, 4);
+  Rig b;
+  b("LINE 0,0 10,0 ;")("LINE 50,50 60,60 ;")("BREAK 4,0 @");
+  REQUIRE(b.count() == 3);
+  NEAR(length(b.e(0)), 4);
+  NEAR(length(b.last()), 6);
+  Rig t;
+  t.s.start("TEXT");
+  t.s.text("0,0"), t.s.text("2"), t.s.text("0"), t.s.text("Old"), t.s.text("");
+  t.s.start("TEXTEDIT");
+  t.s.pick(t.newest(), {0, 0});
+  t.s.text("New");
+  CHECK(t.last().text == "New");
+  t.s.text("U");
+  CHECK(t.last().text == "Old");
+  t.s.escape();
+  Rig m;
+  m.s.script("MLINE S 2 0,0 10,0 10,10");
+  m.s.escape();
+  CHECK(!m.s.busy());
+  CHECK(m.count() == 2);
+  Rig x, y;
+  x("LAYISO ALL ;");
+  y("LAYUNISO");
+  CHECK(y.said("Use LAYISO first"));
+}
+
+TEST_CASE("draft LINE: tangent to two circles, square to a line from a point, and on from the last line") {
+  Rig r;
+  r("CIRCLE 0,0 10")("CIRCLE 50,0 20");
+  const Entity a = r.e(0), b = r.e(1);
+  r.s.start("LINE");
+  r.s.touch({0, 10}, a, SnapTangent);
+  REQUIRE(r.s.ask());
+  CHECK(r.s.ask()->loose);
+  r.s.touch({50, 20}, b, SnapTangent);
+  r.s.enter();
+  REQUIRE(r.count() == 3);
+  const Entity l = r.last();
+  NEAR(l.p(0).len(), 10);
+  NEAR(dist(l.p(1), {50, 0}), 20);
+  NEAR((l.p(1) - l.p(0)).dot(l.p(0)), 0);
+  NEAR((l.p(1) - l.p(0)).dot(l.p(1) - P2{50, 0}), 0);
+  Rig p;
+  p("LINE 0,0 10,0 ;");
+  p.s.start("LINE");
+  p.s.touch({2, 0}, p.e(0), SnapPerpendicular);
+  p.s.text("7,5");
+  p.s.enter();
+  AT(p.last().p(0), 7, 0);
+  AT(p.last().p(1), 7, 5);
+  p("DIST 100,100 120,100");
+  p("LINE ; 20,20 ;");
+  AT(p.last().p(0), 7, 5);
+}
+
+TEST_CASE("draft: the other corner of a box says so, and copies of a group are their own group") {
+  Rig r;
+  r.s.script("RECTANG 0,0");
+  REQUIRE(r.s.ask());
+  CHECK(r.s.ask()->corner);
+  r.s.escape();
+  r.s.script("ZOOM W 0,0");
+  CHECK(r.s.ask()->corner);
+  r.s.escape();
+  r("LINE 0,0 10,0 ;")("LINE 0,5 10,5 ;");
+  r.s.start("GROUP");
+  r.s.text("ALL"), r.s.text(""), r.s.text("");
+  r("COPY 5,0 ; 0,0 0,50 ;");
+  REQUIRE(r.count() == 4);
+  CHECK(r.e(2).group == r.e(3).group);
+  CHECK(r.e(2).group != r.e(0).group);
+  CHECK(r.db.withGroups({r.newest()}).size() == 2);
+}
+
+TEST_CASE("draft: strokes in line with each other stay apart in text turned to lines, regions and hatches") {
+  Rig r;
+  for (const char* y : {"0", "10"}) for (int x : {0, 20})
+    r(std::string("LINE ") + std::to_string(x) + "," + y + " " + std::to_string(x + 10) + "," + y + " ;");
+  for (int x : {0, 10, 20, 30}) r("LINE " + std::to_string(x) + ",0 " + std::to_string(x) + ",10 ;");
+  r("REGION ALL ;");
+  CHECK(r.of(EType::Polyline) == 2);
+  CHECK(r.of(EType::Line) == 0);
+  Rig t;
+  t.s.start("TEXT");
+  t.s.text("0,0"), t.s.text("10"), t.s.text("0"), t.s.text("i"), t.s.text("");
+  t("TXTEXP ALL ;");
+  CHECK(t.count() == 2);                                    // the stem and its dot
+  Rig j;
+  j("LINE 0,0 10,0 ;")("LINE 20,0 30,0 ;")("JOIN ALL ;");
+  CHECK(j.count() == 1);
 }

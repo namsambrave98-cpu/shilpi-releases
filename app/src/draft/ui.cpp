@@ -161,6 +161,7 @@ void DraftUi::frameTo(P2 center, double height) {
 }
 void DraftUi::settle() {
   if (docs_.empty()) return;
+  if (d().aside) d().aside->escape();
   if (ses().busy()) ses().escape();
   hot_.clear();
 }
@@ -213,8 +214,31 @@ void DraftUi::doUndo(bool redo) {
   hot_.clear();
 }
 
+// Looking around and switching aids does not end the command that waits.
+bool DraftUi::startAside(const std::string& line) {
+  static const std::set<std::string> free{"ZOOM", "PAN", "LAYER", "PROPERTIES", "DSETTINGS", "OPTIONS", "TEXTSCR", "HELP", "CLEANSCREENON", "ORTHO", "SNAP", "GRID", "POLAR", "DYNMODE", "LWDISPLAY", "DIST", "ID", "CAL", "REGEN", "QUICKPROPERTIES"};
+  auto* c = Commands::instance().find(line.substr(0, line.find_first_of(" ;")));
+  if (!c || c->edits || !free.count(c->name)) return false;
+  if (d().aside) d().aside->escape();
+  windowing_ = false;
+  typed_.clear();
+  auto& k = d();
+  k.aside = std::make_unique<Session>(k.db, [this](const std::string& s) { print(s); });
+  k.aside->cursor = cursor_;
+  k.aside->pickRadius = k.session.pickRadius;
+  k.aside->relativeInput = k.session.relativeInput;
+  const auto gap = line.find(' ');
+  k.aside->script(line.substr(0, gap));
+  if (gap != std::string::npos && k.aside->busy()) k.aside->script(line.substr(gap + 1));
+  requests();
+  return true;
+}
+
 void DraftUi::run(const std::string& line) {
   if (line.empty()) return;
+  if (ses().busy() && startAside(line)) return;
+  typed_.clear();
+  if (d().aside) d().aside->escape();
   if (ses().busy()) ses().escape();
   hot_.clear();
   std::string first = line.substr(0, line.find_first_of(" ;"));
@@ -245,6 +269,7 @@ void DraftUi::answerAhead() {
     if (ahead_.front() == "*") {
       if (ses().prompt() == aheadPrompt_) return;
       ahead_.pop_front();
+      aheadPrompt_ = ses().prompt();                        // another star waits for the answer after this one
       continue;
     }
     ses().text(ahead_.front());
@@ -255,8 +280,11 @@ void DraftUi::answerAhead() {
 }
 
 void DraftUi::requests() {
-  auto r = std::move(ses().requests);
-  ses().requests.clear();
+  std::vector<UiRequest> r;
+  for (Session* s : {d().aside.get(), &d().session}) if (s) {
+    r.insert(r.end(), s->requests.begin(), s->requests.end());
+    s->requests.clear();
+  }
   for (auto& q : r) request(q);
 }
 
@@ -411,6 +439,7 @@ void DraftUi::ground(float solid) {
 }
 
 void DraftUi::frame() {
+  if (!docs_.empty()) for (auto& k : docs_) if (k->aside && !k->aside->busy()) k->aside.reset();
   // Boxes that take lengths (properties, styles) accept a unit, as the command line does.
   struct Unit {
     double was;
@@ -855,8 +884,8 @@ void DraftUi::layerTools(ImVec2 at) {
   layerCombo(214 * ui_);
   static const Button tools[] = {{"LAYOFF", "Turn off", "LAYOFF", {}}, {"LAYISO", "Isolate", "LAYISO", {}}, {"LAYFRZ", "Freeze", "LAYFRZ", {}}, {"LAYLCK", "Lock", "LAYLCK", {}}, {"LAYMCUR", "Make current", "LAYMCUR", {}}, {"LAYMCH", "Match layer", "LAYMCH", {}}};
   for (int i = 0; i < 6; ++i) {
-    ImGui::SetCursorScreenPos({at.x + 2 * ui_ + float(i % 2) * 108 * ui_, at.y + 28 * ui_ + float(i / 2) * 18.5f * ui_});
-    namedButton(tools[i], {106 * ui_, 18 * ui_}, false, 16 * ui_);
+    ImGui::SetCursorScreenPos({at.x + 2 * ui_ + float(i % 2) * 117 * ui_, at.y + 28 * ui_ + float(i / 2) * 18.5f * ui_});
+    namedButton(tools[i], {(i % 2 ? 106 : 116) * ui_, 18 * ui_}, false, 16 * ui_);
   }
 }
 
@@ -1260,6 +1289,10 @@ void DraftUi::submit(bool) {
       }
     }
   }
+  if (s.busy() && !s.wantsText() && t.size() > 1 && t[0] == '\'') {    // 'ZOOM: inside the running command
+    if (!startAside(t.substr(1))) print("That command cannot run inside another one.");
+    return;
+  }
   s.cursor = cursor_;
   // A distance typed while following a tracking line that starts elsewhere is measured from there.
   if (s.busy() && !t.empty() && (s.ask()->want & WantPoint) && !(s.ask()->want & (WantNumber | WantAngle)) && !guides_.empty() && !guides_[0].fromBase && !snap_.kind)
@@ -1351,7 +1384,7 @@ void DraftUi::keys() {
     if (!typed_.empty()) typed_.pop_back();
   }
   if (hit(ImGuiKey_Delete) && !ses().busy() && !ses().selection.empty()) run("ERASE");
-  if (hit(ImGuiKey_Tab) && !typed_.empty() && ses().busy() && ses().ask() && ses().ask()->base && typed_.find('<') == std::string::npos) typed_ += "<";   // length, then angle
+  if (hit(ImGuiKey_Tab) && !typed_.empty() && ses().busy() && ses().ask() && ses().ask()->base && typed_.find('<') == std::string::npos) typed_ = (prefs_.dyn || typed_[0] == '@' ? "" : "@") + typed_ + "<";   // length, then angle
   else if (hit(ImGuiKey_Tab) && !sug.empty()) typed_ = sug[std::size_t(std::max(0, suggestAt_))]->name, suggestAt_ = -1;
   else if (hit(ImGuiKey_Tab) && typed_.empty()) pressTab();
   const bool up = hit(ImGuiKey_UpArrow, true), down = hit(ImGuiKey_DownArrow, true);

@@ -169,7 +169,7 @@ Task<> cmdXclip(Session& s) {
     Reply a = co_await s.askPoint("Specify first corner");
     if (a.kind != Reply::Point) co_return;
     P2 o = a.p;
-    Reply b = co_await s.askPoint("Specify opposite corner", {}, o, [o](P2 c, Ents& out) { out.push_back(makePolyline({o, {c.x, o.y}, c, {o.x, c.y}}, true)); });
+    Reply b = co_await s.askPoint("Specify opposite corner", {}, o, [o](P2 c, Ents& out) { out.push_back(makePolyline({o, {c.x, o.y}, c, {o.x, c.y}}, true)); }, "", Session::Corner);
     if (b.kind != Reply::Point) co_return;
     poly = {o, {b.p.x, o.y}, b.p, {o.x, b.p.y}};
   }
@@ -455,7 +455,7 @@ Task<> cmdView(Session& s) {
     Reply a = co_await s.askPoint("Specify first corner");
     if (a.kind != Reply::Point) co_return;
     P2 o = a.p;
-    Reply b = co_await s.askPoint("Specify opposite corner", {}, o, [o](P2 c, Ents& out) { out.push_back(makePolyline({o, {c.x, o.y}, c, {o.x, c.y}}, true)); });
+    Reply b = co_await s.askPoint("Specify opposite corner", {}, o, [o](P2 c, Ents& out) { out.push_back(makePolyline({o, {c.x, o.y}, c, {o.x, c.y}}, true)); }, "", Session::Corner);
     if (b.kind == Reply::Point) s.ui({"viewsave", n.s, {o, b.p}});
     co_return;
   }

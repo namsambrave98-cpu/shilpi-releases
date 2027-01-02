@@ -556,7 +556,11 @@ Task<> cmdBoundary(Session& s) {
   auto hover = std::make_shared<Hover>();
   for (;;) {
     hover->area.reset(), hover->at = {1e300, 0};
-    Reply r = co_await s.askPoint("Pick internal point", {}, {}, [hover, &s](P2 c, Ents& out) { if (auto& a = hover->look(s, c)) outline(*a, out); });
+    Ask q;
+    q.prompt = "Pick internal point";
+    q.snaps = false;                                        // a place inside, not a corner nearby
+    q.preview = [hover, &s](P2 c, Ents& out) { if (auto& a = hover->look(s, c)) outline(*a, out); };
+    Reply r = co_await s.ask(std::move(q));
     if (r.kind != Reply::Point) co_return;
     auto loops = boundaryAround(s.db, r.p, areaOptions(s));
     if (!loops) { s.print("Valid boundary not found."); continue; }

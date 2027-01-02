@@ -330,7 +330,7 @@ bool Session::start(const std::string& name) {
   trouble.clear();
   oneSnap = 0;
   prune();
-  if (!current_.pickFirst) {}
+  if (!current_.pickFirst && current_.group == "Draw") selection.clear();              // what is picked stays out of a new line or circle
   if (current_.edits) db.begin(current_.name);
   running_ = true;
   task_ = current_.run(*this);
@@ -386,6 +386,7 @@ void Session::finish() {
 void Session::escape() {
   if (!busy()) {
     selection.clear();
+    crossings.clear();
     return;
   }
   cancel_ = true;
@@ -449,6 +450,8 @@ void Session::point(P2 p) {
   } else if (ask_.want & WantPoint) {
     r.kind = Reply::Point;
     r.p = p;
+    r.touch = std::exchange(touch_, {});
+    r.touching = touching_;
     lastPoint = p;
   } else if (ask_.want & WantPick) {
     pick(pickAt(p, pickRadius), p);
@@ -456,6 +459,20 @@ void Session::point(P2 p) {
   } else return;
   oneSnap = 0;
   resume(r);
+}
+
+void Session::touch(P2 p, const Entity& e, unsigned kind) {
+  touch_ = std::make_shared<const Entity>(e);
+  touching_ = kind;
+  point(p);
+  touch_.reset();
+}
+
+Reply Session::picked() {
+  Reply r;
+  if (selection.size() == 1) r.kind = Reply::Pick, r.id = *selection.begin(), r.p = cursor;
+  selection.clear();
+  return r;
 }
 
 void Session::pick(Id id, P2 at, bool shift) {
@@ -507,7 +524,8 @@ void Session::text(const std::string& in) {
     double was;
     ~Unit() { setLengthUnit(was); }
   } unit{setLengthUnit(unitToMm(units::drawingUnit(tables().insunits)))};
-  Noted n(*this, !waiting_ && lower(in).rfind("act", 0) == 0 ? std::nullopt : std::optional<std::string>(in));
+  auto* rec = waiting_ || recording == std::nullopt ? nullptr : Commands::instance().find(in);   // starting and stopping it is no step, whatever short form did
+  Noted n(*this, rec && rec->name.rfind("ACT", 0) == 0 ? std::nullopt : std::optional<std::string>(in));
   std::string s = in;
   if (!waiting_) {
     while (!s.empty() && s.front() == ' ') s.erase(s.begin());
@@ -729,7 +747,10 @@ Id Session::add(Entity e, bool cur) {
       }
     }
   }
+  // What is drawn or pasted while a block is open for editing belongs to it. What comes of an object that was there stays what it was.
+  if (tables().open && e.group.empty() && (cur || (cmd_ && cmd_->name.rfind("PASTE", 0) == 0))) e.group = kOpenBlock;
   Id id = db.add(std::move(e));
+  if (tables().open) if (auto *q = db.get(id), *ref = db.get(tables().open.ref); q->group == kOpenBlock && ref && q->space != ref->space) { Entity k = *q; k.group.clear(); db.set(id, std::move(k)); }
   created.push_back(id);
   return id;
 }
@@ -745,7 +766,7 @@ std::string Session::color(const Entity& e) const { return colorName(e.props); }
 
 // ---- questions ---------------------------------------------------------------------------------------
 
-Task<Reply> Session::askPoint(std::string prompt, std::vector<std::string> keys, std::optional<P2> base, Preview pv, std::string def) {
+Task<Reply> Session::askPoint(std::string prompt, std::vector<std::string> keys, std::optional<P2> base, Preview pv, std::string def, unsigned how) {
   for (;;) {
     Ask q;
     q.prompt = prompt;
@@ -754,6 +775,8 @@ Task<Reply> Session::askPoint(std::string prompt, std::vector<std::string> keys,
     q.want = WantPoint;
     q.base = base;
     q.preview = pv;
+    q.corner = how & Corner;
+    q.loose = how & Loose;
     Reply r = co_await ask(std::move(q));
     if (r.kind == Reply::Text && r.s == "from") {
       Reply b = co_await askPoint("Base point");
@@ -924,7 +947,7 @@ Task<std::vector<Id>> Session::select(std::string prompt, bool usePicked) {
       Reply a = co_await askPoint("Specify first corner");
       if (a.kind != Reply::Point) continue;
       P2 o = a.p;
-      Reply b = co_await askPoint("Specify opposite corner", {}, o, [o](P2 c, std::vector<Entity>& out) { out.push_back(makePolyline({o, {c.x, o.y}, c, {o.x, c.y}}, true)); });
+      Reply b = co_await askPoint("Specify opposite corner", {}, o, [o](P2 c, std::vector<Entity>& out) { out.push_back(makePolyline({o, {c.x, o.y}, c, {o.x, c.y}}, true)); }, "", Corner);
       if (b.kind != Reply::Point) continue;
       std::vector<P2> poly{o, {b.p.x, o.y}, b.p, {o.x, b.p.y}};
       if (cr) crossings.push_back(poly);

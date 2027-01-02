@@ -123,12 +123,6 @@ Task<> cmdLayerLine(Session& s) {
   }
 }
 
-// Layers saved by LAYISO, for LAYUNISO.
-std::vector<LayerDef>& saved(Session&) {
-  static std::vector<LayerDef> v;
-  return v;
-}
-
 Task<> layerPick(Session& s, std::string prompt, std::function<void(LayerDef&, Tables&)> f, std::string done, bool currentToo) {
   std::vector<std::vector<LayerDef>> undo;
   for (;;) {
@@ -189,7 +183,7 @@ Task<> cmdLayiso(Session& s) {
   std::set<std::string> keep;
   for (Id i : ids) keep.insert(lower(s.db.get(i)->props.layer));
   Tables t = s.tables();
-  saved(s) = t.layers;
+  s.isolated = t.layers;
   std::string first;
   for (auto& l : t.layers) {
     if (keep.count(lower(l.name))) { l.on = true; if (first.empty()) first = l.name; }
@@ -200,16 +194,17 @@ Task<> cmdLayiso(Session& s) {
   s.print(keep.size() == 1 ? "Layer \"" + first + "\" has been isolated." : std::to_string(keep.size()) + " layers have been isolated.");
 }
 Task<> cmdLayuniso(Session& s) {
-  if (saved(s).empty()) throw Fail("Use LAYISO first.");
+  if (s.isolated.empty()) throw Fail("Use LAYISO first.");
   Tables t = s.tables();
-  for (auto& l : t.layers) for (auto& o : saved(s)) if (sameName(l.name, o.name)) l.on = o.on, l.frozen = o.frozen, l.locked = o.locked;
-  saved(s).clear();
+  for (auto& l : t.layers) for (auto& o : s.isolated) if (sameName(l.name, o.name)) l.on = o.on, l.frozen = o.frozen, l.locked = o.locked;
+  s.isolated.clear();
   s.db.setTables(t);
   s.print("Layers isolated by LAYISO command have been restored.");
   co_return;
 }
 Task<> cmdLaymcur(Session& s) {
-  Reply r = co_await s.askEntity("Select object whose layer will become current");
+  Reply r = s.picked();
+  if (!r) r = co_await s.askEntity("Select object whose layer will become current");
   if (!r.id) co_return;
   Tables t = s.tables();
   if (auto* l = t.layer(s.db.get(r.id)->props.layer)) t.current.layer = l->name, s.print(l->name + " is now the current layer.");

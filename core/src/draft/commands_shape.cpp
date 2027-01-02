@@ -91,7 +91,7 @@ Loops combine(const std::vector<Loops>& areas, const std::function<bool(const st
     mids.push_back(m);
   }
   Loops out;
-  for (auto& e : join(left, size * 1e-7)) if (auto l = outline(e)) {
+  for (auto& e : join(left, size * 1e-7, nullptr, false)) if (auto l = outline(e)) {
     // Straight runs come back as one edge.
     for (std::size_t i = 0; i < l->size() && l->size() > 3;) {
       auto& p = (*l)[(i + l->size() - 1) % l->size()];
@@ -146,7 +146,7 @@ Task<> cmdRegion(Session& s) {
   std::vector<Id> from;
   for (Id i : ids) { auto* e = s.db.get(i); if (e->isCurve() && e->type != EType::XLine && e->type != EType::Ray) in.push_back(*e), from.push_back(i); }
   std::vector<int> used;
-  const Ents out = join(in, 1e-6, &used);
+  const Ents out = join(in, 1e-6, &used, false);
   int n = 0;
   for (std::size_t k = 0; k < out.size(); ++k) {
     auto l = outline(out[k]);
@@ -246,7 +246,7 @@ Task<> cmdMline(Session& s) {
   double scale = s.remembered("mlscale", s.tables().metric ? 150 : 6);
   MlineStyleDef st = mlineStyle(s.tables(), s.tables().mlineStyle);
   std::vector<P2> pts;
-  bool closed = false;
+  bool closed = false, stopped = false;
   s.print(std::string("Current settings: Justification = ") + names[just] + ", Scale = " + s.len(scale) + ", Style = " + st.name);
   for (;;) {
     Preview pv;
@@ -257,7 +257,10 @@ Task<> cmdMline(Session& s) {
     else keys = {"Undo"};
     std::optional<P2> base;
     if (!pts.empty()) base = pts.back();
-    Reply r = co_await s.askPoint(pts.empty() ? "Specify start point" : "Specify next point", keys, base, pv);
+    Reply r;
+    try { r = co_await s.askPoint(pts.empty() ? "Specify start point" : "Specify next point", keys, base, pv); }
+    catch (const Cancelled&) { stopped = true; }            // Esc keeps what was drawn, as with LINE
+    if (stopped) break;
     if (r.kind == Reply::Point) { if (pts.empty() || dist(pts.back(), r.p) > 1e-12) pts.push_back(r.p); continue; }
     if (r.key("Justification")) {
       Reply k = co_await s.askKey("Enter justification type", {"Top", "Zero", "Bottom"}, names[just]);
@@ -293,6 +296,7 @@ Task<> cmdMline(Session& s) {
     if (!sameName(e.props.linetype, "ByLayer") && s.tables().linetype(e.props.linetype)) q.props.linetype = e.props.linetype;
     s.add(q, false);
   }
+  if (stopped) throw Cancelled{};
 }
 Task<> cmdMlstyle(Session& s) {
   Tables t = s.tables();
@@ -375,7 +379,8 @@ std::vector<P2> through(const Entity& e) {
 Task<> cmdSplinedit(Session& s) {
   Id id = 0;
   while (!id) {
-    Reply r = co_await s.askEntity("Select spline");
+    Reply r = s.picked();
+    if (!r) r = co_await s.askEntity("Select spline");
     if (r.kind == Reply::Enter) co_return;
     if (!r.id) continue;
     const Entity e = *s.db.get(r.id);

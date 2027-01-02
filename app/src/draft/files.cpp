@@ -713,6 +713,7 @@ void DraftUi::plotWindow() {
       ImGui::SameLine();
       ImGui::Checkbox("Open it afterwards", &show);
     }
+    ImGui::SameLine(0, 24 * ui_);
     if (ImGui::Button("All sheets: 2D, 3D and BIM...")) plot_ = false, listAsked_ = true, host_.toModel();
   }
   ImGui::End();

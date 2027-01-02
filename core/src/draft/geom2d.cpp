@@ -1334,7 +1334,7 @@ Entity toPolyline(const Entity& e, double tol) {
   return r;
 }
 
-std::vector<Entity> join(const std::vector<Entity>& in, double tol, std::vector<int>* used) {
+std::vector<Entity> join(const std::vector<Entity>& in, double tol, std::vector<int>* used, bool gaps) {
   struct Item { Entity e; std::vector<int> src; bool alive = true; };
   std::vector<Item> it;
   std::vector<int> ref(in.size(), -1);
@@ -1360,11 +1360,13 @@ std::vector<Entity> join(const std::vector<Entity>& in, double tol, std::vector<
           it[j].alive = false;
           again = true;
         };
-        // Lines on one infinite line become one line, across gaps too.
+        // Lines on one infinite line become one line, across gaps too unless these are to stay.
         if (a.type == EType::Line && b.type == EType::Line) {
           P2 u = (a.p(1) - a.p(0)).unit();
           if (std::fabs(u.cross(b.p(0) - a.p(0))) < tol && std::fabs(u.cross(b.p(1) - a.p(0))) < tol) {
             double lo = 0, hi = dist(a.p(0), a.p(1));
+            const double b0 = (b.p(0) - a.p(0)).dot(u), b1 = (b.p(1) - a.p(0)).dot(u);
+            if (!gaps && (std::min(b0, b1) > hi + tol || std::max(b0, b1) < lo - tol)) continue;
             for (P2 q : {b.p(0), b.p(1)}) lo = std::min(lo, (q - a.p(0)).dot(u)), hi = std::max(hi, (q - a.p(0)).dot(u));
             merge(makeLine(a.p(0) + u * lo, a.p(0) + u * hi));
             break;

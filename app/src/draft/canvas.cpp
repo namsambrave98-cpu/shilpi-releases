@@ -564,7 +564,7 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
     const Entity& e = *db.get(i);
     auto [k, fresh] = shown.try_emplace(e.props.layer, true);
     if (fresh) { auto* l = db.tables().layer(e.props.layer); k->second = !l || (l->on && !l->frozen); }
-    if (!k->second || db.hidden.count(i)) continue;
+    if (!k->second || db.away(i)) continue;
     if (!whole_ && !db.box(i).overlaps(region_)) continue;
     auto& q = cache_[i];
     if (q.rev != db.rev(i)) {

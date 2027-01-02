@@ -17,11 +17,50 @@ using Ents = std::vector<Entity>;
 
 P2 rect(P2 a, P2 c, int i) { return i == 0 ? a : i == 1 ? P2{c.x, a.y} : i == 2 ? c : P2{a.x, c.y}; }
 
+// The last line, arc or open polyline drawn, to carry on from.
+const Entity* lastOpen(Session& s) {
+  const Entity* last = nullptr;
+  for (Id i : s.db.order()) { auto* e = s.db.get(i); if (e && (e->type == EType::Line || e->type == EType::Arc || e->type == EType::Polyline) && !isClosed(*e)) last = e; }
+  return last;
+}
+
 // ---- LINE
+// Where a line meets a curve it was asked to touch or to be square to, when it comes from `from`. The place nearest the click.
+std::optional<P2> touchPoint(const Reply& w, P2 from) {
+  std::vector<SnapPoint> k;
+  relativeSnaps(*w.touch, w.touching, w.p, from, k);
+  std::optional<P2> best;
+  for (auto& q : k) if (q.kind == w.touching && (!best || dist(q.p, w.p) < dist(*best, w.p))) best = q.p;
+  return best;
+}
+// A line whose ends each are a fixed point or touch a curve.
+std::optional<std::pair<P2, P2>> touchLine(const Reply& a, const Reply& b) {
+  P2 p = a.p, q = b.p;
+  for (int i = 0; i < 200; ++i) {                            // each end moves to suit the other until neither does
+    const P2 p0 = p, q0 = q;
+    if (b.touch) { auto k = touchPoint(b, p); if (!k) return std::nullopt; q = *k; }
+    if (a.touch) { auto k = touchPoint(a, q); if (!k) return std::nullopt; p = *k; }
+    if (!a.touch || !b.touch || dist(p, p0) + dist(q, q0) < 1e-13 * (1 + p.len() + q.len())) return std::pair{p, q};
+  }
+  return std::nullopt;
+}
 Task<> cmdLine(Session& s) {
   Reply r = co_await s.askPoint("Specify first point");
-  if (r.kind == Reply::Enter && s.lastPoint) r.kind = Reply::Point, r.p = *s.lastPoint;
+  if (r.kind == Reply::Enter)
+    if (auto* last = lastOpen(s)) r.kind = Reply::Point, r.p = s.lastPoint.emplace(pointAt(*last, range(*last).hi));
   if (r.kind != Reply::Point) co_return;
+  if (r.touch) {                                            // the first point settles with the second
+    const Reply a = r;
+    for (;;) {
+      r = co_await s.askPoint("Specify next point", {}, a.p, [a](P2 c, Ents& out) { Reply b; b.p = c; if (auto k = touchLine(a, b)) out.push_back(makeLine(k->first, k->second)); }, "", Session::Loose);
+      if (r.kind != Reply::Point) co_return;
+      auto k = touchLine(a, r);
+      if (!k || dist(k->first, k->second) < 1e-12) { s.print(a.touching == SnapTangent ? "No line from there touches it." : "No line from there is square to it."); continue; }
+      s.add(makeLine(k->first, k->second));
+      r.p = s.lastPoint.emplace(k->second);
+      break;
+    }
+  }
   std::vector<P2> pts{r.p};
   std::vector<Id> ids;
   for (;;) {
@@ -364,10 +403,9 @@ Task<> cmdArc(Session& s) {
     if (a.kind == Reply::Point && dist(a.p, c.p) > 0) co_await arcFromCenter(s, c.p, a.p);
     co_return;
   }
-  if (r.kind == Reply::Enter && s.lastPoint) {
+  if (r.kind == Reply::Enter) {
     // Carry on from the last line or arc, smoothly.
-    const Entity* last = nullptr;
-    for (Id i : s.db.order()) { auto* e = s.db.get(i); if (e && (e->type == EType::Line || e->type == EType::Arc || e->type == EType::Polyline) && !isClosed(*e)) last = e; }
+    const Entity* last = lastOpen(s);
     if (!last) co_return;
     Range g = range(*last);
     P2 a = pointAt(*last, g.hi), d = tangentAt(*last, g.hi).unit();
@@ -469,7 +507,7 @@ Task<> cmdRectang(Session& s) {
   if (r.kind != Reply::Point) co_return;
   P2 a = r.p;
   for (;;) {
-    r = co_await s.askPoint("Specify other corner point", {"Area", "Dimensions", "Rotation"}, a, [&, a](P2 c, Ents& out) { out.push_back(make(a, c, rot)); });
+    r = co_await s.askPoint("Specify other corner point", {"Area", "Dimensions", "Rotation"}, a, [&, a](P2 c, Ents& out) { out.push_back(make(a, c, rot)); }, "", Session::Corner);
     if (r.kind == Reply::Enter) co_return;
     if (r.kind == Reply::Point) {
       P2 u = polar({}, rot + base, 1), d = r.p - a;
@@ -489,7 +527,7 @@ Task<> cmdRectang(Session& s) {
       if (L <= 0 || H <= 0) continue;
       s.num["rectlen"] = L; s.num["recthgt"] = H;
       auto place = [a, u, n, L, H](P2 c) { return a + u * ((c - a).dot(u) >= 0 ? L : -L) + n * ((c - a).dot(n) >= 0 ? H : -H); };
-      x = co_await s.askPoint("Specify other corner point", {}, a, [&, a, place](P2 c, Ents& out) { out.push_back(make(a, place(c), rot)); });
+      x = co_await s.askPoint("Specify other corner point", {}, a, [&, a, place](P2 c, Ents& out) { out.push_back(make(a, place(c), rot)); }, "", Session::Corner);
       s.add(make(a, place(x.kind == Reply::Point ? x.p : a + u + n), rot));
       co_return;
     } else if (r.key("Area")) {
@@ -804,7 +842,7 @@ Task<> cmdRevcloud(Session& s) {
   if (r.kind != Reply::Point) co_return;
   P2 a = r.p;
   auto box = [a](P2 c) { return makePolyline({a, rect(a, c, 1), c, rect(a, c, 3)}, true); };
-  r = co_await s.askPoint("Specify opposite corner", {}, a, [box, cloud, arc](P2 c, Ents& out) { if (length(box(c)) > 0) out.push_back(cloud(box(c), arc)); });
+  r = co_await s.askPoint("Specify opposite corner", {}, a, [box, cloud, arc](P2 c, Ents& out) { if (length(box(c)) > 0) out.push_back(cloud(box(c), arc)); }, "", Session::Corner);
   if (r.kind == Reply::Point && area(box(r.p)) > 0) s.add(cloud(box(r.p), arc));
 }
 

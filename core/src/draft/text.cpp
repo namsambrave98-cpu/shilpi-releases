@@ -56,7 +56,7 @@ const Glyph kGlyphs[] = {
     {'{', 1, 4.6f, "~3M1M1J1H0H ~0H1H1E1B3B"}, {'|', 1, 2, "0M0B"}, {'}', 1, 4.6f, "~0M2M2J2H3H ~3H2H2E2B0B"}, {'~', 1, 6, "~0H1J3F4H"},
     {0xB0, 1, 4, "@1L2L2J1J0J0L"}, {0xB1, 1, 6, "0E4E 0H4H 2F2J"}, {0xD8, 1, 8, "@3L6L6H6D3D0D0H0L 0C6M"}, {0x2205, 1, 8, "@3L6L6H6D3D0D0H0L 0C6M"},
     {0xF8, 1, 6, "@2I4I4D2D0D0I 0C4J"}, {0xD7, 1, 6, "0F4J 0J4F"}, {0xF7, 1, 6, "0H4H 2F2E 2J2K"}, {0xB2, .5f, 4, "~0J0L3L6L6J3I0H 0H6H"}, {0xB3, .5f, 4, "~0K0L3L6L6J3J ~3J6J6H3H0H0I"},
-    {0x20B9, 1, 7, "0L5L 0J5J ~1L4L4H1H0H 0H4D"}, {0x2220, 1, 7, "5D0D4L"}, {0x2264, 1, 6, "4K0I4G 0E4E"}, {0x2265, 1, 6, "0K4I0G 0E4E"}, {0x25A1, 1, 7, "0D5D5J0J0D"},
+    {0x20B9, 1, 7, "0L5L 0J5J ~1L4L4H1H0H 0H4D"}, {0x2220, 1, 7, "5D0D4L"}, {0x2264, 1, 6, "4K0I4G 0E4E"}, {0x2265, 1, 6, "0K4I0G 0E4E"}, {0x25A1, 1, 7, "0D5D5J0J0D"}, {0x2312, 1, 8, "~0G1K5K6G"},
 };
 char32_t plainOf(char32_t c) {
   if (c >= 0x2010 && c <= 0x2015) return '-';
@@ -75,6 +75,7 @@ class StrokeFont : public Font {
   }
   double advance(char32_t c) const override { auto i = adv_.find(plainOf(c)); return i == adv_.end() ? 7.0 / 8 : i->second; }
   bool stroke() const override { return true; }
+  bool has(char32_t c) const { return adv_.count(plainOf(c)) > 0; }
   const std::vector<std::vector<P2>>& strokes(char32_t c, int d) const override {
     auto& m = paths_[std::clamp(d, 0, 2)];
     auto i = m.find(plainOf(c));
@@ -116,6 +117,8 @@ class StrokeFont : public Font {
   std::unordered_map<char32_t, double> adv_;
 };
 
+const StrokeFont& ownStrokes() { static const StrokeFont f; return f; }
+
 // ---- TrueType ------------------------------------------------------------------------------------------------
 class OutlineFont : public Font {
  public:
@@ -133,6 +136,7 @@ class OutlineFont : public Font {
     return o;
   }
   double advance(char32_t c) const override {
+    if (borrowed(c)) return ownStrokes().advance(c);
     int a = 0, l = 0;
     stbtt_GetCodepointHMetrics(&info_, int(c == '\t' ? ' ' : c), &a, &l);
     return a * k_;
@@ -142,11 +146,20 @@ class OutlineFont : public Font {
   const std::vector<std::array<P2, 4>>& fill(char32_t c, int d) const override {
     d = std::clamp(d, 0, 2);
     auto [it, fresh] = cache_[d].try_emplace(c);
-    if (fresh) it->second = fillPieces(outline(c, d), true);
+    if (fresh && borrowed(c)) for (auto& b : outline(c, d)) it->second.push_back({b[0], b[1], b[2], b[3]});
+    else if (fresh) it->second = fillPieces(outline(c, d), true);
     return it->second;
   }
   std::vector<std::vector<P2>> outline(char32_t c, int d) const override {
     d = std::clamp(d, 0, 2);
+    if (borrowed(c)) {                                       // each stroke as a bar as thick as a letter's
+      std::vector<std::vector<P2>> bars;
+      for (auto& s : ownStrokes().strokes(c, d)) for (std::size_t i = 0; i + 1 < s.size(); ++i) {
+        const P2 u = (s[i + 1] - s[i]).unit() * 0.055, n = u.perp();
+        bars.push_back({s[i] - u - n, s[i + 1] + u - n, s[i + 1] + u + n, s[i] - u + n});
+      }
+      return bars;
+    }
     stbtt_vertex* v = nullptr;
     int n = stbtt_GetCodepointShape(&info_, int(c), &v);
     std::vector<std::vector<P2>> loops;
@@ -169,6 +182,9 @@ class OutlineFont : public Font {
   }
 
  private:
+  // Signs such as the arc of an arc length, which most fonts (Arial too) have no letter for.
+  bool borrowed(char32_t c) const { return c > 0x2000 && stbtt_FindGlyphIndex(&info_, int(c)) == 0 && ownStrokes().has(c); }
+
   std::vector<unsigned char> data_;
   stbtt_fontinfo info_{};
   double k_ = 1;
@@ -259,7 +275,7 @@ std::vector<std::string> fileNamesOf(const std::string& stem) {
 }
 }  // namespace
 
-const Font& strokeFont() { static const StrokeFont f; return f; }
+const Font& strokeFont() { return ownStrokes(); }
 
 namespace { std::map<std::string, std::unique_ptr<Font>> gOpen; }   // null: use the stroke font
 

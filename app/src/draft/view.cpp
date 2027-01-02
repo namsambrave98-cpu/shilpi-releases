@@ -207,6 +207,7 @@ void DraftUi::findSnap(P2 raw) {
   findSnapFree(raw);
   if (!lock_) return;
   const Ask* a = ses().ask();
+  if (a && a->corner) return;
   if (!a || !a->base || dist(*a->base, lock_->o) > 1e-9 * (1 + lock_->o.len())) { lock_.reset(); return; }   // that point is given
   const P2 u = polar({}, lock_->angle, 1), n{-u.y, u.x};
   P2 want = snap_.kind ? snap_.p : raw;
@@ -243,13 +244,14 @@ void DraftUi::findSnapFree(P2 raw) {
   const double px = d().view().pixel, r = double(prefs_.aperture) * ui_ * px;
   snap_ = {};
   guides_.clear();
+  touch_.reset();
   cursor_ = raw;
   const Ask* a = s.ask();
   const bool wantsPoint = a && (a->snaps || s.oneSnap) && ((a->want & WantPoint) || (a->base && (a->want & (WantNumber | WantAngle))));
-  if (!wantsPoint) { track_.clear(); trackDirs_.clear(); return; }
-  const std::optional<P2> base = a->base;
+  if (!wantsPoint) { track_.clear(); trackDirs_.clear(); along_.reset(); return; }
+  const std::optional<P2> base = a->corner ? std::nullopt : a->base;   // the other corner of a box is free of Ortho and angles
   ImGuiIO& io = ImGui::GetIO();
-  const bool ortho = prefs_.ortho != (io.KeyShift && base.has_value());   // Shift: the other way while held
+  const bool ortho = base && prefs_.ortho != io.KeyShift;   // Shift: the other way while held
   const bool forced = s.oneSnap != 0;
   const bool plain = s.command() && s.command()->name == "ZOOM";
   const unsigned mask = plain ? 0 : forced ? (s.oneSnap & ~(1u << 31)) : (prefs_.osnap != (io.KeyAlt && !dragMove_)) ? prefs_.snapMask : 0;
@@ -290,11 +292,17 @@ void DraftUi::findSnapFree(P2 raw) {
       if (dc < r) {
         std::vector<SnapPoint> k;
         // They need a point to come from. Without one there is nothing to be square to: an earlier command's point must not pull this one.
-        if (base) relativeSnaps(e, mask & (SnapPerpendicular | SnapTangent), raw, base, k);
-        else if (forced && (mask & (SnapPerpendicular | SnapTangent))) relativeSnaps(e, SnapNearest, raw, {}, k);
+        // Asked for by name it waits for the other end: the line settles then.
+        const unsigned square = mask & (SnapPerpendicular | SnapTangent);
+        const bool later = forced && square && (!base || a->loose);
+        if (base && !a->loose) relativeSnaps(e, square, raw, base, k);
+        else if (later && (square != SnapTangent || e.type == EType::Circle || e.type == EType::Arc || e.type == EType::Polyline)) relativeSnaps(e, SnapNearest, raw, {}, k);
         for (auto& w : k) {
           double t = dist(w.p, raw);
-          if (t < r || forced) offer(w.p, w.kind, t * 0.99);
+          if (!(t < r || forced)) continue;
+          const double had = best;
+          offer(w.p, later ? square : w.kind, t * 0.99);
+          if (later && best < had) touch_ = e;
         }
         if (mask & SnapNearest) { k.clear(); relativeSnaps(e, SnapNearest, raw, {}, k); for (auto& w : k) offer(w.p, w.kind, 3 * r + dist(w.p, raw)); }
       }
@@ -305,7 +313,26 @@ void DraftUi::findSnapFree(P2 raw) {
           if (touching[i]->isCurve() && touching[j]->isCurve())
             for (auto& h : intersect(*touching[i], *touching[j])) if (double t = dist(h.p, raw); t < r) offer(h.p, SnapIntersection, t * 0.98);
     for (auto& p : pts) if (double t = dist(p.p, raw); t < r) offer(p.p, p.kind, t);
+    // Extension asked for by name: the end that is pointed at can be followed past.
+    if (forced && (mask & SnapExtension))
+      for (auto* e : touching) if ((e->type == EType::Line || e->type == EType::Polyline) && !isClosed(*e)) {
+        const Range g = range(*e);
+        const double t = dist(pointAt(*e, g.lo), raw) < dist(pointAt(*e, g.hi), raw) ? g.lo : g.hi;
+        const P2 q = pointAt(*e, t);
+        if (std::find(track_.begin(), track_.end(), q) == track_.end()) track_.push_back(q), trackDirs_.push_back({q, tangentAt(*e, t).angle()});
+      }
+    // Parallel: rest on a line, then go the same way from the last point.
+    if ((mask & SnapParallel) && base) {
+      const Entity* on = nullptr;
+      double d0 = r;
+      for (auto* e : touching) if (const double q = distanceTo(*e, raw); (e->type == EType::Line || e->type == EType::Polyline || e->type == EType::XLine || e->type == EType::Ray) && q < d0) on = e, d0 = q;
+      const double clock = ImGui::GetTime();
+      if (!on || dist(raw, alongAt_) > 2 * px) alongAt_ = raw, alongSince_ = clock;
+      if (on && (forced || clock - alongSince_ > 0.5)) { const double t = closest(*on, raw); along_ = Along{pointAt(*on, t), *base, tangentAt(*on, t).angle()}; }
+    }
   }
+  if (along_ && (!base || dist(along_->base, *base) > 0)) along_.reset();
+  const bool once = forced && (mask & (SnapExtension | SnapParallel));   // only those lines then
 
   // Resting on a snap point keeps it for tracking.
   const double now = ImGui::GetTime();
@@ -350,12 +377,15 @@ void DraftUi::findSnapFree(P2 raw) {
     P2 u = polar({}, g, 1);
     if (std::fabs(v.cross(u)) < reach) lines.push_back({o, g, fromBase});
   };
-  if (prefs_.polar && base && !ortho) around(*base, true, false);
-  if (prefs_.otrack) {
-    for (P2 t : track_) around(t, false, !prefs_.polar);
+  if (along_ && dist(raw, along_->at) > r)
+    for (double g : {along_->angle, along_->angle + kPi})
+      if (const P2 v = raw - *base, u = polar({}, g, 1); v.len() > r && v.dot(u) > 0 && std::fabs(v.cross(u)) < (forced ? 3 : 1) * reach) lines.push_back({*base, g, true, "Parallel: "});
+  if (prefs_.polar && base && !ortho && !once) around(*base, true, false);
+  if (prefs_.otrack || once) {
+    if (!once) for (P2 t : track_) around(t, false, !prefs_.polar);
     for (auto& [o, g] : trackDirs_) {
       P2 v = raw - o, u = polar({}, g, 1);
-      if (v.len() > r && std::fabs(v.cross(u)) < reach && std::find(track_.begin(), track_.end(), o) != track_.end()) lines.insert(lines.begin(), Guide{o, v.dot(u) < 0 ? g + kPi : g, false});
+      if (v.len() > r && std::fabs(v.cross(u)) < reach && std::find(track_.begin(), track_.end(), o) != track_.end()) lines.insert(lines.begin(), Guide{o, v.dot(u) < 0 ? g + kPi : g, false, "Extension: "});
     }
   }
   if (ortho && base && lines.empty()) return;
@@ -392,6 +422,8 @@ void DraftUi::finishWindow(P2 to, bool shift) {
   if (s.busy()) { s.window(poly, crossing, shift); requests(); return; }
   auto ids = d().db.withGroups(s.pickWindow(poly, crossing));
   if (!prefs_.pickAdd && !shift) s.selection.clear();
+  if (s.selection.empty()) s.crossings.clear();
+  if (crossing && !shift) s.crossings.push_back(poly);      // for STRETCH
   for (Id i : ids) { if (shift && prefs_.pickAdd) s.selection.erase(i); else s.selection.insert(i); }
 }
 
@@ -416,9 +448,17 @@ void DraftUi::leftClick(bool shift) {
       return;
     }
     if ((a->want & WantPoint) || (a->base && (a->want & (WantNumber | WantAngle)))) {
+      // A snap asked for by name is a promise: without it the click gives no point.
+      if (s.oneSnap && !(s.oneSnap & (1u << 31)) && !snap_.kind && !((s.oneSnap & (SnapExtension | SnapParallel)) && !guides_.empty())) {
+        print(std::string("No ") + snapName(Snap(s.oneSnap)) + " there. Specify the point again.");
+        s.oneSnap = 0;
+        track_.clear(), trackDirs_.clear(), along_.reset();
+        return;
+      }
       typed_.clear();
       print(s.prompt() + " " + s.pt(cursor_));
-      s.point(cursor_);
+      if (touch_) s.touch(cursor_, Entity(*touch_), snap_.kind);
+      else s.point(cursor_);
       track_.clear();
       requests();
     }
@@ -557,6 +597,9 @@ void DraftUi::mouse(bool hovered) {
   auto& s = ses();
   auto& v = d().view();
   over_ = hovered;
+  // A selection window ends with the question it was begun at, so a stray click never takes the next command's first point.
+  if (!windowing_) windowFor_ = s.prompt();
+  else if (!pickPlotWindow_ && windowFor_ != s.prompt()) windowing_ = false;
   if (panning_) {
     if (!ImGui::IsMouseDown(2)) panning_ = false;
     else v.center = v.center - v.toPlan(P2{double(io.MouseDelta.x), -double(io.MouseDelta.y)} * v.pixel);
@@ -665,7 +708,7 @@ void DraftUi::contextMenu() {
   };
   auto snaps = [&] {
     if (ImGui::BeginMenu("Snap once to")) {
-      for (unsigned k : {SnapEnd, SnapMid, SnapIntersection, SnapExtension, SnapCenter, SnapGeoCenter, SnapQuadrant, SnapTangent, SnapPerpendicular, SnapNode, SnapInsertion, SnapNearest})
+      for (unsigned k : {SnapEnd, SnapMid, SnapIntersection, SnapExtension, SnapCenter, SnapGeoCenter, SnapQuadrant, SnapTangent, SnapPerpendicular, SnapParallel, SnapNode, SnapInsertion, SnapNearest})
         if (ImGui::MenuItem(snapName(Snap(k)))) s.oneSnap = k;
       ImGui::Separator();
       if (ImGui::MenuItem("From")) s.text("from");
@@ -1110,6 +1153,7 @@ void DraftUi::overlay(ImDrawList* dl) {
           if (q.x > a0.x && q.x < a1.x && q.y > a0.y && q.y < a1.y) dl->AddLine(q, {q.x + dx * 4, q.y + dy * 4}, kGuide);
         }
       }
+    if (along_) { const ImVec2 q = toScreen(along_->at); for (float o : {-4.f, 2.f}) dl->AddLine({q.x + (o - 3) * ui_, q.y + 6 * ui_}, {q.x + (o + 5) * ui_, q.y - 6 * ui_}, kSnapInk, 2 * ui_); }
     // Crosshair, or the pick box while objects are being chosen
     const float pb = prefs_.pickbox * ui_;
     const bool box = !a || (a->want & (WantPick | WantWindow));
@@ -1153,7 +1197,10 @@ void DraftUi::overlay(ImDrawList* dl) {
       if (prefs_.dyn && a && !windowing_) {
         tag(a->prompt, dark, ink);
         if (!typed_.empty()) tag(typed_ + "_", IM_COL32(245, 245, 240, 255), IM_COL32(20, 20, 20, 255));
-        else if (a->base && !a->selecting && a->band) {
+        else if (a->base && a->corner) {
+          const P2 q = ucs.local(cursor_) - ucs.local(*a->base);
+          tag(s.len(std::fabs(q.x)) + "  x  " + s.len(std::fabs(q.y)), dark, IM_COL32(150, 210, 255, 255));
+        } else if (a->base && !a->selecting && a->band && !a->loose) {
           P2 q = cursor_ - *a->base;
           double g = std::fabs(std::remainder(q.angle() - ucs.angle, 2 * kPi));
           tag(s.len(q.len()) + "  <  " + s.ang(g), dark, IM_COL32(150, 210, 255, 255));
@@ -1163,7 +1210,7 @@ void DraftUi::overlay(ImDrawList* dl) {
       if (lock_) tag("Direction locked", IM_COL32(90, 60, 20, 230), IM_COL32(255, 200, 110, 255));
       if (snap_.kind) tag(snapName(Snap(snap_.kind)), IM_COL32(40, 70, 40, 230), kSnapInk);
       else if (!guides_.empty() && !prefs_.ortho && !lock_) {
-        std::string t = guides_[0].fromBase ? "Polar: " : "Tracking: ";
+        std::string t = guides_[0].name ? guides_[0].name : guides_[0].fromBase ? "Polar: " : "Tracking: ";
         t += s.len(dist(cursor_, guides_[0].o)) + " < " + s.ang(norm2pi(guides_[0].angle - ucs.angle));
         if (guides_.size() > 1) t += ", " + std::string("< ") + s.ang(norm2pi(guides_[1].angle - ucs.angle));
         tag(t, IM_COL32(40, 70, 40, 230), kSnapInk);

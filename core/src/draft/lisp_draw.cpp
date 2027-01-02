@@ -1128,7 +1128,7 @@ Task<> drive(Session& s, std::function<void(Lisp&)> job) {
         else if (w.kind == Wish::Corner) {
           const P2 o = w.base.value_or(P2{});
           Preview pv = [o, &s](P2 c, std::vector<Entity>& out) { out.push_back(makePolyline(s.rect(o, c), true)); };
-          a.r = co_await s.askPoint(w.prompt, w.keys, o, pv, w.def);
+          a.r = co_await s.askPoint(w.prompt, w.keys, o, pv, w.def, Session::Corner);
         }
         else if (w.kind == Wish::Dist) a.r = co_await s.askDistance(w.prompt, w.keys, w.base, w.def);
         else if (w.kind == Wish::Angle) a.r = co_await s.askAngle(w.prompt, w.keys, w.base, w.def);
