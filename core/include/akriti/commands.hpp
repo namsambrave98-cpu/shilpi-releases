@@ -96,6 +96,7 @@ struct InputSpec {
   bool window = false;                   // show the options in a window as well (Make2D, Hatch, TextObject)
   // The last look at a result before Enter accepts it. A command line that already gave every answer goes on past it.
   bool review = false;
+  bool byLineOnly = false;               // fixed prompts: a typed line may answer it; on the screen it is not asked (a cutter's "delete it?")
   std::vector<std::string> words;        // review: options that plain values set, in this order ("Loft #1 #2 enter No Straight")
 };
 
@@ -557,6 +558,9 @@ class CommandSession {
   Plane startCPlane_;
   std::optional<Plane> heldCPlane_;      // where the first point of a drawn shape was picked
   bool wordsFollow_ = true;              // free words may follow a list on the same line (scripts), not typed alone
+  std::vector<ObjectId> preselected_;    // taken from the selection when the command started: they stay selected after it
+  bool finishing_ = false;               // finishWithDefaults presses Enter, not a person
+  bool lineGoesOn_ = false;              // more words of a typed line follow (InputSpec::byLineOnly)
   bool moreTyped_ = false;               // more of a typed line is still to be read (CommandDef::trailing)
   bool refused_ = false;                 // the last word typed at a list was not understood
   ObjectId pointOn_ = kNoObject;         // the object under the click that feedPoint is about to take

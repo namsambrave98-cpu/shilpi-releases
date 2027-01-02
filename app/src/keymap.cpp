@@ -10,7 +10,10 @@
 #include "layout_view.hpp"
 #include "pushpull_ui.hpp"
 
+#include <Standard_Failure.hxx>
+
 #include <akriti/geometry.hpp>
+#include <akriti/work.hpp>
 
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -546,6 +549,13 @@ std::vector<std::string> App::completeCommand(const std::string& typed) {
 // Lines the window itself answers. `ask`: with no option given, offer them on the command line.
 bool App::windowCommand(const std::string& line, bool ask) {
   std::string head = line.substr(0, line.find(' '));
+  // With nothing selected these ask for their objects, as commands of the model do, instead of only saying so.
+  static const std::set<std::string> forObjects{"curvaturegraph", "showdir", "showends", "cut", "copytoclipboard", "movetargettoobjects", "mappingwidget", "zoomends", "editlightbylooking"};
+  if (ask && head == line && doc_.selection().empty() && subSel_.empty() && cpSel_.empty() && forObjects.count(lower(head))) {
+    wantPoints_ = line;
+    focusInput_ = true;
+    return true;
+  }
   if (ask && head == line)
     if (auto* c = findAppCommand(head); c && !c->ask.empty()) {
       asking_ = *c;
@@ -553,7 +563,16 @@ bool App::windowCommand(const std::string& line, bool ask) {
       focusInput_ = true;
       return true;
     }
-  return steelCommand(line) || ppCommand(line) || lastCommand(line) || renderCommand(line) || extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  try {
+    return steelCommand(line) || ppCommand(line) || lastCommand(line) || renderCommand(line) || extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  } catch (const work::Cancelled&) {
+    print(head + " cancelled");
+  } catch (const std::exception& e) {
+    print(head + ": " + e.what());
+  } catch (const Standard_Failure&) {   // no std::exception: unseen, it would end the program
+    print(head + ": the shape does not allow it");
+  }
+  return true;
 }
 
 // The answer to a window command's options ("Zoom", then "Extents").
@@ -585,6 +604,7 @@ void App::answerAsking(const std::string& text) {
     }
   }
   std::string t = text.empty() ? c.def : text;
+  if (t.empty() && dragsView()) return void(asking_.reset());   // Enter after dragging the view
   if (t.empty()) return print("Choose one of the options, or Esc to stop");
   if (!c.options.empty()) {
     std::string first = lower(t.substr(0, t.find(' ')));
@@ -638,9 +658,17 @@ void App::runShortcut(const std::string& command) {
     }
     if (runInside(command)) return;
     session_.cancel();
+    dropPicked();
   }
   asking_.reset();
-  if (windowCommand(command, false)) {
+  zoomWindow_ = false;
+  if (sculptIntercept(command)) return void(history_.push_back(command));
+  // A bare name asks for its options, whether it came from a menu, a key or a button; what starts with a drag just starts.
+  static const std::set<std::string> go{"selrectangular", "selcircular", "lasso", "selbrush", "selbrushpoints", "sketch", "turntable", "backgroundbitmap", "printdisplay"};
+  // A right click runs these again, as it does when they are typed.
+  static const std::set<std::string> again{"pointson", "editpton", "solidpton", "curvaturegraph", "render", "renderpreview", "showdir", "lasso", "selcircular", "selfence", "selbrush"};
+  if (again.count(head)) remember(command);
+  if (windowCommand(command, !go.count(head))) {
     history_.push_back(command);
     return;
   }
@@ -679,6 +707,7 @@ void App::handleKeys() {
   ctrlTapped_ = ctrlReleased && ctrlClean_ && ImGui::GetTime() - ctrlDownAt_ < 0.35;
   // A gumball or objects being dragged take what is typed.
   if (gumballDragKeys() || objectDragKeys()) return;
+  gumballTypeAhead();
 
   // Typing goes to the command line unless another box has the keys.
   const bool otherBox = io.WantTextInput && !cmdActive_;
@@ -702,7 +731,7 @@ void App::handleKeys() {
                    c.key == ImGuiKey_Z || c.key == ImGuiKey_Y));
     if (edits && !cmdFree) return false;
     if (c.key == ImGuiKey_Tab && !c.ctrl && !c.alt && (!cmdFree || pointWanted() || session_.status() == CommandSession::Status::Collecting)) return false;
-    if (c.key == ImGuiKey_Delete && doc_.selection().empty() && subSel_.empty()) return false;
+    if (c.key == ImGuiKey_Delete && doc_.selection().empty() && subSel_.empty() && cpSel_.empty()) return false;
     return ImGui::IsKeyPressed(c.key, false);
   };
   bool took = false;
@@ -786,7 +815,7 @@ void App::handleKeys() {
       for (ImWchar c : io.InputQueueCharacters) appendUtf8(typed, c);
     io.InputQueueCharacters.resize(0);
     feedTyped(typed);
-    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) submitInput();
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) enterAt_ = ImGui::GetFrameCount(), submitInput();
     focusInput_ = true;
     cursorToEnd_ = true;
   }
@@ -817,6 +846,9 @@ bool App::spaceSubmits() const {
     return !in || in->kind != InputKind::Text;
   }
   if (input_.empty()) return true;
+  // These take a word or a number after them: SculptBrush Clay.
+  static const std::set<std::string> withWord{"sculptbrush", "sculptsize", "brushfalloff", "automask", "planeoffset", "savebrush", "loadbrush", "deletebrush", "pushpulltool"};
+  if (withWord.count(lower(input_))) return false;
   if (input_.find(' ') != std::string::npos) return false;
   // GrasshopperSet, GrasshopperOpen and the like take words on the same line.
   if (auto* c = CommandRegistry::instance().find(input_)) return c->group != "Grasshopper" || c->name == "Grasshopper";

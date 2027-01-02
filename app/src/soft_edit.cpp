@@ -2,6 +2,8 @@
 // vertices of meshes, faces and edges of solids, and picked control points.
 #include "app.hpp"
 
+#include <Standard_Failure.hxx>
+
 #include <akriti/annotation.hpp>
 #include <akriti/cage.hpp>
 #include <akriti/corners.hpp>
@@ -141,6 +143,9 @@ bool App::changeParts(const char* undo, const std::function<Vec3(const Vec3&)>& 
     history::update(doc_, changed, [this](const std::string& m) { print(m); });
     annotation::refresh(doc_, changed);
     return true;
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("Could not change the picked parts: the shape does not allow it");
+    return false;
   } catch (const std::exception& e) {
     print(std::string("Could not change the picked parts: ") + e.what());
     return false;
@@ -198,6 +203,8 @@ void App::extrudeParts(const Vec3& delta) {
           if (std::find(made.begin(), made.end(), o.subd->faceOf[k]) != made.end()) top.push_back(faceRef(o.id, int(k) + 1));
     }
     if (!top.empty()) subSel_ = top;
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("Could not extrude: the shape does not allow it");
   } catch (const std::exception& e) {
     print(std::string("Could not extrude: ") + e.what());
   }
@@ -265,6 +272,41 @@ void App::partsMoved(std::vector<render::OverlayLine>& out, const std::function<
   }
 }
 
+// Delete with faces of surfaces or solids picked: they go, and the solid stays as an open polysurface.
+bool App::deleteFaces() {
+  if (pushPulling() || !doc_.selection().empty() || subSel_.empty()) return false;
+  std::map<ObjectId, std::vector<TopoDS_Shape>> faces;
+  for (auto r : subSel_) {
+    const auto o = doc_.get(refObject(r));
+    if (!o || o->subd || (o->kind() != GeomKind::Solid && o->kind() != GeomKind::Surface && o->kind() != GeomKind::PolySurface)) return false;
+    if (isFaceRef(r)) faces[o->id].push_back(shapeOfRef(doc_, r));
+  }
+  if (faces.empty()) return print("Pick faces to delete; an edge or a point of a solid cannot go alone"), true;
+  try {
+    Transaction t(doc_, "Delete faces");
+    int n = 0;
+    for (auto& [id, gone] : faces) {
+      Object o = *doc_.get(id);
+      n += int(gone.size());
+      const TopoDS_Shape rest = srf::extractFaces(o.shape, gone).first;
+      if (rest.IsNull()) {
+        doc_.remove(id);
+        continue;
+      }
+      o.shape = rest, o.names = nameFresh(rest, nextTag("erase"));
+      o.history.reset();
+      doc_.replace(id, o);
+    }
+    subSel_.clear();
+    print("Deleted " + std::to_string(n) + (n == 1 ? " face" : " faces"));
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("Those faces could not be deleted: the shape does not allow it");
+  } catch (const std::exception& e) {
+    print(std::string("Those faces could not be deleted: ") + e.what());
+  }
+  return true;
+}
+
 // Delete with parts of SubD objects picked: faces go, edges and points melt into one face.
 bool App::deleteSoftParts() {
   if (!doc_.selection().empty() || subSel_.empty() || !std::all_of(subSel_.begin(), subSel_.end(), [&](ObjectId r) { auto o = doc_.get(refObject(r)); return o && o->subd; })) return false;
@@ -297,6 +339,8 @@ bool App::deleteSoftParts() {
     }
     subSel_.clear();
     print("Deleted the picked parts");
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("Could not delete the picked parts: the shape does not allow it");
   } catch (const std::exception& e) {
     print(std::string("Could not delete the picked parts: ") + e.what());
   }

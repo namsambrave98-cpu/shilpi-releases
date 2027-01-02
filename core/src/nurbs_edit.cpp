@@ -270,8 +270,8 @@ namespace {
 void dropControlPoint(Spline& x, int i) {
   require(x.n() > 2, "two control points have to stay");
   if (x.n() == x.deg + 1) {
+    x.t = clampedKnots(x.deg - 1, x.a(), x.b(), {});   // before the point goes: where the curve ends is counted by its points
     x.cp.erase(x.cp.begin() + i);
-    x.t = clampedKnots(x.deg - 1, x.a(), x.b(), {});
     --x.deg;
     return;
   }

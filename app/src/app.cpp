@@ -126,6 +126,7 @@ bool textInputActive() { return ImGui::GetIO().WantTextInput; }
 
 App::App(render::Gpu& gpu, GLFWwindow* window)
     : gpu_(gpu), window_(window), cache_(gpu), session_(doc_, [this](const std::string& m) { print(m); }) {
+  hookLapin();
   std::unique_ptr<trace::Step> part;
   auto at = [&](const char* what) { part = nullptr, part = std::make_unique<trace::Step>(what); };
   const char* names[4] = {"Top", "Front", "Right", "Perspective"};
@@ -465,7 +466,7 @@ bool App::commandWantsObjects() const {
 
 void App::startCommand(const std::string& given) {
   // Delete with parts of a mesh picked takes the faces there, not the whole object.
-  if (given == "Delete" && session_.status() != CommandSession::Status::Collecting && (ppDeleteParts() || deleteSoftParts())) return;
+  if (given == "Delete" && session_.status() != CommandSession::Status::Collecting && (ppDeleteParts() || deleteSoftParts() || deleteFaces())) return;
   bool faces = given == "Delete" && doc_.selection().empty() && !subSel_.empty();
   if (faces) {
     std::vector<ObjectId> refs;
@@ -491,7 +492,7 @@ void App::startCommand(const std::string& given) {
   if (commandWantsObjects() && shapeCommand(name)) return;   // SelWindow and its like answer the running command
   if (runInside(name)) return;
   shape_ = ShapePick{};
-  if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+  if (session_.status() == CommandSession::Status::Collecting) session_.cancel(), dropPicked();
   print("Command: " + name);
   history_.push_back(name);
   asking_.reset();
@@ -504,6 +505,7 @@ void App::startCommand(const std::string& given) {
   session_.cplane = views_[activeView_].cam.cplane();
   tellView(views_[activeView_]);
   session_.setKeepResult(scripted_);
+  if (name.rfind("Sel", 0) != 0) wantPoints_.clear();   // SelAll and its like may pick what is asked for
   session_.start(name);
   filterSelAll();
   feedSubObjects();
@@ -533,7 +535,7 @@ void App::repeatLast() {
   if (!wantPoints_.empty()) {
     const std::string command = std::exchange(wantPoints_, {});
     if (doc_.selection().empty()) print("Nothing picked");
-    else pointsCommand(command);
+    else windowCommand(command, false);
     return;
   }
   if (!lastRun_.empty()) startCommand(lastRun_);
@@ -568,6 +570,7 @@ void App::runCommandLine(const std::string& typed) {
     session_.cplane = views_[activeView_].cam.cplane();
     tellView(views_[activeView_]);
     session_.setKeepResult(scripted_);
+    if (line.rfind("Sel", 0) != 0 && line.rfind("sel", 0) != 0) wantPoints_.clear();
     session_.start(line);
     filterSelAll();
     feedSubObjects();
@@ -592,6 +595,8 @@ void App::submitInput() {
     else repeatLast();
     return;
   }
+  // Objects are being picked for a window command: "all" means all of them, as at other prompts for objects.
+  if (!wantPoints_.empty() && line == "all") return session_.start("SelAll"), filterSelAll(), repeatLast();
   // The user's short names, and those of Rhino.
   if (session_.status() != CommandSession::Status::Collecting)
     if (auto k = aliasFor(line)) return print(line + " is short for " + k->second), runMacro(k->second);
@@ -1191,6 +1196,38 @@ std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
   return out;
 }
 
+// A click in a view while a command asks for a point: taken on the press, as in Rhino, so that a hand that
+// slips before it lets go loses nothing.
+void App::takePoint(ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph) {
+  if (modifierClick(v, mx, my, pw, ph)) return;   // the object a one-time snap (OnCrv, PerpFrom ...) goes by
+  const ImGuiIO& io = ImGui::GetIO();
+  auto* in = session_.currentInput();
+  if (in->kind == InputKind::Point && in->onPick && !session_.wantsOptionValue()) {
+    // The prompt means an object: the one under the cursor, not the nearest to a point in space.
+    if (const auto at = pickFor(v, in->onPick, mx, my, pw, ph)) {
+      session_.cplane = v.cam.cplane();
+      tellView(v);
+      session_.feedPick(at->first, at->second);
+    } else {
+      print("Nothing to pick there. " + session_.prompt());
+    }
+  } else if (io.KeyCtrl && in->kind == InputKind::Point) {
+    // Elevator: the next point goes straight up or down from here. Again: off.
+    if (aids_.elevator) {
+      aids_.elevator.reset();
+    } else {
+      aids_.elevator = hoverSnap_.point;
+      aids_.elevatorAxis = v.cam.cplane().normal();
+    }
+  } else {
+    session_.cplane = v.cam.cplane();
+    tellView(v);
+    // AutoClose: a click back on the start closes the curve.
+    if (hoverSnap_.kind == "AutoClose") session_.pressOption("Close");
+    else session_.feedPoint(hoverSnap_.point);
+  }
+}
+
 void App::viewport(ViewPanel& v, int index) {
   v.seenFrame = ImGui::GetFrameCount();
   ImGuiIO& io = ImGui::GetIO();
@@ -1221,6 +1258,7 @@ void App::viewport(ViewPanel& v, int index) {
   ImGui::InvisibleButton("canvas", avail,
                          ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
                              ImGuiButtonFlags_MouseButtonMiddle);
+  v.canvasId = ImGui::GetItemID();
   ImVec2 m = io.MousePos;
   const bool onTitle = m.x >= p0.x && m.y >= p0.y && m.x < p0.x + v.titleSize.x && m.y < p0.y + v.titleSize.y;
   bool hovered = ImGui::IsItemHovered() && !onTitle;
@@ -1229,7 +1267,10 @@ void App::viewport(ViewPanel& v, int index) {
   if (!hovered && !onTitle) {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     const bool click = ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1) || ImGui::IsMouseClicked(2);
-    if ((click || cmdActive_) && (g.HoveredIdPreviousFrame == 0 || g.HoveredIdPreviousFrame == ImGui::GetItemID()))
+    // On a slow computer the mouse can come from another view or a button and press within one frame.
+    const bool fromView = std::any_of(views_.begin(), views_.end(), [&](const ViewPanel& o) { return o.canvasId && o.canvasId == g.HoveredIdPreviousFrame; });
+    const bool cameIn = click && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0);
+    if ((click || cmdActive_) && (g.HoveredIdPreviousFrame == 0 || fromView || cameIn))
       hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_AllowWhenOverlappedByItem);
   }
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
@@ -1239,7 +1280,7 @@ void App::viewport(ViewPanel& v, int index) {
     return h;
   });
 
-  if (barHot_ >= 0) hovered = false;  // a border between views is being moved
+  if (barHot_ >= 0 || radialOpen_) hovered = false;  // a border between views is being moved
   const bool passive = layoutsUi_->passive(index);  // the page around the detail being worked in
   const bool onWords = hovered && !passive && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && session_.status() != CommandSession::Status::Collecting && textHit(v, m) != kNoObject;
   if (hovered && !modelView(index) && !onWords && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !pointWanted() && !commandWantsObjects()) {
@@ -1292,9 +1333,14 @@ void App::viewport(ViewPanel& v, int index) {
         windowSelecting_ = false;
         activeView_ = index;
         zoomDragging_ = b == ImGuiMouseButton_Left && zoomWindow_;
+        if (b == ImGuiMouseButton_Left && !zoomDragging_ && commandWantsPoint()) {
+          dragButton_ = -1;
+          takePoint(v, mx, my, pw, ph);
+          continue;
+        }
         // Left on an object with nothing running: a drag moves it. Shift and Ctrl select instead.
         if (b == ImGuiMouseButton_Left && !zoomDragging_ && !pushPulling() && session_.status() != CommandSession::Status::Collecting &&
-            !io.KeyShift && !io.KeyCtrl)
+            !io.KeyShift && !io.KeyCtrl && !dragsView())
           armObjectDrag(v, index, mx, my, pw, ph);
       }
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model && modelView(index))
@@ -1313,7 +1359,7 @@ void App::viewport(ViewPanel& v, int index) {
     }
     if (dragButton_ >= 0 && ImGui::IsMouseDown(dragButton_) && moved > drags && !dragging_) {
       dragging_ = true;
-      if (dragButton_ != ImGuiMouseButton_Left && !v.locked) saveView(v);
+      if ((dragButton_ != ImGuiMouseButton_Left || dragsView()) && !v.locked) saveView(v);
     }
     if (dragging_ && dragButton_ >= 0 && ImGui::IsMouseDown(dragButton_)) {
       if (dragButton_ == ImGuiMouseButton_Right) {
@@ -1347,7 +1393,11 @@ void App::viewport(ViewPanel& v, int index) {
         else if (!v.locked && persona_ == Persona::Structural && io.KeyCtrl) orbitView(v, d.x, d.y);
         else if (!v.locked) v.cam.pan(d.x * scale, d.y * scale, ph);
       } else if (dragButton_ == ImGuiMouseButton_Left) {
-        if (objDrag_.armed) {
+        if (dragsView()) {
+          if (v.locked) {
+          } else if (asking_->name == "Pan") v.cam.pan(d.x * scale, d.y * scale, ph);
+          else orbitView(v, d.x, d.y);
+        } else if (objDrag_.armed) {
           if (!objDrag_.active) startObjectDrag();
           updateObjectDrag();
         } else if (zoomDragging_ || !commandWantsPoint()) {
@@ -1358,35 +1408,9 @@ void App::viewport(ViewPanel& v, int index) {
     if (dragButton_ >= 0 && ImGui::IsMouseReleased(dragButton_)) {
       if (!dragging_ && hovered) {
         if (dragButton_ == ImGuiMouseButton_Left) {
-          if (commandWantsPoint() && modifierClick(v, mx, my, pw, ph)) {
-            // The object a one-time snap (OnCrv, PerpFrom ...) goes by.
-          } else if (commandWantsPoint()) {
-            auto* in = session_.currentInput();
-            if (in->kind == InputKind::Point && in->onPick && !session_.wantsOptionValue()) {
-              // The prompt means an object: the one under the cursor, not the nearest to a point in space.
-              if (const auto at = pickFor(v, in->onPick, mx, my, pw, ph)) {
-                session_.cplane = v.cam.cplane();
-                tellView(v);
-                session_.feedPick(at->first, at->second);
-              } else {
-                print("Nothing to pick there. " + session_.prompt());
-              }
-            } else if (io.KeyCtrl && in->kind == InputKind::Point) {
-              // Elevator: the next point goes straight up or down from here. Again: off.
-              if (aids_.elevator) {
-                aids_.elevator.reset();
-              } else {
-                aids_.elevator = hoverSnap_.point;
-                aids_.elevatorAxis = v.cam.cplane().normal();
-              }
-            } else {
-              session_.cplane = v.cam.cplane();
-              tellView(v);
-              // AutoClose: a click back on the start closes the curve.
-              if (hoverSnap_.kind == "AutoClose") session_.pressOption("Close");
-              else session_.feedPoint(hoverSnap_.point);
-            }
-          } else {
+          // At a number or a choice a click in the view means nothing; it must not change what is selected.
+          const bool deaf = persona_ == Persona::Model && session_.status() == CommandSession::Status::Collecting && !commandWantsObjects();
+          if (!commandWantsPoint() && !deaf) {
             using Part = InputSpec::MeshPart;
             const InputSpec* wanted = commandWantsObjects() ? session_.currentInput() : nullptr;
             const Part part = wanted ? wanted->meshPart : Part::None;
@@ -1464,7 +1488,10 @@ void App::viewport(ViewPanel& v, int index) {
               if (pushPulling() && io.KeyShift)  // SketchUp: Shift takes in or lets go, Ctrl takes in
                 for (auto id : ids) doc_.select(id, !doc_.selection().count(id));
               else if (pushPulling() && io.KeyCtrl) for (auto id : ids) doc_.select(id);
-              else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
+              else if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) {   // off; on the Structural screen as in Tekla: off or on
+                const bool on = persona_ == Persona::Structural && !doc_.selection().count(hit.id);
+                for (auto id : ids) doc_.select(id, on);
+              }
               else if (ImGui::IsKeyDown(ImGuiMod_Shift)) for (auto id : ids) doc_.select(id, true);
               else doc_.selectOnly(ids);
               // A second click on a component, or anything it made, opens its dialog.
@@ -1477,6 +1504,7 @@ void App::viewport(ViewPanel& v, int index) {
         } else if (dragButton_ == ImGuiMouseButton_Right) {
           // Right click = Enter: finish the input, or repeat the last command.
           if (persona_ == Persona::Structural) menuWanted_ = index;   // Interrupt first, as in Tekla
+          else if (!input_.empty() && !sculpting()) submitInput(), focusInput_ = true;   // what is typed goes with it, as with Enter
           else if (asking_) answerAsking("");
           else if (pushPulling() && session_.status() != CommandSession::Status::Collecting) ppEnter();
           else if (sculpting()) sculpt_->menu = true, sculpt_->menuAt = m;
@@ -1513,7 +1541,18 @@ void App::viewport(ViewPanel& v, int index) {
         auto ids = rectSelect(v, sx, sy, mx, my, pw, ph, crossing);
         if (!prefs_.pickWithPoints) std::erase_if(ids, [this](ObjectId id) { return pointsOn_.count(id) > 0; });
         if (commandWantsObjects()) {
-          giveObjects(ids, io.KeyCtrl);
+          const auto* in = session_.currentInput();
+          const bool edges = in->acceptEdges, faces = in->acceptFaces && !edges;
+          // A box that only touches a solid means the edges it touches (FilletEdge), not all of the solid's.
+          if (edges && crossing && !io.KeyCtrl) {
+            const auto inside = rectSelect(v, sx, sy, mx, my, pw, ph, false);
+            std::erase_if(ids, [&](ObjectId id) {
+              const auto o = doc_.get(id);
+              return o && (o->kind() == GeomKind::Solid || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Surface) && std::find(inside.begin(), inside.end(), id) == inside.end();
+            });
+          }
+          // Nothing whole that will do, and the prompt takes edges or faces: those in the box.
+          if (!giveObjects(ids, io.KeyCtrl) && commandWantsObjects() && (edges || faces)) giveObjects(partsIn(v, sx, sy, mx, my, pw, ph, crossing, faces, edges, false), io.KeyCtrl);
         } else if (io.KeyCtrl) {
           for (auto id : withGroups(ids)) doc_.select(id, false);
         } else if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
@@ -1695,7 +1734,7 @@ void App::radialMenu() {
   float dist = std::hypot(dx, dy);
   int n = int(items.size());
   int hot = -1;
-  if (dist > r0) {
+  if (dist > r0 && dist < R + 46) {   // a click outside the disc puts the menu away
     float a = std::atan2(dy, dx);
     if (a < 0) a += 2 * kPi;
     hot = int(std::floor((a + kPi / n) / (2 * kPi / n))) % n;
@@ -1710,12 +1749,13 @@ void App::radialMenu() {
     dl->AddRectFilled({p.x - ts.x / 2 - 8, p.y - ts.y / 2 - 5}, {p.x + ts.x / 2 + 8, p.y + ts.y / 2 + 5}, bg, 6);
     dl->AddText({p.x - ts.x / 2, p.y - ts.y / 2}, IM_COL32(255, 255, 255, 255), items[i].label);
   }
-  dl->AddText({c.x - 14, c.y - 7}, IM_COL32(200, 200, 200, 255), personaName(persona_));
+  const ImVec2 word = ImGui::CalcTextSize(personaName(persona_));
+  dl->AddText({c.x - word.x / 2, c.y - word.y / 2}, IM_COL32(200, 200, 200, 255), personaName(persona_));
   if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseReleased(ImGuiMouseButton_Middle)) {
     if (hot >= 0 && (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || dist > r0)) startCommand(items[hot].command);
     radialOpen_ = ImGui::IsMouseReleased(ImGuiMouseButton_Middle) && hot < 0;  // a plain middle click keeps it open
   }
-  if (ImGui::IsKeyPressed(ImGuiKey_Escape)) radialOpen_ = false;
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)) radialOpen_ = false;
 }
 
 // ---------------------------------------------------------------- annotations in views

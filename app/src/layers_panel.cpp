@@ -894,7 +894,8 @@ void LayersPanel::keys(const std::vector<Shown>& rows) {
   front_ = front_ && ImGui::GetFrameCount() - drawnAt_ <= 1 && inFront();
   drawnAt_ = ImGui::GetFrameCount();
   if (ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1))
-    front_ = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    // (This panel and its list only: the root is the whole side, and a click in Properties below is not one here.)
+    front_ = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
   if (renaming_ != kNoLayer || ImGui::GetIO().WantTextInput || rows.empty()) return;
   if (!front_ || ImGui::GetCurrentContext()->OpenPopupStack.Size) return;
   ImGuiIO& io = ImGui::GetIO();

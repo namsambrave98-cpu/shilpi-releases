@@ -2,6 +2,8 @@
 // click to pick them (Shift adds, Ctrl removes), drag to move them on the construction plane.
 #include "app.hpp"
 
+#include <Standard_Failure.hxx>
+
 #include <akriti/mesh.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/cage.hpp>
@@ -309,6 +311,8 @@ bool App::pickedPointsCommand(const std::string& l) {
     });
     cpSel_.clear();
     print("Deleted " + count);
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("Could not change the control points: the shape does not allow it");
   } catch (const std::exception& e) {
     print(std::string("Could not change the control points: ") + e.what());
   }
@@ -630,6 +634,8 @@ void App::moveControlPointsBy(const Vec3& delta, bool say) {
     std::snprintf(buf, sizeof buf, "Moved %d point%s by %.3f %s", int(cpSel_.size()),
                   cpSel_.size() == 1 ? "" : "s", d, unitName(doc_.state().units));
     if (say) print(buf);
+  } catch (const Standard_Failure&) {   // the geometry kernel's own errors are no std::exception
+    print("Could not move the control points: the shape does not allow it");
   } catch (const std::exception& e) {
     print(std::string("Could not move the control points: ") + e.what());
   }

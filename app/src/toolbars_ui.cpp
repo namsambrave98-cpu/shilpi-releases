@@ -12,6 +12,7 @@
 #include "ribbon.hpp"
 #include "tool_text.hpp"
 
+#include <akriti/steel/component.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -143,6 +144,8 @@ bool App::toolButton(const Tool& t, ImVec2 size, Face face, const std::string& l
   const std::string& name = t.left;
   auto& o = views_[activeView_].opt;
   bool on = session_.status() == CommandSession::Status::Collecting && session_.command() && session_.command()->name == name;
+  // The button of one component (SteelConnect 144) is lit, not the one that asks for a number.
+  if (persona_ == Persona::Structural && (name.rfind("SteelConnect", 0) == 0 || name.rfind("SteelDetail", 0) == 0)) on = steelConnecting(name);
   on = on || (name == "Gumball" && gumballOn_) || (name == "Grid" && o.grid) || (name == "Crosshair" && crosshair_) ||
        (name == "Camera" && showCamera_) || (name == "SetDisplayMode Wireframe" && !o.shaded && !o.rendered) ||
        (name == "SetDisplayMode Shaded" && o.shaded && !o.rendered && !o.xray) ||
@@ -172,6 +175,9 @@ bool App::toolButton(const Tool& t, ImVec2 size, Face face, const std::string& l
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_NoSharedDelay) && !toolDrag_.on) {
     auto about = [](const std::string& line) {
       std::string h = line.substr(0, line.find(' '));
+      if (h == "SteelConnect" || h == "SteelDetail")   // one component: its name and picks, not how the command is typed
+        if (const auto* d = line.size() > h.size() ? steel::componentByNumber(std::atoi(line.c_str() + h.size())) : nullptr)
+          return std::to_string(d->number) + " " + d->name + ": pick " + d->picks + "\nShift+click: its settings for the next ones";
       if (auto* c = CommandRegistry::instance().find(h)) return line + ": " + c->help;
       if (auto* c = findAppCommand(h)) return line + ": " + c->help;
       return line;
@@ -187,7 +193,9 @@ bool App::toolButton(const Tool& t, ImVec2 size, Face face, const std::string& l
   }
   const bool l = hit && ImGui::IsMouseReleased(ImGuiMouseButton_Left), r = hit && !l;
   ImGui::PopID();
-  if (editingBars() || toolDrag_.on) return false;
+  // Shift and a click (not a drag) on a component's button opens its dialog.
+  const bool opensDialog = persona_ == Persona::Structural && !barsPage_ && l && (name.rfind("SteelConnect ", 0) == 0 || name.rfind("SteelDetail ", 0) == 0);
+  if ((editingBars() && !opensDialog) || toolDrag_.on) return false;
   if (l && name == "Cancel") {
     if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
     else doc_.clearSelection(), subSel_.clear();

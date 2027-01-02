@@ -75,6 +75,7 @@ struct ViewPanel {
   ImVec2 pos{0, 0}, size{0, 0};
   int seenFrame = -1;                        // the last frame it was on screen
   ImVec2 titleSize{0, 0};                    // the corner its title takes
+  ImGuiID canvasId = 0;                      // the item that takes its clicks
   bool fitPending = true;
   bool locked = false;                       // LockViewport: no orbit, pan or zoom
   std::vector<render::Camera> camUndo, camRedo;  // UndoView / RedoView
@@ -141,6 +142,8 @@ struct Gumball {
   BBox box;
   // typed value after a click on a handle
   bool typedOpen = false;
+  bool typedHasKeys = false;  // its box has the keys; until then they are put there for it
+  bool typedEnter = false;    // Enter came before the box was up
   int typedHandle = None;
   bool typedUniform = false;
   std::string typed;
@@ -227,6 +230,7 @@ class App {
   void loadDemoGraph();
   void loadTreeDemoGraph();  // graph_demos.cpp
   void print(const std::string& line);
+  void bimAgain();  // hand Lapin this file's BIM model again at the next look (bim_make_ui.cpp); the file is not changed by it
   std::string title() const;
 
  private:
@@ -690,6 +694,8 @@ class App {
   void schedulePanel();
   // the Structural screen (steel_ui.cpp)
   void steelStayOn();
+  std::string steelFolder() const;              // beside the model, or the person's own folder while it has no file
+  bool steelConnecting(const std::string& button) const;   // that component's button is the one running
   bool steelCommand(const std::string& line);   // what the Structural screen answers itself: its panels
   void steelComponentsPanel();
   void steelDrawingsPanel();
@@ -728,6 +734,7 @@ class App {
   std::size_t steelHandleCount() const;              // the handles picked
   bool steelOpenNumbering();                         // the numbering setup window
   void steelNumberingDialog();
+  void steelReportWindow();                          // the lists of the model, and what numbering would change
   void steelHoldAxes(Vec3& point) const;             // X, Y, Z held
   const Vec3* steelPivot() const;                    // what V set the view to turn about
   void pythonPanel();
@@ -770,7 +777,8 @@ class App {
   void importNow(const std::string& path);  // another file's contents, into the model
   void readRevit();
   std::string revitWaiting_, revitReport_;
-  bool bimPull();                         // takes Lapin's model into this file; true when it changed
+  void hookLapin();                       // this window's Lapin, and no other, for the commands
+  bool bimPull(bool leaving = false);     // takes Lapin's model into this file; true when it changed
   std::unique_ptr<LapinScreen> lapin_;
   std::unique_ptr<link::BimSync> bim_;
   std::unique_ptr<BimAddon> addon_;
@@ -779,6 +787,10 @@ class App {
   std::string libraryLoaded_;             // the folder whose items Lapin was last given
   std::uint64_t bimProject_ = 0;          // the drawing whose model Lapin holds
   std::shared_ptr<const std::string> bimLoaded_;
+  std::uint64_t bimRefused_ = 0;          // the drawing whose model Lapin would not open (said once)
+  std::size_t bimLogSize_ = 0;            // the last message, shown in the BIM screen's bar
+  std::string bimLogLast_;
+  double bimLogAt_ = -100.0;
   std::filesystem::file_time_type bimSaved_{};
   double bimNext_ = 0;
   void runCommandLine(const std::string& line);
@@ -912,6 +924,15 @@ class App {
   void extrudeParts(const Vec3& delta);
   void partsMoved(std::vector<render::OverlayLine>& out, const std::function<Vec3(const Vec3&)>& f, Color col);
   bool deleteSoftParts();
+  bool deleteFaces();                      // picked faces of surfaces and solids; the rest stays, open
+  std::vector<ObjectId> pickedFor_;        // clicked for the running command: Esc lets go of them, as in Rhino
+  void dropPicked();
+  int wordsFirst_ = 0;                     // pictures for which the option window's text box gets the keys, not the command line
+  std::vector<ObjectId> partsIn(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph, bool crossing, bool faces, bool edges, bool corners);
+  int enterAt_ = -1;                       // the frame whose Enter was taken outside the command box
+  void gumballTypeAhead();
+  void takePoint(ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph);
+  bool dragsView() const { return asking_ && (asking_->name == "Pan" || asking_->name == "RotateView"); }
   bool pointCulled(const CpCache& n, int i, const ViewPanel& v) const;
   bool pointsCommand(const std::string& line);
   bool pickedPointsCommand(const std::string& lowered);  // Weight, MoveUVN, Delete, SelU ... on picked control points
