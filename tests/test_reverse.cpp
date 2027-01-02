@@ -659,3 +659,87 @@ TEST_CASE("Wrap runs an open border straight through a corner of three patches")
   REQUIRE(three > 0);
   CHECK(worst < 4);  // left to itself it bends by nine
 }
+
+TEST_CASE("Wrap takes a slight edge beside a flat face straight") {
+  namespace wrap = reverse::wrap;
+  reverse::Soup s;  // a flat wall of a few tall faces, and above it a curved face that leaves it at seven degrees
+  const int along = 150, fine = 40;
+  const double step = 14, lean = std::tan(7 * kPi / 180);
+  std::vector<double> rows{-240, -160, -80};
+  for (int j = 0; j <= fine; ++j) rows.push_back(j * 8.0);
+  for (double z : rows)
+    for (int i = 0; i <= along; ++i) s.v.push_back({z <= 0 ? 0 : -z * lean - z * z / 3000, i * step, z});
+  for (int j = 0; j + 1 < int(rows.size()); ++j)
+    for (int i = 0; i < along; ++i) {
+      const int a = j * (along + 1) + i, b = a + 1, c = a + along + 1, d = c + 1;
+      s.t.push_back({a, b, d});
+      s.t.push_back({a, d, c});
+    }
+  // how far the surfaces stand off the wall below the edge, and the edge's points found
+  auto fit = [&](bool heeded, int& found, int& astray) {
+    wrap::Even e = wrap::evenMesh(s, {});
+    found = astray = 0;
+    for (std::size_t i = 0; i < e.p.size(); ++i)
+      if (e.crease[i] == 1) ++found, astray += std::abs(e.p[i].z) > 1;
+    if (!heeded) e.crease.assign(e.p.size(), 0), e.rounded.clear();
+    wrap::setSizes(e, 40, 250, .4, 1);
+    wrap::Layout L = wrap::coarsen(e, {});
+    wrap::relax(e, L, {});
+    wrap::straighten(e);
+    const wrap::Nets N = wrap::solve(e, L, 10, 1e-3, {});
+    double worst = 0;
+    for (int f = 0; f < int(L.p.size()); ++f)
+      for (int a = 0; a <= 20; ++a)
+        for (int b = 0; b <= 20; ++b) {
+          const Vec3 q = wrap::onNet(N, f, a / 20.0, b / 20.0);
+          if (q.z < -10 && q.z > -200 && q.y > 150 && q.y < 1950) worst = std::max(worst, std::abs(q.x));
+        }
+    return worst;
+  };
+  int found = 0, astray = 0;
+  const double with = fit(true, found, astray);
+  CHECK(found > 100);
+  CHECK(astray == 0);
+  int f2 = 0, a2 = 0;
+  const double without = fit(false, f2, a2);
+  MESSAGE("edge points " << found << "; wall stood off by " << with << " mm, " << without << " mm when not heeded");
+  CHECK(with < 0.6 * without);
+}
+
+TEST_CASE("Wrap mends a place where its surfaces have left the mesh") {
+  namespace wrap = reverse::wrap;
+  reverse::Soup s;  // a sheet with broad waves
+  const int side = 160;
+  for (int j = 0; j <= side; ++j)
+    for (int i = 0; i <= side; ++i) s.v.push_back({i * 5.0, j * 5.0, 60 * std::sin(i / 20.0) * std::cos(j / 25.0)});
+  for (int j = 0; j < side; ++j)
+    for (int i = 0; i < side; ++i) {
+      const int a = j * (side + 1) + i, b = a + 1, c = a + side + 1, d = c + 1;
+      s.t.push_back({a, b, d});
+      s.t.push_back({a, d, c});
+    }
+  wrap::Even e = wrap::evenMesh(s, {});
+  wrap::setSizes(e, 20, 100, .4, 1);
+  wrap::Layout L = wrap::coarsen(e, {});
+  wrap::relax(e, L, {});
+  // some points are given places that are not theirs: those of points well away from them
+  std::size_t moved = 0;
+  const std::vector<wrap::Spot> own = L.at;
+  for (std::size_t i = 0; i < e.p.size(); ++i) {
+    if ((e.p[i] - Vec3{400, 400, e.p[i].z}).length() >= 25) continue;
+    std::size_t far = 0;
+    for (std::size_t j = 0; j < e.p.size(); ++j)
+      if (std::hypot(e.p[j].x - e.p[i].x - 60, e.p[j].y - e.p[i].y) < std::hypot(e.p[far].x - e.p[i].x - 60, e.p[far].y - e.p[i].y)) far = j;
+    L.at[i] = own[far], ++moved;
+  }
+  REQUIRE(moved > 50);
+  const double tolerance = .1;
+  const wrap::Nets rough = wrap::solve(e, L, 10, 1e-3, {});
+  const std::size_t before = wrap::spoiled(e, L, rough, tolerance).points;
+  const wrap::Nets mended = wrap::solve(e, L, 10, 1e-3, {}, wrap::Last{tolerance, {}});
+  const std::size_t after = wrap::spoiled(e, L, mended, tolerance).points;
+  MESSAGE(moved << " points moved; " << before << " left off before mending, " << after << " after");
+  CHECK(before > 100);
+  CHECK(after * 20 < before);
+  CHECK(mended.stray.size() <= 1);
+}

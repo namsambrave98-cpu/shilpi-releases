@@ -6,6 +6,7 @@
 #include "in_parallel.hpp"
 #include "reverse_common.hpp"
 
+#include <functional>
 #include <unordered_map>
 
 namespace ak::reverse::wrap {
@@ -34,6 +35,8 @@ struct Even {
   std::vector<Tri> t;
   std::vector<char> given;  // a point of the mesh itself, not one put between
   std::vector<char> sharp;  // beside a sharp turn: what lies between such points is taken straight
+  std::vector<char> crease;  // 1 on a long slight edge beside a flat face, which the fit takes straight; 2 put beside one
+  std::vector<std::array<int, 3>> rounded;  // points put by a crease where the round form runs, and their two ends
   std::unordered_map<std::uint64_t, char> line;  // edges that stay patch borders: 1 a crease, 2 an open border
   std::vector<char> onLine;  // points of such edges
   std::vector<double> area;  // of the mesh round each point
@@ -42,6 +45,9 @@ struct Even {
   double across = 0;         // diagonal of the mesh's box
 };
 Even evenMesh(const Soup& s, const Progress& progress);
+// Puts the points added beside a crease straight between their ends, looking as the face they lie on does. Done once
+// the patches are laid.
+void straighten(Even& e);
 // Where a mesh runs through itself, as a scan does in a knot of hair, some of its triangles look against their own
 // points. Those points, and a ring round them, are marked.
 std::vector<char> crossedPoints(const Even& e);
@@ -172,8 +178,14 @@ struct Nets {
   int cells = 0;            // along a patch side
   std::vector<Vec3> c;      // (cells + 3) by (cells + 3) control points for each patch
   std::vector<char> turned; // patches that turn back on themselves somewhere
+  std::vector<Vec3> stray;  // places where, even after mending, the surfaces leave the mesh; the worst first
 };
-Nets solve(const Even& e, const Layout& L, int cells, double fair, const Progress& progress);
+// For the net that stays: how close it should be, and (where given) whether the net as first fitted is that one.
+struct Last {
+  double tolerance = 0;  // 0: no last look
+  std::function<bool(const Nets&)> stays;
+};
+Nets solve(const Even& e, const Layout& L, int cells, double fair, const Progress& progress, const Last& last = {});
 // The cells of a patch, counted along u then v, where its surface folds. `faces`, where given, is the way the mesh
 // faces over each cell (nought where that is not known). True where the fold is beyond doubt, by the surface alone.
 bool foldedCells(const Nets& N, int patch, const Vec3* faces, std::vector<int>& cells);
@@ -181,6 +193,24 @@ bool foldedCells(const Nets& N, int patch, const Vec3* faces, std::vector<int>& 
 // to point where the mesh itself runs evenly. It happens where a narrow ridge crosses patches too large for it. Empty
 // when there is no such place.
 std::vector<char> ripples(const Even& e, const Layout& L, const Nets& N);
+// The spot on the surfaces closest to `p`, looked for from `from` on; `away`, how far that is.
+Spot closest(const Layout& L, const Nets& N, const Vec3& p, Spot from, double* away = nullptr);
+// Places where the fitted surfaces have clearly left the mesh: over more than a few points they lean over 8 degrees from
+// it or stand ten times the tolerance off. Not judged where the mesh runs through itself or is rough, or by an edge.
+// Edges have their own look: a patch's side on an open border that strays a quarter of a mesh side from the mesh's,
+// corners included.
+struct Spoiled {
+  std::size_t points = 0;
+  std::vector<char> around;  // those points of the mesh and three rings round them; empty when none
+  std::vector<Vec3> places;  // one point for each place, the worst first
+  struct Hold {  // a place on an open side of a patch that has left the mesh's border, and where it belongs
+    int f;
+    double u, v;
+    Vec3 to, n;
+  };
+  std::vector<Hold> edges;
+};
+Spoiled spoiled(const Even& e, const Layout& L, const Nets& N, double tolerance);
 // The place on a patch, and the ways along it.
 Vec3 onNet(const Nets& n, int patch, double u, double v, Vec3* du = nullptr, Vec3* dv = nullptr);
 

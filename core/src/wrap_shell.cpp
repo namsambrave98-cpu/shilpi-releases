@@ -173,34 +173,9 @@ Deviation distances(const Even& e, const Layout& L, const Nets& N, double tolera
   pieces(n, 4096, [&](std::size_t lo, std::size_t hi) {
     for (std::size_t i = lo; i < hi; ++i) {
       if (!e.given[i]) continue;
-      Spot at = L.at[i];
-      double best = 1e300;
-      for (int step = 0; step < 8; ++step) {
-        Vec3 du, dv;
-        const Vec3 d = e.p[i] - onNet(N, at.f, at.u, at.v, &du, &dv);
-        best = std::min(best, d.length());
-        const double a = du.dot(du), b = du.dot(dv), c = dv.dot(dv), x = d.dot(du), y = d.dot(dv), det = a * c - b * b;
-        if (!(det > 1e-12 * a * c)) break;
-        double u = at.u + (c * x - b * y) / det, v = at.v + (a * y - b * x) / det;
-        // the side it would leave by, if any
-        const double out[4] = {-v, u - 1, v - 1, -u};
-        const int side = int(std::max_element(out, out + 4) - out);
-        const Patch& p = L.p[std::size_t(at.f)];
-        const double cu = std::clamp(u, 0.0, 1.0), cv = std::clamp(v, 0.0, 1.0);
-        if (out[side] > 0 && p.nb[std::size_t(side)] >= 0) {
-          double along, in;
-          toLocal(side, cu, cv, along, in);
-          Spot next;
-          next.f = p.nb[std::size_t(side)];
-          fromLocal(p.ns[std::size_t(side)], 1 - along, std::min(out[side], 0.5), next.u, next.v);
-          if (step < 6) {
-            at = next;
-            continue;
-          }
-        }
-        at.u = cu, at.v = cv;
-      }
-      far[i] = float(std::min(best, (e.p[i] - onNet(N, at.f, at.u, at.v)).length()));
+      double away = 0;
+      closest(L, N, e.p[i], L.at[i], &away);
+      far[i] = float(away);
     }
   });
   Deviation d;
@@ -249,25 +224,36 @@ Result surfaces(const Soup& s, const AutoOptions& how, double tolerance, const P
   const double memory = how.fit.memory > 0 ? how.fit.memory : 4e9;
   int cells = how.fit.control > 0 ? std::clamp(how.fit.control - 3, 4, 16) : 10;
   auto bytes = [&](int k) { return double(L.p.size()) * double(k + 3) * double(k + 3) * 450 + double(even.p.size()) * 420; };
-  while (cells > 4 && bytes(cells) > memory) --cells;
-  tell("fitting one smooth net over all of them");
   const double fair = 1e-3 * std::max(how.fit.fairness, 0.0) / 0.3;
-  Nets N = solve(even, L, cells, fair, progress);
+  Nets N;
+  auto fitNet = [&](const Last& last) {
+    while (cells > 4 && bytes(cells) > memory) --cells;
+    tell("fitting one smooth net over all of them");
+    N = solve(even, L, cells, fair, progress, last);
+  };
   // Where the surfaces ripple, the patches were too large for what they cross: laid again, smaller there, and fitted
-  // anew. Not when a number of patches was asked for.
-  if (!asked && !limit) {
-    const std::vector<char> rough = ripples(even, L, N);
-    if (!rough.empty()) {
-      tell("smaller patches where the surfaces ripple");
-      N = {};
-      even = plain;
-      setSizes(even, least, most, how.layout.follow, scale, &rough);
-      L = coarsen(even, progress);
-      relax(even, L, progress);
-      while (cells > 4 && bytes(cells) > memory) --cells;
-      tell("fitting one smooth net over all of them");
-      N = solve(even, L, cells, fair, progress);
-    }
+  // anew. Not when a number of patches was asked for. The net that stays gets a last look and is mended where needed.
+  // (The points put by a crease are straightened for the net that stays only, so that the patches are laid as ever.)
+  std::vector<char> rough;
+  Last first{tolerance, {}};
+  const bool again = !asked && !limit, toStraighten = !even.rounded.empty();
+  if (again)
+    first.stays = [&](const Nets& fitted) { return (rough = ripples(even, L, fitted)).empty() && !toStraighten; };
+  else
+    straighten(even);
+  fitNet(first);
+  if (!rough.empty()) {
+    tell("smaller patches where the surfaces ripple");
+    N = {};
+    even = plain;
+    setSizes(even, least, most, how.layout.follow, scale, &rough);
+    L = coarsen(even, progress);
+    relax(even, L, progress);
+    straighten(even);
+    fitNet({tolerance, {}});
+  } else if (again && toStraighten) {
+    straighten(even);
+    fitNet({tolerance, {}});
   }
 
   tell("making the surfaces");
@@ -283,6 +269,12 @@ Result surfaces(const Soup& s, const AutoOptions& how, double tolerance, const P
   r.valid = BRepCheck_Analyzer(r.shape).IsValid();
   r.deviation = distances(even, L, N, tolerance);
   if (r.folded) r.notes.push_back(std::to_string(r.folded) + " patches turn back on themselves");
+  if (!N.stray.empty()) {
+    const auto at = [](const Vec3& p) { return "(" + std::to_string(std::llround(p.x)) + ", " + std::to_string(std::llround(p.y)) + ", " + std::to_string(std::llround(p.z)) + ")"; };
+    std::string where = at(N.stray[0]);
+    for (std::size_t i = 1; i < std::min<std::size_t>(N.stray.size(), 3); ++i) where += " " + at(N.stray[i]);
+    r.notes.push_back("the surface strays from the mesh in " + std::to_string(N.stray.size()) + (N.stray.size() == 1 ? " place, at " : " places, the worst at ") + where + ": look there");
+  }
   if (r.deviation.within < 0.99) r.notes.push_back("parts of the mesh lie farther off than the tolerance: more patches would follow it closer");
   return r;
 }

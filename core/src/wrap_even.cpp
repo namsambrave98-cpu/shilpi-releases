@@ -150,6 +150,11 @@ void split(Even& e, Most most) {
       e.p.push_back(m);
       e.n.push_back((e.n[A] + e.n[B]).normalized());
       e.given.push_back(0), e.sharp.push_back(0), e.onLine.push_back(kind != 0);
+      if (!e.crease.empty()) {  // 1 on a crease, 2 put on a side that has an end by one
+        const bool by = e.crease[A] || e.crease[B];
+        e.crease.push_back(e.crease[A] == 1 && e.crease[B] == 1 ? 1 : by ? 2 : 0);
+        if (!kind && by) e.rounded.push_back({id, a, b});
+      }
       if (!e.size.empty()) e.size.push_back(std::min(e.size[A], e.size[B]));
       if (kind) e.line.erase(edgeKey(a, b)), e.line[edgeKey(a, id)] = kind, e.line[edgeKey(id, b)] = kind;
       return id;
@@ -262,6 +267,136 @@ void shortEdges(Even& e) {
     if (e.sharp[v] && many[std::size_t(root(int(v)))] < 12) e.sharp[v] = 0;
 }
 
+// The most the mesh turns on the way out from the middle of side (a, b) over face f, square to the side, for `reach`.
+double bendBeyond(const Even& e, const Edges& edges, const std::vector<Vec3>& facing, int a, int b, int f, double reach) {
+  Vec3 x = (e.p[std::size_t(a)] + e.p[std::size_t(b)]) * .5;
+  const Vec3 first = facing[std::size_t(f)];
+  Vec3 way = first.cross((e.p[std::size_t(b)] - e.p[std::size_t(a)]).normalized());
+  for (int v : e.t[std::size_t(f)])
+    if (v != a && v != b && way.dot(e.p[std::size_t(v)] - x) < 0) way = way * -1.0;
+  double gone = 0, most = 0;
+  for (int step = 0; step < 40 && gone < reach; ++step) {
+    const Vec3 n = facing[std::size_t(f)];
+    Vec3 d = way - n * way.dot(n);
+    if (d.length() < .1) break;
+    d = d.normalized();
+    // where the walk leaves this face
+    double best = 1e300;
+    int na = -1, nb = -1;
+    const Tri& t = e.t[std::size_t(f)];
+    for (std::size_t k = 0; k < 3; ++k) {
+      const int p = t[k], q = t[(k + 1) % 3];
+      if ((p == a && q == b) || (p == b && q == a)) continue;
+      const Vec3 side = e.p[std::size_t(q)] - e.p[std::size_t(p)], m = n.cross(side);
+      const double dm = d.dot(m);
+      if (std::abs(dm) < 1e-12) continue;
+      const double z = (e.p[std::size_t(p)] - x).dot(m) / dm;
+      if (z < -1e-6 || z >= best) continue;
+      const double w = (x + d * z - e.p[std::size_t(p)]).dot(side) / side.dot(side);
+      if (w < -1e-4 || w > 1 + 1e-4) continue;
+      best = z, na = p, nb = q;
+    }
+    if (na < 0) break;
+    x = x + d * best, gone += best;
+    if (gone >= reach) break;
+    const auto use = edges.of(na, nb);
+    if (use.size() != 2) break;
+    f = use[0] == f ? use[1] : use[0], a = na, b = nb, way = d;
+    most = std::max(most, std::acos(std::clamp(first.dot(facing[std::size_t(f)]), -1.0, 1.0)));
+  }
+  return most;
+}
+
+// Where a flat face meets a curved one at a slight angle (a plinth meeting the form on it) the mesh turns by only a
+// few degrees, on one row of points, and a smooth surface laid over that is left with dents. Long lines of such sides,
+// with one side of them flat, are found and their points marked as a crease: only the fit heeds that. The patches are
+// laid as if it were not there, for a change in how they are laid moves other places about.
+void flatEdges(Even& e) {
+  Soup view;
+  view.v = e.p, view.t = e.t;
+  const Edges edges(view);
+  std::vector<Vec3> facing(e.t.size());
+  for (std::size_t f = 0; f < e.t.size(); ++f)
+    facing[f] = (e.p[std::size_t(e.t[f][1])] - e.p[std::size_t(e.t[f][0])]).cross(e.p[std::size_t(e.t[f][2])] - e.p[std::size_t(e.t[f][0])]).normalized();
+  struct Side {
+    int a, b, f, g;
+    double turn, length;
+    char kind;  // 0 not on such a line, 1 may carry one on, 2 is one
+  };
+  std::vector<Side> side;
+  for (auto& [key, use] : edges.at) {
+    if (use.size() != 2) continue;
+    const double turn = std::acos(std::clamp(facing[std::size_t(use[0])].dot(facing[std::size_t(use[1])]), -1.0, 1.0));
+    if (turn <= .02 || turn > 1.2) continue;
+    const int a = int(key >> 32), b = int(key & 0xffffffffu);
+    side.push_back({a, b, use[0], use[1], turn, (e.p[std::size_t(a)] - e.p[std::size_t(b)]).length(), 0});
+  }
+  const double reach = 2 * e.spacing;
+  pieces(side.size(), 1024, [&](std::size_t from, std::size_t to) {
+    for (std::size_t i = from; i < to; ++i) {
+      Side& s = side[i];
+      const double l = bendBeyond(e, edges, facing, s.a, s.b, s.f, reach), r = bendBeyond(e, edges, facing, s.a, s.b, s.g, reach);
+      // one side flat beside the turn, and no more bending on the other than the turn itself
+      if (s.turn > 3 * kPi / 180 && std::min(l, r) < .1 * s.turn + .003 && std::max(l, r) < 1.4 * s.turn)
+        s.kind = 2;
+      else if (std::min(l, r) < .2 * s.turn + .01)
+        s.kind = 1;
+    }
+  });
+  side.erase(std::remove_if(side.begin(), side.end(), [](const Side& s) { return s.kind == 0; }), side.end());
+  // sides that run straight on into each other (within 20 degrees) make one line
+  std::unordered_map<int, std::vector<int>> at;
+  for (std::size_t i = 0; i < side.size(); ++i) at[side[i].a].push_back(int(i)), at[side[i].b].push_back(int(i));
+  std::vector<int> of(side.size());
+  std::iota(of.begin(), of.end(), 0);
+  auto root = [&](int i) {
+    while (of[std::size_t(i)] != i) i = of[std::size_t(i)] = of[std::size_t(of[std::size_t(i)])];
+    return i;
+  };
+  for (std::size_t v = 0; v < e.p.size(); ++v) {
+    const auto found = at.find(int(v));
+    if (found == at.end()) continue;
+    const auto& list = found->second;
+    auto away = [&](int s) { return (e.p[std::size_t(side[std::size_t(s)].a == int(v) ? side[std::size_t(s)].b : side[std::size_t(s)].a)] - e.p[v]).normalized(); };
+    std::vector<std::tuple<double, int, int>> pairs;
+    for (std::size_t i = 0; i < list.size(); ++i)
+      for (std::size_t j = 0; j < i; ++j) {
+        const double c = away(list[i]).dot(away(list[j]));
+        if (c < -.94) pairs.emplace_back(c - .02 * ((side[std::size_t(list[i])].kind == 2) + (side[std::size_t(list[j])].kind == 2)), list[i], list[j]);
+      }
+    std::sort(pairs.begin(), pairs.end());
+    std::vector<int> used;
+    for (auto& [c, i, j] : pairs) {
+      if (std::find(used.begin(), used.end(), i) != used.end() || std::find(used.begin(), used.end(), j) != used.end()) continue;
+      used.push_back(i), used.push_back(j);
+      of[std::size_t(root(i))] = root(j);
+    }
+  }
+  // A line counts when it is long, most of it turns clearly and it has many sides; short ones are the form, not an edge.
+  std::vector<double> all(side.size(), 0), clear(side.size(), 0);
+  std::vector<int> many(side.size(), 0);
+  for (std::size_t i = 0; i < side.size(); ++i) {
+    const std::size_t r = std::size_t(root(int(i)));
+    all[r] += side[i].length, ++many[r];
+    if (side[i].kind == 2) clear[r] += side[i].length;
+  }
+  for (std::size_t i = 0; i < side.size(); ++i) {
+    const std::size_t r = std::size_t(root(int(i)));
+    if (clear[r] > .02 * e.across && clear[r] > .5 * all[r] && many[r] >= 50) e.crease[std::size_t(side[i].a)] = e.crease[std::size_t(side[i].b)] = 1;
+  }
+}
+
+void straighten(Even& e) {
+  // in the order they were made, so that a point between two such lies between where they have moved to
+  for (const auto& [id, a, b] : e.rounded) {
+    const std::size_t A = std::size_t(a), B = std::size_t(b), P = std::size_t(id);
+    e.p[P] = (e.p[A] + e.p[B]) * .5;
+    // a point on a crease looks half way between its two faces: a point beside it takes after its other end
+    const bool one = e.crease[A] == 1, two = e.crease[B] == 1;
+    if (one != two) e.n[P] = e.n[one ? B : A];
+  }
+}
+
 Even evenMesh(const Soup& in, const Progress& progress) {
   Soup s = in;
   singleSheet(s);
@@ -320,6 +455,8 @@ Even evenMesh(const Soup& in, const Progress& progress) {
     for (auto& [key, use] : edges.at)
       if (use.size() == 1) e.line[key] = 2, e.onLine[std::size_t(key >> 32)] = e.onLine[std::size_t(key & 0xffffffffu)] = 1;
   }
+  e.crease.assign(e.p.size(), 0);
+  flatEdges(e);
   // No side much longer than the usual one, so that there are points everywhere to steer by; on a mesh of a few
   // large triangles, as short as suits the size of it.
   const double longest = std::min(2.25 * e.spacing, e.across * 0.006);

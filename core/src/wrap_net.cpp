@@ -304,7 +304,8 @@ std::vector<Sample> samplesOf(const Even& e, const Layout& L, int k, const Vec3&
     const int m = std::min(24, int(std::ceil(longest * 1.4)));
     if (m < 2) continue;
     const double area = big[ti] * 2 / (double(m) * m);
-    const bool sharp = e.sharp[std::size_t(t[0])] || e.sharp[std::size_t(t[1])] || e.sharp[std::size_t(t[2])];
+    auto straight = [&](int v) { return e.sharp[std::size_t(v)] || (!e.crease.empty() && e.crease[std::size_t(v)] == 1); };
+    const bool sharp = straight(t[0]) || straight(t[1]) || straight(t[2]);
     const bool on = e.onLine[std::size_t(t[0])] || e.onLine[std::size_t(t[1])] || e.onLine[std::size_t(t[2])];
     double doubt = odd[std::size_t(t[0])] || odd[std::size_t(t[1])] || odd[std::size_t(t[2])] ? .02 : 1;
     for (int a = 0; a <= m; ++a)
@@ -402,7 +403,7 @@ bool foldedCells(const Nets& N, int patch, const Vec3* faces, std::vector<int>& 
   return plain;
 }
 
-Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& progress) {
+Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& progress, const Last& last) {
   const int F = int(L.p.size()), n = k + 3;
   const std::size_t M = std::size_t(n) * std::size_t(n), points = std::size_t(F) * M;
   BBox box;
@@ -786,6 +787,32 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
     return many;
   };
 
+  // three patches out from those marked are let go; the rest stay where they are
+  auto loosen = [&](std::vector<char> region) {
+    for (int ring = 0; ring < 3; ++ring) {
+      std::vector<char> was = region;
+      for (int f = 0; f < F; ++f)
+        if (was[std::size_t(f)])
+          for (int v : L.p[std::size_t(f)].v)
+            for (auto& [g, c] : L.fan[std::size_t(v)]) region[std::size_t(g)] = 1;
+    }
+    loose.assign(U, 0);
+    for (std::size_t f = 0; f < std::size_t(F); ++f)
+      if (region[f])
+        for (std::size_t i = S.from[f * M]; i < S.from[(f + 1) * M]; ++i) loose[std::size_t(S.id[i])] = 1;
+    for (std::size_t f = 0; f < std::size_t(F); ++f) {
+      live[f] = 0;
+      for (std::size_t i = S.from[f * M]; i < S.from[(f + 1) * M] && !live[f]; ++i) live[f] = loose[std::size_t(S.id[i])];
+    }
+  };
+  auto asNets = [&] {
+    Nets so;
+    so.cells = k, so.c = net;
+    for (auto& c : so.c) c += middle;
+    so.turned = plain;
+    return so;
+  };
+
   // Those places are made stiffer, cell by cell and more each time, and only the patches round about are solved again.
   int many = folds(true);
   if (many) {
@@ -849,24 +876,9 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
           float& w = firm[up[i].first];
           w = std::max(w, std::min(w * 10, up[i].second));
         }
-      // three patches out from the folded ones are let go; the rest stay where they are
       std::vector<char> region(std::size_t(F), 0);
       for (int f = 0; f < F; ++f) region[std::size_t(f)] = !where[std::size_t(f)].empty();
-      for (int ring = 0; ring < 3; ++ring) {
-        std::vector<char> was = region;
-        for (int f = 0; f < F; ++f)
-          if (was[std::size_t(f)])
-            for (int v : L.p[std::size_t(f)].v)
-              for (auto& [g, c] : L.fan[std::size_t(v)]) region[std::size_t(g)] = 1;
-      }
-      loose.assign(U, 0);
-      for (std::size_t f = 0; f < std::size_t(F); ++f)
-        if (region[f])
-          for (std::size_t i = S.from[f * M]; i < S.from[(f + 1) * M]; ++i) loose[std::size_t(S.id[i])] = 1;
-      for (std::size_t f = 0; f < std::size_t(F); ++f) {
-        live[f] = 0;
-        for (std::size_t i = S.from[f * M]; i < S.from[(f + 1) * M] && !live[f]; ++i) live[f] = loose[std::size_t(S.id[i])];
-      }
+      loosen(std::move(region));
       prepare();
       descend(15);
       many = folds(false);
@@ -876,7 +888,71 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
     if (many > fewest) x = best, sum(S, x, net), folds(true);
   }
 
+  // The last look, on the net that stays. Where it has clearly left the mesh over more than a few points, it is mended
+  // in place: laying the patches again moves such faults about. The points left off are given to the fit again, where
+  // the surface is now closest to them, and it is made less stiff there; each sample there goes to its closest spot
+  // too at first, and later the mesh there counts for more. What turns out best is kept, and what is left is told of.
+  std::vector<Vec3> stray;
+  if (last.tolerance > 0 && (!last.stays || last.stays(asNets()))) {
+    Nets now = asNets();
+    Spoiled bad = spoiled(e, L, now, last.tolerance);
+    auto folded = [&] { return std::count(plain.begin(), plain.end(), char(1)); };
+    std::vector<Vec3> best = x;
+    std::size_t fewest = bad.points;
+    auto bestFolded = folded();
+    stray = bad.places;
+    for (int round = 0; round < 4 && bad.points; ++round) {
+      std::vector<char> here(static_cast<std::size_t>(F), 0);
+      // the fit is told again of the points left off, where the surface is now closest to them, and where an edge
+      // strays, where on the border those places of it belong
+      for (const Spoiled::Hold& h : bad.edges) {
+        here[std::size_t(h.f)] = 1;
+        q.push_back({h.f, float(h.u), float(h.v), 2.f, floats(h.to - middle), floats(h.n), true, false});
+      }
+      for (std::size_t i = 0; i < e.p.size(); ++i)
+        if (bad.around[i]) {
+          const Spot at = closest(L, now, e.p[i], L.at[i]);
+          q.push_back({at.f, float(at.u), float(at.v), 1.f, floats(e.p[i] - middle), floats(e.n[i]), false, false});
+        }
+      qf = byPatch(q, F);
+      for (std::size_t i = 0; i < e.p.size(); ++i)
+        if (bad.around[i]) here[std::size_t(L.at[i].f)] = 1, here[std::size_t(closest(L, now, e.p[i], L.at[i]).f)] = 1;
+      loosen(here);
+      for (std::size_t f = 0; f < std::size_t(F); ++f) {
+        if (!here[f]) continue;
+        if (round < 2)
+          for (std::size_t c = 0; c < cellsEach; ++c) firm[f * cellsEach + c] *= .1f;
+        else
+          lean[f] = std::min(lean[f] * 6.f, 36.f);
+      }
+      if (round < 2)
+        for (Sample& sm : q) {
+          if (!here[std::size_t(sm.f)] || sm.whole) continue;
+          Spot at;
+          at.f = sm.f, at.u = sm.u, at.v = sm.v;
+          const Spot to = closest(L, now, vec(sm.p) + middle, at);
+          if (to.f == sm.f) sm.u = float(to.u), sm.v = float(to.v);
+        }
+      prepare();
+      descend(25);
+      folds(false);
+      // what folds for being let go so much is stiffened again, cell by cell
+      for (int again = 0; again < 3 && folded() > bestFolded; ++again) {
+        for (std::size_t f = 0; f < std::size_t(F); ++f)
+          for (int cell : where[f]) firm[f * cellsEach + std::size_t(cell)] *= 10;
+        prepare();
+        descend(15);
+        folds(false);
+      }
+      now = asNets();
+      bad = spoiled(e, L, now, last.tolerance);
+      if (bad.points < fewest && folded() <= bestFolded) best = x, fewest = bad.points, bestFolded = folded(), stray = bad.places;
+    }
+    if (x.size() == best.size()) x = best, sum(S, x, net), folds(true);
+  }
+
   Nets out;
+  out.stray = std::move(stray);
   out.cells = k;
   out.c = std::move(net);
   for (auto& c : out.c) c += middle;
@@ -885,10 +961,63 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
   return out;
 }
 
+namespace {
+
+void spread(const Even& e, std::vector<char>& mark, int rings) {
+  for (int ring = 0; ring < rings; ++ring) {
+    const std::vector<char> was = mark;
+    for (const Tri& t : e.t)
+      if (was[std::size_t(t[0])] || was[std::size_t(t[1])] || was[std::size_t(t[2])])
+        for (int v : t) mark[std::size_t(v)] = 1;
+  }
+}
+
+// Where the mesh itself is rough (it turns by 14 degrees or more from one point to the next), and three rings round:
+// a smooth surface is not to be judged there, and smaller patches would only follow the roughness more closely.
+std::vector<char> roughMesh(const Even& e) {
+  std::vector<char> mark(e.p.size(), 0);
+  for (const Tri& t : e.t)
+    for (std::size_t k = 0; k < 3; ++k) {
+      const std::size_t a = std::size_t(t[k]), b = std::size_t(t[(k + 1) % 3]);
+      if ((e.n[a] - e.n[b]).length() >= 0.25) mark[a] = mark[b] = 1;
+    }
+  spread(e, mark, 3);
+  return mark;
+}
+
+// One marked point here and there is noise: a fault leaves several close together. Those with six or more within
+// about three of the mesh's sides stay marked; the number left.
+std::size_t bunched(const Even& e, std::vector<char>& mark) {
+  const double cube = 3 * e.spacing;
+  auto key = [&](const Vec3& p, int dx, int dy, int dz) {
+    auto part = [&](double v, int d) { return std::uint64_t(std::int64_t(std::floor(v / cube)) + d + (1 << 20)) & 0x1fffff; };
+    return part(p.x, dx) << 42 | part(p.y, dy) << 21 | part(p.z, dz);
+  };
+  std::unordered_map<std::uint64_t, int> many;
+  for (std::size_t i = 0; i < e.p.size(); ++i)
+    if (mark[i]) ++many[key(e.p[i], 0, 0, 0)];
+  std::vector<char> kept(e.p.size(), 0);
+  std::size_t count = 0;
+  for (std::size_t i = 0; i < e.p.size(); ++i) {
+    if (!mark[i]) continue;
+    int near = 0;
+    for (int dx = -1; dx <= 1; ++dx)
+      for (int dy = -1; dy <= 1; ++dy)
+        for (int dz = -1; dz <= 1; ++dz) {
+          const auto it = many.find(key(e.p[i], dx, dy, dz));
+          if (it != many.end()) near += it->second;
+        }
+    if (near >= 6) kept[i] = 1, ++count;
+  }
+  mark.swap(kept);
+  return count;
+}
+
+}  // namespace
+
 std::vector<char> ripples(const Even& e, const Layout& L, const Nets& N) {
   const std::size_t n = e.p.size();
   std::vector<Vec3> lean(n);  // the surface's normal less the mesh's, at each point
-  std::vector<char> apart = crossedPoints(e);  // not to be judged: where the mesh runs through itself, or by an edge
   pieces(n, 4096, [&](std::size_t lo, std::size_t hi) {
     for (std::size_t i = lo; i < hi; ++i) {
       const Spot& at = L.at[i];
@@ -897,25 +1026,12 @@ std::vector<char> ripples(const Even& e, const Layout& L, const Nets& N) {
       lean[i] = du.cross(dv).normalized() - e.n[i];
     }
   });
-  auto spread = [&](std::vector<char>& mark, int rings) {
-    for (int ring = 0; ring < rings; ++ring) {
-      const std::vector<char> was = mark;
-      for (const Tri& t : e.t)
-        if (was[std::size_t(t[0])] || was[std::size_t(t[1])] || was[std::size_t(t[2])])
-          for (int v : t) mark[std::size_t(v)] = 1;
-    }
-  };
+  // not to be judged: where the mesh runs through itself or is rough, or by an edge
+  std::vector<char> apart = crossedPoints(e);
   {
-    std::vector<char> edge = e.onLine, coarse(n, 0);
-    spread(edge, 6);
-    // nor where the mesh itself is rough (it turns by 14 degrees or more from one point to the next): what ripples
-    // there is the mesh, and smaller patches would only follow it more closely
-    for (const Tri& t : e.t)
-      for (std::size_t k = 0; k < 3; ++k) {
-        const std::size_t a = std::size_t(t[k]), b = std::size_t(t[(k + 1) % 3]);
-        if ((e.n[a] - e.n[b]).length() >= 0.25) coarse[a] = coarse[b] = 1;
-      }
-    spread(coarse, 3);
+    std::vector<char> edge = e.onLine;
+    spread(e, edge, 6);
+    const std::vector<char> coarse = roughMesh(e);
     for (std::size_t i = 0; i < n; ++i) apart[i] = apart[i] || edge[i] || coarse[i];
   }
   std::vector<char> rough(n, 0);
@@ -926,31 +1042,143 @@ std::vector<char> ripples(const Even& e, const Layout& L, const Nets& N) {
       // over 4 degrees of change in the lean along one side
       if ((lean[a] - lean[b]).length() > 0.075) rough[a] = rough[b] = 1;
     }
-  // one rough point here and there is noise: a ripple leaves several close together
-  const double cube = 3 * e.spacing;
+  if (!bunched(e, rough)) return {};
+  spread(e, rough, 3);
+  return rough;
+}
+
+Spot closest(const Layout& L, const Nets& N, const Vec3& p, Spot at, double* away) {
+  Spot best = at;
+  double least = 1e300;
+  for (int step = 0; step < 8; ++step) {
+    Vec3 du, dv;
+    const Vec3 d = p - onNet(N, at.f, at.u, at.v, &du, &dv);
+    if (d.length() < least) least = d.length(), best = at;
+    const double a = du.dot(du), b = du.dot(dv), c = dv.dot(dv), x = d.dot(du), y = d.dot(dv), det = a * c - b * b;
+    if (!(det > 1e-12 * a * c)) break;
+    const double u = at.u + (c * x - b * y) / det, v = at.v + (a * y - b * x) / det;
+    // the side it would leave by, if any
+    const double out[4] = {-v, u - 1, v - 1, -u};
+    const int side = int(std::max_element(out, out + 4) - out);
+    const Patch& patch = L.p[std::size_t(at.f)];
+    const double cu = std::clamp(u, 0.0, 1.0), cv = std::clamp(v, 0.0, 1.0);
+    if (step < 6 && out[side] > 0 && patch.nb[std::size_t(side)] >= 0) {
+      double along, in;
+      toLocal(side, cu, cv, along, in);
+      at.f = patch.nb[std::size_t(side)];
+      fromLocal(patch.ns[std::size_t(side)], 1 - along, std::min(out[side], 0.5), at.u, at.v);
+      continue;
+    }
+    at.u = cu, at.v = cv;
+  }
+  const double last = (p - onNet(N, at.f, at.u, at.v)).length();
+  if (last < least) least = last, best = at;
+  if (away) *away = least;
+  return best;
+}
+
+namespace {
+
+// Where a patch's own edge along an open border has left the mesh's border by more than a quarter of the mesh's usual
+// side: a flap hanging past it, or a bite out of it. A corner with no point of the border to hold it does that.
+std::vector<Spoiled::Hold> strayEdges(const Even& e, const Layout& L, const Nets& N) {
+  std::vector<Spoiled::Hold> out;
+  std::vector<std::uint64_t> border;
+  double longest = 0;
+  for (const auto& [key, kind] : e.line)
+    if (kind == 2) {
+      border.push_back(key);
+      longest = std::max(longest, (e.p[std::size_t(key >> 32)] - e.p[std::size_t(key & 0xffffffffu)]).length());
+    }
+  if (border.empty()) return out;
+  std::sort(border.begin(), border.end());
+  const double reach = .25 * e.spacing, cube = std::max(longest, e.spacing) + reach;
   auto key = [&](const Vec3& p, int dx, int dy, int dz) {
     auto part = [&](double v, int d) { return std::uint64_t(std::int64_t(std::floor(v / cube)) + d + (1 << 20)) & 0x1fffff; };
     return part(p.x, dx) << 42 | part(p.y, dy) << 21 | part(p.z, dz);
   };
-  std::unordered_map<std::uint64_t, int> many;
-  for (std::size_t i = 0; i < n; ++i)
-    if (rough[i]) ++many[key(e.p[i], 0, 0, 0)];
-  std::vector<char> found(n, 0);
-  bool any = false;
-  for (std::size_t i = 0; i < n; ++i) {
-    if (!rough[i]) continue;
-    int near = 0;
-    for (int dx = -1; dx <= 1; ++dx)
-      for (int dy = -1; dy <= 1; ++dy)
-        for (int dz = -1; dz <= 1; ++dz) {
-          const auto it = many.find(key(e.p[i], dx, dy, dz));
-          if (it != many.end()) near += it->second;
-        }
-    if (near >= 6) found[i] = 1, any = true;
+  std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> near;  // by the box the middle of a side lies in
+  for (std::uint64_t k : border) near[key((e.p[std::size_t(k >> 32)] + e.p[std::size_t(k & 0xffffffffu)]) * .5, 0, 0, 0)].push_back(k);
+  constexpr int kAlong = 24;
+  for (std::size_t f = 0; f < L.p.size(); ++f)
+    for (int side = 0; side < 4; ++side) {
+      if (L.p[f].nb[std::size_t(side)] >= 0) continue;
+      for (int t = 0; t <= kAlong; ++t) {
+        double u, v;
+        fromLocal(side, double(t) / kAlong, 0, u, v);
+        const Vec3 p = onNet(N, int(f), u, v);
+        double least = 1e300;
+        Spoiled::Hold hold{int(f), u, v, {}, {}};
+        for (int dx = -1; dx <= 1; ++dx)
+          for (int dy = -1; dy <= 1; ++dy)
+            for (int dz = -1; dz <= 1; ++dz) {
+              const auto it = near.find(key(p, dx, dy, dz));
+              if (it == near.end()) continue;
+              for (std::uint64_t k : it->second) {
+                const std::size_t i = std::size_t(k >> 32), j = std::size_t(k & 0xffffffffu);
+                const Vec3 along = e.p[j] - e.p[i];
+                const double w = std::clamp((p - e.p[i]).dot(along) / std::max(along.dot(along), 1e-300), 0.0, 1.0);
+                const double d = (p - e.p[i] - along * w).length();
+                if (d < least) least = d, hold.to = e.p[i] + along * w, hold.n = e.n[w < .5 ? i : j];
+              }
+            }
+        if (least > reach && least < 1e299) out.push_back(hold);
+      }
+    }
+  return out;
+}
+
+}  // namespace
+
+Spoiled spoiled(const Even& e, const Layout& L, const Nets& N, double tolerance) {
+  const std::size_t n = e.p.size();
+  std::vector<char> apart = crossedPoints(e), bad(n, 0);
+  {
+    std::vector<char> edge(n, 0);
+    for (std::size_t i = 0; i < n; ++i) edge[i] = e.onLine[i] || e.sharp[i] || (!e.crease.empty() && e.crease[i] == 1);
+    spread(e, edge, 2);
+    const std::vector<char> coarse = roughMesh(e);
+    for (std::size_t i = 0; i < n; ++i) apart[i] = apart[i] || edge[i] || coarse[i];
   }
-  if (!any) return {};
-  spread(found, 3);
-  return found;
+  pieces(n, 4096, [&](std::size_t lo, std::size_t hi) {
+    for (std::size_t i = lo; i < hi; ++i) {
+      if (apart[i]) continue;
+      // judged where the surface comes closest: a point's own spot may lie well along the surface from there
+      double away = 0;
+      const Spot at = closest(L, N, e.p[i], L.at[i], &away);
+      Vec3 du, dv;
+      onNet(N, at.f, std::clamp(at.u, 1e-3, 1 - 1e-3), std::clamp(at.v, 1e-3, 1 - 1e-3), &du, &dv);
+      // over 8 degrees of lean, or ten times the tolerance off
+      bad[i] = du.cross(dv).normalized().dot(e.n[i]) < .99027 || away > 10 * tolerance;
+    }
+  });
+  Spoiled out;
+  out.points = bunched(e, bad);
+  out.edges = strayEdges(e, L, N);
+  // the places, the worst (most points) first
+  std::vector<std::pair<std::size_t, Vec3>> places;  // points, their sum
+  for (std::size_t i = 0; i < n; ++i) {
+    if (!bad[i]) continue;
+    auto near = std::find_if(places.begin(), places.end(), [&](const auto& p) { return (p.second / double(p.first) - e.p[i]).length() < 15 * e.spacing; });
+    if (near == places.end())
+      places.push_back({1, e.p[i]});
+    else
+      ++near->first, near->second += e.p[i];
+  }
+  for (const Spoiled::Hold& h : out.edges) {
+    ++out.points;
+    auto near = std::find_if(places.begin(), places.end(), [&](const auto& p) { return (p.second / double(p.first) - h.to).length() < 15 * e.spacing; });
+    if (near == places.end())
+      places.push_back({1, h.to});
+    else
+      ++near->first, near->second += h.to;
+  }
+  std::stable_sort(places.begin(), places.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+  for (const auto& p : places) out.places.push_back(p.second / double(p.first));
+  if (!out.points) return out;
+  spread(e, bad, 3);
+  out.around = std::move(bad);
+  return out;
 }
 
 Vec3 onNet(const Nets& N, int patch, double u, double v, Vec3* du, Vec3* dv) {
