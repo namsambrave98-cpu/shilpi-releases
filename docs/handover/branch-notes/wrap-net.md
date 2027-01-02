@@ -39,8 +39,11 @@ Meshes of more than 50,000 triangles go to `wrap::surfaces` (core/src/wrap*.cpp)
 - A point where hundreds of triangles meet (the middle of a modelled disc) leaves a small pinch.
 - Patches meeting three or five at a corner are not exactly tangent: a few faint creases a few centimetres long.
 - At FollowForm .42 a crumple on one ear of the test scan stays, with finer cells too; the report names it.
-- The screen mesh has at most 16 steps along a patch side, so close up a small mark can show at a patch corner on a
-  ridge or a strongly curved place that a finer mesh of the same surfaces does not have.
+- The screen mesh takes up to 32 steps along a patch side where the surface turns sharply (`bunched` in tessellate.cpp:
+  blended normals within about 1 degree each way). Close up, marks of 3 to 5 cm can still show under an eyelid and
+  above the plinth.
+- With a sharp light, very faint ripples show along the two hair ridges of the test scan in a much finer drawing too, so
+  they are in the surfaces.
 - `layout()` still shows the former network.
 - STEP file is about one and a half times that of other wrapping programs.
 - Not built or run on Windows.

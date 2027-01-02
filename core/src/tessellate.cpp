@@ -6,7 +6,6 @@
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
 #include <cmath>
-#include <cstdio>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/tessellate.hpp>
@@ -364,7 +363,7 @@ namespace {
 // general mesher scatters its points, and the light shows every sliver.
 namespace grid {
 
-constexpr int kFew = 4, kMany = 16;   // divisions along a side
+constexpr int kFew = 4, kMany = 32;   // divisions along a side
 constexpr double kStep = 5.5 * 3.14159265358979323846 / 180;   // how far the surface turns from one to the next
 
 struct Patch {
@@ -427,7 +426,40 @@ bool read(Patch& p, const TopTools_IndexedMapOfShape& edges) {
   return count == 4;
 }
 
-// Divisions that follow how far the surface turns, each way.
+// Between the corners of a triangle the light blends their normals; it may miss the surface's own by this much.
+constexpr double kMiss = 3.14159265358979323846 / 180;
+constexpr int kLooks = 24;   // steps along a side at which the turn is looked at closely
+
+// The steps each way that keep the blend that close. With N steps it misses by about c kLooks^2 / (8 N^2), where c is
+// the largest second difference of the unit normals kLooks steps apart: large where the turn is bunched up.
+std::pair<int, int> bunched(const Patch& p) {
+  std::vector<gp_Vec> normal(std::size_t(kLooks + 1) * (kLooks + 1));
+  for (int j = 0; j <= kLooks; ++j)
+    for (int i = 0; i <= kLooks; ++i) {
+      gp_Pnt q;
+      gp_Vec du, dv;
+      // a hair in from the sides, where a patch may have no normal of its own
+      p.surface->D1(p.u0 + (p.u1 - p.u0) * std::clamp(double(i) / kLooks, .005, .995), p.v0 + (p.v1 - p.v0) * std::clamp(double(j) / kLooks, .005, .995), q, du, dv);
+      gp_Vec n = du.Crossed(dv);
+      if (n.Magnitude() > gp::Resolution()) n.Normalize();
+      else n = gp_Vec(0, 0, 0);
+      normal[std::size_t(j * (kLooks + 1) + i)] = n;
+    }
+  double cu = 0, cv = 0;
+  for (int j = 0; j <= kLooks; ++j)
+    for (int i = 1; i < kLooks; ++i) {
+      auto look = [&](double& c, const gp_Vec& a, const gp_Vec& b, const gp_Vec& d) {
+        if (a.SquareMagnitude() > 0 && b.SquareMagnitude() > 0 && d.SquareMagnitude() > 0) c = std::max(c, (a + d - b * 2).Magnitude());
+      };
+      auto at = [&](int x, int y) -> const gp_Vec& { return normal[std::size_t(y * (kLooks + 1) + x)]; };
+      look(cu, at(i - 1, j), at(i, j), at(i + 1, j));
+      look(cv, at(j, i - 1), at(j, i), at(j, i + 1));
+    }
+  auto steps = [](double c) { return int(std::ceil(kLooks * std::sqrt(c / (8 * kMiss)))); };
+  return {steps(cu), steps(cv)};
+}
+
+// Divisions that follow how far the surface turns, each way: all of it, and where it is bunched up.
 void divide(Patch& p) {
   constexpr int n = 5;
   gp_Vec normal[n][n];
@@ -445,7 +477,8 @@ void divide(Patch& p) {
     for (int i = 0; i + 1 < n; ++i) a += turn(normal[j][i], normal[j][i + 1]), b += turn(normal[i][j], normal[i + 1][j]);
     u = std::max(u, a), v = std::max(v, b);
   }
-  p.nu = std::clamp(int(std::ceil(u / kStep)), kFew, kMany), p.nv = std::clamp(int(std::ceil(v / kStep)), kFew, kMany);
+  const auto [bu, bv] = bunched(p);
+  p.nu = std::clamp(std::max(int(std::ceil(u / kStep)), bu), kFew, kMany), p.nv = std::clamp(std::max(int(std::ceil(v / kStep)), bv), kFew, kMany);
 }
 
 // Where along an edge its pcurve reaches the value.

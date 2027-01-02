@@ -337,6 +337,80 @@ TEST_CASE("Patches of four sides are drawn as grids that meet without cracks") {
   CHECK(joined(there).open.size() == d.open.size());
 }
 
+TEST_CASE("A grid is fine enough where a patch turns sharply in one part of it") {
+  // 225 patches of ten cells; every other column has a ridge running near one side of its patches, high at some rows
+  // and gone at others, so that patches with many steps and with few share sides
+  constexpr int kAcross = 15, kPoles = 13;
+  constexpr double kWide = 50;
+  TColStd_Array1OfReal knot(1, kPoles - 2);
+  TColStd_Array1OfInteger times(1, kPoles - 2);
+  for (int i = 1; i <= kPoles - 2; ++i) knot(i) = (i - 1.0) / (kPoles - 3), times(i) = i == 1 || i == kPoles - 2 ? 4 : 1;
+  double where[kPoles];  // the place along a side that each pole speaks for
+  for (int i = 0; i < kPoles; ++i) {
+    auto at = [](int k) { return std::clamp(k - 3, 0, kPoles - 3) / double(kPoles - 3); };
+    where[i] = (at(i + 1) + at(i + 2) + at(i + 3)) / 3;
+  }
+  std::vector<Handle(Geom_BSplineSurface)> surfaces;
+  BRepBuilderAPI_Sewing sewing(1e-6);
+  for (int a = 0; a < kAcross; ++a)
+    for (int b = 0; b < kAcross; ++b) {
+      TColgp_Array2OfPnt pole(1, kPoles, 1, kPoles);
+      for (int i = 0; i < kPoles; ++i)
+        for (int j = 0; j < kPoles; ++j) {
+          const double x = (where[i] - .75) / .07;
+          auto high = [](int row) { return row % 4 < 2 ? 4.0 : 0.0; };
+          const double z = i > 0 && i < kPoles - 1 && a % 2 == 0 ? (high(b) + (high(b + 1) - high(b)) * where[j]) * std::exp(-x * x) : 0;
+          pole(i + 1, j + 1) = gp_Pnt(kWide * (a + where[i]), kWide * (b + where[j]), z);
+        }
+      surfaces.push_back(new Geom_BSplineSurface(pole, knot, knot, times, times, 3, 3));
+      sewing.Add(BRepBuilderAPI_MakeFace(surfaces.back(), 1e-7).Face());
+    }
+  sewing.Perform();
+  const TopoDS_Shape sheet = sewing.SewedShape();
+  const DisplayMesh m = tessellate(sheet);
+  // the normals blended across each triangle, as the light is, against the surface's own there
+  double worst = 0;
+  int faces = 0;
+  for (TopExp_Explorer x(sheet, TopAbs_FACE); x.More(); x.Next(), ++faces) {
+    TopLoc_Location loc;
+    const TopoDS_Face face = TopoDS::Face(x.Current());
+    const Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(face, loc);
+    REQUIRE(!t.IsNull());
+    const Handle(Geom_Surface) s = BRep_Tool::Surface(face);
+    auto normal = [&](const gp_Pnt2d& at) {
+      gp_Pnt q;
+      gp_Vec du, dv;
+      s->D1(at.X(), at.Y(), q, du, dv);
+      return du.Crossed(dv).Normalized();
+    };
+    for (int k = 1; k <= t->NbTriangles(); ++k) {
+      int n[3];
+      t->Triangle(k).Get(n[0], n[1], n[2]);
+      const gp_Pnt2d uv[3] = {t->UVNode(n[0]), t->UVNode(n[1]), t->UVNode(n[2])};
+      const gp_Vec corner[3] = {normal(uv[0]), normal(uv[1]), normal(uv[2])};
+      for (int i = 0; i <= 4; ++i)
+        for (int j = 0; i + j <= 4; ++j) {
+          const double B[3] = {i / 4.0, j / 4.0, (4 - i - j) / 4.0};
+          const gp_Vec blend = corner[0] * B[0] + corner[1] * B[1] + corner[2] * B[2];
+          const gp_Pnt2d at(uv[0].X() * B[0] + uv[1].X() * B[1] + uv[2].X() * B[2], uv[0].Y() * B[0] + uv[1].Y() * B[1] + uv[2].Y() * B[2]);
+          worst = std::max(worst, blend.Angle(normal(at)) * 180 / 3.14159265358979323846);
+        }
+    }
+  }
+  REQUIRE(faces == kAcross * kAcross);
+  MESSAGE("blended light misses the surface's by " << worst << " degrees at most, with " << m.triangleCount() << " triangles");
+  CHECK(worst < 1.5);
+  CHECK(m.triangleCount() < 225 * 900);
+  // neighbours meet in the same points, whatever their steps
+  const BBox box = m.box;
+  auto outside = [&](const Vec3& p) {
+    return std::fabs(p.x - box.min.x) < 0.5 || std::fabs(p.x - box.max.x) < 0.5 || std::fabs(p.y - box.min.y) < 0.5 || std::fabs(p.y - box.max.y) < 0.5;
+  };
+  const Drawn d = joined(m);
+  REQUIRE(!d.open.empty());
+  for (auto& e : d.open) CHECK((outside(e[0]) && outside(e[1])));
+}
+
 TEST_CASE("A trimmed patch among grids goes to the mesher and still meets them") {
   Handle(Geom_BSplineSurface) surface;
   const TopoDS_Shape sheet = wavySheet(15, surface, 900);

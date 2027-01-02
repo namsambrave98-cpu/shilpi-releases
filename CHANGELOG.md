@@ -10,10 +10,12 @@
   Not yet: sharp folds inside a scan are rounded off, and such a line still looks a little ragged in close-up (about a
   millimetre on a scan of some metres). Tested on Linux only.
 - Fixed: curved faces showed their triangles in Shaded views, most of all on wrapped scans. They are now lit by the surfaces'
-  own shape, and a shape of very many free-form faces gets finer triangles, also when it comes from an older .ish file. Such files open up to about half as slow again.
+  own shape, and a shape of very many free-form faces gets finer triangles, also when it comes from an older .ish file. Such files take longer to open.
 - Fixed: wrapped scans looked blotchy in places such as lips. Patches of four sides are now drawn as even grids of
-  triangles, which are smoother and quicker to draw. The triangles run along a ridge that crosses a patch aslant, so it no
-  longer looks saw-toothed. A small mark can still show in close-up where patches meet; it is in the drawing, not the surface.
+  triangles, which are smoother. The triangles run along a ridge that crosses a patch aslant, so it no longer looks
+  saw-toothed. Where a patch turns sharply in one part it gets more of them, so that no small stars or dark nicks show
+  there; large wrapped scans take about a second longer to draw and more memory. A faint mark a few centimetres long can
+  still show in close-up.
 - Fixed: a curve turned into points could cut across an S-shaped stretch. This touched DXF export, sections, drawing sheets,
   Make2D and printing.
 
