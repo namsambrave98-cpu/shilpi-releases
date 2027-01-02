@@ -132,18 +132,18 @@ std::vector<render::OverlayLine> App::directionOverlay(const ViewPanel& v) {
       for (int i = 0; i < 4; ++i) out.push_back({e, q[i], cc}), out.push_back({q[i], q[(i + 1) % 4], cc});
       out.push_back({e, t, cc});
     }
-  if (showDir_.empty() && showEnds_.empty()) return out;
+  // Dir shows its arrows while it asks whether to flip, as Rhino does.
+  std::set<ObjectId> dirs = showDir_;
+  if (session_.status() == CommandSession::Status::Collecting && session_.command() && session_.command()->name == "Dir")
+    for (auto id : session_.objectsGiven(0)) dirs.insert(id);
+  if (dirs.empty() && showEnds_.empty()) return out;
   double px = v.cam.mmPerPixel(std::max(1.f, v.size.y));
   const double arrowLen = 28 * px, mark = 5 * px;
   const Color dirColour{230, 120, 0}, normColour{0, 150, 220}, endColour{200, 0, 60};
-  for (auto it = showDir_.begin(); it != showDir_.end();) {
-    auto o = doc_.get(*it);
-    if (!o) {
-      it = showDir_.erase(it);
-      continue;
-    }
-    ++it;
-    if (!doc_.isVisible(*o)) continue;
+  std::erase_if(showDir_, [&](ObjectId id) { return !doc_.get(id); });
+  for (auto id : dirs) {
+    auto o = doc_.get(id);
+    if (!o || !doc_.isVisible(*o)) continue;
     try {
       if (o->kind() == GeomKind::Curve) {
         // Arrows along each curve, in its direction.
