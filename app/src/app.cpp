@@ -1469,8 +1469,17 @@ void App::viewport(ViewPanel& v, int index) {
                 hit.id = filteredPick(v, mx, my, pw, ph);
               }
             }
-            // Several under the click: a small list to choose from.
             const bool parts = part != Part::None || (io.KeyCtrl && io.KeyShift) || (wanted && (wanted->acceptEdges || wanted->acceptFaces || wanted->acceptSegments));
+            // A command that takes only some kinds of object looks past the others under the click, as Rhino does.
+            if (hit && !parts && wanted && wanted->filter)
+              if (auto ho = doc_.get(hit.id); ho && !wanted->filter(*ho))
+                for (auto id : rectSelect(v, mx - 5 * uiPx(), my - 5 * uiPx(), mx + 5 * uiPx(), my + 5 * uiPx(), pw, ph, true))
+                  if (auto o = doc_.get(id); o && wanted->filter(*o)) {
+                    hit = render::PickHit{};
+                    hit.id = id;
+                    break;
+                  }
+            // Several under the click: a small list to choose from.
             if (hit && !parts && persona_ != Persona::Structural && offerChoice(v, mx, my, pw, ph, m)) {
             } else if (commandWantsObjects()) {
               if (hit) {
@@ -1505,6 +1514,13 @@ void App::viewport(ViewPanel& v, int index) {
                   sayPick(v, hit.id, hit, mx, my, pw, ph);
                   giveObjects({hit.id}, off);
                 }
+                // The same click answers a point prompt that asks where on the object just picked.
+                if (hit && session_.status() == CommandSession::Status::Collecting)
+                  if (auto* next = session_.currentInput(); next && next->fromPick)
+                    if (const auto at = pickPoint(v, hit, mx, my, pw, ph)) {
+                      session_.cplane = v.cam.cplane();
+                      session_.feedPoint(*at);
+                    }
               }
             } else if (auto o = hit && io.MouseClickedLastCount[0] == 2 && hit.edge > 0 && prefs_.subObjects ? doc_.get(hit.id) : nullptr;
                        o && o->subd && selectable(*o) && (!selFilter_.on || selFilter_.edges)) {

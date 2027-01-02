@@ -102,6 +102,16 @@ TEST_CASE("ReduceMesh keeps texture coordinates and colours") {
   for (std::size_t i = 0; i < r->v.size(); ++i) CHECK(r->uv[i][0] == doctest::Approx(r->v[i].x / 10).epsilon(1e-3));
 }
 
+TEST_CASE("ReduceMesh on a textured round mesh does not split every corner") {
+  Document d;
+  auto ball = run(d, "Sphere 0,0,0 20")[0];
+  auto p = run(d, "Mesh " + id(ball) + " enter")[0];
+  run(d, "ReduceMesh " + id(p) + " enter");
+  const auto r = mesh::of(d.get(p)->shape);
+  const mesh::Topology t(*r);
+  CHECK(r->v.size() < t.first.size() * 3 / 2);  // only the texture's seam and poles are doubled
+}
+
 TEST_CASE("SubDSweep1 puts a section where it stands on the rail") {
   Document d;
   auto rail = run(d, "Line 0,0,0 100,0,0")[0];

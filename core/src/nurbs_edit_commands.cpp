@@ -328,6 +328,7 @@ std::optional<InputSpec> blendNext(const Answers& a) {
     if (a.has(key)) continue;
     InputSpec s = edgeOrCurve(i ? "Second edge" : "First edge");
     s.key = key, s.options = blendOptions();
+    s.enterAfter = i == 0;
     return s;
   }
   bool done = false;

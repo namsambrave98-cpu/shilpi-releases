@@ -168,6 +168,16 @@ TEST_CASE("construction plane commands report the new plane") {
   s.start("CPlaneObject #" + std::to_string(sq));
   REQUIRE(s.takeCPlaneChange(p));
   CHECK(p->origin.z == doctest::Approx(5));
+  // A face of a mesh (a steel part is one) gives the plane of that face.
+  auto box = run1(d, "MeshBox 0,0,0 10,10,0 7 XFaces=1 YFaces=1 ZFaces=1");
+  int tops = 0;
+  for (int face = 1; face <= 6; ++face) {
+    s.start("CPlaneObject #" + std::to_string(box) + ".f" + std::to_string(face));
+    REQUIRE(s.takeCPlaneChange(p));
+    REQUIRE(p);
+    if (std::abs(p->normal().z) > 0.99 && std::abs(p->origin.z - 7) < 1e-9) ++tops;
+  }
+  CHECK(tops == 1);
 }
 
 TEST_CASE("annotations survive save, open and 2D export") {

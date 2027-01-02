@@ -495,6 +495,28 @@ TEST_CASE("MatchSrf: hole in the changed surface, trimmed and rational targets, 
   }
 }
 
+TEST_CASE("BlendSrf: Enter after the first edge, as Rhino asks for it, does not end the command") {
+  Document d;
+  const auto a = loft(d, kA, kB), b = loft(d, kC, kD);
+  const std::string e1 = edgeNear(d, a, {47, 58, 22}), e2 = edgeNear(d, b, {47, 101, 28});
+  auto given = [](const std::string& e) {
+    const auto dot = e.find(".e");
+    return edgeRef(ObjectId(std::stoull(e.substr(1, dot - 1))), std::stoi(e.substr(dot + 2)));
+  };
+  CommandSession s(d);
+  s.start("BlendSrf");
+  s.pickObjects({given(e1)});
+  CHECK(s.enter() == CommandSession::Status::Collecting);
+  s.pickObjects({given(e2)});
+  CHECK(s.currentInput() != nullptr);  // at the shaping prompt
+  CHECK(s.enter() == CommandSession::Status::Done);
+  // A second Enter with nothing picked still ends it.
+  s.start("BlendSrf");
+  s.pickObjects({given(e1)});
+  s.enter();
+  CHECK(s.enter() == CommandSession::Status::Cancelled);
+}
+
 TEST_CASE("BlendSrf meets both sides to the continuity asked for") {
   for (std::string k : {"Position", "Tangency", "Curvature"}) {
     CAPTURE(k);

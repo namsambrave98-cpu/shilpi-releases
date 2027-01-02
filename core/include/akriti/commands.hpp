@@ -57,6 +57,7 @@ struct InputSpec {
   bool repeat = false;                   // keep asking until Enter (polyline points, loft curves)
   int minCount = 1;                      // for repeat and object inputs
   int maxCount = 0;                      // repeated points: the list ends by itself at this many (0: no end)
+  bool enterAfter = false;               // Objects: Rhino wants Enter after this pick; one given then is let pass
   std::vector<std::string> choices;      // for Choice
   std::function<bool(const Object&)> filter;  // for Objects
   bool acceptEdges = false;              // Objects: an edge of a surface or solid may stand for a curve
@@ -74,6 +75,7 @@ struct InputSpec {
   // or OffAxis, the distance from the line through the last two points given (Taper's radii).
   enum class Measure { Distance, Angle, Ratio, OffAxis } measure = Measure::Distance;
   int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
+  bool fromPick = false;                 // Point: the click that picked the object before it answers this too (Radius)
   // Point: a click means an object that passes this. It takes the one under the cursor and lands on it
   // (Trim, FilletSrf); the command reads which with pointObject. A typed point names no object.
   std::function<bool(const Object&)> onPick;
@@ -532,6 +534,7 @@ class CommandSession {
   std::size_t index_ = 0;
   std::vector<Vec3> repeatPoints_;
   std::vector<ObjectId> repeatObjects_;
+  bool spareEnter_ = false;  // the pick just taken ends by itself, where Rhino would wait for Enter
   std::optional<Vec3> lastPoint_;
   std::optional<Vec3> anchor_;  // last point of an earlier command, for typed relative input
   std::optional<Vec3> refPoint_;

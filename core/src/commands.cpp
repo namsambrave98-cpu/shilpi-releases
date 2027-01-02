@@ -729,6 +729,7 @@ std::string CommandSession::prompt() const {
 
 CommandSession::Status CommandSession::start(const std::string& line) {
   ++stamp_;
+  spareEnter_ = false;
   auto args = splitArgs(line);
   if (args.empty()) {
     // Enter on an empty line repeats the last command, like Rhino.
@@ -1320,6 +1321,7 @@ void CommandSession::feedTokens(const std::vector<std::string>& given, std::size
 }
 
 CommandSession::Status CommandSession::feedToken(const std::string& typed) {
+  spareEnter_ = false;
   // _Enter, _Yes: the underscore only says the word is English.
   const std::string tok = typed.size() > 1 && typed[0] == '_' && std::isalpha(static_cast<unsigned char>(typed[1])) ? typed.substr(1) : typed;
   if (status_ == Status::Collecting) {
@@ -1740,6 +1742,7 @@ std::vector<ObjectId> CommandSession::objectsGiven(int i) const {
 }
 
 CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& ids) {
+  spareEnter_ = false;
   auto* in = currentInput();
   if (!in || in->kind != InputKind::Objects) return status_;
   int hiddenOrLocked = 0;
@@ -1787,9 +1790,12 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
   if (hiddenOrLocked && repeatObjects_.empty())
     say(hiddenOrLocked == 1 ? "That object is hidden or locked (Show, Unlock)" : "Those objects are hidden or locked (Show, Unlock)");
   if (!in->repeat && (int)repeatObjects_.size() >= in->minCount) {
+    const bool spare = in->enterAfter && !scripted_ && !replaying_;  // read before the answer replaces `in`
     store(std::vector<ObjectId>(repeatObjects_));
     repeatObjects_.clear();
-    return advance();
+    advance();
+    spareEnter_ = spare;
+    return status_;
   }
   return status_;
 }
@@ -1797,6 +1803,7 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
 CommandSession::Status CommandSession::enter() {
   auto* in = currentInput();
   if (!in) return status_;
+  if (std::exchange(spareEnter_, false) && repeatObjects_.empty()) return status_;
   if (!wantOption_.empty()) {  // Enter keeps the option as it was
     wantOption_.clear();
     return status_;
