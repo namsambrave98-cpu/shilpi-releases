@@ -339,6 +339,18 @@ std::string written(const Mark& m, const NumberingSettings& set) {
 }
 std::string seriesKey(const Series& s) { return s.prefix + "|" + std::to_string(s.start); }
 
+// Whether a number was given in this series. One with no record of its series (an old file) passes.
+bool inSeries(const Project& pr, const Mark& m, const Series& s, bool assembly) {
+  if (m.prefix != s.prefix) return false;
+  bool elsewhere = false;
+  for (const NumberRecord& r : pr.numbers) {
+    if (r.assembly != assembly || r.number != m.number) continue;
+    if (r.series == seriesKey(s)) return true;
+    elsewhere = elsewhere || r.series.rfind(s.prefix + "|", 0) == 0;
+  }
+  return !elsewhere;
+}
+
 struct Class {
   Series series;
   std::vector<ObjectId> members;    // in numbering order
@@ -363,7 +375,7 @@ void give(std::vector<Class>& classes, const std::map<ObjectId, Mark>& had, cons
     std::map<int, int> count;
     for (ObjectId id : c.members) {
       const Mark& m = had.at(id);
-      if (m.number > 0 && m.prefix == c.series.prefix && (!unchangedOnly || m.signature == sig.at(id))) ++count[m.number];
+      if (m.number > 0 && inSeries(pr, m, c.series, assembly) && (!unchangedOnly || m.signature == sig.at(id))) ++count[m.number];
     }
     std::vector<std::pair<int, int>> by;
     for (auto [n, k] : count) by.push_back({-k, n});
@@ -482,14 +494,29 @@ Worked work(const Document& doc, bool classify) {
       if (!w.set.bolts) break;
       for (const Vec3& q : e->boltAt) g.bolts.push_back({main.frame.localPoint(q), bd->size, e->boltLength});
     }
+    // Welds are compared by kind and size, not by place: their parts already are.
+    std::string welds;
+    if (w.set.welds) {
+      std::vector<std::string> each;
+      for (ObjectId id : a.welds) {
+        const WeldData& wd = *entityOf(doc, id)->as<WeldData>();
+        if (!wd.above.type && !wd.below.type) continue;
+        std::string s;
+        for (const WeldSide& side : {wd.above, wd.below}) s += std::to_string(side.type) + "/" + std::to_string(std::llround(side.size * 10)) + " ";
+        each.push_back(s + (wd.around ? "o" : ""));
+      }
+      std::sort(each.begin(), each.end());
+      for (const std::string& s : each) welds += s + ";";
+    }
     std::sort(where.begin(), where.end());
     std::uint64_t h = 1469598103934665603ull;
+    if (w.set.welds) mixText(h, welds);
     mix(h, std::int64_t(main.signature));
     for (const auto& x : where)
       for (auto v : x) mix(h, v);
     mix(h, std::int64_t(g.bolts.size()));
     g.signature = h;
-    g.key = seriesKey(s) + "|" + std::to_string(g.mainClass);
+    g.key = seriesKey(s) + "|" + std::to_string(g.mainClass) + "|" + welds;
     for (ObjectId id : a.parts) w.assemblySig[id] = h;
     if (classify) {
       auto& bucket = groupBuckets[g.key];
@@ -618,15 +645,20 @@ void changeNumber(Document& doc, ObjectId part, int n, bool assembly) {
 
 std::map<ObjectId, Marks> marks(const Document& doc) {
   const Worked w = work(doc, false);
+  const Project pr = project(doc);
+  std::map<ObjectId, Series> heads;   // an assembly is numbered in its main part's series
+  for (const Assembly& a : w.groups)
+    for (ObjectId id : a.parts) heads[id] = entityOf(doc, a.main)->as<PartData>()->assemblySeries;
   std::map<ObjectId, Marks> out;
   for (auto& [id, f] : w.forms) {
     const PartData* p = entityOf(doc, id)->as<PartData>();
     Marks m;
     m.part = written(p->partMark, w.set);
     m.assembly = written(p->assemblyMark, w.set);
-    m.partCurrent = p->partMark.number > 0 && p->partMark.signature == w.partSig.at(id);
+    m.partCurrent = p->partMark.number > 0 && p->partMark.signature == w.partSig.at(id) && inSeries(pr, p->partMark, p->partSeries, false);
     const auto a = w.assemblySig.find(id);
-    m.assemblyCurrent = p->assemblyMark.number > 0 && a != w.assemblySig.end() && p->assemblyMark.signature == a->second;
+    m.assemblyCurrent = p->assemblyMark.number > 0 && a != w.assemblySig.end() && p->assemblyMark.signature == a->second &&
+                        inSeries(pr, p->assemblyMark, heads.at(id), true);
     out[id] = std::move(m);
   }
   return out;

@@ -97,6 +97,36 @@ std::vector<double> spread(const std::string& text) {
   return out;
 }
 
+namespace {
+std::string levelName(double z) { return std::string(z > 0 ? "+" : "") + num(z); }
+std::vector<std::string> words(const std::string& text) {
+  std::vector<std::string> out;
+  std::stringstream ss(text);
+  for (std::string w; ss >> w;) out.push_back(w);
+  return out;
+}
+// Labels for so many grid lines: those there are, then the next number or letter after the last.
+std::vector<std::string> gridNames(std::vector<std::string> names, std::size_t count) {
+  names.resize(std::min(names.size(), count));
+  while (names.size() < count) {
+    std::string next = names.empty() ? "1" : names.back();
+    const std::size_t digits = next.find_last_not_of("0123456789") + 1;
+    if (digits < next.size() && next.size() - digits < 9) {
+      next = next.substr(0, digits) + std::to_string(std::stoi(next.substr(digits)) + 1);
+    } else {  // A..Z, then AA
+      std::size_t i = next.size();
+      auto last = [](char c) { return c == 'Z' || c == 'z'; };
+      while (i > 0 && last(next[i - 1])) next[i - 1] = next[i - 1] == 'Z' ? 'A' : 'a', --i;
+      if (i > 0 && std::isalpha(static_cast<unsigned char>(next[i - 1]))) ++next[i - 1];
+      else next.insert(i, 1, 'A');
+    }
+    while (std::find(names.begin(), names.end(), next) != names.end()) next += "'";
+    names.push_back(next);
+  }
+  return names;
+}
+}  // namespace
+
 std::vector<double> places(const std::string& text) {
   std::vector<double> out;
   double at = 0;
@@ -181,7 +211,14 @@ bool setProperty(Entity& e, const std::string& keyIn, const std::string& value) 
   if (WeldData* w = e.as<WeldData>()) {
     if (k == "size" || k == "above") w->above.size = toNumber(value, keyIn);
     else if (k == "below") w->below.size = toNumber(value, keyIn), w->below.type = w->below.size > 0 ? (w->below.type ? w->below.type : 10) : 0;
-    else if (k == "type") w->above.type = int(toNumber(value, keyIn));
+    else if (k == "type") {   // by number, or by name as the pane and the lists say it; both sides alike
+      int type = 0;
+      for (int t : weldTypes())
+        if (!value.empty() && weldTypeName(t).size() >= value.size() && lowered(weldTypeName(t)).rfind(lowered(value), 0) == 0) type = t;
+      if (!type) type = int(toNumber(value, keyIn));
+      w->above.type = type;
+      if (w->below.type) w->below.type = type;
+    }
     else if (k == "site") w->site = toYes(value);
     else if (k == "around") w->around = toYes(value);
     else return false;
@@ -210,9 +247,23 @@ bool setProperty(Entity& e, const std::string& keyIn, const std::string& value) 
     return false;
   }
   if (GridData* g = e.as<GridData>()) {
-    if (k == "x") g->x = places(value);
-    else if (k == "y") g->y = places(value);
-    else if (k == "z") g->z = spread(value);
+    // A spacing changed here keeps the labels of the lines that stay and names the new ones.
+    auto lines = [&](std::vector<double> at) {
+      if (at.empty()) throw GeometryError("A grid needs X, Y and Z.");
+      return at;
+    };
+    if (k == "x") g->x = lines(places(value)), g->xNames = gridNames(g->xNames, g->x.size());
+    else if (k == "y") g->y = lines(places(value)), g->yNames = gridNames(g->yNames, g->y.size());
+    else if (k == "z") {
+      const std::vector<double> was = g->z;
+      const std::vector<std::string> names = g->zNames;
+      g->z = lines(spread(value)), g->zNames.clear();
+      for (std::size_t i = 0; i < g->z.size(); ++i) {
+        const bool own = i < was.size() && i < names.size() && names[i] != levelName(was[i]);   // one the person gave
+        g->zNames.push_back(own ? names[i] : levelName(g->z[i]));
+      }
+    } else if (k == "labelsx") g->xNames = gridNames(words(value), g->x.size());
+    else if (k == "labelsy") g->yNames = gridNames(words(value), g->y.size());
     else return false;
     return true;
   }
@@ -247,7 +298,7 @@ std::vector<std::pair<std::string, std::string>> properties(const Entity& e) {
     put("washer1", b->washer1 ? "yes" : "no"), put("washer2", b->washer2 ? "yes" : "no");
     put("nut1", b->nut1 ? "yes" : "no"), put("nut2", b->nut2 ? "yes" : "no");
   } else if (const WeldData* w = e.as<WeldData>()) {
-    put("above", num(w->above.size)), put("below", num(w->below.size)), put("type", num(w->above.type));
+    put("above", num(w->above.size)), put("below", num(w->below.size)), put("type", w->above.type ? weldTypeName(w->above.type) : "none");
     put("site", w->site ? "yes" : "no"), put("around", w->around ? "yes" : "no");
   } else if (const JointData* j = e.as<JointData>()) {
     if (const ComponentDef* def = componentByNumber(j->number))
@@ -260,14 +311,51 @@ std::vector<std::pair<std::string, std::string>> properties(const Entity& e) {
     for (std::size_t i = 0; i < g->x.size(); ++i) dx.push_back(g->x[i] - (i ? g->x[i - 1] : 0));
     for (std::size_t i = 0; i < g->y.size(); ++i) dy.push_back(g->y[i] - (i ? g->y[i - 1] : 0));
     put("x", list(dx)), put("y", list(dy)), put("z", list(g->z));
+    auto said = [](const std::vector<std::string>& names) {
+      std::string s;
+      for (const auto& n : names) s += (s.empty() ? "" : " ") + n;
+      return s;
+    };
+    put("labelsX", said(g->xNames)), put("labelsY", said(g->yNames));
   }
   put("phase", num(e.phase));
   return out;
 }
 
 namespace {
+// Connections, hand-made bolts and welds that hold `from` hold `to` instead, where they stand at a
+// place that says so. The joints that moved are told, for their cuts.
+std::vector<ObjectId> handOver(Document& doc, ObjectId from, ObjectId to, const std::function<bool(const Vec3&)>& there) {
+  std::vector<ObjectId> moved;
+  for (ObjectId id : steelObjects(doc)) {
+    const Entity& was = *entityOf(doc, id);
+    if (was.owner != kNoObject) continue;   // the joint makes these again
+    Entity e = was;
+    auto swap = [&](ObjectId& at) {
+      if (at == from) at = to;
+    };
+    if (JointData* j = e.as<JointData>()) {
+      if (j->picks.empty() || !there(j->picks.front())) continue;
+      for (ObjectId& in : j->inputs) swap(in);
+      if (!(e == was)) moved.push_back(id);
+    } else if (BoltData* b = e.as<BoltData>()) {
+      if (!there(was.boltAt.empty() ? b->origin : was.boltAt.front())) continue;
+      swap(b->boltTo);
+      for (ObjectId& o : b->others) swap(o);
+    } else if (WeldData* w = e.as<WeldData>()) {
+      if (w->path.empty() || !there((w->path.front().first + w->path.front().second) * 0.5)) continue;
+      swap(w->main);
+      for (ObjectId& o : w->others) swap(o);
+    }
+    if (!(e == was)) update(doc, id, e);
+  }
+  return moved;
+}
+
 // ---- command plumbing -------------------------------------------------------------------------
 OptionSpec text(const std::string& name, const std::string& value) { return OptionSpec::text(name, value); }
+// One that is for this run only: a number, a file or settings that the next run must not find again.
+OptionSpec once(const std::string& name, const std::string& value) { return OptionSpec::text(name, value, false); }
 OptionSpec list(const std::string& name, std::vector<std::string> values, const std::string& def) {
   return OptionSpec::list(name, std::move(values), def);
 }
@@ -368,6 +456,13 @@ std::vector<Vec3> placesAt(CommandContext& c, const char* key) {
   std::vector<Vec3> out = c.a().points(key);
   for (Vec3& p : out) p = p * units::mm(c.doc());
   return out;
+}
+
+// What a member's rotation and depth are read about. An elevation is only another way to look at the
+// model: a beam drawn there stands upright and hangs below its points just as one drawn in plan.
+Vec3 uprightNormal(CommandContext& c) {
+  const Vec3 n = c.cplane().normal();
+  return std::fabs(n.z) < 1e-6 ? Vec3{0, 0, 1} : n;
 }
 
 std::vector<ObjectId> partsAmong(CommandContext& c, const std::string& key) {
@@ -551,6 +646,18 @@ void autoConnect(CommandContext& c) {
 }
 }  // namespace
 
+namespace {
+std::string& outputFolder() {
+  static std::string folder;
+  return folder;
+}
+std::string inOutputFolder(const std::string& given) {
+  const std::filesystem::path p(given);
+  return outputFolder().empty() || p.is_absolute() ? given : (std::filesystem::path(outputFolder()) / p).lexically_normal().generic_string();
+}
+}  // namespace
+void setOutputFolder(const std::string& folder) { outputFolder() = folder; }
+
 void registerSteelCommands(CommandRegistry& r) {
   // ---- members and plates
   r.add(def("SteelColumn", {"SColumn"}, "Steel column: pick its place; top and bottom levels are options",
@@ -586,7 +693,7 @@ void registerSteelCommands(CommandRegistry& r) {
               readMember(a, p);
               p.points = {placeAt(c, "from"), placeAt(c, "to")};
               if ((p.points[0] - p.points[1]).length() < 1) throw GeometryError("The two points are the same.");
-              p.planeNormal = c.cplane().normal();
+              p.planeNormal = uprightNormal(c);
               const Vec3 d = (p.points[1] - p.points[0]).normalized();
               p.type = std::fabs(d.z) > 0.98 ? "Column" : std::fabs(d.z) > 0.05 && std::fabs(d.z) < 0.98 ? "Brace" : "Beam";
               addPart(c, p);
@@ -605,12 +712,12 @@ void registerSteelCommands(CommandRegistry& r) {
               p.type = "Brace";
               p.partSeries = {"br", 1001}, p.assemblySeries = {"BR", 1};
               p.points = {placeAt(c, "from"), placeAt(c, "to")};
-              p.planeNormal = c.cplane().normal();
+              p.planeNormal = uprightNormal(c);
               addPart(c, p);
             }));
   r.add(def("SteelPolyBeam", {}, "A beam through several points",
             [](const Answers& a) -> std::optional<InputSpec> {
-              if (!a.has("pts")) return pointSpec("pts", "Pick the points of the polybeam. Enter when done", true, 2,
+              if (!a.has("pts")) return pointSpec("pts", "Pick the points of the polybeam", true, 2,
                                                   memberOptions("ISMB200", "3", "Middle", "Top", "BEAM"));
               return std::nullopt;
             },
@@ -619,12 +726,12 @@ void registerSteelCommands(CommandRegistry& r) {
               PartData p;
               readMember(a, p);
               p.points = placesAt(c, "pts");
-              p.planeNormal = c.cplane().normal();
+              p.planeNormal = uprightNormal(c);
               addPart(c, p);
             }));
   r.add(def("SteelPlate", {"SPlate", "ContourPlate"}, "Contour plate: pick its corners",
             [](const Answers& a) -> std::optional<InputSpec> {
-              if (!a.has("pts")) return pointSpec("pts", "Pick the first corner point for the plate, then the others. Middle click when done", true, 3,
+              if (!a.has("pts")) return pointSpec("pts", "Pick the first corner point for the plate, then the others", true, 3,
                                                   {text("Profile", "PL10"), text("Material", "IS2062"), text("Class", "6"),
                                                    list("Depth", kDepths, "Middle"), text("DepthOffset", "0"), text("Chamfer", "0"),
                                                    text("Name", "PLATE"), text("Finish", "")});
@@ -666,17 +773,10 @@ void registerSteelCommands(CommandRegistry& r) {
               g.y = places(a.opt("Y"));
               g.z = spread(a.opt("Z"));
               if (g.x.empty() || g.y.empty() || g.z.empty()) throw GeometryError("A grid needs X, Y and Z.");
-              auto names = [](const std::string& s, std::size_t n, const std::string& prefix) {
-                std::vector<std::string> out;
-                std::stringstream ss(s);
-                std::string w;
-                while (ss >> w && out.size() < n) out.push_back(w);
-                while (out.size() < n) out.push_back(prefix + std::to_string(out.size() + 1));
-                return out;
-              };
-              g.xNames = names(a.opt("LabelsX"), g.x.size(), "");
-              g.yNames = names(a.opt("LabelsY"), g.y.size(), "Y");
-              for (double z : g.z) g.zNames.push_back(std::string(z > 0 ? "+" : "") + num(z));
+              const auto across = words(a.opt("LabelsY")), levels = words(a.opt("LabelsZ"));
+              g.xNames = gridNames(words(a.opt("LabelsX")), g.x.size());
+              g.yNames = gridNames(across.empty() ? std::vector<std::string>{"A"} : across, g.y.size());
+              for (std::size_t i = 0; i < g.z.size(); ++i) g.zNames.push_back(i < levels.size() ? levels[i] : levelName(g.z[i]));
               g.origin = placeAt(c, "at");
               // One grid: a new one takes the place of the old.
               for (ObjectId id : steelObjects(c.doc()))
@@ -705,8 +805,8 @@ void registerSteelCommands(CommandRegistry& r) {
                                               text("Count", "4"), text("Diameter", "200"), text("Tolerance", "2"), text("CutLength", "100"),
                                               text("SlotX", "0"), text("SlotY", "0"), text("SlotIn", "1"), OptionSpec::toggle("Washer2", false),
                                               OptionSpec::toggle("Nut2", false), OptionSpec::toggle("HolesOnly", false)};
-              if (!a.has("main")) return objectSpec("main", "Pick the part to bolt to", 1, o);
-              if (!a.has("others")) return objectSpec("others", "Pick the parts to be bolted. Enter when done", 0, o, true);
+              if (!a.has("main")) return objectSpec("main", "Pick the part to bolt to", 1, o, true);
+              if (!a.has("others")) return objectSpec("others", "Pick the parts to be bolted", 0, o, true);
               if (!a.has("at")) return pointSpec("at", "Pick the first position of the bolt group", false, 1, o);
               if (!a.has("dir")) return pointSpec("dir", "Pick the second position (the group's x direction)", false, 1, o);
               return std::nullopt;
@@ -758,10 +858,12 @@ void registerSteelCommands(CommandRegistry& r) {
             }));
   r.add(def("SteelWeld", {"SWeld"}, "Weld parts to a main part",
             [](const Answers& a) -> std::optional<InputSpec> {
-              const std::vector<OptionSpec> o{text("Size", "6"), text("Below", "6"), text("Type", "10"), OptionSpec::toggle("Site", false),
+              OptionSpec weldKind = list("Type", {"Fillet", "Square", "V", "Bevel"}, "Fillet");
+              weldKind.sameAs = {{"10", "Fillet"}, {"2", "Square"}, {"3", "V"}, {"4", "Bevel"}};
+              const std::vector<OptionSpec> o{text("Size", "6"), text("Below", "6"), weldKind, OptionSpec::toggle("Site", false),
                                               OptionSpec::toggle("Around", false)};
-              if (!a.has("main")) return objectSpec("main", "Select the part to weld to", 1, o);
-              if (!a.has("others")) return objectSpec("others", "Select the parts to be welded to it. Enter when done", 0, o, true);
+              if (!a.has("main")) return objectSpec("main", "Select the part to weld to", 1, o, true);
+              if (!a.has("others")) return objectSpec("others", "Select the parts to be welded to it", 0, o, true);
               return std::nullopt;
             },
             [](CommandContext& c) {
@@ -785,7 +887,16 @@ void registerSteelCommands(CommandRegistry& r) {
                 if (!sb.valid() || !mb.valid()) continue;
                 const Vec3 lo{std::max(mb.min.x, sb.min.x), std::max(mb.min.y, sb.min.y), std::max(mb.min.z, sb.min.z)};
                 const Vec3 hi{std::min(mb.max.x, sb.max.x), std::min(mb.max.y, sb.max.y), std::min(mb.max.z, sb.max.z)};
-                const Vec3 mid = (lo + hi) * 0.5, size = hi - lo;
+                Vec3 mid = (lo + hi) * 0.5;
+                const Vec3 size = hi - lo;
+                // Two plates lapped: a bead in the middle of the lap would lie unseen between them, so it
+                // runs at the edge of the plate welded on.
+                if (partOf(c.doc(), w.main)->form == PartData::PlateForm && partOf(c.doc(), id)->form == PartData::PlateForm) {
+                  double Vec3::*axes[] = {&Vec3::x, &Vec3::y, &Vec3::z};
+                  std::sort(std::begin(axes), std::end(axes), [&](auto a, auto b) { return size.*a > size.*b; });
+                  if (const auto side = axes[1]; size.*side > 30)
+                    mid.*side = sb.min.*side > mb.min.*side + 1 || sb.max.*side > mb.max.*side - 1 ? lo.*side : hi.*side;
+                }
                 if (size.x >= size.y && size.x >= size.z) w.path.push_back({{lo.x, mid.y, mid.z}, {hi.x, mid.y, mid.z}});
                 else if (size.y >= size.z) w.path.push_back({{mid.x, lo.y, mid.z}, {mid.x, hi.y, mid.z}});
                 else w.path.push_back({{mid.x, mid.y, lo.z}, {mid.x, mid.y, hi.z}});
@@ -801,7 +912,7 @@ void registerSteelCommands(CommandRegistry& r) {
   // ---- cuts
   r.add(def("SteelFit", {"FitPartEnd"}, "Fit a part's end to a line: the end nearest the line moves to it",
             [](const Answers& a) -> std::optional<InputSpec> {
-              if (!a.has("part")) return objectSpec("part", "Pick the part to fit", 1, {});
+              if (!a.has("part")) return objectSpec("part", "Pick the part to fit", 1, {}, true);
               if (!a.has("from")) return pointSpec("from", "Pick the first point of the fitting line", false, 1, {});
               if (!a.has("to")) return pointSpec("to", "Pick the second point of the fitting line", false, 1, {});
               return std::nullopt;
@@ -827,7 +938,7 @@ void registerSteelCommands(CommandRegistry& r) {
             }));
   r.add(def("SteelLineCut", {"LineCut"}, "Cut a part along a line, removing the side you pick",
             [](const Answers& a) -> std::optional<InputSpec> {
-              if (!a.has("part")) return objectSpec("part", "Pick the part to cut", 1, {});
+              if (!a.has("part")) return objectSpec("part", "Pick the part to cut", 1, {}, true);
               if (!a.has("from")) return pointSpec("from", "Pick the first point of the cut line", false, 1, {});
               if (!a.has("to")) return pointSpec("to", "Pick the second point of the cut line", false, 1, {});
               if (!a.has("side")) return pointSpec("side", "Pick the side to remove", false, 1, {});
@@ -844,8 +955,8 @@ void registerSteelCommands(CommandRegistry& r) {
             }));
   r.add(def("SteelPolygonCut", {"PolygonCut"}, "Cut a polygon out of a part",
             [](const Answers& a) -> std::optional<InputSpec> {
-              if (!a.has("part")) return objectSpec("part", "Pick the part to cut", 1, {});
-              if (!a.has("pts")) return pointSpec("pts", "Pick the corners of the cut. Enter when done", true, 3, {});
+              if (!a.has("part")) return objectSpec("part", "Pick the part to cut", 1, {}, true);
+              if (!a.has("pts")) return pointSpec("pts", "Pick the corners of the cut", true, 3, {});
               return std::nullopt;
             },
             [](CommandContext& c) {
@@ -858,8 +969,8 @@ void registerSteelCommands(CommandRegistry& r) {
             }));
   r.add(def("SteelPartCut", {"PartCut"}, "Cut one part with another (its box in the cutter's own axes)",
             [](const Answers& a) -> std::optional<InputSpec> {
-              const std::vector<OptionSpec> o{text("Clearance", "0"), OptionSpec::toggle("DeleteCutter", false)};
-              if (!a.has("part")) return objectSpec("part", "Pick the part to cut", 1, o);
+              const std::vector<OptionSpec> o{text("Clearance", "0"), OptionSpec::toggle("DeleteCutter", false, false)};
+              if (!a.has("part")) return objectSpec("part", "Pick the part to cut", 1, o, true);
               if (!a.has("cutter")) return objectSpec("cutter", "Pick the cutting part", 1, o, true);
               return std::nullopt;
             },
@@ -885,7 +996,7 @@ void registerSteelCommands(CommandRegistry& r) {
             }));
   r.add(def("SteelChamfer", {"ChamferPlate"}, "Chamfer a plate's corner",
             [](const Answers& a) -> std::optional<InputSpec> {
-              if (!a.has("part")) return objectSpec("part", "Pick the plate", 1, {});
+              if (!a.has("part")) return objectSpec("part", "Pick the plate", 1, {}, true);
               if (!a.has("at")) return pointSpec("at", "Pick the corner", false, 1, {});
               if (!a.has("size")) return numberSpec("size", "Chamfer size", "20");
               return std::nullopt;
@@ -919,7 +1030,7 @@ void registerSteelCommands(CommandRegistry& r) {
             }));
   r.add(def("SteelSplit", {}, "Split a member at a point",
             [](const Answers& a) -> std::optional<InputSpec> {
-              if (!a.has("part")) return objectSpec("part", "Pick the member to split", 1, {});
+              if (!a.has("part")) return objectSpec("part", "Pick the member to split", 1, {}, true);
               if (!a.has("at")) return pointSpec("at", "Pick the split point", false, 1, {});
               return std::nullopt;
             },
@@ -939,7 +1050,15 @@ void registerSteelCommands(CommandRegistry& r) {
               std::erase_if(p.cuts, [](const Cut& k) { return k.cut.fitting && k.cut.atEnd == 1; });
               std::erase_if(q.cuts, [](const Cut& k) { return k.cut.fitting && k.cut.atEnd == 0; });
               update(c.doc(), id, e);
-              addPart(c, q);
+              const ObjectId far = addPart(c, q);
+              // What holds the far half goes with it: a connection stays at the end it was made for.
+              const auto moved = handOver(c.doc(), id, far, [&](const Vec3& at) { return (at - m).dot(d) > 0; });
+              const auto went = [&](ObjectId owner) { return std::find(moved.begin(), moved.end(), owner) != moved.end(); };
+              Entity near = *entityOf(c.doc(), id), other = *entityOf(c.doc(), far);
+              std::erase_if(near.as<PartData>()->cuts, [&](const Cut& k) { return k.owner != kNoObject && went(k.owner); });
+              std::erase_if(other.as<PartData>()->cuts, [&](const Cut& k) { return k.owner != kNoObject && !went(k.owner); });
+              update(c.doc(), id, near);
+              update(c.doc(), far, other);
             }));
   r.add(def("SteelCombine", {}, "Make two members in line into one",
             [](const Answers& a) -> std::optional<InputSpec> {
@@ -953,6 +1072,8 @@ void registerSteelCommands(CommandRegistry& r) {
               const PartData* q = partOf(c.doc(), ids[1]);
               PartData& p = *e.as<PartData>();
               if (!q || p.points.size() != 2 || q->points.size() != 2) throw GeometryError("Pick two straight members.");
+              if (p.profile != q->profile || p.material != q->material)
+                throw GeometryError("The two differ (" + p.profile + " " + p.material + ", " + q->profile + " " + q->material + "): only equal members make one.");
               const Vec3 d = (p.points[1] - p.points[0]).normalized();
               for (const Vec3& v : q->points) {
                 const Vec3 off = v - p.points[0];
@@ -960,8 +1081,36 @@ void registerSteelCommands(CommandRegistry& r) {
               }
               std::vector<Vec3> all{p.points[0], p.points[1], q->points[0], q->points[1]};
               std::sort(all.begin(), all.end(), [&](const Vec3& a, const Vec3& b) { return a.dot(d) < b.dot(d); });
+              // The ends that stay keep their offsets and hand-made fittings; what was cut where the two met goes.
+              const PartData one = p;
+              const bool along = (q->points[1] - q->points[0]).dot(d) > 0;
+              std::vector<Cut> cuts;
+              for (int end : {0, 1}) {
+                const Vec3& at = end ? all.back() : all.front();
+                const bool own = (at - one.points[std::size_t(end)]).length() < 1e-6;
+                const int theirs = along ? end : 1 - end;
+                const PartData& from = own ? one : *q;
+                const int i = own ? end : theirs;
+                Vec3 offset = i ? from.endOffset : from.startOffset;
+                if (!own && !along) offset.x = -offset.x;
+                (end ? p.endOffset : p.startOffset) = offset;
+                for (Cut k : from.cuts)
+                  if (k.owner == kNoObject && k.cut.fitting && k.cut.atEnd == i) k.cut.atEnd = end, cuts.push_back(k);
+              }
+              for (const PartData* from : {&one, q})
+                for (const Cut& k : from->cuts)
+                  if (k.owner == kNoObject && !k.cut.fitting) cuts.push_back(k);
+              p.cuts = cuts;
               p.points = {all.front(), all.back()};
-              std::erase_if(p.cuts, [](const Cut& k) { return k.cut.fitting; });
+              // A splice between the two has nothing left to join.
+              for (ObjectId id : steelObjects(c.doc())) {
+                const Entity* x = entityOf(c.doc(), id);
+                const JointData* j = x ? x->as<JointData>() : nullptr;
+                if (!j) continue;
+                const auto in = [&](ObjectId part) { return std::find(j->inputs.begin(), j->inputs.end(), part) != j->inputs.end(); };
+                if (in(ids[0]) && in(ids[1])) c.doc().remove(id);
+              }
+              handOver(c.doc(), ids[1], ids[0], [](const Vec3&) { return true; });
               update(c.doc(), ids[0], e);
               c.doc().remove(ids[1]);
             }));
@@ -1011,7 +1160,7 @@ void registerSteelCommands(CommandRegistry& r) {
             [tellNumbers](CommandContext& c) { tellNumbers(c, number(c.doc(), {}, true), true); }, false));
   r.add(def("ChangeNumber", {}, "Give a part's mark (and its equals) another number. Assembly=Yes for the assembly mark",
             [](const Answers& a) -> std::optional<InputSpec> {
-              const std::vector<OptionSpec> o{OptionSpec::toggle("Assembly", false)};
+              const std::vector<OptionSpec> o{OptionSpec::toggle("Assembly", false, false)};
               if (!a.has("object")) return objectSpec("object", "Pick a numbered part", 1, o);
               if (!a.has("number")) return numberSpec("number", "New number", "1", o);
               return std::nullopt;
@@ -1066,25 +1215,25 @@ void registerSteelCommands(CommandRegistry& r) {
               if (!a.has("folder")) return textSpec("folder", "Folder for the files", "NC_Files");
               return std::nullopt;
             },
-            [writeFiles](CommandContext& c) { writeFiles(c, ncFiles(c.doc()), c.a().text("folder"), "NC files"); }, false));
+            [writeFiles](CommandContext& c) { writeFiles(c, ncFiles(c.doc()), inOutputFolder(c.a().text("folder")), "NC files"); }, false));
   r.add(def("ExportPlateDXF", {"PlateDXF"}, "Write the outline of each plate mark as a DXF file",
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("folder")) return textSpec("folder", "Folder for the files", "Plates");
               return std::nullopt;
             },
-            [writeFiles](CommandContext& c) { writeFiles(c, plateDxfFiles(c.doc()), c.a().text("folder"), "plate DXF files"); }, false));
+            [writeFiles](CommandContext& c) { writeFiles(c, plateDxfFiles(c.doc()), inOutputFolder(c.a().text("folder")), "plate DXF files"); }, false));
   r.add(def("SteelReport", {"Report"}, "A list from the model: assembly, assemblyparts, part, material, bolt, weld, connection, drawing. File=list.csv writes it",
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("kind")) {
                 InputSpec s = textSpec("kind", "Report (assembly, part, material, bolt, weld, connection, drawing)", "assembly");
-                s.options = {text("File", "")};
+                s.options = {once("File", "")};
                 return s;
               }
               return std::nullopt;
             },
             [](CommandContext& c) {
               const Table t = report(c.doc(), c.a().text("kind"));
-              const std::string file = c.a().opt("File");
+              const std::string file = c.a().opt("File").empty() ? "" : inOutputFolder(c.a().opt("File"));
               if (file.empty()) {
                 c.resultMessage = t.text();
                 return;
@@ -1108,7 +1257,7 @@ void registerSteelCommands(CommandRegistry& r) {
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("type")) {
                 InputSpec s = textSpec("type", "Drawing type: W, A, J, G or All", "All");
-                s.options = {OptionSpec::toggle("Selected", false)};
+                s.options = {OptionSpec::toggle("Selected", false, false)};
                 return s;
               }
               return std::nullopt;
@@ -1152,14 +1301,15 @@ void registerSteelCommands(CommandRegistry& r) {
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("folder")) {
                 InputSpec s = textSpec("folder", "Folder for the drawings", "Drawings");
-                s.options = {list("Format", {"pdf", "dxf", "svg", "png"}, "pdf"), text("Drawings", "all")};
+                s.options = {list("Format", {"pdf", "dxf", "svg", "png"}, "pdf"), once("Drawings", "all")};
                 return s;
               }
               return std::nullopt;
             },
             [idList](CommandContext& c) {
-              const auto files = exportDrawings(c.doc(), idList(c.a().opt("Drawings")), c.a().text("folder"), c.a().opt("Format"));
-              c.resultMessage = "Wrote " + std::to_string(files.size()) + " to " + c.a().text("folder");
+              const std::string folder = inOutputFolder(c.a().text("folder"));
+              const auto files = exportDrawings(c.doc(), idList(c.a().opt("Drawings")), folder, c.a().opt("Format"));
+              c.resultMessage = "Wrote " + std::to_string(files.size()) + (files.size() == 1 ? " drawing to " : " drawings to ") + folder;
             },
             false));
   r.add(def("SteelDeleteDrawings", {}, "Delete drawings by number (locked ones stay)",
@@ -1205,13 +1355,13 @@ void registerSteelCommands(CommandRegistry& r) {
   // ---- components
   r.add(def("SteelConnect", {"SConnect"}, "Connection component by number: main part, then secondaries. Set=tp:12;rows:3",
             [](const Answers& a) -> std::optional<InputSpec> {
-              const std::vector<OptionSpec> o{text("Set", ""), text("Settings", "")};
+              const std::vector<OptionSpec> o{once("Set", ""), once("Settings", "")};
               if (!a.has("number")) return numberSpec("number", "Component number (144 end plate, 146 shear plate, 141 clip angle...)", "144", o);
               if (!a.has("main")) return objectSpec("main", "Pick the main part", 1, o, true);
               if (!a.has("secondary")) {
                 const ComponentDef* cd = componentByNumber(int(a.number("number")));
                 const int many = cd ? cd->maxSecondaries : 1;
-                return objectSpec("secondary", many == 1 ? "Pick the secondary part" : "Pick the secondary parts. Enter when done",
+                return objectSpec("secondary", many == 1 ? "Pick the secondary part" : "Pick the secondary parts",
                                   many == 1 ? 1 : many, o, true);
               }
               return std::nullopt;
@@ -1219,7 +1369,7 @@ void registerSteelCommands(CommandRegistry& r) {
             [](CommandContext& c) { jointCommandRun(c, false); }));
   r.add(def("SteelDetail", {"SDetail"}, "Detail component by number: a part, then a point (1004 base plate, 1003 stiffeners, 1002 cap)",
             [](const Answers& a) -> std::optional<InputSpec> {
-              const std::vector<OptionSpec> o{text("Set", ""), text("Settings", "")};
+              const std::vector<OptionSpec> o{once("Set", ""), once("Settings", "")};
               if (!a.has("number")) return numberSpec("number", "Component number (1004 base plate, 1003 stiffeners, 1002 cap plate)", "1004", o);
               if (!a.has("part")) return objectSpec("part", "Pick the part", 1, o, true);
               if (!a.has("at")) return pointSpec("at", "Pick the position on the part", false, 1, o);
@@ -1351,7 +1501,7 @@ void registerSteelCommands(CommandRegistry& r) {
             }));
   r.add(def("SteelJointSettings", {"JointSettings"}, "Change components' settings in one step: Set=tp:12;rows:4, Settings=a saved name",
             [](const Answers& a) -> std::optional<InputSpec> {
-              const std::vector<OptionSpec> o{text("Set", ""), text("Settings", "")};
+              const std::vector<OptionSpec> o{once("Set", ""), once("Settings", "")};
               if (!a.has("objects")) return anySteel("objects", "Pick components or their objects", o);
               return std::nullopt;
             },
@@ -1417,8 +1567,8 @@ void registerSteelCommands(CommandRegistry& r) {
   // ---- assemblies
   r.add(def("SteelMakeAssembly", {"MakeAssembly"}, "Join parts to a main part's assembly (as workshop welds)",
             [](const Answers& a) -> std::optional<InputSpec> {
-              if (!a.has("main")) return objectSpec("main", "Pick the main part", 1, {});
-              if (!a.has("others")) return objectSpec("others", "Pick the parts to add. Enter when done", 0, {}, true);
+              if (!a.has("main")) return objectSpec("main", "Pick the main part", 1, {}, true);
+              if (!a.has("others")) return objectSpec("others", "Pick the parts to add", 0, {}, true);
               return std::nullopt;
             },
             [](CommandContext& c) {

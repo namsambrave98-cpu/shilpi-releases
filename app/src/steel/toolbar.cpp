@@ -31,7 +31,9 @@ std::set<ObjectId> withWhatBelongs(const Document& doc, const std::vector<Object
 
 // part; area; grid <x|y|z> <number>; all
 void App::steelView(const std::string& what, const std::string& axis, int index) {
+  steelUi().lineAxis = -1;
   if (what == "all") {
+    views_[activeView_].cam.customCPlane.reset();
     runShortcut("Unisolate");
     runShortcut("SetView Perspective");
     runShortcut("Zoom Extents");
@@ -43,6 +45,7 @@ void App::steelView(const std::string& what, const std::string& axis, int index)
 
   std::set<ObjectId> keep;
   std::string named, look;
+  std::optional<Plane> standing;   // the grid line's own plane: points picked in the air of its view lie on it
   if (what == "part") {
     if (picked.empty()) return print("Pick a part or a component first");
     keep = withWhatBelongs(doc_, picked);
@@ -94,6 +97,12 @@ void App::steelView(const std::string& what, const std::string& axis, int index)
     named = "grid " + std::string(a == 0 ? "" : a == 1 ? "" : "level ") +
             (index < int(names.size()) ? names[std::size_t(index)] : std::to_string(index + 1));
     look = a == 0 ? "Right" : a == 1 ? "Front" : "Top";
+    const Vec3 gx{c, s, 0}, gy{-s, c, 0}, up{0, 0, 1};
+    Plane p;
+    p.origin = (grid->origin + (a == 0 ? gx : a == 1 ? gy : up) * at) / units::mm(doc_);
+    p.xAxis = a == 0 ? gy : gx, p.yAxis = a == 2 ? gy : up;
+    standing = p;
+    steelUi().lineAxis = a, steelUi().lineIndex = index;
   }
   if (keep.empty()) return print("Nothing stands there");
 
@@ -110,6 +119,11 @@ void App::steelView(const std::string& what, const std::string& axis, int index)
     }
   }
   if (!look.empty()) runShortcut("SetView " + look);
+  if (standing) {
+    SteelUi& ui = steelUi();
+    views_[activeView_].cam.customCPlane = standing;
+    ui.lineView = activeView_, ui.lineKind = views_[activeView_].cam.kind, ui.linePlane = standing;
+  }
   runShortcut("Zoom Extents");
   print("Showing " + named + ". Right click, Views, Whole model brings the rest back");
 }
@@ -174,9 +188,11 @@ void App::steelContextToolbar() {
   const auto* part = picked.size() == 1 ? first.as<steel::PartData>() : nullptr;
 
   const float u = uiPx();
-  const ImGuiViewport* vp = ImGui::GetMainViewport();
-  ImGui::SetNextWindowPos({std::min(ui.barAt.x, vp->WorkPos.x + vp->WorkSize.x - 430 * u),
-                           std::min(ui.barAt.y, vp->WorkPos.y + vp->WorkSize.y - 110 * u)});
+  // Inside the view, by its own size: over the panels it would hide the properties of what was picked.
+  const ViewPanel& v = views_[activeView_];
+  const ImVec2 own = ui.barSize.x > 0 ? ui.barSize : ImVec2{430 * u, 64 * u};
+  ImGui::SetNextWindowPos({std::max(v.pos.x, std::min(ui.barAt.x, v.pos.x + v.size.x - own.x - 4 * u)),
+                           std::max(v.pos.y, std::min(ui.barAt.y, v.pos.y + v.size.y - own.y - 4 * u))});
   ImGui::Begin("##steelbar", nullptr,
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                    ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
@@ -221,6 +237,7 @@ void App::steelContextToolbar() {
     for (const auto& [label, line, tip] : {std::tuple{"Plane", "SteelShift onplane 1 wrap", "Left, middle, right of the line"},
                                            std::tuple{"Depth", "SteelShift depth 1 wrap", "Behind, middle, in front"},
                                            std::tuple{"Turn", "SteelShift rotation 1", "Front, top, back, below"}}) {
+      if (part->form == steel::PartData::PlateForm && std::string(label) != "Depth") continue;   // a plate has only a depth
       if (ImGui::Button(label)) steelKeyCommand(line);
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
       ImGui::SameLine();
@@ -257,6 +274,7 @@ void App::steelContextToolbar() {
   }
   ImGui::SameLine();
   if (ImGui::SmallButton("x")) ui.barHidden = true;
+  ui.barSize = ImGui::GetWindowSize();
   ImGui::End();
 }
 

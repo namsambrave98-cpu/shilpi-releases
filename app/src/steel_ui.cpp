@@ -50,22 +50,54 @@ std::string nameOf(const std::string& key) {
       {"type", "Type"}, {"camber", "Camber"}, {"size", "Bolt size"}, {"standard", "Bolt standard"}, {"x", "Spacing X"},
       {"y", "Spacing Y"}, {"tolerance", "Hole tolerance"}, {"cutLength", "Cut length"}, {"extraLength", "Extra length"},
       {"slotX", "Slot X"}, {"slotY", "Slot Y"}, {"washer1", "Washer at head"}, {"washer2", "Second washer"}, {"nut1", "Nut"},
-      {"nut2", "Second nut"}};
+      {"nut2", "Second nut"}, {"z", "Levels Z"}, {"labelsX", "Labels X"}, {"labelsY", "Labels Y"}, {"labelsZ", "Labels Z"},
+      {"phase", "Phase"}, {"above", "Size above line"}, {"below", "Size below line"}, {"site", "Site weld"}, {"around", "All round"},
+      {"top", "Top level"}, {"bottom", "Bottom level"}, {"startDx", "First bolt at"}, {"shape", "Shape"}, {"count", "Bolts in circle"},
+      {"diameter", "Circle diameter"}, {"slotIn", "Slots in part no."}, {"holesOnly", "Holes only"}};
   const auto it = m.find(key);
   return it == m.end() ? key : it->second;
 }
 
-std::vector<std::string> choicesOf(const std::string& key) {
+std::vector<std::string> choicesOf(const std::string& key, const steel::Entity& of) {
   if (key == "onPlane") return {"Middle", "Left", "Right"};
   if (key == "rotation") return {"Front", "Top", "Back", "Below"};
   if (key == "depth") return {"Middle", "Front", "Behind"};
-  if (key == "type") return {"site", "workshop"};
+  if (key == "type" && of.as<steel::BoltData>()) return {"site", "workshop"};
+  if (key == "type" && of.as<steel::WeldData>()) {
+    std::vector<std::string> out;
+    for (int t : steel::weldTypes()) out.push_back(steel::weldTypeName(t));
+    return out;
+  }
+  if (of.as<steel::WeldData>() && (key == "site" || key == "around")) return {"yes", "no"};
   if (key == "material") return steel::materialNames();
   if (key.rfind("washer", 0) == 0 || key.rfind("nut", 0) == 0) return {"yes", "no"};
   return {};
 }
 
 }  // namespace
+
+// Where files go that are named without a folder: beside the model, as Tekla writes into the model's
+// folder. Never the folder the program was started in, which nobody finds again.
+std::string App::steelFolder() const {
+  // A folder the person chose (SetWorkingFolder) goes before it.
+  std::error_code bad;
+  static const std::filesystem::path began = std::filesystem::current_path(bad);
+  if (const auto now = std::filesystem::current_path(bad); !bad && now != began) return now.generic_string();
+  std::filesystem::path dir = currentPath_.empty() ? std::filesystem::path() : std::filesystem::path(currentPath_).parent_path();
+  if (dir.empty()) {
+    const char* home = std::getenv("USERPROFILE");
+    if (!home) home = std::getenv("HOME");
+    dir = home ? std::filesystem::path(home) : std::filesystem::current_path();
+  }
+  return dir.generic_string();
+}
+
+bool App::steelConnecting(const std::string& button) const {
+  const CommandDef* c = session_.status() == CommandSession::Status::Collecting ? session_.command() : nullptr;
+  if (!c || (c->name != "SteelConnect" && c->name != "SteelDetail")) return false;
+  const std::string running = steel_ && steel_->connectLine.rfind(c->name, 0) == 0 ? steel_->connectLine : c->name;
+  return button == running;
+}
 
 bool App::steelCommand(const std::string& line) {
   if (persona_ != Persona::Structural) return false;
@@ -85,16 +117,20 @@ bool App::steelCommand(const std::string& line) {
     const int number = line.size() > head.size() ? std::atoi(line.c_str() + head.size()) : 0;
     if (number && line.find_first_not_of("0123456789", head.size() + 1) == std::string::npos) {
       if (ImGui::GetIO().KeyShift) return steelOpenDialog(number);
+      steelUi().connectLine = lastRun_ = head + " " + std::to_string(number);   // Enter and Repeat bring back this one
       const auto it = steelUi().nextValues.find(number);
       if (it != steelUi().nextValues.end() && !it->second.empty()) {
         std::string set;
         for (const auto& [key, value] : it->second)
-          if (value.find_first_of("; ") == std::string::npos) set += (set.empty() ? "" : ";") + key + ":" + value;
+          if (value.find_first_of(";\"") == std::string::npos) set += (set.empty() ? "" : ";") + key + ":" + value;
+          else print("Left out for this one: " + key + " = " + value);
         if (!set.empty()) {
-          startCommand(line + " Set=" + set);
+          startCommand(line + " \"Set=" + set + "\"");
           return true;
         }
       }
+    } else if (!number) {
+      steelUi().connectLine = head;
     }
   }
   if (low == "move" && line == head && steelMovePicked()) return true;
@@ -108,6 +144,18 @@ bool App::steelCommand(const std::string& line) {
         }
   if (line != head) return false;
   if (low == "numberingsettings") return steelOpenNumbering(), true;
+  // Lists open in a window: the command line has room for their last line only.
+  if (low == "steelreport" || low == "report" || low == "numberpreview") {
+    SteelUi& ui = steelUi();
+    ui.reportKind = low == "numberpreview" ? "preview" : ui.reportKind.empty() || ui.reportKind == "preview" ? "assembly" : ui.reportKind;
+    ui.reportAt = 0, ui.reportFocus = true;
+    return true;
+  }
+  if (low == "exportifc") {   // beside the model, under its name
+    const std::string name = currentPath_.empty() ? "model" : std::filesystem::path(currentPath_).stem().string();
+    runCommandLine("ExportIFC \"" + (std::filesystem::path(steelFolder()) / (name + ".ifc")).generic_string() + "\"");
+    return true;
+  }
   if (low == "steeldrawings" || low == "drawinglist" || low == "documentmanager") return showPanel("Drawings"), true;
   if (low == "steelcomponents") return showPanel("Components"), true;
   return false;
@@ -122,6 +170,17 @@ void App::steelStayOn() {
   static const std::set<std::string> kStays{"SteelColumn", "SteelBeam",    "SteelBrace",   "SteelPolyBeam", "SteelPlate",
                                             "SteelBolt",   "SteelWeld",    "SteelConnect", "SteelDetail"};
   const CommandDef* c = session_.command();
+  // A column stands as soon as its place is clicked. Two sided connections and Combine have all they
+  // need at the last piece picked. None of them waits for Enter.
+  if (c && session_.status() == CommandSession::Status::Collecting && !session_.wantsOptionValue()) {
+    const InputSpec* in = session_.currentInput();
+    if (in && ((c->name == "SteelColumn" && !session_.pendingPoints().empty()) ||
+               (c->group == "Steel" && in->kind == InputKind::Objects && in->maxCount > 1 && int(session_.pendingObjects().size()) >= in->maxCount)))
+      session_.enter();
+  }
+  // A click back on the first corner closes a plate or a cut, as in Tekla; that click is no corner.
+  if (c && (c->name == "SteelPlate" || c->name == "SteelPolygonCut") && session_.status() == CommandSession::Status::Collecting)
+    if (const auto& at = session_.pendingPoints(); at.size() > 3 && (at.back() - at.front()).length() < 1e-6 && session_.takeBack()) session_.enter();
   // A new grid is brought into view, as a new model's first view is.
   if (c && c->name == "SteelGrid") {
     SteelUi& ui = steelUi();
@@ -163,6 +222,26 @@ bool App::steelCreating() const {
   return c && kMakes.count(c->name) && !session_.options().empty();
 }
 
+// The library of profiles as a list to search; true when one was chosen. Names it has no row for
+// (PL10*200) are typed and taken with Enter.
+static bool profileList(std::string& filter, const std::string& shown, std::string& chosen) {
+  if (!ImGui::BeginCombo("##profile", shown.c_str(), ImGuiComboFlags_HeightLargest)) return false;
+  if (ImGui::IsWindowAppearing()) filter.clear(), ImGui::SetKeyboardFocusHere();
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  const bool enter = ImGui::InputTextWithHint("##find", "search or type: ISMB300, IPE200, PL10*200", &filter, ImGuiInputTextFlags_EnterReturnsTrue);
+  const std::vector<std::string> found = parts::Catalogue::instance().search(filter, 300);
+  if (enter) {
+    if (steel::sectionFor(filter)) chosen = filter;
+    else if (!found.empty()) chosen = found.front();   // the one on top, as the list shows it
+    if (!chosen.empty()) ImGui::CloseCurrentPopup();
+  }
+  for (const std::string& name : found)
+    if (ImGui::Selectable(name.c_str(), name == shown)) chosen = name;
+  if (found.empty()) ImGui::TextDisabled("No profile by that name");
+  ImGui::EndCombo();
+  return !chosen.empty();
+}
+
 // The footer of Tekla's property pane: nothing typed there touches the model until Modify.
 bool PropertiesUi::modifyBar(bool waiting) {
   App::SteelUi& ui = a_.steelUi();
@@ -186,6 +265,20 @@ void PropertiesUi::steelPage(const Picked& p) {
         std::string key = o.name;
         key[0] = char(std::tolower(static_cast<unsigned char>(key[0])));
         if (const std::string said = nameOf(key); said != key) o.label = said;   // the pane's own words
+        if (key == "size" && a_.session_.command()->name == "SteelWeld") o.label = nameOf("above");
+        // A member's profile from the library, as for one that is picked; plates take a thickness.
+        if (o.name == "Profile" && a_.session_.command()->name != "SteelPlate") {
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextUnformatted("Profile");
+          ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.45f);
+          ImGui::SetNextItemWidth(-1);
+          std::string chosen;
+          if (profileList(ui.profileFilter, o.value, chosen)) {
+            a_.session_.setOption("Profile", chosen);
+            break;
+          }
+          continue;
+        }
         if (a_.optionWidget(o, ImGui::GetContentRegionAvail().x)) break;   // the list may have changed
       }
     return;
@@ -195,17 +288,19 @@ void PropertiesUi::steelPage(const Picked& p) {
     if (o->steel) picked.push_back(o->steel.get());
   if (picked.empty()) return;
 
-  // A component picked whole is its joint and all it made: the panel shows the joint.
+  // A component picked whole is its joint and all it made: the panel shows the joint, or what
+  // several of them have in common.
   Ids ids = p.ids;
-  if (picked.size() > 1 && picked.size() == p.objs.size()) {
-    std::size_t joints = 0, at = 0;
+  bool components = false;
+  if (picked.size() == p.objs.size()) {
+    std::vector<const steel::Entity*> joints;
+    Ids of;
     for (std::size_t i = 0; i < picked.size(); ++i)
-      if (picked[i]->as<steel::JointData>()) ++joints, at = i;
-    if (joints == 1) {
-      const ObjectId jid = p.ids[at];
-      if (std::all_of(picked.begin(), picked.end(), [&](const steel::Entity* e) { return e->as<steel::JointData>() || e->owner == jid; }))
-        picked = {picked[at]}, ids = {jid};
-    }
+      if (picked[i]->as<steel::JointData>()) joints.push_back(picked[i]), of.push_back(p.ids[i]);
+    components = !joints.empty() && std::all_of(picked.begin(), picked.end(), [&](const steel::Entity* e) {
+      return e->as<steel::JointData>() || std::find(of.begin(), of.end(), e->owner) != of.end();
+    });
+    if (components) picked = joints, ids = of;
   }
 
   if (ui.pendingFor != ids) ui.pending.clear(), ui.pendingFor = ids;
@@ -237,11 +332,19 @@ void PropertiesUi::steelPage(const Picked& p) {
   auto changedColour = [] { ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.85f, 0.45f, 0.10f, 0.28f)); };
 
   // ---- a component: its settings, by tab
-  if (picked.size() == 1) {
+  if (components) {
     if (const steel::JointData* j = picked[0]->as<steel::JointData>()) {
       const steel::ComponentDef* def = steel::componentByNumber(j->number);
       if (!def) return;
+      if (std::any_of(picked.begin(), picked.end(), [&](const steel::Entity* e) { return e->as<steel::JointData>()->number != j->number; })) {
+        ImGui::TextWrapped("%zu components of different kinds. Pick ones of one number to change them together.", picked.size());
+        return;
+      }
+      // The first that is not right speaks for all.
+      for (const steel::Entity* e : picked)
+        if (e->as<steel::JointData>()->state > j->state) j = e->as<steel::JointData>();
       ImGui::Text("%d  %s", def->number, def->name.c_str());
+      if (picked.size() > 1) ImGui::SameLine(), ImGui::TextDisabled("(%zu picked)", picked.size());
       const bool ok = j->state == steel::JointData::Ok;
       ImGui::TextColored(ok ? ImVec4(0.3f, 0.75f, 0.35f, 1) : j->state == steel::JointData::Problem ? ImVec4(0.95f, 0.75f, 0.2f, 1) : ImVec4(0.95f, 0.35f, 0.3f, 1),
                          ok ? "OK" : j->state == steel::JointData::Problem ? "Check this connection" : "Failed");
@@ -263,22 +366,30 @@ void PropertiesUi::steelPage(const Picked& p) {
           if (f.tab != tab) continue;
           props::row(f.label.c_str());
           ImGui::PushID(f.key.c_str());
-          const auto it = j->values.find(f.key);
-          const std::string stored = it == j->values.end() ? "" : it->second;
+          auto valueOf = [&](const steel::Entity* e) {
+            const auto& v = e->as<steel::JointData>()->values;
+            const auto it = v.find(f.key);
+            return it == v.end() ? std::string() : it->second;
+          };
+          const std::string first = valueOf(picked[0]);
+          const bool differ = std::any_of(picked.begin(), picked.end(), [&](const steel::Entity* e) { return valueOf(e) != first; });
+          // (Where they differ nothing typed is what is there, so that back to the default is a change too.)
+          const std::string stored = differ ? "\x01" : first;
           const auto held = ui.pending.find(f.key);
           const bool waiting = held != ui.pending.end();
-          const std::string now = waiting ? held->second : stored;
+          const std::string now = waiting ? held->second : differ ? "" : stored;
+          const std::string blank = differ && !waiting ? "varies" : f.fallback;
           if (waiting) changedColour();
           auto set = [stage, key = f.key, stored](const std::string& v, const Ids&) { stage(key, v, stored); };
           if (!f.choices.empty()) {
-            if (ImGui::BeginCombo("##c", now.empty() ? f.fallback.c_str() : now.c_str())) {
+            if (ImGui::BeginCombo("##c", now.empty() ? blank.c_str() : now.c_str())) {
               if (ImGui::Selectable(("Default: " + f.fallback).c_str(), now.empty())) set("", ids);
               for (auto& c : f.choices)
                 if (ImGui::Selectable(c.c_str(), now == c)) set(c, ids);
               ImGui::EndCombo();
             }
           } else {
-            text("##v", now, f.fallback.c_str(), ids, set);   // blank shows what the component picks
+            text("##v", now, blank.c_str(), ids, set);   // blank shows what the component picks
           }
           if (waiting) ImGui::PopStyleColor();
           ImGui::PopID();
@@ -315,7 +426,8 @@ void PropertiesUi::steelPage(const Picked& p) {
   };
   if (modifyBar(!ui.pending.empty()))
     return modify([&](steel::Entity& e) {
-      for (const auto& [key, v] : ui.pending) steel::setProperty(e, key, v);
+      for (const auto& [key, v] : ui.pending)
+        if (!(key == "type" && e.as<steel::PartData>())) steel::setProperty(e, key, v);
     });
 
   if (picked[0]->as<steel::PartData>() && picked.size() == 1) {
@@ -349,6 +461,7 @@ void PropertiesUi::steelPage(const Picked& p) {
   if (!props::section("Attributes") || !props::begin("steel")) return;
   for (std::size_t r = 0; r < rows.size(); ++r) {
     const std::string& key = rows[r].first;
+    if (key == "type" && part) continue;   // Beam or Column: what the piece was made as, not a setting
     const std::string stored = same[r] ? rows[r].second : "";
     const auto held = ui.pending.find(key);
     const bool waiting = held != ui.pending.end(), mixed = !same[r] && !waiting;
@@ -360,17 +473,8 @@ void PropertiesUi::steelPage(const Picked& p) {
       // Plates take any thickness typed in; members pick from the library.
       const bool plate = picked[0]->as<steel::PartData>()->form == steel::PartData::PlateForm;
       if (plate) text("##v", shown, mixed ? "varies" : "", p.ids, set(key, stored));
-      else if (ImGui::BeginCombo("##profile", mixed ? "varies" : shown.c_str(), ImGuiComboFlags_HeightLargest)) {
-        if (ImGui::IsWindowAppearing()) ui.profileFilter.clear(), ImGui::SetKeyboardFocusHere();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        const bool enter = ImGui::InputTextWithHint("##find", "search or type: ISMB300, IPE200, PL10*200", &ui.profileFilter, ImGuiInputTextFlags_EnterReturnsTrue);
-        if (enter && parts::Catalogue::instance().find(ui.profileFilter))
-          set(key, stored)(ui.profileFilter, p.ids), ImGui::CloseCurrentPopup();
-        for (const std::string& name : parts::Catalogue::instance().search(ui.profileFilter, 300))
-          if (ImGui::Selectable(name.c_str(), name == shown)) set(key, stored)(name, p.ids);
-        ImGui::EndCombo();
-      }
-    } else if (const auto choices = choicesOf(key); !choices.empty()) {
+      else if (std::string chosen; profileList(ui.profileFilter, mixed ? "varies" : shown, chosen)) set(key, stored)(chosen, p.ids);
+    } else if (const auto choices = choicesOf(key, *picked[0]); !choices.empty()) {
       if (ImGui::BeginCombo("##c", mixed ? "varies" : shown.c_str())) {
         for (auto& c : choices)
           if (ImGui::Selectable(c.c_str(), shown == c)) set(key, stored)(c, p.ids);
@@ -441,9 +545,9 @@ void App::steelDrawingsPanel() {
   if (ImGui::BeginTable("drawings", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable,
                         {0, std::max(80.f, ImGui::GetContentRegionAvail().y - foot)})) {
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn("Mark");
-    ImGui::TableSetupColumn("Name");
-    ImGui::TableSetupColumn("State");
+    ImGui::TableSetupColumn("Mark", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 0.9f);
+    ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthStretch, 1.3f);
     ImGui::TableSetupColumn("Rev", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Rev ").x);
     ImGui::TableHeadersRow();
     for (std::size_t i = 0; i < pr.drawings.size(); ++i) {
@@ -459,6 +563,9 @@ void App::steelDrawingsPanel() {
         else ui.chosen.insert(d.id);
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) ui.open = d.id, ui.zoom = 1, ui.pan = {0, 0};
       }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))   // the columns are narrow: the whole of it here
+        ImGui::SetTooltip("%s  %s\n%s%s", d.mark.c_str(), d.name.c_str(), ui.states[i].c_str(),
+                          (d.issued ? ", issued as " + d.revision : d.revision.empty() ? std::string() : ", changed since it was issued as " + d.revision).c_str());
       if (ImGui::BeginPopupContextItem("row")) {
         if (ImGui::MenuItem("Open")) ui.open = d.id, ui.zoom = 1, ui.pan = {0, 0};
         const bool fine = ui.states[i] == "Up to date";
@@ -472,7 +579,9 @@ void App::steelDrawingsPanel() {
       ImGui::TextUnformatted(d.name.c_str());
       ImGui::TableNextColumn();
       const bool fine = ui.states[i] == "Up to date";
-      ImGui::TextColored(fine ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : ImVec4(0.95f, 0.65f, 0.15f, 1), "%s%s", ui.states[i].c_str(), d.issued ? ", issued" : "");
+      const bool stale = fine && !d.issued && !d.revision.empty();   // drawn afresh after it went out: to be issued again
+      ImGui::TextColored(fine && !stale ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : ImVec4(0.95f, 0.65f, 0.15f, 1), "%s",
+                         stale ? ("Changed since " + d.revision).c_str() : fine && d.issued ? "Issued" : ui.states[i].c_str());
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(d.revision.c_str());
     }
@@ -494,15 +603,8 @@ void App::steelDrawingsPanel() {
   for (int i = 0; i < 3; ++i) {
     ImGui::SameLine();
     if (ImGui::Button(labels[i])) {
-      // Beside the model; a model not saved yet exports into the home folder.
-      std::filesystem::path dir = currentPath_.empty() ? std::filesystem::path() : std::filesystem::path(currentPath_).parent_path();
-      if (dir.empty()) {
-        const char* home = std::getenv("USERPROFILE");
-        if (!home) home = std::getenv("HOME");
-        dir = home ? std::filesystem::path(home) : std::filesystem::current_path();
-      }
-      const std::string folder = (dir / "Drawings").generic_string();
-      runCommandLine(std::string("SteelExportDrawings Format=") + formats[i] + " Drawings=" + (numbers.empty() ? "all" : numbers) + " \"" + folder + "\"");
+      // (Beside the model: steelFolder.)
+      runCommandLine(std::string("SteelExportDrawings Format=") + formats[i] + " Drawings=" + (numbers.empty() ? "all" : numbers) + " Drawings");
     }
   }
 }
@@ -517,11 +619,17 @@ void App::steelOverlay(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scal
     out = {p0.x + float(sx) / scale, p0.y + float(sy) / scale};
     return true;
   };
+  // Seen from the side the lines of one direction stand behind each other: one bubble is shown there,
+  // the line the view was turned to, else the nearest.
+  std::vector<ImVec2> taken;
   auto bubble = [&](const Vec3& p, const std::string& text) {
     ImVec2 c;
     if (text.empty() || !at(p, c)) return;
     const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
     const float r = std::max(ts.x, ts.y) / 2 + 4 * u;
+    for (const ImVec2& t : taken)
+      if (std::hypot(t.x - c.x, t.y - c.y) < r) return;
+    taken.push_back(c);
     dl->AddCircleFilled(c, r, IM_COL32(255, 255, 255, 215));
     dl->AddCircle(c, r, IM_COL32(60, 70, 90, 255), 0, 1.2f * u);
     dl->AddText({c.x - ts.x / 2, c.y - ts.y / 2}, IM_COL32(20, 20, 20, 255), text.c_str());
@@ -538,11 +646,28 @@ void App::steelOverlay(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scal
     const auto [y0, y1] = std::minmax_element(g->y.begin(), g->y.end());
     const double e = g->extension, z = g->z.empty() ? 0 : g->z.front();
     auto name = [](const std::vector<std::string>& n, std::size_t i) { return i < n.size() ? n[i] : std::string(); };
-    for (std::size_t i = 0; i < g->x.size(); ++i) bubble(place(g->x[i], *y0 - e, z), name(g->xNames, i));
-    for (std::size_t i = 0; i < g->y.size(); ++i) bubble(place(*x0 - e, g->y[i], z), name(g->yNames, i));
+    struct Line {
+      Vec3 at;
+      std::string name;
+      double far;
+    };
+    for (int axis : {0, 1}) {
+      std::vector<Line> lines;
+      const auto& places = axis ? g->y : g->x;
+      for (std::size_t i = 0; i < places.size(); ++i) {
+        const Vec3 p = axis ? place(*x0 - e, places[i], z) : place(places[i], *y0 - e, z);
+        const bool turnedTo = steel_ && steel_->lineAxis == axis && steel_->lineIndex == int(i);
+        lines.push_back({p, name(axis ? g->yNames : g->xNames, i), turnedTo ? -1e300 : p.dot(v.cam.forward())});
+      }
+      std::stable_sort(lines.begin(), lines.end(), [](const Line& a, const Line& b) { return a.far < b.far; });
+      for (const Line& l : lines) bubble(l.at, l.name);
+    }
+    ImVec2 before{-1e9f, -1e9f};
     for (std::size_t i = 0; i < g->z.size(); ++i) {
       ImVec2 q;
       if (!at(place(*x1 + e, *y0 - e, g->z[i]), q)) continue;
+      if (std::hypot(q.x - before.x, q.y - before.y) < ImGui::GetTextLineHeight()) continue;   // from above they are all one point
+      before = q;
       char b[32];
       std::snprintf(b, sizeof b, "%+.0f", g->z[i]);
       dl->AddText(q, IM_COL32(40, 50, 70, 255), b);

@@ -617,7 +617,7 @@ void weldMark(View& v, const WeldData& w, const std::vector<Vec3>& runs, bool ty
   // The symbol stands at the near end of the note, the word after it.
   const bool left = at.x < tip.x;
   const Point symbol{left && typical ? at.x + 8 : at.x, at.y};
-  v.panel.weld(tip, symbol, whole(w.above.size), w.below.type != 0, w.around, w.site);
+  v.panel.weld(tip, symbol, whole(w.above.type ? w.above.size : w.below.size), w.above.type, w.below.type, w.around, w.site);
   if (typical) v.panel.text({left ? at.x + 7 : at.x + 13, at.y - 1}, "typ.", sheet::kText, 2.5, 0, left ? 1 : -1);
 }
 
@@ -996,7 +996,7 @@ Sheet renderConnection(const Document& doc, const DrawingRecord& r) {
     for (ObjectId id : c.welds) {
       const WeldData& w = *entityOf(doc, id)->as<WeldData>();
       if (w.path.empty()) continue;
-      const std::string wkey = whole(w.above.size) + (w.below.type ? "b" : "") + (w.site ? "s" : "") + (w.around ? "o" : "");
+      const std::string wkey = whole(w.above.size) + "t" + std::to_string(w.above.type) + "/" + std::to_string(w.below.type) + (w.site ? "s" : "") + (w.around ? "o" : "");
       auto [it, fresh] = kinds.emplace(wkey, std::make_pair(&w, std::vector<Vec3>{}));
       if (fresh) order.push_back(wkey);
       for (const auto& [a, b] : w.path) it->second.second.push_back((a + b) * 0.5);
@@ -1061,7 +1061,7 @@ Sheet renderConnection(const Document& doc, const DrawingRecord& r) {
     std::map<std::string, int> weldRows;
     for (ObjectId id : c.welds) {
       const WeldData& w = *entityOf(doc, id)->as<WeldData>();
-      ++weldRows[whole(w.above.size) + " mm fillet" + (w.below.type ? " both sides" : "") + (w.around ? ", all round" : "") +
+      ++weldRows[whole(w.above.size) + " mm " + weldTypeName(w.above.type) + (w.below.type ? " both sides" : "") + (w.around ? ", all round" : "") +
                  (w.site ? ", site" : ", shop")];
     }
     for (auto& [n, k] : weldRows) rows.push_back({n, std::to_string(k)});
@@ -1387,6 +1387,9 @@ std::vector<int> createDrawings(Document& doc, char type, const std::vector<Obje
     for (DrawingRecord& e : pr.drawings)
       if (e.type == d.type && e.mark == d.mark) old = &e;
     if (old) {
+      // An issued sheet that now shows something else is no longer what was sent out: it keeps its
+      // revision, and has to be issued again.
+      if (!old->locked && old->issued && old->madeFrom != d.madeFrom) old->issued = false;
       if (!old->locked) old->madeFrom = d.madeFrom, old->view = d.view, old->name = d.name;
       ids.push_back(old->id);
     } else {

@@ -327,6 +327,14 @@ std::vector<Vec3> boltPositions(const BoltData& b) {
   return out;
 }
 
+const std::vector<int>& weldTypes() {
+  static const std::vector<int> all{10, 2, 3, 4};
+  return all;
+}
+std::string weldTypeName(int type) {
+  return type == 10 ? "fillet" : type == 2 ? "square butt" : type == 3 ? "V butt" : type == 4 ? "bevel butt" : "other";
+}
+
 Color classColor(int klass) {
   static const Color c[] = {{150, 155, 160}, {170, 172, 176}, {196, 78, 66},   {86, 148, 92},  {74, 110, 178}, {66, 158, 170}, {214, 170, 62},
                             {168, 92, 156},  {110, 116, 128}, {200, 122, 128}, {96, 150, 128}, {122, 160, 204}, {212, 128, 62}, {140, 180, 108}, {188, 140, 180}};

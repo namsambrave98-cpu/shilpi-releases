@@ -76,11 +76,28 @@ bool App::steelKeyPress(bool otherBox, bool cmdFree) {
   SteelUi& ui = steelUi();
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
   if (input_.empty() && !cmdActive_) ui.typing = false;
+  // The box just answered, or the command line taking over from it, counts as a text box for a frame or two more: the next point's digits are not lost in it.
+  if (ImGui::GetFrameCount() - ui.numberLeft <= 3) otherBox = false;
   if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ui.typing = false;
   // The box beside the pointer and Quick Launch have the keys while they are up.
   if (ui.numberOpen || ui.quickOpen || ui.lengthOf != kNoObject) {
+    // The box takes the keys a frame or two after it opens: what is typed meanwhile goes in by hand.
+    if (ui.numberOpen && !ui.numberActive) {
+      for (ImWchar c : io.InputQueueCharacters)
+        if (c >= 32) appendUtf8(ui.number, c);
+      io.InputQueueCharacters.resize(0);
+    }
     focusInput_ = false;
     return true;
+  }
+
+  // With a drawing in front these would act on the model hidden behind it.
+  if (ui.open >= 0 && !otherBox && !popup) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && input_.empty()) return ui.open = -1, true;
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && cmdFree) {
+      print("A drawing is open: Esc goes back to the model. The drawing list deletes drawings.");
+      return true;
+    }
   }
 
   const bool running = session_.status() == CommandSession::Status::Collecting;
@@ -97,7 +114,7 @@ bool App::steelKeyPress(bool otherBox, bool cmdFree) {
     ui.number.clear();
     for (ImWchar c : io.InputQueueCharacters) appendUtf8(ui.number, c);
     io.InputQueueCharacters.resize(0);
-    ui.numberOpen = ui.numberFocus = true;
+    ui.numberOpen = ui.numberFocus = true, ui.numberActive = false;
     ui.numberAt = io.MousePos;
     focusInput_ = false;
     return true;
@@ -161,7 +178,7 @@ namespace {
 // Properties go only between pieces of one kind; a plate's profile is no beam's.
 const char* copyKind(const steel::Entity& e) {
   if (const auto* p = e.as<steel::PartData>()) return p->form == steel::PartData::PlateForm ? "plate" : "beam";
-  return e.as<steel::BoltData>() ? "bolt" : "weld";
+  return e.as<steel::BoltData>() ? "bolt" : e.as<steel::WeldData>() ? "weld" : e.as<steel::GridData>() ? "grid" : "line";
 }
 }  // namespace
 
@@ -228,6 +245,10 @@ bool App::steelKeyRun(const std::string& line) {
     print(ui.typedMode == 'r' ? "Typed x,y,z are from the last point" : ui.typedMode == 'w' ? "Typed x,y,z are in the model" : "Typed x,y,z are on the work plane");
   } else if (head == "steelzoom") {
     if (!v.locked) saveView(v), v.cam.zoom(arg == "in" ? 1 / prefs_.zoomFactor : prefs_.zoomFactor);
+  } else if (head == "steelpan" && a.size() < 3) {
+    // P: drags with the left button slide the view until Esc.
+    if (session_.status() == CommandSession::Status::Collecting) print("While a command runs, drag with the middle button to move the view");
+    else if (!v.locked && windowCommand("Pan", true)) print("Drag to move the view. Esc ends it");
   } else if (head == "steelpan") {
     if (!v.locked && a.size() > 2) {
       const double step = std::max(1.f, v.size.y) * prefs_.panStep / 100;
@@ -330,13 +351,7 @@ bool App::steelKeyRun(const std::string& line) {
     if (!done) print("Pick parts first; they can go no further this way");
   } else if (head == "steelprintdrawing") {
     if (ui.open < 0) return print("Open a drawing first (Ctrl+L lists them)"), true;
-    std::filesystem::path dir = currentPath_.empty() ? std::filesystem::path() : std::filesystem::path(currentPath_).parent_path();
-    if (dir.empty()) {
-      const char* home = std::getenv("USERPROFILE");
-      if (!home) home = std::getenv("HOME");
-      dir = home ? std::filesystem::path(home) : std::filesystem::current_path();
-    }
-    runCommandLine("SteelExportDrawings Format=pdf Drawings=" + std::to_string(ui.open) + " \"" + (dir / "Drawings").generic_string() + "\"");
+    runCommandLine("SteelExportDrawings Format=pdf Drawings=" + std::to_string(ui.open) + " Drawings");
   } else if (head == "steelnextdrawing") {
     const steel::Project pr = steel::project(doc_);
     if (pr.drawings.empty()) return print("No drawings yet"), true;
@@ -358,9 +373,26 @@ bool App::steelKeyRun(const std::string& line) {
 void App::steelFrame() {
   if (persona_ != Persona::Structural) return;
   SteelUi& ui = steelUi();
+  // A drawing takes the place of the views: what was picked or running there ends. A command begun
+  // while it is up needs the views to pick in, so the drawing makes way.
+  if (ui.openWas < 0 && ui.open >= 0) {
+    if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+    ui.stayName.clear();
+    doc_.clearSelection();
+  } else if (ui.open >= 0 && session_.status() == CommandSession::Status::Collecting) {
+    if (const InputSpec* in = session_.currentInput(); in && (in->kind == InputKind::Point || in->kind == InputKind::Objects)) ui.open = -1;
+  }
+  ui.openWas = ui.open;
+  if (ui.lineAxis >= 0 && ui.linePlane && ui.lineView < int(views_.size()) && views_[ui.lineView].cam.kind != ui.lineKind) {
+    auto& own = views_[ui.lineView].cam.customCPlane;
+    if (own && (own->origin - ui.linePlane->origin).length() < 1e-9 && (own->normal() - ui.linePlane->normal()).length() < 1e-9) own.reset();
+    ui.lineAxis = -1, ui.linePlane.reset();
+  }
+  if (const std::string dir = steelFolder(); dir != ui.outputFolder) ui.outputFolder = dir, steel::setOutputFolder(dir);
   steelLengthBox();
   steelDialog();
   steelNumberingDialog();
+  steelReportWindow();
   steelContextToolbar();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float u = uiPx();
@@ -385,13 +417,19 @@ void App::steelFrame() {
     if (fresh) settle = 2;
     const bool enter = ImGui::InputText("##value", &ui.number,
                                         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways, toEnd, &settle);
+    ui.numberActive = ImGui::IsItemActive();
     const bool gone = !fresh && !ImGui::IsItemActive() && !enter && !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     ImGui::End();
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || !wanted || gone) {
       ui.numberOpen = false;
     } else if (enter) {
-      ui.numberOpen = false;
+      ui.numberOpen = false, ui.numberLeft = ImGui::GetFrameCount();
       std::string text = steel::typedPoint(ui.number);
+      // Tekla's work plane stays where it is whatever the view looks at: x,y,z typed in an elevation are
+      // the model's, unless the person has set a plane of their own. ($ always means the view's plane.)
+      const auto& own = views_[activeView_].cam.customCPlane;
+      const bool viewsOnly = !own || (ui.linePlane && ui.lineAxis >= 0 && ui.lineView == activeView_ && (own->origin - ui.linePlane->origin).length() < 1e-9);
+      if (!ui.typedMode && viewsOnly && text == ui.number && std::count(text.begin(), text.end(), ',') == 2) text = "w" + text;
       if (ui.typedMode && text.find(',') != std::string::npos && !text.empty() && (std::isdigit(static_cast<unsigned char>(text[0])) || text[0] == '-'))
         text = ui.typedMode + text;
       if (!text.empty()) {

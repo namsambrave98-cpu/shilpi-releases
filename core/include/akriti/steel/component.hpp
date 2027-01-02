@@ -37,6 +37,7 @@ struct JointContext {
   std::vector<InputPart> in;   // main first
   // What the solve read for each field, typed or not: the dialog shows these for blank fields.
   mutable std::map<std::string, std::string> used;
+  mutable std::map<std::string, std::string> unread;   // typed where a number belongs, but not one
   // The typed value of a field, else the default the component gives.
   double num(const std::string& key, double otherwise) const;
   std::string text(const std::string& key, const std::string& otherwise) const;
