@@ -224,6 +224,8 @@ bool App::offerChoice(const ViewPanel& v, double mx, double my, std::uint32_t pw
   const Vec3 eye = v.cam.eye(), look = v.cam.forward();
   struct Near { ObjectId id; double depth, last; };   // of the lines within reach, the front one and the one at the back
   std::vector<Near> found;
+  // While a command asks for objects, only those it can take are offered.
+  const InputSpec* wanted = commandWantsObjects() ? session_.currentInput() : nullptr;
   for (auto& [id, e] : cache_.entries()) {
     if (!e.ready || !e.box.valid()) continue;
     const BBox& b = e.box;
@@ -238,6 +240,7 @@ bool App::offerChoice(const ViewPanel& v, double mx, double my, std::uint32_t pw
     if (!behind && (mx < x0 - reach || mx > x1 + reach || my < y0 - reach || my > y1 + reach)) continue;
     auto o = doc_.get(id);
     if (!o || !selectable(*o) || !(doc_.isVisible(*o) || (o->hidden && showHiddenNow()))) continue;
+    if (wanted && wanted->filter && !wanted->filter(*o)) continue;
     const auto lines = cache_.lines(e);
     const DisplayMesh& m = *lines;
     double depth = 1e300, last = -1e300;
