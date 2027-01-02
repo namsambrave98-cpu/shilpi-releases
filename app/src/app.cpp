@@ -151,6 +151,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   DraftUi::Host host;
   host.toModel = [this] { changeScreen(Persona::Model); };
   host.toBim = [this] { changeScreen(Persona::Bim); };
+  host.toStructural = [this] { changeScreen(Persona::Structural); };
   host.toSketch = [this] { openSketch(); };
   host.sketchView = [this] { sketchOnView(); };
   host.sketchChoices = [this](ImVec2 at) { grabMenu_ = true, grabAt_ = at; };

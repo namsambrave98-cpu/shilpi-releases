@@ -721,14 +721,14 @@ void DraftUi::quickBar(ImVec2 p, ImVec2 size) {
   ImGui::SameLine(0, 2 * ui_);
   if (iconButton("r", "REDO", "", b, false, "Redo (Ctrl+Y)", 0)) doUndo(true);
   // Persona switch on the right.
-  const char* names[] = {"Draft 2D", "Model 3D", "BIM", "Sketch"};
-  const ImVec4 cols[] = {{0.26f, 0.48f, 0.80f, 1}, {0.84f, 0.50f, 0.18f, 1}, {0.30f, 0.62f, 0.38f, 1}, {0.55f, 0.40f, 0.75f, 1}};
-  float x = p.x + size.x - 4 * 84 * ui_ - 8 * ui_;
-  for (int i = 0; i < 4; ++i) {
+  const char* names[] = {"Draft 2D", "Model 3D", "Structural", "BIM", "Sketch"};
+  const ImVec4 cols[] = {{0.26f, 0.48f, 0.80f, 1}, {0.84f, 0.50f, 0.18f, 1}, {0.38f, 0.52f, 0.66f, 1}, {0.30f, 0.62f, 0.38f, 1}, {0.55f, 0.40f, 0.75f, 1}};
+  float x = p.x + size.x - 5 * 84 * ui_ - 8 * ui_;
+  for (int i = 0; i < 5; ++i) {
     ImGui::SetCursorScreenPos({x + float(i) * 84 * ui_, p.y + 3 * ui_});
     ImGui::PushStyleColor(ImGuiCol_Button, i == 0 ? cols[i] : ImVec4(0.24f, 0.27f, 0.31f, 1));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, cols[i]);
-    if (ImGui::Button(names[i], {82 * ui_, 24 * ui_})) { if (i == 1) host_.toModel(); if (i == 2) host_.toBim(); if (i == 3) host_.toSketch(); }
+    if (ImGui::Button(names[i], {82 * ui_, 24 * ui_})) { if (i == 1) host_.toModel(); if (i == 2) host_.toStructural(); if (i == 3) host_.toBim(); if (i == 4) host_.toSketch(); }
     ImGui::PopStyleColor(2);
   }
   const float freeze = ImGui::CalcTextSize("Sketch on view").x + 18 * ui_;  // as wide as its words

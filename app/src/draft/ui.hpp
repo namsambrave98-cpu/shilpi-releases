@@ -104,6 +104,7 @@ class DraftUi {
   struct Host {
     std::function<void()> toModel;           // switch to the 3D persona
     std::function<void()> toBim;
+    std::function<void()> toStructural;
     std::function<void()> toSketch;
     std::function<void()> sketchView;        // freeze the drawing area and sketch over it
     std::function<void(ImVec2)> sketchChoices;  // size and frame for that, shown at this corner
