@@ -1,6 +1,7 @@
 // Surfaces over an organic form, from start to end: the estimate, the layout, the skin, and how far
 // it all lies from the mesh.
 #include "reverse_skin.hpp"
+#include "wrap.hpp"
 
 #include "occt_util.hpp"
 
@@ -356,6 +357,14 @@ Estimate estimateOn(const Skin& on, double tolerance, double foldAngle) {
 
 }  // namespace
 
+double defaultTolerance(const Mesh& m) {
+  const Soup s = welded(m);
+  if (s.t.size() < 4) throw GeometryError("the mesh has too few faces");
+  BBox box;
+  for (auto& p : s.v) box.add(p);
+  return closeTolerance(s, box.diagonal());
+}
+
 Estimate estimate(const Mesh& m, double tolerance, double foldAngle) {
   const Soup s = welded(m);
   if (s.t.size() < 4) throw GeometryError("the mesh has too few faces");
@@ -448,7 +457,7 @@ std::string Result::summary(double tolerance) const {
   if (patches > 0) o << ", joined from " << plain(size_t(patches)) << " patches, " << plain(controlPoints) << " control points";
   o << "\n  from the mesh: " << deviation.describe(tolerance);
   o.setf(std::ios::fixed);
-  o << "\n  farthest the surface stands off the mesh: " << shortNumber(overshoot) << " mm";
+  if (overshoot > 0) o << "\n  farthest the surface stands off the mesh: " << shortNumber(overshoot) << " mm";
   if (patches > 0) {
     o.precision(2);
     o << "\n  borders without a kink (under 1 degree): " << (1 - kinked) * 100 << "%";
@@ -595,6 +604,10 @@ Result fit(const Mesh& m, const Mesh& network, const FitOptions& how, const Prog
   return std::move(r.r);
 }
 
+bool takesScanEngine(const Mesh& m, const AutoOptions& how) {
+  return how.engine == AutoOptions::Engine::New || (how.engine == AutoOptions::Engine::Auto && isScan(welded(m)));
+}
+
 Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progress) {
   FitOptions fo = how.fit;
   const LayoutOptions& lay = how.layout;
@@ -602,6 +615,11 @@ Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progre
   if (progress) progress("estimating");
   const Soup s = welded(m);
   if (s.t.size() < 4) throw GeometryError("the mesh has too few faces");
+  if (how.engine == AutoOptions::Engine::New || (how.engine == AutoOptions::Engine::Auto && isScan(s))) {
+    BBox box;
+    for (auto& p : s.v) box.add(p);
+    return wrap::surfaces(s, how, fo.tolerance > 0 ? fo.tolerance : closeTolerance(s, box.diagonal()), progress);
+  }
   const Skin on(s);
   const Estimate e = estimateOn(on, fo.tolerance, lay.foldAngle);
   fo.tolerance = e.tolerance;

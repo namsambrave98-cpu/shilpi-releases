@@ -2,6 +2,22 @@
 
 ## Next
 
+- Mesh to STEP (the Wrap tab), dense scans: a new engine. It lays one smooth net of four-sided patches over the whole scan and
+  fits them all at once, so the surfaces are smooth across every join and keep fine detail. It takes two or three minutes where the
+  old one took many. Meshes of fewer than 50,000 triangles are wrapped as before. *AutoSurface Method=Old* is the old engine.
+  It looks over its own result, mends the places where the surfaces have left the scan, and names in its report any it
+  could not. Where a narrow ridge crosses patches too large for it, those patches alone get twice the control points each way. A long slight edge beside a flat face, such as where a plinth meets the form, is kept without dents below it.
+  Not yet: sharp folds inside a scan are rounded off, and such a line still looks a little ragged in close-up (about a
+  millimetre on a scan of some metres). Tested on Linux only.
+- Fixed: curved faces showed their triangles in Shaded views, most of all on wrapped scans. They are now lit by the surfaces'
+  own shape, and a shape of very many free-form faces gets finer triangles, also when it comes from an older .ish file. Such files take longer to open.
+- Fixed: wrapped scans looked blotchy in places such as lips. Patches of four sides are now drawn as even grids of
+  triangles, which are smoother. The triangles run along a ridge that crosses a patch aslant, so it no longer looks
+  saw-toothed. Where a patch turns sharply in one part it gets more of them, so that no small stars or dark nicks show
+  there; large wrapped scans take about a second longer to draw and more memory. A faint mark a few centimetres long can
+  still show in close-up.
+- Fixed: a curve turned into points could cut across an S-shaped stretch. This touched DXF export, sections, drawing sheets,
+  Make2D and printing.
 - Fixed: a steel model exported to STEP or IGES came out empty. Members, plates and bolts now go out as exact solids,
   with their holes.
 - Fixed: **Clash** found nothing between steel parts. It now works on the exact solids, on several processor cores, and

@@ -12,7 +12,6 @@
 #include <TopoDS_Wire.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Tool.hxx>
-#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -170,9 +169,8 @@ void addEdges(Drawing& d, const TopoDS_Shape& s, const SheetView& v, const Basis
     if (c.GetType() == GeomAbs_Line) {
       pts = {c.Value(c.FirstParameter()), c.Value(c.LastParameter())};
     } else {
-      GCPnts_QuasiUniformDeflection q(c, defl);
-      if (!q.IsDone()) continue;
-      for (int i = 1; i <= q.NbPoints(); ++i) pts.push_back(q.Value(i));
+      pts = occ::pointsAlong(c, defl);
+      if (pts.empty()) continue;
     }
     for (std::size_t i = 1; i < pts.size(); ++i) {
       Line2 l;
