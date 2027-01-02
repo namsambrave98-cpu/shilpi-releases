@@ -1472,8 +1472,17 @@ Mesh keptLooks(Mesh now, const std::vector<MeshPtr>& was) {
       edges[{f[a], f[b]}].push_back({int(g), a, b});
     }
   }
+  // Values read off neighbouring old faces at one point differ a little; a real seam jumps by far more.
+  std::array<double, 2> lo{1e300, 1e300}, hi{-1e300, -1e300};
+  for (auto& m : was)
+    if (m)
+      for (auto& t : m->uv)
+        for (int i = 0; i < 2; ++i) lo[std::size_t(i)] = std::min(lo[std::size_t(i)], t[std::size_t(i)]), hi[std::size_t(i)] = std::max(hi[std::size_t(i)], t[std::size_t(i)]);
+  const double nearU = std::max(1e-9, (hi[0] - lo[0]) / 100), nearV = std::max(1e-9, (hi[1] - lo[1]) / 100);
   auto equal = [&](const Corner& a, const Corner& b) {
-    return (!hasUv || (std::abs(a.uv[0] - b.uv[0]) < 1e-9 && std::abs(a.uv[1] - b.uv[1]) < 1e-9)) && (!hasColour || a.colour == b.colour);
+    auto close = [](int x, int y) { return std::abs(x - y) <= 2; };
+    return (!hasUv || (std::abs(a.uv[0] - b.uv[0]) < nearU && std::abs(a.uv[1] - b.uv[1]) < nearV)) &&
+           (!hasColour || (close(a.colour.r, b.colour.r) && close(a.colour.g, b.colour.g) && close(a.colour.b, b.colour.b) && close(a.colour.a, b.colour.a)));
   };
   for (auto& [e, u] : edges) {
     if (u.size() != 2) continue;
