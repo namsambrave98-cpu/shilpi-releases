@@ -780,7 +780,7 @@ class Script {
     const Document& d = h_.doc();
     const ObjectId id = refOf(d, ref);
     const auto o = d.get(refObject(id));
-    const TopoDS_Shape shape = isSubRef(id) ? shapeOfRef(d, id) : o->shape;
+    const TopoDS_Shape shape = isSubRef(id) ? shapeOfRef(d, id) : o->shape.get();
     if (shape.IsNull() && isSubRef(id)) throw ToolError(ref + " does not exist");
     const GeomKind k = isSubRef(id) ? classify(shape) : o->kind();
     auto one = [&](const std::string& what) -> json {

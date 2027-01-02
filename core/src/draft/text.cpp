@@ -18,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <unordered_map>
 
 namespace ak::draft {
@@ -145,6 +146,7 @@ class OutlineFont : public Font {
   const std::vector<std::vector<P2>>& strokes(char32_t, int) const override { static const std::vector<std::vector<P2>> none; return none; }
   const std::vector<std::array<P2, 4>>& fill(char32_t c, int d) const override {
     d = std::clamp(d, 0, 2);
+    const std::lock_guard<std::mutex> g(lock_);   // a file may be written beside the window; what is in the map stays where it is
     auto [it, fresh] = cache_[d].try_emplace(c);
     if (fresh && borrowed(c)) for (auto& b : outline(c, d)) it->second.push_back({b[0], b[1], b[2], b[3]});
     else if (fresh) it->second = fillPieces(outline(c, d), true);
@@ -188,6 +190,7 @@ class OutlineFont : public Font {
   std::vector<unsigned char> data_;
   stbtt_fontinfo info_{};
   double k_ = 1;
+  mutable std::mutex lock_;
   mutable std::unordered_map<char32_t, std::vector<std::array<P2, 4>>> cache_[3];
 };
 
@@ -277,9 +280,13 @@ std::vector<std::string> fileNamesOf(const std::string& stem) {
 
 const Font& strokeFont() { return ownStrokes(); }
 
-namespace { std::map<std::string, std::unique_ptr<Font>> gOpen; }   // null: use the stroke font
+namespace {
+std::map<std::string, std::unique_ptr<Font>> gOpen;   // null: use the stroke font
+std::mutex gFontLock;                                 // for it and gFontFolders; an open font is never closed again
+}  // namespace
 
 const Font& fontNamed(const std::string& name) {
+  const std::lock_guard<std::mutex> g(gFontLock);
   auto& open = gOpen;
   std::string n = lower(name);
   if (auto k = n.find_last_of("/\\"); k != std::string::npos) n = n.substr(k + 1);
@@ -314,6 +321,7 @@ const Font& fontNamed(const std::string& name) {
 void addFontFolder(const std::string& utf8Path) {
   if (utf8Path.empty()) return;
   const std::filesystem::path d(std::u8string(utf8Path.begin(), utf8Path.end()));
+  const std::lock_guard<std::mutex> g(gFontLock);
   if (!gFontFolders.empty() && gFontFolders.front() == d) return;
   std::erase(gFontFolders, d);
   gFontFolders.insert(gFontFolders.begin(), d);

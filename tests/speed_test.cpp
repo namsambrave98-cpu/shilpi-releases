@@ -17,6 +17,7 @@
 #endif
 
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -25,6 +26,7 @@
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
 #include <Message_Printer.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <gp_Trsf.hxx>
@@ -44,6 +46,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <vector>
 
 using namespace ak;
 namespace fs = std::filesystem;
@@ -227,6 +230,51 @@ void step(int n) {
   fs::remove(to, ec);
 }
 
+// Walls with three openings and no two alike: kept as numbers, against the exact solids with their triangles.
+TopoDS_Shape wall(int i) {
+  TopTools_ListOfShape whole, holes;
+  whole.Append(BRepPrimAPI_MakeBox(6000 + i, 200, 3000).Shape());
+  for (int k = 0; k < 3; ++k) holes.Append(BRepPrimAPI_MakeBox(gp_Pnt(500 + 1900 * k, -10, k == 1 ? -10 : 900), 1000, 220, 1200).Shape());
+  BRepAlgoAPI_Cut cut;
+  cut.SetArguments(whole), cut.SetTools(holes);
+  cut.Build();
+  return TopExp_Explorer(cut.Shape(), TopAbs_SOLID).Current();
+}
+void walls(int n) {
+  std::printf("%d walls with 3 openings, all different\n", n);
+  std::vector<TopoDS_Shape> made;
+  for (int i = 0; i < n; ++i) made.push_back(BRepBuilderAPI_Copy(wall(i).Moved(spot(i)), true, false).Shape());
+  Shape::rest(0);
+  double before = heapKB();
+  {
+    std::vector<TopoDS_Shape> exact;
+    for (auto& s : made) exact.push_back(BRepBuilderAPI_Copy(s, true, false).Shape());
+    Watch w;
+    for (auto& s : exact) meshForDisplay(s);
+    line("exact solids, triangles made", w.ms(), "ms");
+    const double each = (heapKB() - before) / n;
+    line("their memory, each", each, "KB");
+    std::vector<Shape> light;
+    before = heapKB();
+    Watch k;
+    for (auto& s : made) light.emplace_back(s), light.back().settle(true);
+    line("kept as numbers", k.ms(), "ms");
+    const double small = (heapKB() - before) / n;
+    line("memory, each", small, "KB");
+    Watch t;
+    std::size_t triangles = 0;
+    for (auto& s : light) triangles += tessellate(s).triangleCount();
+    line("their triangles, lines and points", t.ms(), "ms");
+    Watch m;
+    for (auto& s : light) triangles += s.fresh().IsNull();
+    line("all exact solids made again", m.ms(), "ms");
+#ifdef __GLIBC__
+    limit("numbers against the exact solid, memory", small / each, 0.1);
+#endif
+    if (!triangles) ++failures;
+  }
+}
+
 #ifdef AKRITI_SPEED_RENDER
 struct Screen {
   double sync = 0, memory = 0, picture = 0, close = 0, closeAll = 0;
@@ -340,6 +388,7 @@ int main(int argc, char** argv) {
 #endif
     for (auto id : d.objectIds()) meshForDisplay(d.get(id)->shape);
   files(d, n);
+  walls(of(2000, 300));
   step(of(300, 90));
 #ifdef AKRITI_SPEED_RENDER
   if (gpu) {
@@ -349,6 +398,7 @@ int main(int argc, char** argv) {
     boxes.begin("Make");
     for (int i = 0; i < k; ++i) boxes.addShape(BRepPrimAPI_MakeBox(200 + i * 0.01, 300, 400).Shape().Moved(spot(i)));
     boxes.commit(), boxes.clearUndo();
+    Shape::rest(0);
     std::printf("%d boxes, all different\n", k);
     const Screen s = screen(*gpu, boxes);
     line("made ready for the screen", s.sync, "ms");

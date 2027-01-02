@@ -335,7 +335,7 @@ void App::autoAlign() {
   ViewPanel& v = views_[std::size_t(activeView_)];
   const Plane was = autoHeld_ == activeView_ && autoBefore_ ? *autoBefore_ : v.cam.cplane();
   try {
-    const TopoDS_Shape part = isSubRef(ref) ? shapeOfRef(doc_, ref) : o->shape;
+    const TopoDS_Shape part = isSubRef(ref) ? shapeOfRef(doc_, ref) : o->shape.get();
     Vec3 origin, normal, own;
     TopExp_Explorer face(part, TopAbs_FACE);
     if (face.More()) {

@@ -9,6 +9,8 @@ namespace {
 
 thread_local Job* gJob = nullptr;
 Runner gRunner;
+Behind gBehind;
+std::atomic<bool> gByHand{false};
 std::atomic<unsigned> gStops{0};
 
 // Looked at by OpenCASCADE, also from the threads of its own pool, so it only reads the flag.
@@ -45,6 +47,12 @@ Message_ProgressRange Progress::range() { return indicator_.IsNull() ? Message_P
 void setRunner(Runner runner) { gRunner = std::move(runner); }
 bool interactive() { return static_cast<bool>(gRunner); }
 unsigned stops() { return gStops; }
+
+void setBehind(Behind taker) { gBehind = std::move(taker); }
+bool behind(const std::string& what, std::function<std::string()> fn) { return canGoBehind() && gBehind(what, std::move(fn)); }
+bool canGoBehind() { return gBehind && gByHand; }
+ByHand::ByHand(bool on) : before_(gByHand.exchange(on)) {}
+ByHand::~ByHand() { gByHand = before_; }
 
 void run(const std::string& what, const std::function<void()>& fn, Stop stop) {
   if (gJob || !gRunner) {

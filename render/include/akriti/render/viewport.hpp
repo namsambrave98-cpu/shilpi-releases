@@ -255,7 +255,7 @@ class SceneCache {
   // Objects with the very same shape, by that shape and how it is shown.
   using ShapeKey = std::tuple<const void*, int, int, bool, std::string>;
   struct Same {
-    TopoDS_Shape shape;
+    Shape shape;
     std::size_t uses = 0;
     std::shared_ptr<const Shared> shared;   // once that is worth it
   };

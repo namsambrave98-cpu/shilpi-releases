@@ -2,6 +2,7 @@
 #include <akriti/draft/shx.hpp>
 #include <akriti/draft/geom2d.hpp>
 
+#include <mutex>
 #include <algorithm>
 #include <cmath>
 
@@ -264,6 +265,7 @@ class ShxLetters : public Font {
   struct Letter { std::vector<std::vector<P2>> paths; double adv = 0; };
   const Letter& letter(char32_t c, int d) const {
     if (c == '\t' || c == 0xA0) c = ' ';
+    const std::lock_guard<std::mutex> lock(lock_);   // what is in the map stays where it is
     auto [it, fresh] = cache_[d].try_emplace(c);
     Letter& l = it->second;
     if (!fresh) return l;
@@ -283,6 +285,7 @@ class ShxLetters : public Font {
     return l;
   }
   std::unique_ptr<ShxFile> file_;
+  mutable std::mutex lock_;
   mutable std::unordered_map<char32_t, Letter> cache_[3];
 };
 }  // namespace

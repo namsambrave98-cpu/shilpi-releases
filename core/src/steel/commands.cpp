@@ -4,6 +4,8 @@
 #include <akriti/steel/commands.hpp>
 
 #include <akriti/geometry.hpp>
+#include <akriti/later.hpp>
+#include <akriti/work.hpp>
 #include <akriti/units.hpp>
 
 #include <akriti/steel/assembly.hpp>
@@ -1198,30 +1200,37 @@ void registerSteelCommands(CommandRegistry& r) {
             }));
 
   // ---- cutting files and reports
-  auto writeFiles = [](CommandContext& c, const std::vector<OutputFile>& files, const std::string& folder, const char* what) {
+  auto writeFiles = [](const std::vector<OutputFile>& files, const std::string& folder, const char* what) {
     namespace fs = std::filesystem;
     if (files.empty()) throw GeometryError(std::string("There are no ") + what + " to write.");
     const fs::path dir = folder;
     fs::create_directories(dir);
     for (const OutputFile& f : files) {
+      work::check();
       std::ofstream out(dir / f.name, std::ios::binary);
       out.write(f.text.data(), std::streamsize(f.text.size()));
       if (!out.good()) throw GeometryError("Could not write " + (dir / f.name).string());
     }
-    c.resultMessage = "Wrote " + std::to_string(files.size()) + " " + what + " to " + folder;
+    return "Wrote " + std::to_string(files.size()) + " " + what + " to " + folder;
   };
   r.add(def("ExportNC", {"NCFiles", "CreateNCFiles"}, "Write DSTV cutting files (.nc1), one for each part mark",
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("folder")) return textSpec("folder", "Folder for the files", "NC_Files");
               return std::nullopt;
             },
-            [writeFiles](CommandContext& c) { writeFiles(c, ncFiles(c.doc()), inOutputFolder(c.a().text("folder")), "NC files"); }, false));
+            [writeFiles](CommandContext& c) {
+              const std::string folder = inOutputFolder(c.a().text("folder"));
+              c.resultMessage = later::write(c.doc(), "Writing the NC files", [=](const Document& d) { return writeFiles(ncFiles(d), folder, "NC files"); });
+            }, false));
   r.add(def("ExportPlateDXF", {"PlateDXF"}, "Write the outline of each plate mark as a DXF file",
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("folder")) return textSpec("folder", "Folder for the files", "Plates");
               return std::nullopt;
             },
-            [writeFiles](CommandContext& c) { writeFiles(c, plateDxfFiles(c.doc()), inOutputFolder(c.a().text("folder")), "plate DXF files"); }, false));
+            [writeFiles](CommandContext& c) {
+              const std::string folder = inOutputFolder(c.a().text("folder"));
+              c.resultMessage = later::write(c.doc(), "Writing the plate DXF files", [=](const Document& d) { return writeFiles(plateDxfFiles(d), folder, "plate DXF files"); });
+            }, false));
   r.add(def("SteelReport", {"Report"}, "A list from the model: assembly, assemblyparts, part, material, bolt, weld, connection, drawing. File=list.csv writes it",
             [](const Answers& a) -> std::optional<InputSpec> {
               if (!a.has("kind")) {
@@ -1307,9 +1316,14 @@ void registerSteelCommands(CommandRegistry& r) {
               return std::nullopt;
             },
             [idList](CommandContext& c) {
-              const std::string folder = inOutputFolder(c.a().text("folder"));
-              const auto files = exportDrawings(c.doc(), idList(c.a().opt("Drawings")), folder, c.a().opt("Format"));
-              c.resultMessage = "Wrote " + std::to_string(files.size()) + (files.size() == 1 ? " drawing to " : " drawings to ") + folder;
+              const std::vector<int> ids = idList(c.a().opt("Drawings"));
+              const std::string folder = inOutputFolder(c.a().text("folder")), format = c.a().opt("Format");
+              const auto make = [=](const Document& d) {
+                const auto files = exportDrawings(d, ids, folder, format);
+                return "Wrote " + std::to_string(files.size()) + (files.size() == 1 ? " drawing to " : " drawings to ") + folder;
+              };
+              // Pictures may be drawn by the graphics card, which belongs to the window.
+              c.resultMessage = format == "png" ? make(c.doc()) : later::write(c.doc(), "Writing the drawings", make);
             },
             false));
   r.add(def("SteelDeleteDrawings", {}, "Delete drawings by number (locked ones stay)",

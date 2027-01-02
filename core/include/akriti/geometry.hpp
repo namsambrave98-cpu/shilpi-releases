@@ -6,6 +6,7 @@
 
 #include <optional>
 #include <akriti/naming.hpp>
+#include <akriti/shape.hpp>
 #include <akriti/types.hpp>
 
 #include <TopoDS_Shape.hxx>
@@ -119,6 +120,7 @@ NamedShape mirror(const NamedShape& s, const Vec3& p, const Vec3& normal);
 
 // ---- analysis ------------------------------------------------------------------
 BBox boundingBox(const TopoDS_Shape& s, bool optimal = false);
+BBox boundingBox(const Shape& s, bool optimal = false);
 double volume(const TopoDS_Shape& s);
 double area(const TopoDS_Shape& s);
 double length(const TopoDS_Shape& s);

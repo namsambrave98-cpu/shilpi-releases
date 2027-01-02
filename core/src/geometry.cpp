@@ -21,6 +21,7 @@
 #include <Law_Linear.hxx>
 #include <BRepAdaptor_CompCurve.hxx>
 #include <akriti/document.hpp>
+#include <akriti/flat.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/tessellate.hpp>
@@ -1572,6 +1573,10 @@ BBox boundingBox(const TopoDS_Shape& s, bool optimal) {
   out.add({x0, y0, z0});
   out.add({x1, y1, z1});
   return out;
+}
+
+BBox boundingBox(const Shape& s, bool optimal) {
+  return s.flat() ? s.flat()->box(s.Location()) : boundingBox(s.get(), optimal);
 }
 
 GProp_GProps massProperties(const TopoDS_Shape& s, bool volume) {

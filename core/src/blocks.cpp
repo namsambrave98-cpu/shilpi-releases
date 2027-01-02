@@ -191,7 +191,7 @@ Object placed(const Document& doc, const Object& src, const Matrix& m) {
     hatching::map(doc, o, [&](const TopoDS_Shape& s) { return xf::apply(s, f); }, [&](const Vec3& p) { return f(p); });
     return o;
   }
-  if (rigid(m) && !mirrored(m) && !o.shape.IsNull() && !mesh::isMesh(o.shape)) o.shape = o.shape.Moved(TopLoc_Location(*f.similarity()));  // shares the triangles
+  if (rigid(m) && !mirrored(m) && !o.shape.IsNull() && !mesh::isMesh(o.shape)) o.shape = o.shape.at(TopLoc_Location(*f.similarity()));  // shares the triangles
   else o.shape = xf::apply(o.shape, f);
   mapping::follow(o);   // its textures go with it
   return o;

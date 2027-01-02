@@ -43,6 +43,7 @@
 #include <akriti/nurbs.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
+#include <akriti/later.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/surfaces.hpp>
 #include <akriti/materials.hpp>
@@ -52,6 +53,7 @@
 #include "xform.hpp"
 #include "occt_util.hpp"
 
+#include <filesystem>
 #include <Geom_Line.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Ax3.hxx>
@@ -1456,7 +1458,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     };
     auto fresh = [](const TopoDS_Shape& sh, const char* tag) { return NamedShape{sh, nameFresh(sh, nextTag(tag))}; };
     auto ownerOf = [](CommandContext& c, ObjectId id) {
-      return isEdgeRef(id) ? c.doc().get(refObject(id))->shape : TopoDS_Shape();
+      return isEdgeRef(id) ? c.doc().get(refObject(id))->shape.get() : TopoDS_Shape();
     };
     add(r, {"EdgeSrf", {}, "Surface from 2, 3 or 4 edge curves", "Surfaces", Persona::All,
             {crv("Two, three or four edge curves", 2)},
@@ -1971,7 +1973,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             {objs("Objects to intersect", notEmpty, 2)},
             [](CommandContext& c) {
               const auto in = c.shapes(0);
-              if (std::none_of(in.begin(), in.end(), mesh::isMesh)) {
+              if (std::none_of(in.begin(), in.end(), [](const TopoDS_Shape& s) { return mesh::isMesh(s); })) {
                 for (auto& s : srf::intersect(in, c.doc().state().absoluteTolerance)) c.addResult({s, {}});
                 return;
               }
@@ -2021,7 +2023,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
           const auto source = c.doc().get(refObject(id));
           const LayerId layer = source->layer;
           const bool point = !isSubRef(id) && source->kind() == GeomKind::Point;
-          const TopoDS_Shape shape = point ? source->shape : named(c.doc(), id).shape;
+          const TopoDS_Shape shape = point ? source->shape.get() : named(c.doc(), id).shape;
           bool made = false;
           for (auto& [on, target] : targets) {
             std::vector<TopoDS_Shape> out;
@@ -2935,9 +2937,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
           {text("IFC file name", "model.ifc")},
           [](CommandContext& c) {
             std::vector<ObjectId> ids(c.doc().selection().begin(), c.doc().selection().end());
-            auto rep = bim::exportIfc(c.doc(), c.text(0), ids);
-            c.resultMessage = "Wrote " + c.text(0) + ": " + std::to_string(rep.elements) + " elements on " +
-                              std::to_string(rep.storeys) + " storeys";
+            const std::string path = c.text(0);
+            c.resultMessage = later::write(c.doc(), "Writing " + std::filesystem::path(path).filename().string(), [path, ids](const Document& d) {
+              bim::IfcReport rep;
+              later::whole(path, [&](const std::string& part) { rep = bim::exportIfc(d, part, ids); });
+              return "Wrote " + path + ": " + std::to_string(rep.elements) + " elements on " + std::to_string(rep.storeys) + " storeys";
+            });
           },
           false});
 

@@ -3,6 +3,7 @@
 // later be replaced (for example by Qt 6 or a touch UI) without touching geometry.
 #pragma once
 
+#include "beside.hpp"
 #include "glass.hpp"
 #include "toolbars.hpp"
 #include "chord.hpp"
@@ -206,6 +207,8 @@ class App {
   // drawn into before ImGui renders.
   void frame();
   bool quitRequested() const { return quit_; }
+  // A file to write beside the window; false where that will not do. Called from the thread that heavy work runs on.
+  bool takeBeside(const std::string& what, std::function<std::string()> fn);
   bool quitAsked() const;  // the question about unsaved work is up, or the program is about to end
   void goodbye();          // the last thing before the program ends
   // Keep copies of what is not saved; false when there was nothing. `mark` goes into their names,
@@ -1161,6 +1164,13 @@ class App {
   std::future<bool> copying_;
   std::pair<std::filesystem::path, std::uint64_t> copyingAs_;
   void finishCopy();                                  // waits for it; nothing to do without one
+  // Files being written beside the window (window_commands.cpp).
+  Beside beside_;
+  bool leaving_ = false;                              // closing waits for them, or for a word to stop them
+  void besideFrame();
+  void leaveWhenWritten(std::function<void()> last = {});
+  void leaveIfWritten();
+  std::function<void()> lastOfAll_;                   // done just before the program closes
   std::uint64_t copiedContent_ = 0;                  // the model as the kept copy has it
   double copyTook_ = 0;                               // seconds the last copy took
   std::map<std::string, std::string> macros_;

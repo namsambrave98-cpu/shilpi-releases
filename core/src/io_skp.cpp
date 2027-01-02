@@ -1772,7 +1772,7 @@ class Import {
     for (auto& g : d.construction_points) {
       if (g.hidden) continue;
       Object o;
-      o.shape = BRepBuilderAPI_MakeVertex(pnt(world(g.position)));
+      o.shape = BRepBuilderAPI_MakeVertex(pnt(world(g.position))).Shape();
       o.layer = layer(g.layer);
       put(std::move(o), groups, into);
       ++count_.guides;

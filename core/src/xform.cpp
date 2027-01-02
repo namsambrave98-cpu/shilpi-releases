@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <map>
+#include <mutex>
 #include <set>
 #include <unordered_map>
 
@@ -168,12 +169,17 @@ TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f, bool asSplines) {
 BBox boxOf(const Document& doc, ObjectId id) {
   // The weak pointer tells an object apart from an older one that had the same address.
   static std::unordered_map<const void*, std::pair<std::weak_ptr<const Object>, BBox>> cache;
+  static std::mutex lock;
   auto o = doc.get(id);
   if (!o) return {};
-  auto it = cache.find(o.get());
-  if (it != cache.end() && it->second.first.lock() == o) return it->second.second;
-  if (cache.size() > 20000) cache.clear();
+  {
+    const std::lock_guard<std::mutex> g(lock);
+    auto it = cache.find(o.get());
+    if (it != cache.end() && it->second.first.lock() == o) return it->second.second;
+  }
   BBox b = geom::boundingBox(o->shape, true);
+  const std::lock_guard<std::mutex> g(lock);
+  if (cache.size() > 20000) cache.clear();
   cache[o.get()] = {o, b};
   return b;
 }
@@ -223,7 +229,7 @@ ObjectId place(CommandContext& c, ObjectId id, const Map& f, const char* copyTag
     c.doc().replace(id, moved);
     return id;
   }
-  NamedShape res{src->annotation || src->block || hatching::isHatch(*src) ? src->shape : apply(src->shape, f, src->subd != nullptr), src->names};
+  NamedShape res{src->annotation || src->block || hatching::isHatch(*src) ? src->shape.get() : apply(src->shape, f, src->subd != nullptr), src->names};
   if (classify(src->shape) == GeomKind::Solid && classify(res.shape) != GeomKind::Solid)
     c.print("#" + std::to_string(id) + " no longer closes after bending: it is now surfaces, not a solid");
   // A non-uniform map rebuilds faces in the same order, so their names carry over.

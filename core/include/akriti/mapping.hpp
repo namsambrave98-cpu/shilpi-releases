@@ -15,6 +15,7 @@
 #include <akriti/tessellate.hpp>
 #include <akriti/types.hpp>
 
+#include <akriti/shape.hpp>
 #include <TopoDS_Shape.hxx>
 
 #include <array>
@@ -119,13 +120,17 @@ struct SurfaceUv {
   std::vector<float> uv, mm;
 };
 SurfaceUv surfaceCoordinates(const TopoDS_Shape& s, const DisplayMesh& mesh);
+SurfaceUv surfaceCoordinates(const Shape& s, const DisplayMesh& mesh);  // of one kept as numbers, with the mesh made of them
 // Per mesh corner, for a Custom or Unwrap channel, before `adjust`.
 std::vector<float> customCoordinates(const TopoDS_Shape& s, const TextureMapping& m, const DisplayMesh& mesh);
+std::vector<float> customCoordinates(const Shape& s, const TextureMapping& m, const DisplayMesh& mesh);
 // Final coordinates per mesh corner for any channel (2 per corner).
 std::vector<float> coordinates(const TopoDS_Shape& s, const TextureMapping& m, const DisplayMesh& mesh);
+std::vector<float> coordinates(const Shape& s, const TextureMapping& m, const DisplayMesh& mesh);
 
 // Any mapping as coordinates kept with each face, as it lies on the mesh shown now.
 std::shared_ptr<const UvLayout> baked(const TopoDS_Shape& s, const TextureMapping& m, const DisplayMesh& mesh);
+std::shared_ptr<const UvLayout> baked(const Shape& s, const TextureMapping& m, const DisplayMesh& mesh);
 
 // The shown mesh with a channel's final coordinates on it, as a mesh of its own: what a Custom mapping
 // of another shape, or a file for another program, can be made of.

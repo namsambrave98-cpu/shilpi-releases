@@ -510,7 +510,7 @@ void registerSelectionCommands(CommandRegistry& r) {
     for (auto id : c.doc().objectIds()) {
       auto o = c.doc().get(id);
       if (!o || !c.doc().isSelectable(*o)) continue;
-      Look l{id, o, o->subd ? subd::smoothShape(*o) : o->shape, {}};
+      Look l{id, o, o->subd ? subd::smoothShape(*o) : o->shape.get(), {}};
       l.box = geom::boundingBox(l.shape, true);
       std::string kind = std::to_string(int(o->kind()));
       if (o->annotation) kind += "|" + o->annotation->kind + "|" + o->annotation->text;

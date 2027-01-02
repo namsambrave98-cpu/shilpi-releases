@@ -708,11 +708,11 @@ void App::askThen(std::function<void()> then) {
 // Close Akriti: each drawing with unsaved work, on either side, is asked about once.
 void App::requestQuit() {
   if (inAi_) return void(quitLater_ = true);   // pressed while an AI's step waits for the Sketch page: its end comes first
-  askFor(draft_->drawings(), [this] { quit_ = true; });
+  askFor(draft_->drawings(), [this] { leaveWhenWritten(); });
 }
 
 void App::restartToUpdate() {
-  askFor(draft_->drawings(), [this] { updates_.arm(), quit_ = true; });
+  askFor(draft_->drawings(), [this] { leaveWhenWritten([this] { updates_.arm(); }); });
 }
 
 void App::savePrompt() {

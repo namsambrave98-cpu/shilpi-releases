@@ -749,7 +749,7 @@ void registerModellingCommands(CommandRegistry& r) {
                 if (!flip) continue;
               }
               if (o->kind() == GeomKind::Curve) {
-                TopoDS_Shape s = flip ? mdl::reverseCurve(o->shape) : o->shape;
+                TopoDS_Shape s = flip ? mdl::reverseCurve(o->shape) : o->shape.get();
                 Vec3 a, b, ta, tb;
                 mdl::curveEnds(s, a, b, ta, tb);
                 if (flip) {

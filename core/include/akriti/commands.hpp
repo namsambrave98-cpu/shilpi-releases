@@ -488,6 +488,7 @@ class CommandSession {
   // Asked just before the command runs, with every worded answer and option (also those left at their
   // defaults), by the name it was asked under. It may throw, and then nothing runs: scripts check file names here.
   std::function<void(const CommandDef&, const std::vector<std::pair<std::string, std::string>>&)> beforeRun;
+  bool byHand = false;                   // the window's own: files may be written beside it (see later.hpp)
   void setKeepResult(bool on) { keepResult_ = on; }  // a list of commands goes on with what each one made
 
   Plane cplane = Plane::worldXY();

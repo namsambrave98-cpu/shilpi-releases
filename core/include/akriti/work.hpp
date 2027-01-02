@@ -62,6 +62,24 @@ void run(const std::string& what, const std::function<void()>& fn, Stop stop = S
 // Returns false when it was stopped.
 bool aside(Job& job, const std::function<void()>& fn);
 
+// Work that needs nothing more from the model in the window, such as writing a file from a copy of it. Where the
+// window takes it, it is done beside the window while the person goes on, and behind() returns true at once; else
+// it returns false and nothing is done. `fn` returns what to say when it has ended. It runs as a job of its own.
+using Behind = std::function<bool(const std::string& what, std::function<std::string()> fn)>;
+void setBehind(Behind taker);
+bool behind(const std::string& what, std::function<std::string()> fn);
+bool canGoBehind();  // somebody may take it: worth making that copy
+// Only while one of these says so: a script, an add-on or an AI reads the file as soon as its command returns.
+class ByHand {
+ public:
+  explicit ByHand(bool on);
+  ~ByHand();
+  ByHand(const ByHand&) = delete;
+
+ private:
+  bool before_;
+};
+
 // How many pieces of work were stopped so far: a list of commands ends when this changes.
 unsigned stops();
 

@@ -280,7 +280,7 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
   // only says where it puts it.
   std::map<const void*, int> uses, mapOf;
   for (auto& o : objs)
-    if (o->steel && !o->shape.IsNull()) ++uses[o->shape.TShape().get()];
+    if (o->steel && !o->shape.IsNull()) ++uses[o->shape.key()];
   auto faceSet = [&](const DisplayMesh& m, double elev, bool closed) {
     std::ostringstream pts, idx;
     pts << "IFCCARTESIANPOINTLIST3D((";
@@ -311,11 +311,11 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
     // Body: triangles in storey coordinates (model z minus the storey elevation).
     const bool closed = o->kind() == GeomKind::Solid;
     const gp_Trsf at = o->shape.Location().Transformation();
-    const bool shared = o->steel && !o->shape.IsNull() && uses[o->shape.TShape().get()] > 1 && !at.IsNegative() &&
+    const bool shared = o->steel && !o->shape.IsNull() && uses[o->shape.key()] > 1 && !at.IsNegative() &&
                         std::abs(at.ScaleFactor() - 1) < 1e-12;
     int sr = 0;
     if (shared) {
-      int& map = mapOf[o->shape.TShape().get()];
+      int& map = mapOf[o->shape.key()];
       if (!map) {
         const DisplayMesh m = tessellate(o->shape.Located(TopLoc_Location()));
         if (m.indices.empty()) continue;

@@ -713,6 +713,9 @@ materials and a two-sided material as its front; Design Studio reads both back w
   three seconds **Shift+Esc** starts Design Studio again with the model as it was before the command (undo
   steps from before are lost). Commands on the 2D drafting screen and saving or exporting cannot be
   cancelled this way.
+- **Drawings and exports** (steel drawings, NC files, plate DXFs, IFC, STEP and IGES) are written beside your work: go on
+  modelling, and the file shows the model as it was when you asked. A small window at the bottom says what is being
+  written and for how long; its **Stop** leaves the older file as it was. Several are written one after the other.
 - `IncrementalSave` saves as the next number, `SaveACopy` leaves you in the file you had, `SaveAsTemplate` makes new files start as this one, `Revert` goes back to the saved file.
 - `Notes` and `DocumentText` are kept with the file. `Macros` keeps lists of commands to run again.
 - `UndoMultiple` takes several steps back; `UndoSelected` takes back only the last change of the objects you pick.

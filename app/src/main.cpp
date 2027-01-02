@@ -367,6 +367,7 @@ static int run(int argc, char** argv) {
   app::installBusy({window, [&application] { return application.sketching(); },
                     [&application](const std::string& what) { application.forceStop(what); },
                     [&application] { return application.title(); }, [] { closeLater = true; }});
+  ak::work::setBehind([&application](const std::string& what, std::function<std::string()> fn) { return application.takeBeside(what, std::move(fn)); });
   for (int i = 1; i < argc; ++i)
     if (std::strcmp(argv[i], "--recover") == 0) application.recover();
     else application.openFile(argv[i]);

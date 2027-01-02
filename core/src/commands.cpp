@@ -536,7 +536,7 @@ std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> surfaceEdgesOf(const Document
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id) {
   auto o = doc.get(refObject(id));
   if (!o) throw GeometryError("object " + std::to_string(refObject(id)) + " is gone");
-  if (!isSubRef(id)) return o->subd && o->subd->cage.flat ? subd::smoothShape(*o) : o->shape;   // flat is only a look
+  if (!isSubRef(id)) return o->subd && o->subd->cage.flat ? subd::smoothShape(*o) : o->shape.get();   // flat is only a look
   if (auto m = mesh::of(o->shape)) {
     const auto t = mesh::topologyOf(o->shape);
     const int i = refEdge(id) - 1, n = isFaceRef(id) ? int(m->f.size()) : isVertexRef(id) ? t->count() : int(t->edges.size());
@@ -1900,6 +1900,7 @@ CommandSession::Status CommandSession::execute() {
   // What does not change the model has nothing to put back, and may be writing a file.
   const work::Stop stop = modifies ? work::Stop::Allowed : work::Stop::No;
   const std::uint64_t mark = doc_.revisionMark();
+  const work::ByHand hand(byHand && !scripted_ && !keepResult_ && !replaying_);
   try {
     if (modifies) doc_.begin(def_->name);
     // In the window this runs beside the interface, which waits and watches for Esc.
@@ -1912,7 +1913,7 @@ CommandSession::Status CommandSession::execute() {
         for (auto id : ctx.created)
           if (auto o = doc_.get(id); o && !o->subd && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)) {
             Object q = *o;
-            if (splitAtFolds(q.shape)) q.names = nameFresh(q.shape, nextTag("fold")), doc_.replace(id, q);
+            if (splitAtFolds(q.shape.edit())) q.names = nameFresh(q.shape, nextTag("fold")), doc_.replace(id, q);
           }
     if (modifies && !replaying_) {
       auto record = values_;

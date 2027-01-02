@@ -237,7 +237,7 @@ std::vector<std::array<int, 3>> tiles(const Document& d, bool traced) {
   }
   return out;
 }
-std::string flat(Document& d, const std::string& name, Color c) {
+std::string plainColour(Document& d, const std::string& name, Color c) {
   RenderMaterial m = newMaterial("PBR");
   m.name = name, m.base = c, m.unlit = true;
   return addMaterial(d, m);
@@ -254,7 +254,7 @@ TEST_CASE("two-sided materials, blends and decals look the same in the view and 
   }
   lineOf(d, "Flip #" + std::to_string(t[1]) + " enter");
   RenderMaterial two = newMaterial("DoubleSided"), mix = newMaterial("Blend");
-  two.first = flat(d, "Red", {220, 0, 0}), two.second = flat(d, "Blue", {0, 0, 220});
+  two.first = plainColour(d, "Red", {220, 0, 0}), two.second = plainColour(d, "Blue", {0, 0, 220});
   mix.first = two.first, mix.second = two.second, mix.mix = 0.5f;
   const auto card = addMaterial(d, two), blend = addMaterial(d, mix);
   assignMaterial(d, {t[0], t[1]}, card), assignMaterial(d, {t[2]}, blend), assignMaterial(d, {t[3]}, two.first);

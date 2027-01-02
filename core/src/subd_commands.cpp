@@ -1513,7 +1513,7 @@ void registerSubDCommands(CommandRegistry& r) {
             int n = 0;
             for (auto id : c.objects(0)) {
               Object o = *c.doc().get(refObject(id));
-              const int more = splitAtFolds(o.shape);
+              const int more = splitAtFolds(o.shape.edit());
               if (!more) continue;
               n += more;
               o.names = nameFresh(o.shape, nextTag("divide")), o.subd.reset();

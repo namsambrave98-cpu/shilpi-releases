@@ -7,6 +7,7 @@
 #include <Standard_Failure.hxx>
 #include <cmath>
 #include <cstdio>
+#include <akriti/flat.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/tessellate.hpp>
@@ -472,6 +473,14 @@ TessellationOptions displayQuality(const std::string& setting, TessellationOptio
   return base;
 }
 
+namespace {
+// The other side of every face out.
+void turnOver(DisplayMesh& m) {
+  for (float& n : m.normals) n = -n;
+  for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) std::swap(m.indices[t + 1], m.indices[t + 2]);
+}
+}  // namespace
+
 bool isRound(const TopoDS_Shape& shape) {
   if (shape.IsNull()) return false;
   if (mesh::of(shape) || !mesh::mixed(shape).empty()) return true;
@@ -631,6 +640,32 @@ DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt
     m.vertices.push_back({p.X(), p.Y(), p.Z()});
   }
   return m;
+}
+
+// ---- shapes kept as numbers
+
+DisplayMesh tessellate(const Shape& shape, const TessellationOptions& opt) {
+  if (const flat::Solid* n = shape.flat(); n && !opt.isocurves && !opt.fine) {
+    DisplayMesh m = n->mesh();
+    if (!m.indices.empty()) {
+      if (shape.Orientation() == TopAbs_REVERSED) turnOver(m);
+      return shape.Location().IsIdentity() ? m : moved(m, shape.Location().Transformation());
+    }
+  }
+  return tessellate(shape.fresh(), opt);
+}
+
+void addFaces(DisplayMesh& m, const Shape& shape, const TessellationOptions& opt, std::size_t triangles) {
+  if (!shape.flat()) return addFaces(m, shape.get(), opt, triangles);
+  DisplayMesh all = tessellate(shape, opt);
+  m.positions = std::move(all.positions), m.normals = std::move(all.normals);
+  m.indices = std::move(all.indices), m.triangleFace = std::move(all.triangleFace);
+}
+
+bool isRound(const Shape& shape) { return !shape.flat() && isRound(shape.get()); }
+
+void meshForDisplay(const Shape& shape, const TessellationOptions& opt) {
+  if (!shape.flat()) meshForDisplay(shape.get(), opt);
 }
 
 }  // namespace ak

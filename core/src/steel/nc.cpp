@@ -5,6 +5,7 @@
 #include <akriti/steel/numbering.hpp>
 #include <akriti/steel/steel.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/work.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -311,6 +312,7 @@ std::string dxf(const parts::Part& part, const std::string& label) {
 std::vector<OutputFile> ncFiles(const Document& doc, const std::vector<ObjectId>& only) {
   std::vector<OutputFile> out;
   for (const ByMark& m : byMark(doc, only)) {
+    work::check();
     const Entity& e = *entityOf(doc, m.first);
     const auto placed = placedParts(e);
     for (std::size_t i = 0; i < placed.size(); ++i) {
@@ -324,6 +326,7 @@ std::vector<OutputFile> ncFiles(const Document& doc, const std::vector<ObjectId>
 std::vector<OutputFile> plateDxfFiles(const Document& doc, const std::vector<ObjectId>& only) {
   std::vector<OutputFile> out;
   for (const ByMark& m : byMark(doc, only)) {
+    work::check();
     const Entity& e = *entityOf(doc, m.first);
     const PartData& p = *e.as<PartData>();
     if (p.form != PartData::PlateForm) continue;
