@@ -1434,11 +1434,26 @@ void registerBuiltinCommands(CommandRegistry& r) {
             c.setCPlane(p);
           },
           false});
+  InputSpec flat = obj1("Flat object, or a face");
+  // A click on a face of a solid or a mesh (a steel part is one) takes that face.
+  flat.acceptFaces = true, flat.meshPart = InputSpec::MeshPart::Face, flat.orWhole = true;
   add(r, {"CPlaneObject", {"CPObj"}, "Construction plane on a flat curve, face or surface", "View", Persona::All,
-          {obj1("Flat object")},
+          {flat},
           [](CommandContext& c) {
-            auto p = drafting::planeOf(c.doc().get(c.object(0))->shape, c.cplane());
-            if (!p) throw GeometryError("that object is not flat");
+            const ObjectId id = c.object(0);
+            const auto whole = c.doc().get(refObject(id));
+            const auto m = isFaceRef(id) && whole->kind() == GeomKind::Mesh ? mesh::of(whole->shape) : nullptr;
+            TopoDS_Shape flatOne;
+            if (m && refEdge(id) <= int(m->f.size())) {  // a mesh face: its corners, as a closed line
+              const auto& f = m->f[std::size_t(refEdge(id) - 1)];
+              std::vector<Vec3> at;
+              for (int i = 0; i < f.size(); ++i) at.push_back(m->v[std::size_t(f[i])]);
+              flatOne = geom::polyline(at, true).shape;
+            } else {
+              flatOne = isSubRef(id) ? shapeOfRef(c.doc(), id) : TopoDS_Shape(whole->shape);
+            }
+            auto p = drafting::planeOf(flatOne, c.cplane());
+            if (!p) throw GeometryError("that object is not flat; click one of its flat faces");
             c.setCPlane(*p);
           },
           false});
