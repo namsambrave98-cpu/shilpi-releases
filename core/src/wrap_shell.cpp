@@ -252,7 +252,23 @@ Result surfaces(const Soup& s, const AutoOptions& how, double tolerance, const P
   while (cells > 4 && bytes(cells) > memory) --cells;
   tell("fitting one smooth net over all of them");
   const double fair = 1e-3 * std::max(how.fit.fairness, 0.0) / 0.3;
-  const Nets N = solve(even, L, cells, fair, progress);
+  Nets N = solve(even, L, cells, fair, progress);
+  // Where the surfaces ripple, the patches were too large for what they cross: laid again, smaller there, and fitted
+  // anew. Not when a number of patches was asked for.
+  if (!asked && !limit) {
+    const std::vector<char> rough = ripples(even, L, N);
+    if (!rough.empty()) {
+      tell("smaller patches where the surfaces ripple");
+      N = {};
+      even = plain;
+      setSizes(even, least, most, how.layout.follow, scale, &rough);
+      L = coarsen(even, progress);
+      relax(even, L, progress);
+      while (cells > 4 && bytes(cells) > memory) --cells;
+      tell("fitting one smooth net over all of them");
+      N = solve(even, L, cells, fair, progress);
+    }
+  }
 
   tell("making the surfaces");
   Result r;

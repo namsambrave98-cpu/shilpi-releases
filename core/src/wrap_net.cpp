@@ -352,6 +352,56 @@ using S6 = std::array<double, 6>;  // a symmetric 3 by 3: xx yy zz xy xz yz
 
 }  // namespace
 
+// Where a patch turns back on itself: its own normal swings far within a step, or, turning gently over several, ends up
+// facing away from the mesh. A fold can be very narrow, so every cell is looked at: its derivatives lie within what the
+// differences of its control points span, and only where those leave room for a swing is the cell walked over closely.
+bool foldedCells(const Nets& N, int patch, const Vec3* faces, std::vector<int>& cells) {
+  const int k = N.cells, n = k + 3;
+  constexpr int kFine = 12;
+  std::array<Vec3, (kFine + 1) * (kFine + 1)> nn;
+  std::array<Vec3, 144> across;
+  const Vec3* c = &N.c[std::size_t(patch) * std::size_t(n) * std::size_t(n)];
+  bool plain = false;
+  cells.clear();
+  for (int cell = 0; cell < k * k; ++cell) {
+    const int iu = cell % k, iv = cell / k;
+    auto at = [&](int x, int y) { return c[std::size_t((iv + y) * n + iu + x)]; };
+    Vec3 du[12], dv[12], mean{};
+    for (int y = 0; y < 4; ++y)
+      for (int x2 = 0; x2 < 3; ++x2) du[y * 3 + x2] = at(x2 + 1, y) - at(x2, y);
+    for (int y = 0; y < 3; ++y)
+      for (int x2 = 0; x2 < 4; ++x2) dv[y * 4 + x2] = at(x2, y + 1) - at(x2, y);
+    for (std::size_t i = 0; i < 12; ++i)
+      for (std::size_t j = 0; j < 12; ++j) mean += across[i * 12 + j] = du[i].cross(dv[j]).normalized();
+    mean = mean.normalized();
+    bool near = true;  // all within 39 degrees of their middle: no two more than 78 apart
+    for (const Vec3& a : across) near = near && a.dot(mean) > 0.777;
+    const Vec3 way = faces ? faces[cell] : Vec3{};
+    const bool known = way.length() > .5;
+    auto away = [&](const Vec3& a) { return known && a.dot(way) < .25; };  // over 75 degrees from the mesh
+    if (near) {
+      if (away(mean)) cells.push_back(cell);
+      continue;
+    }
+    for (int b = 0; b <= kFine; ++b)
+      for (int a = 0; a <= kFine; ++a) {
+        Vec3 tu, tv;  // a hair in from the sides, where a corner of a patch may have no normal of its own
+        onNet(N, patch, std::clamp((iu + double(a) / kFine) / k, 1e-3, 1 - 1e-3), std::clamp((iv + double(b) / kFine) / k, 1e-3, 1 - 1e-3), &tu, &tv);
+        nn[std::size_t(b * (kFine + 1) + a)] = tu.cross(tv).normalized();
+      }
+    bool swings = false, off = false;
+    for (int b = 0; b <= kFine && !swings; ++b)
+      for (int a = 0; a <= kFine && !swings; ++a) {
+        const Vec3& h = nn[std::size_t(b * (kFine + 1) + a)];
+        swings = (a < kFine && h.dot(nn[std::size_t(b * (kFine + 1) + a + 1)]) < 0.2) || (b < kFine && h.dot(nn[std::size_t((b + 1) * (kFine + 1) + a)]) < 0.2);
+        off = off || away(h);
+      }
+    if (swings || off) cells.push_back(cell);
+    plain = plain || swings;
+  }
+  return plain;
+}
+
 Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& progress) {
   const int F = int(L.p.size()), n = k + 3;
   const std::size_t M = std::size_t(n) * std::size_t(n), points = std::size_t(F) * M;
@@ -434,11 +484,12 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
       }
     }
   const std::size_t across = soft.size();  // those before are as stiff as can be, those after gentle
-  // and where two patches meet on the mesh's border, the edge runs on through without a bend
+  // and where patches meet on the mesh's border, two or more at a corner, the edge runs on through without a bend:
+  // left to itself it can dip there and fold a flap out below the edge
   for (std::size_t v = 0; v < std::size_t(L.corners); ++v) {
-    if (!L.open[v] || L.fan[v].size() != 2) continue;
-    const auto [f0, c0] = L.fan[v][0];
-    const auto [f1, c1] = L.fan[v][1];
+    if (!L.open[v] || L.fan[v].size() < 2) continue;
+    const auto [f0, c0] = L.fan[v].front();
+    const auto [f1, c1] = L.fan[v].back();
     const int s1 = (c1 + 3) % 4;
     if (L.p[std::size_t(f0)].nb[std::size_t(c0)] >= 0 || L.p[std::size_t(f1)].nb[std::size_t(s1)] >= 0) continue;
     auto on = [&](int patch, int side, int along) {  // the control point `along` steps down a side
@@ -704,51 +755,31 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
   };
   descend(25);
 
-  // Where the surface turns back on itself: its own normal swings far within a step. A fold can be very narrow, so
-  // every cell is looked at: its derivatives lie within what the differences of its control points span, and only
-  // where those leave room for a fold is the cell walked over closely. The cells of a patch where it does are marked.
+  // The cells of each patch where it folds (foldedCells).
   Nets seen;
   seen.cells = k;
   std::vector<std::vector<int>> where(static_cast<std::size_t>(F));
+  std::vector<char> plain(static_cast<std::size_t>(F), 0);  // patches that fold beyond doubt: those are told of
+  // which way the mesh faces over each cell, where its points agree and it does not run through itself
+  std::vector<Vec3> faces(std::size_t(F) * std::size_t(k) * std::size_t(k));
+  {
+    std::vector<float> count(faces.size(), 0.f);
+    auto part = [&](float t) { return std::clamp(int(t * float(k)), 0, k - 1); };
+    for (const Sample& sm : q) {
+      if (sm.crossed) continue;
+      const std::size_t c = std::size_t(sm.f) * std::size_t(k * k) + std::size_t(part(sm.v) * k + part(sm.u));
+      faces[c] += Vec3{sm.n[0], sm.n[1], sm.n[2]}, ++count[c];
+    }
+    for (std::size_t c = 0; c < faces.size(); ++c) {
+      const double l = faces[c].length();
+      faces[c] = count[c] > 0 && l > .85 * count[c] ? faces[c] * (1 / l) : Vec3{};
+    }
+  }
   auto folds = [&](bool all) {  // not `all`: only the patches that may have moved
     seen.c = net;
-    constexpr int kFine = 12;
     pieces(std::size_t(F), 16, [&](std::size_t lo, std::size_t hi) {
-      std::array<Vec3, (kFine + 1) * (kFine + 1)> nn;
-      std::array<Vec3, 144> across;
-      for (std::size_t f = lo; f < hi; ++f) {
-        if (!all && !live[f]) continue;
-        where[f].clear();
-        const Vec3* c = &seen.c[f * M];
-        for (int cell = 0; cell < k * k; ++cell) {
-          const int iu = cell % k, iv = cell / k;
-          auto at = [&](int x, int y) { return c[std::size_t((iv + y) * n + iu + x)]; };
-          Vec3 du[12], dv[12], mean{};
-          for (int y = 0; y < 4; ++y)
-            for (int x2 = 0; x2 < 3; ++x2) du[y * 3 + x2] = at(x2 + 1, y) - at(x2, y);
-          for (int y = 0; y < 3; ++y)
-            for (int x2 = 0; x2 < 4; ++x2) dv[y * 4 + x2] = at(x2, y + 1) - at(x2, y);
-          for (std::size_t i = 0; i < 12; ++i)
-            for (std::size_t j = 0; j < 12; ++j) mean += across[i * 12 + j] = du[i].cross(dv[j]).normalized();
-          mean = mean.normalized();
-          bool near = true;  // all within 39 degrees of their middle: no two more than 78 apart
-          for (const Vec3& a : across) near = near && a.dot(mean) > 0.777;
-          if (near) continue;
-          for (int b = 0; b <= kFine; ++b)
-            for (int a = 0; a <= kFine; ++a) {
-              Vec3 tu, tv;  // a hair in from the sides, where a corner of a patch may have no normal of its own
-              onNet(seen, int(f), std::clamp((iu + double(a) / kFine) / k, 1e-3, 1 - 1e-3), std::clamp((iv + double(b) / kFine) / k, 1e-3, 1 - 1e-3), &tu, &tv);
-              nn[std::size_t(b * (kFine + 1) + a)] = tu.cross(tv).normalized();
-            }
-          bool turns = false;
-          for (int b = 0; b <= kFine && !turns; ++b)
-            for (int a = 0; a <= kFine && !turns; ++a) {
-              const Vec3& h = nn[std::size_t(b * (kFine + 1) + a)];
-              turns = (a < kFine && h.dot(nn[std::size_t(b * (kFine + 1) + a + 1)]) < 0.2) || (b < kFine && h.dot(nn[std::size_t((b + 1) * (kFine + 1) + a)]) < 0.2);
-            }
-          if (turns) where[f].push_back(cell);
-        }
-      }
+      for (std::size_t f = lo; f < hi; ++f)
+        if (all || live[f]) plain[f] = foldedCells(seen, int(f), &faces[f * std::size_t(k * k)], where[f]);
     });
     int many = 0;
     for (auto& w : where) many += !w.empty();
@@ -850,8 +881,76 @@ Nets solve(const Even& e, const Layout& L, int k, double fair, const Progress& p
   out.c = std::move(net);
   for (auto& c : out.c) c += middle;
   out.turned.assign(std::size_t(F), 0);
-  for (std::size_t f = 0; f < std::size_t(F); ++f) out.turned[f] = !where[f].empty();
+  for (std::size_t f = 0; f < std::size_t(F); ++f) out.turned[f] = plain[f];
   return out;
+}
+
+std::vector<char> ripples(const Even& e, const Layout& L, const Nets& N) {
+  const std::size_t n = e.p.size();
+  std::vector<Vec3> lean(n);  // the surface's normal less the mesh's, at each point
+  std::vector<char> apart = crossedPoints(e);  // not to be judged: where the mesh runs through itself, or by an edge
+  pieces(n, 4096, [&](std::size_t lo, std::size_t hi) {
+    for (std::size_t i = lo; i < hi; ++i) {
+      const Spot& at = L.at[i];
+      Vec3 du, dv;
+      onNet(N, at.f, std::clamp(at.u, 1e-3, 1 - 1e-3), std::clamp(at.v, 1e-3, 1 - 1e-3), &du, &dv);
+      lean[i] = du.cross(dv).normalized() - e.n[i];
+    }
+  });
+  auto spread = [&](std::vector<char>& mark, int rings) {
+    for (int ring = 0; ring < rings; ++ring) {
+      const std::vector<char> was = mark;
+      for (const Tri& t : e.t)
+        if (was[std::size_t(t[0])] || was[std::size_t(t[1])] || was[std::size_t(t[2])])
+          for (int v : t) mark[std::size_t(v)] = 1;
+    }
+  };
+  {
+    std::vector<char> edge = e.onLine, coarse(n, 0);
+    spread(edge, 6);
+    // nor where the mesh itself is rough (it turns by 14 degrees or more from one point to the next): what ripples
+    // there is the mesh, and smaller patches would only follow it more closely
+    for (const Tri& t : e.t)
+      for (std::size_t k = 0; k < 3; ++k) {
+        const std::size_t a = std::size_t(t[k]), b = std::size_t(t[(k + 1) % 3]);
+        if ((e.n[a] - e.n[b]).length() >= 0.25) coarse[a] = coarse[b] = 1;
+      }
+    spread(coarse, 3);
+    for (std::size_t i = 0; i < n; ++i) apart[i] = apart[i] || edge[i] || coarse[i];
+  }
+  std::vector<char> rough(n, 0);
+  for (const Tri& t : e.t)
+    for (std::size_t k = 0; k < 3; ++k) {
+      const std::size_t a = std::size_t(t[k]), b = std::size_t(t[(k + 1) % 3]);
+      if (apart[a] || apart[b]) continue;
+      // over 4 degrees of change in the lean along one side
+      if ((lean[a] - lean[b]).length() > 0.075) rough[a] = rough[b] = 1;
+    }
+  // one rough point here and there is noise: a ripple leaves several close together
+  const double cube = 3 * e.spacing;
+  auto key = [&](const Vec3& p, int dx, int dy, int dz) {
+    auto part = [&](double v, int d) { return std::uint64_t(std::int64_t(std::floor(v / cube)) + d + (1 << 20)) & 0x1fffff; };
+    return part(p.x, dx) << 42 | part(p.y, dy) << 21 | part(p.z, dz);
+  };
+  std::unordered_map<std::uint64_t, int> many;
+  for (std::size_t i = 0; i < n; ++i)
+    if (rough[i]) ++many[key(e.p[i], 0, 0, 0)];
+  std::vector<char> found(n, 0);
+  bool any = false;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (!rough[i]) continue;
+    int near = 0;
+    for (int dx = -1; dx <= 1; ++dx)
+      for (int dy = -1; dy <= 1; ++dy)
+        for (int dz = -1; dz <= 1; ++dz) {
+          const auto it = many.find(key(e.p[i], dx, dy, dz));
+          if (it != many.end()) near += it->second;
+        }
+    if (near >= 6) found[i] = 1, any = true;
+  }
+  if (!any) return {};
+  spread(found, 3);
+  return found;
 }
 
 Vec3 onNet(const Nets& N, int patch, double u, double v, Vec3* du, Vec3* dv) {

@@ -328,7 +328,7 @@ Even evenMesh(const Soup& in, const Progress& progress) {
   return e;
 }
 
-void setSizes(Even& e, double least, double most, double follow, double scale) {
+void setSizes(Even& e, double least, double most, double follow, double scale, const std::vector<char>* finer) {
   const std::size_t n = e.p.size();
   // the neighbours of each point, both ways round
   std::vector<std::size_t> from(n + 1, 0);
@@ -390,6 +390,7 @@ void setSizes(Even& e, double least, double most, double follow, double scale) {
   for (std::size_t i = 0; i < n; ++i) {
     const double asked = std::clamp(2.3 / std::max(bend[i], 1e-12), least, most);
     e.size[i] = 2 * scale * std::clamp(usual * std::pow(asked / usual, power), least, most);
+    if (finer && i < finer->size() && (*finer)[i]) e.size[i] *= 0.65;
   }
   // sizes change gradually
   {

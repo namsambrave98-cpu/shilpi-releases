@@ -47,7 +47,8 @@ Even evenMesh(const Soup& s, const Progress& progress);
 std::vector<char> crossedPoints(const Even& e);
 // Sizes of the coarse triangles from how the form bends: from `least` to `most`, changing gradually. `follow`: 0 all
 // alike, 0.4 as the form asks, 1 far smaller where it bends. Long edges are then split to suit.
-void setSizes(Even& e, double least, double most, double follow, double scale);
+// `finer`, where given: points round which they are to be smaller still.
+void setSizes(Even& e, double least, double most, double follow, double scale, const std::vector<char>* finer = nullptr);
 // About how many patches coarse() will make with these sizes.
 double patchesWith(const Even& e);
 
@@ -173,6 +174,13 @@ struct Nets {
   std::vector<char> turned; // patches that turn back on themselves somewhere
 };
 Nets solve(const Even& e, const Layout& L, int cells, double fair, const Progress& progress);
+// The cells of a patch, counted along u then v, where its surface folds. `faces`, where given, is the way the mesh
+// faces over each cell (nought where that is not known). True where the fold is beyond doubt, by the surface alone.
+bool foldedCells(const Nets& N, int patch, const Vec3* faces, std::vector<int>& cells);
+// Points of the mesh round which the fitted surfaces ripple: their lean away from the mesh changes quickly from point
+// to point where the mesh itself runs evenly. It happens where a narrow ridge crosses patches too large for it. Empty
+// when there is no such place.
+std::vector<char> ripples(const Even& e, const Layout& L, const Nets& N);
 // The place on a patch, and the ways along it.
 Vec3 onNet(const Nets& n, int patch, double u, double v, Vec3* du = nullptr, Vec3* dv = nullptr);
 

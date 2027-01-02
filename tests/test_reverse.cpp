@@ -1,4 +1,5 @@
 // From a mesh to surfaces: patches, the skin over them, and as few surfaces as say the same.
+#include "../core/src/wrap.hpp"
 #include "temp_file.hpp"
 
 #include <akriti/commands.hpp>
@@ -589,4 +590,72 @@ TEST_CASE("AutoSurface puts no crumple round a crumb of rough mesh on a scan") {
   REQUIRE(looked > 100);
   MESSAGE("crumb: worst " << worst << " degrees off");
   CHECK(worst < 45);  // the crumb is there to be followed; fitted to its flat faces one by one it stands over 60 degrees off
+}
+
+TEST_CASE("Wrap finds a surface that folds over gently, a step at a time") {
+  namespace wrap = reverse::wrap;
+  wrap::Nets N;  // one patch, rolled over through a half circle: no two places a step apart differ by much
+  N.cells = 10;
+  const int n = N.cells + 3;
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) {
+      const double a = kPi * i / (n - 1);
+      N.c.push_back({100 * std::sin(a), 10.0 * j, 100 - 100 * std::cos(a)});
+    }
+  std::vector<int> cells;
+  CHECK_FALSE(wrap::foldedCells(N, 0, nullptr, cells));
+  CHECK(cells.empty());  // by the surface alone there is nothing to see
+  const std::vector<Vec3> mesh(100, Vec3{0, 0, 1});  // but the mesh faces up all over
+  CHECK_FALSE(wrap::foldedCells(N, 0, mesh.data(), cells));
+  REQUIRE_FALSE(cells.empty());
+  for (int c : cells) CHECK(c % 10 >= 4);  // from where it has turned past 75 degrees
+  const std::vector<Vec3> unknown(100);
+  wrap::foldedCells(N, 0, unknown.data(), cells);
+  CHECK(cells.empty());
+}
+
+TEST_CASE("Wrap runs an open border straight through a corner of three patches") {
+  namespace wrap = reverse::wrap;
+  reverse::Soup s;  // a low dome with ripples, its rim an uneven circle
+  const int rings = 140, around = 360;
+  for (int j = 0; j <= rings; ++j)
+    for (int i = 0; i < around; ++i) {
+      const double r = 300.0 * (j + 1) / (rings + 1), a = 2 * kPi * i / around;
+      s.v.push_back({r * std::cos(a), r * std::sin(a) * .7, 60 * (1 - r * r / 90000) + 6 * std::sin(r / 25) * std::cos(3 * a)});
+    }
+  for (int j = 0; j < rings; ++j)
+    for (int i = 0; i < around; ++i) {
+      const int a = j * around + i, b = j * around + (i + 1) % around, c = a + around, d = b + around;
+      s.t.push_back({a, c, d});
+      s.t.push_back({a, d, b});
+    }
+  s.v.push_back({0, 0, 60});  // the middle is filled
+  for (int i = 0; i < around; ++i) s.t.push_back({int(s.v.size()) - 1, i, (i + 1) % around});
+  wrap::Even e = wrap::evenMesh(s, {});
+  wrap::setSizes(e, 12, 60, .4, 1);
+  const wrap::Layout L = [&] {
+    wrap::Layout l = wrap::coarsen(e, {});
+    wrap::relax(e, l, {});
+    return l;
+  }();
+  const wrap::Nets N = wrap::solve(e, L, 10, 1e-3, {});
+  int three = 0;
+  double worst = 0;
+  for (std::size_t v = 0; v < std::size_t(L.corners); ++v) {
+    if (!L.open[v] || L.fan[v].size() < 3) continue;
+    const auto [f0, c0] = L.fan[v].front();
+    const auto [f1, c1] = L.fan[v].back();
+    double u, w;
+    wrap::fromLocal(c0, 0, 0, u, w);
+    const Vec3 at = wrap::onNet(N, f0, u, w);
+    wrap::fromLocal(c0, .03, 0, u, w);
+    const Vec3 one = (wrap::onNet(N, f0, u, w) - at).normalized();
+    wrap::fromLocal(c1, 0, .03, u, w);
+    const Vec3 two = (wrap::onNet(N, f1, u, w) - at).normalized();
+    worst = std::max(worst, 180 - std::acos(std::clamp(one.dot(two), -1.0, 1.0)) * 180 / kPi);
+    ++three;
+  }
+  MESSAGE(three << " border corners of three or more, worst bend " << worst << " degrees");
+  REQUIRE(three > 0);
+  CHECK(worst < 4);  // left to itself it bends by nine
 }
