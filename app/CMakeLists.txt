@@ -19,7 +19,7 @@ endif()
 
 add_executable(akriti WIN32 MACOSX_BUNDLE
   src/main.cpp
-  src/busy.cpp src/crash.cpp
+  src/busy.cpp src/beside.cpp src/crash.cpp
   src/sketch_screen.cpp
   src/sketch_workspace.cpp
   src/lapin_screen.cpp src/lapin_workspace.cpp src/bim_addon.cpp

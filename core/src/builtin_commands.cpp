@@ -43,6 +43,7 @@
 #include <akriti/nurbs.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
+#include <akriti/later.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/surfaces.hpp>
 #include <akriti/materials.hpp>
@@ -52,6 +53,7 @@
 #include "xform.hpp"
 #include "occt_util.hpp"
 
+#include <filesystem>
 #include <Geom_Line.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Ax3.hxx>
@@ -2931,9 +2933,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
           {text("IFC file name", "model.ifc")},
           [](CommandContext& c) {
             std::vector<ObjectId> ids(c.doc().selection().begin(), c.doc().selection().end());
-            auto rep = bim::exportIfc(c.doc(), c.text(0), ids);
-            c.resultMessage = "Wrote " + c.text(0) + ": " + std::to_string(rep.elements) + " elements on " +
-                              std::to_string(rep.storeys) + " storeys";
+            const std::string path = c.text(0);
+            c.resultMessage = later::write(c.doc(), "Writing " + std::filesystem::path(path).filename().string(), [path, ids](const Document& d) {
+              bim::IfcReport rep;
+              later::whole(path, [&](const std::string& part) { rep = bim::exportIfc(d, part, ids); });
+              return "Wrote " + path + ": " + std::to_string(rep.elements) + " elements on " + std::to_string(rep.storeys) + " storeys";
+            });
           },
           false});
 

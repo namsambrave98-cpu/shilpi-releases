@@ -425,6 +425,59 @@ void App::autosave() {
   }
 }
 
+// ---------------------------------------------------------------- files written beside the window
+bool App::takeBeside(const std::string& what, std::function<std::string()> fn) {
+  if (inAi_ || scripted_) return false;
+  beside_.add(what, std::move(fn));
+  return true;
+}
+void App::leaveWhenWritten(std::function<void()> last) {
+  lastOfAll_ = std::move(last);
+  leaving_ = true;
+  leaveIfWritten();
+}
+void App::leaveIfWritten() {
+  if (!leaving_ || beside_.busy()) return;
+  leaving_ = false;
+  if (lastOfAll_) lastOfAll_();
+  quit_ = true;
+}
+
+// Every frame, whichever screen is up: a word when a file is done, and meanwhile a small line at the foot of the
+// window that says what is being written and can stop it.
+void App::besideFrame() {
+  for (auto& line : beside_.said()) print(line);
+  const auto now = beside_.now();
+  if (!now) return;
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const float u = ImGui::GetFontSize() / 13.0f;
+  const std::string text = now->stopping ? "Stopping..." : now->what + "  " + std::to_string(now->seconds) + " s" +
+                           (now->waiting ? ", " + std::to_string(now->waiting) + " more" : "");
+  ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x - 12 * u, vp->WorkPos.y + vp->WorkSize.y - 64 * u}, ImGuiCond_Always, {1, 1});
+  if (ImGui::Begin("##beside", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize |
+                                            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::SameLine();
+    ImGui::BeginDisabled(now->stopping);
+    if (ImGui::SmallButton("Stop")) beside_.stop();
+    ImGui::EndDisabled();
+  }
+  ImGui::End();
+  if (!leaving_) return;
+  const char* id = "Still writing##leave";
+  if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
+  ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+  if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) return;
+  ImGui::TextUnformatted(text.c_str());
+  ImGui::TextUnformatted(AK_APP_NAME " closes when it is done.");
+  ImGui::Spacing();
+  if (ImGui::Button("Stop and close")) beside_.stop();
+  ImGui::SameLine();
+  if (ImGui::Button("Don't close") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) leaving_ = false, ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+}
+
 void App::startUpNotes() {
   std::error_code ec;
   int n = 0;

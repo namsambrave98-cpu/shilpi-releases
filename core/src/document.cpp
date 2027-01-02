@@ -16,6 +16,7 @@
 #include <TopoDS_Iterator.hxx>
 
 #include <algorithm>
+#include <utility>
 #include <atomic>
 #include <cctype>
 #include <mutex>
@@ -513,6 +514,13 @@ void Document::editState(const std::string& label, const std::function<void(Stat
   for (auto it = selection_.begin(); it != selection_.end();)
     it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);
   touch();
+}
+
+void Document::stand(State whole) {
+  const bool was = std::exchange(following_, true);
+  editState("Copy", [&](State& s) { s = std::move(whole); });
+  following_ = was;
+  clearUndo();
 }
 
 // ---- transactions -------------------------------------------------------

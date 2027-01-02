@@ -901,7 +901,14 @@ ImportReport addElements(Document& doc, STEPControl_Reader& r, const std::string
 
 }  // namespace
 
+// STEP and IGES keep their settings for the whole program, and a file may be written beside the window: one at a time.
+static std::mutex& exchange() {
+  static std::mutex m;
+  return m;
+}
+
 ImportReport importStep(Document& doc, const std::string& path) {
+  const std::lock_guard<std::mutex> alone(exchange());
   STEPControl_Reader r;
   if (r.ReadFile(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not read STEP file " + path);
   r.TransferRoots();
@@ -911,6 +918,7 @@ ImportReport importStep(Document& doc, const std::string& path) {
 }
 
 ImportReport importIges(Document& doc, const std::string& path) {
+  const std::lock_guard<std::mutex> alone(exchange());
   IGESControl_Reader r;
   if (r.ReadFile(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not read IGES file " + path);
   const auto& notes = doc.state().notes;
@@ -976,6 +984,7 @@ void exportStep(const Document& doc, const std::string& path, const ExportOption
   withExactSteel(objs);
   if (objs.empty()) throw std::runtime_error("nothing to export");
   withoutMeshes(objs, "STEP");
+  const std::lock_guard<std::mutex> alone(exchange());
   STEPControl_Writer w;
   Interface_Static::SetCVal("write.step.unit", "MM");
   Interface_Static::SetCVal("write.step.schema", "AP214IS");
@@ -991,14 +1000,17 @@ void exportStep(const Document& doc, const std::string& path, const ExportOption
       Assembly() { Interface_Static::SetIVal("write.step.assembly", 1); }
       ~Assembly() { Interface_Static::SetIVal("write.step.assembly", before); }
     } const assembly;
-    const auto done = w.Transfer(all, STEPControl_AsIs);
+    const auto done = w.Transfer(all, STEPControl_AsIs, true, work::Progress().range());
+    work::check();
     if (done != IFSelect_RetDone) throw std::runtime_error("could not convert the model to STEP");
   } else {
     // The writer looks through all it holds after each object, unless told not to: with many objects that
     // took longer and longer. Once, after the last, is enough.
-    for (std::size_t i = 0; i < objs.size(); ++i)
+    for (std::size_t i = 0; i < objs.size(); ++i) {
+      work::check();
       if (w.Transfer(objs[i]->shape, STEPControl_AsIs, i + 1 == objs.size()) != IFSelect_RetDone)
         throw std::runtime_error("could not convert object #" + std::to_string(objs[i]->id) + " to STEP");
+    }
   }
   if (w.Write(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not write " + path);
 }
@@ -1008,9 +1020,10 @@ void exportIges(const Document& doc, const std::string& path, const ExportOption
   withExactSteel(objs);
   if (objs.empty()) throw std::runtime_error("nothing to export");
   withoutMeshes(objs, "IGES");
+  const std::lock_guard<std::mutex> alone(exchange());
   IGESControl_Controller::Init();
   IGESControl_Writer w("MM", 1);  // 1 = B-rep faces
-  for (auto& o : objs) w.AddShape(o->shape);
+  for (auto& o : objs) work::check(), w.AddShape(o->shape);
   w.ComputeModel();
   if (!w.Write(path.c_str())) throw std::runtime_error("could not write " + path);
 }

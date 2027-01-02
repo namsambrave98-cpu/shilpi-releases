@@ -1865,6 +1865,7 @@ CommandSession::Status CommandSession::execute() {
   // What does not change the model has nothing to put back, and may be writing a file.
   const work::Stop stop = modifies ? work::Stop::Allowed : work::Stop::No;
   const std::uint64_t mark = doc_.revisionMark();
+  const work::ByHand hand(byHand && !scripted_ && !keepResult_ && !replaying_);
   try {
     if (modifies) doc_.begin(def_->name);
     // In the window this runs beside the interface, which waits and watches for Esc.

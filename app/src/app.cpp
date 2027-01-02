@@ -39,6 +39,7 @@
 #include <akriti/geometry.hpp>
 #include <akriti/materials.hpp>
 #include <akriti/io.hpp>
+#include <akriti/later.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/version.hpp>
 
@@ -200,6 +201,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
     return r.ok;
   });
 #endif
+  session_.byHand = true;
   print(buildInfo());
   print("Graphics: " + gpu_.info().adapter + " (" + gpu_.info().backend + ")");
   print("Type a command (Box, Line, ExtrudeCrv ...), or pick a tool on the left. Right-click repeats; middle-click opens the radial menu.");
@@ -246,7 +248,7 @@ void App::goodbye() {
   savePrefs();
   draft_->goodbye();
 }
-bool App::quitAsked() const { return quit_ || asked_; }
+bool App::quitAsked() const { return quit_ || asked_ || leaving_; }
 bool App::rescue(const std::string& mark, bool* model) {
   bool kept = false;
   if (model) *model = false;
@@ -344,6 +346,7 @@ void App::pumpAi() {
     ai_->pump();
   }
   if (std::exchange(quitLater_, false)) requestQuit();
+  leaveIfWritten();                                    // also while the window is minimized
 }
 
 void App::print(const std::string& line) {
@@ -766,7 +769,22 @@ void App::exportDialog(bool selectedOnly) {
   io::ExportOptions o;
   o.curveTolerance = dxfScheme_ == 1 ? 0.001 : dxfScheme_ == 2 ? 0.1 : 0.01;
   o.selectedOnly = selectedOnly;
+  std::string e = std::filesystem::path(p).extension().string();
+  for (char& ch : e) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+  const bool beside = e == ".step" || e == ".stp" || e == ".igs" || e == ".iges" || e == ".ifc";
+  const work::ByHand hand(true);
   try {
+    // Solids for other programs can take minutes: those are written from a copy while the person goes on.
+    if (beside) {
+      std::string said;
+      work::run("Exporting " + fileName(p), [&] {
+        said = later::write(doc_, "Exporting " + fileName(p), [p, o, name = fileName(p)](const Document& d) {
+          later::whole(p, [&](const std::string& part) { io::exportFile(d, part, o); });
+          return "Exported " + name;
+        });
+      }, work::Stop::No);
+      return print(said);
+    }
     work::run("Exporting " + fileName(p), [&] { io::exportFile(doc_, p, o); }, work::Stop::No);
     print("Exported " + fileName(p));
   } catch (const std::exception& e) {
@@ -837,6 +855,7 @@ void App::frame() {
   iconLook();
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);
+  besideFrame();
   finishTurn();                                        // may change the screen, and with it the colours
   if (themeDue_ || look() != lookShown_) changeTheme(themeDue_.value_or(lightGround())), themeDue_.reset();
   if (grabWanted_) {  // before anything draws, as the 2D drawing is rendered once more for it

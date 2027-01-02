@@ -472,6 +472,8 @@ class Document {
   void editMaterials(const std::string& label, const std::function<void(State&)>& f);
   // Change layers, layouts, linetypes and settings directly, as one undo step.
   void editState(const std::string& label, const std::function<void(State&)>& f);
+  // Stand for a whole model at once, as it is: one step that can't be undone, and nothing is worked out again.
+  void stand(State whole);
 
   // ---- transactions and undo
   void begin(const std::string& label);
