@@ -23,11 +23,16 @@ Meshes of more than 50,000 triangles go to `wrap::surfaces` (core/src/wrap*.cpp)
 - A fold that turns over gently passes a check of neighbouring normals: compare with the way the mesh faces.
 - A narrow ridge running across large patches ripples. No measure of the mesh's bend tells where beforehand, so the
   net is fitted, looked over (`ripples`), and laid again with smaller patches there.
+- Any change to how patches are laid moves faults somewhere else. Laying again to cure a fault made new ones, so the
+  net that stays is mended in place (`spoiled`, then the end of `solve`): points left off are given to the fit again.
+- Judge a point where the surface is closest to it, not at its own spot, which can lie far along the surface.
+- A slight edge beside a flat face leaves dents. Marking it sharp before the patches are laid moved faults elsewhere:
+  the points beside it are straightened after laying (`Even::rounded`, `straighten`), so the layout does not change.
 
 ## Left
 - Folds inside a mesh are not patch borders yet, so they are rounded over about one cell.
-- The line where the plinth meets the body (a bend of 23 degrees that the mesh spreads unevenly over a row of triangles) comes
-  out ragged in close-up, 1 mm or so. It wants to be a patch border; no test of the mesh's sides finds it cleanly yet.
+- The line where the plinth meets the body comes out a little ragged in close-up, 1 mm or so. A crisp one wants a patch
+  border there, which folds patches at the ends of the line.
 - A point where hundreds of triangles meet (the middle of a modelled disc) leaves a small pinch.
 - Patches meeting three or five at a corner are not exactly tangent: a few faint creases a few centimetres long.
 - `layout()` still shows the former network.
