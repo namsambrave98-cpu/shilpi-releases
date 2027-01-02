@@ -599,7 +599,7 @@ struct Work {
 TopoDS_Face faceAt(const Document& doc, ObjectId ref) {
   const auto o = doc.get(refObject(ref));
   if (!o || !hasFaces(*o) || o->block || o->subd) throw GeometryError("pick a flat face");
-  const TopoDS_Shape s = isFaceRef(ref) ? shapeOfRef(doc, ref) : o->shape;
+  const TopoDS_Shape s = isFaceRef(ref) ? shapeOfRef(doc, ref) : o->shape.get();
   const auto f = facesOf(s);
   if (f.size() != 1) throw GeometryError("pick one face");
   return f[0];
@@ -702,7 +702,7 @@ Drawn draw(Document& doc, const std::vector<TopoDS_Edge>& edges, const std::opti
 std::optional<Plane> facePlane(const Document& doc, ObjectId ref) {
   const auto o = doc.get(refObject(ref));
   if (!o || !hasFaces(*o) || o->block) return std::nullopt;
-  const auto faces = facesOf(isFaceRef(ref) ? shapeOfRef(doc, ref) : o->shape);
+  const auto faces = facesOf(isFaceRef(ref) ? shapeOfRef(doc, ref) : o->shape.get());
   if (faces.size() != 1 || BRepAdaptor_Surface(faces[0]).GetType() != GeomAbs_Plane) return std::nullopt;
   Vec3 at, n;
   if (!outward(faces[0], at, n)) return std::nullopt;

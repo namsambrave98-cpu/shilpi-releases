@@ -114,6 +114,7 @@ static bool runLines(Document& d, const std::vector<std::string>& lines) {
     if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
     try {
       CommandSession::runLine(d, line, Plane::worldXY(), [](const std::string& m) { std::cout << m << "\n"; });
+      Shape::rest();  // between two commands nothing refers to a shape
     } catch (const std::exception& e) {
       std::cerr << "line " << n << ": " << e.what() << "\n";
       return false;

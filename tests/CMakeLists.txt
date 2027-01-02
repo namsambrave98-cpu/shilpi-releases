@@ -17,7 +17,7 @@ add_executable(akriti_tests
   ../app/src/rhino_keys.cpp
   test_prefs.cpp
   ../app/src/prefs.cpp
-  test_io.cpp test_ish.cpp test_large_files.cpp test_beside.cpp ../app/src/beside.cpp
+  test_io.cpp test_ish.cpp test_large_files.cpp test_beside.cpp test_light_shapes.cpp ../app/src/beside.cpp
   test_graph.cpp
   test_drafting.cpp
   test_bim.cpp

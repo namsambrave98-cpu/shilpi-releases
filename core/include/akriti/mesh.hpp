@@ -6,6 +6,7 @@
 // change it, make a new shape.
 #pragma once
 
+#include <akriti/shape.hpp>
 #include <akriti/types.hpp>
 
 #include <TopoDS_Shape.hxx>
@@ -47,6 +48,7 @@ namespace mesh {
 
 TopoDS_Shape toShape(Mesh m);               // throws GeometryError for an empty mesh or a bad index
 bool isMesh(const TopoDS_Shape& s);
+inline bool isMesh(const Shape& s) { return !s.flat() && isMesh(s.get()); }
 MeshPtr of(const TopoDS_Shape& s);          // null when the shape is no mesh
 
 // How the faces hang together. Vertices at the same place count as one here, whether or not
@@ -66,9 +68,11 @@ struct Topology {
 };
 
 // The same, worked out once for each mesh object; null when the shape is no mesh.
+inline MeshPtr of(const Shape& s) { return s.flat() ? nullptr : of(s.get()); }
 std::shared_ptr<const Topology> topologyOf(const TopoDS_Shape& s);
 // The parts of a compound with a mesh among them (what a block shows); empty for anything else.
 std::vector<TopoDS_Shape> mixed(const TopoDS_Shape& s);
+inline std::vector<TopoDS_Shape> mixed(const Shape& s) { return s.flat() ? std::vector<TopoDS_Shape>{} : mixed(s.get()); }
 TopoDS_Shape faceShape(const Mesh& m, int face);                  // one face as a mesh of its own
 TopoDS_Shape edgeShape(const Mesh& m, const Topology& t, int edge);  // as a line
 

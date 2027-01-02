@@ -848,7 +848,7 @@ Report sync(draft::MemDb& db, Document& doc, Links& links, Side from) {
     if (isNote) drawingWins = true;                     // files of earlier versions had only its picture
     if (drawingWins) {
       bool owned = false;
-      const TopoDS_Shape s = isNote ? made.shape : shapeOf(*e, db.tables(), mm, &owned, glyphs);
+      const TopoDS_Shape s = isNote ? made.shape.get() : shapeOf(*e, db.tables(), mm, &owned, glyphs);
       if (s.IsNull()) {
         dropObj.push_back(item.obj);
         continue;

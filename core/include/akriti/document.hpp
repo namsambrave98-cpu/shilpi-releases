@@ -15,6 +15,7 @@
 #include <akriti/plotting.hpp>
 #include <akriti/types.hpp>
 
+#include <akriti/shape.hpp>
 #include <TopoDS_Shape.hxx>
 
 #include <array>
@@ -37,6 +38,7 @@ struct Project;
 enum class GeomKind { Empty, Point, Curve, Surface, PolySurface, Solid, Mesh, Block, Light };
 const char* geomKindName(GeomKind k);
 GeomKind classify(const TopoDS_Shape& shape);
+GeomKind classify(const Shape& shape);
 
 struct RenderMaterial;                // materials.hpp
 struct ObjectMapping;                 // mapping.hpp
@@ -322,7 +324,7 @@ struct SubDForm;
 struct Measured;
 struct Object {
   ObjectId id = kNoObject;
-  TopoDS_Shape shape;
+  Shape shape;                        // kept as numbers when it is a solid of flat faces (shape.hpp)
   FaceNames names;                    // persistent face names; edge names derive from them
   std::string name;
   LayerId layer = 0;

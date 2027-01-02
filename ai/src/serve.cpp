@@ -1,3 +1,4 @@
+#include <akriti/shape.hpp>
 #include <akriti/ai/serve.hpp>
 
 #include <akriti/ai/mcp.hpp>
@@ -96,6 +97,7 @@ void serve(Host& host, const ServeOptions& o, std::istream& in, std::ostream& ou
     const json args = m.contains("args") && m["args"].is_object() ? m["args"] : json::object();
     const json r = serveCall(box, o, m["tool"].get<std::string>(), args, c);
     out << json{{"id", m["id"]}, {"result", r}}.dump(-1, ' ', false, json::error_handler_t::replace) << "\n" << std::flush;
+    Shape::rest();  // between two calls nothing refers to a shape
   }
 }
 

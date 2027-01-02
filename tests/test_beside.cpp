@@ -82,7 +82,8 @@ TEST_CASE("the copy for another thread shares no triangles with the window") {
       CHECK(mine == theirs);  // its picture is a polygon mesh, which never changes
       continue;
     }
-    CHECK_FALSE(theirs->shape.IsPartner(mine->shape));
+    if (mine->shape.flat()) CHECK(theirs->shape.key() == mine->shape.key());  // the numbers never change, so they are shared
+    CHECK_FALSE(theirs->shape.get().IsPartner(mine->shape.get()));
     CHECK(geom::volume(theirs->shape) == doctest::Approx(geom::volume(mine->shape)));
     if (!mine->block) continue;
     // All uses of a block still stand on one shape.

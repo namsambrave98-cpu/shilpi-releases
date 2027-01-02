@@ -378,6 +378,7 @@ bool keptAsText(const Object& o) { return !o.block && !o.subd && !o.steel && !me
 class ShapeTexts {
  public:
   std::string of(const ObjectPtr& o) {
+    if (o->shape.flat()) return shapeToText(o->shape.fresh());  // kept as numbers, which are less than the text
     std::string packed;
     std::size_t size = 0;
     {
@@ -490,7 +491,7 @@ json objectJson(const ObjectPtr& o, std::string* brep = nullptr) {
 }
 
 // `shape`: what jo["brep"] says, where it was already read.
-Object objectFrom(const Document& doc, const json& jo, const TopoDS_Shape* shape = nullptr) {
+Object objectFrom(const Document& doc, const json& jo, const Shape* shape = nullptr) {
   Object o;
   o.id = jo.value("id", ObjectId(0));
   o.name = jo.value("name", "");
@@ -553,7 +554,7 @@ Object objectFrom(const Document& doc, const json& jo, const TopoDS_Shape* shape
     o.block = r;   // its shape comes from the definition, once every block has been read
     return o;
   }
-  if (!jo.contains("subd")) o.shape = jo.contains("mesh") ? mesh::toShape(meshio::fromJson(jo["mesh"])) : shape ? *shape : shapeFromText(jo.value("brep", ""));
+  if (!jo.contains("subd")) o.shape = jo.contains("mesh") ? Shape(mesh::toShape(meshio::fromJson(jo["mesh"]))) : shape ? *shape : Shape(shapeFromText(jo.value("brep", "")));
   if (jo.contains("annotation")) {
     Annotation a = notejson::annotation(jo["annotation"]);
     a.measureScale = jo.value("measureScale", 1.0);
@@ -701,10 +702,14 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
   if (j.contains("blocks"))
     for (auto& jb : j["blocks"])
       if (jb.contains("objects")) want(jb["objects"]);
+  const std::size_t inBlocks = kept.size();  // these stay exact: what the uses show is put together from them
   if (j.contains("objects")) want(j["objects"]);
-  std::vector<TopoDS_Shape> shapes(kept.size());
-  inParallel(kept.size(), [&](std::size_t i) { shapes[i] = shapeFromText((*kept[i])["brep"].get_ref<const std::string&>()); });
-  std::unordered_map<const json*, const TopoDS_Shape*> ready;
+  std::vector<Shape> shapes(kept.size());
+  inParallel(kept.size(), [&](std::size_t i) {
+    shapes[i] = shapeFromText((*kept[i])["brep"].get_ref<const std::string&>());
+    if (i >= inBlocks) shapes[i].settle(true);
+  });
+  std::unordered_map<const json*, const Shape*> ready;
   for (std::size_t i = 0; i < kept.size(); ++i) ready.emplace(kept[i], &shapes[i]);
   auto read = [&](const json& jo) {
     const auto at = ready.find(&jo);

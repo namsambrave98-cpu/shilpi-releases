@@ -28,6 +28,10 @@
   as it was when you asked. A small window says what is being written and has **Stop**; a file that is stopped or fails
   leaves the older one as it was, and closing the program waits for what is not finished. Scripts, AI apps and the
   command line wait for the file as before.
+- Walls with openings, slabs, boxes, plates and BIM elements with only flat faces are kept as numbers. A wall with three
+  openings takes 5 KB instead of 105 KB, and is drawn straight from them. The exact solid is made when a command needs
+  it, in well under a millisecond. Files are the same as before. Parts with curves, such as pipes and round columns, are
+  kept as they were.
 
 ## 0.7.0 (31 Dec 2026)
 

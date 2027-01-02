@@ -1,3 +1,4 @@
+#include <akriti/flat.hpp>
 #include <akriti/mapping.hpp>
 #include <akriti/mesh.hpp>
 
@@ -966,6 +967,26 @@ std::shared_ptr<const UvLayout> baked(const TopoDS_Shape& s, const TextureMappin
   }
   return out;
 }
+
+namespace {
+// The exact shape with the very triangles that tessellate() gave for the same thing.
+TopoDS_Shape withTriangles(const Shape& s) {
+  if (!s.flat()) return s.get();
+  TopoDS_Shape t = s.flat()->meshed();
+  if (t.IsNull()) {
+    t = s.fresh();
+    tessellate(t);
+    return t;
+  }
+  if (s.Orientation() == TopAbs_REVERSED) t.Reverse();
+  return t.Located(s.Location());
+}
+}  // namespace
+
+SurfaceUv surfaceCoordinates(const Shape& s, const DisplayMesh& mesh) { return surfaceCoordinates(withTriangles(s), mesh); }
+std::vector<float> customCoordinates(const Shape& s, const TextureMapping& m, const DisplayMesh& mesh) { return customCoordinates(withTriangles(s), m, mesh); }
+std::vector<float> coordinates(const Shape& s, const TextureMapping& m, const DisplayMesh& mesh) { return coordinates(withTriangles(s), m, mesh); }
+std::shared_ptr<const UvLayout> baked(const Shape& s, const TextureMapping& m, const DisplayMesh& mesh) { return baked(withTriangles(s), m, mesh); }
 
 TopoDS_Shape asMesh(const TopoDS_Shape& s, const TextureMapping& m) {
   const DisplayMesh q = tessellate(s);

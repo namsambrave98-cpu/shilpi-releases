@@ -124,7 +124,7 @@ Clashes clashes(const Document& doc, const std::vector<ObjectId>& a, const std::
     Piece& p = *made[i];
     try {
       p.steel = o.steel.get();
-      p.shape = p.steel ? steel::exactShape(*p.steel, o.shape) : o.shape;
+      p.shape = p.steel ? steel::exactShape(*p.steel, o.shape) : o.shape.fresh();
       if (p.shape.IsNull()) {
         if (!o.shape.IsNull()) ++failed;
         return;

@@ -77,17 +77,17 @@ TEST_CASE("sections are found by name, however it is typed") {
 TEST_CASE("parametric names") {
   struct Good {
     const char* name;
-    Shape shape;
+    parts::Shape shape;
     double h, b;
   };
-  for (const Good g : {Good{"PL10*200", Shape::Flat, 200, 10}, {"FL200*10", Shape::Flat, 200, 10}, {"PL12", Shape::Flat, 100, 12},
-                       {"D20", Shape::Rod, 20, 20}, {"ROD16", Shape::Rod, 16, 16}, {"PD114.3*5", Shape::Pipe, 114.3, 114.3},
-                       {"CHS60.3x3.2", Shape::Pipe, 60.3, 60.3}, {"P100*5", Shape::Box, 100, 100}, {"P150*100*6", Shape::Box, 150, 100},
-                       {"RHS200*100*8", Shape::Box, 200, 100}, {"L100*100*10", Shape::Angle, 100, 100}, {"L150*75*10", Shape::Angle, 150, 75},
-                       {"U200*75*6*11", Shape::Channel, 200, 75}, {"T100*100*8*10", Shape::Tee, 100, 100},
-                       {"Z200*60*2", Shape::Zed, 200, 60}, {"CC200*60*20*2", Shape::Lipped, 200, 60},
-                       {"HI400-10-15*200", Shape::I, 400, 200}, {"HI400-10-12*200-15*250", Shape::I, 400, 200},
-                       {"HK400-10-12*300-250", Shape::Box, 400, 300}, {"I400*200*8*12", Shape::I, 400, 200}}) {
+  for (const Good g : {Good{"PL10*200", parts::Shape::Flat, 200, 10}, {"FL200*10", parts::Shape::Flat, 200, 10}, {"PL12", parts::Shape::Flat, 100, 12},
+                       {"D20", parts::Shape::Rod, 20, 20}, {"ROD16", parts::Shape::Rod, 16, 16}, {"PD114.3*5", parts::Shape::Pipe, 114.3, 114.3},
+                       {"CHS60.3x3.2", parts::Shape::Pipe, 60.3, 60.3}, {"P100*5", parts::Shape::Box, 100, 100}, {"P150*100*6", parts::Shape::Box, 150, 100},
+                       {"RHS200*100*8", parts::Shape::Box, 200, 100}, {"L100*100*10", parts::Shape::Angle, 100, 100}, {"L150*75*10", parts::Shape::Angle, 150, 75},
+                       {"U200*75*6*11", parts::Shape::Channel, 200, 75}, {"T100*100*8*10", parts::Shape::Tee, 100, 100},
+                       {"Z200*60*2", parts::Shape::Zed, 200, 60}, {"CC200*60*20*2", parts::Shape::Lipped, 200, 60},
+                       {"HI400-10-15*200", parts::Shape::I, 400, 200}, {"HI400-10-12*200-15*250", parts::Shape::I, 400, 200},
+                       {"HK400-10-12*300-250", parts::Shape::Box, 400, 300}, {"I400*200*8*12", parts::Shape::I, 400, 200}}) {
     CAPTURE(g.name);
     const auto s = parametric(g.name);
     REQUIRE(s);

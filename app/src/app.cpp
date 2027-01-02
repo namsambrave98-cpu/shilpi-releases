@@ -856,6 +856,9 @@ void App::frame() {
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);
   besideFrame();
+  // Nothing refers to the model's shapes now: exact solids that are kept as numbers too, and were not used lately, go.
+  static int pictures = 0;
+  if (!(++pictures % 30)) Shape::rest();
   finishTurn();                                        // may change the screen, and with it the colours
   if (themeDue_ || look() != lookShown_) changeTheme(themeDue_.value_or(lightGround())), themeDue_.reset();
   if (grabWanted_) {  // before anything draws, as the 2D drawing is rendered once more for it

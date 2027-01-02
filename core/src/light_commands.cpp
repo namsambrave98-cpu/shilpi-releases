@@ -12,7 +12,6 @@ namespace ak {
 
 using namespace cmdutil;
 using Opt = OptionSpec;
-using lighting::Shape;
 
 namespace {
 
@@ -26,7 +25,7 @@ double modelSize(const Document& d) {
   return b.valid() ? std::max(b.diagonal(), 1.0) : 2000;
 }
 
-ObjectId place(CommandContext& c, LightSource::Kind k, const Shape& s, double reach, const std::string& name) {
+ObjectId place(CommandContext& c, LightSource::Kind k, const lighting::Shape& s, double reach, const std::string& name) {
   Object o = lighting::make(k, s, modelSize(c.doc()) * 0.02);
   o.light->reach = std::max(reach, 1.0);
   o.name = name;
@@ -60,7 +59,7 @@ void registerLightCommands(CommandRegistry& r) {
     add(r, d);
   };
   add(r, {"PointLight", {}, "A light that shines all round", "Render", Persona::Model, {pt("Where the light is")}, [](CommandContext& c) {
-            Shape s;
+            lighting::Shape s;
             s.at = c.point(0);
             place(c, LightSource::Point, s, modelSize(c.doc()) * 0.6, "Point light");
           }});
@@ -68,28 +67,28 @@ void registerLightCommands(CommandRegistry& r) {
             const Vec3 to = c.point(0), at = c.point(2);
             const double rad = c.number(1), len = (to - at).length();
             if (!(rad > 0) || len < 1e-6) throw GeometryError("the light needs some distance from what it lights, and a radius");
-            Shape s;
+            lighting::Shape s;
             s.at = at, s.dir = (to - at) / len, s.length = len, s.cosRim = std::cos(std::atan2(rad, len));
             place(c, LightSource::Spot, s, len, "Spotlight");
           }});
   add(r, {"DirectionalLight", {}, "Light from one direction everywhere, like a second sun", "Render", Persona::Model, {pt("Where the light comes from"), pt("Where it shines to")}, [](CommandContext& c) {
             const Vec3 d = c.point(1) - c.point(0);
             if (d.length() < 1e-6) throw GeometryError("pick two different points");
-            Shape s;
+            lighting::Shape s;
             s.at = c.point(0), s.length = d.length(), s.dir = d / d.length();
             place(c, LightSource::Directional, s, s.length, "Directional light");
           }});
   add(r, {"LinearLight", {}, "A line that shines, such as a tube or an LED strip", "Render", Persona::Model, {pt("Start of the light"), pt("End of the light")}, [](CommandContext& c) {
             const Vec3 d = c.point(1) - c.point(0);
             if (d.length() < 1e-6) throw GeometryError("pick two different points");
-            Shape s;
+            lighting::Shape s;
             s.at = (c.point(0) + c.point(1)) * 0.5, s.u = d * 0.5;
             place(c, LightSource::Linear, s, modelSize(c.doc()) * 0.4, "Linear light");
           }});
   add(r, {"RectangularLight", {}, "A panel that shines, such as a window or a softbox", "Render", Persona::Model, {pt("Corner of the panel"), pt("Corner across from it"), choice("Shines", {"Down", "Up"}, "Down")}, [](CommandContext& c) {
             const Plane cp = c.cplane();
             const Vec3 a = c.point(0), d = c.point(1) - a;
-            Shape s;
+            lighting::Shape s;
             s.u = cp.xAxis * (d.dot(cp.xAxis) / 2), s.v = cp.yAxis * (d.dot(cp.yAxis) / 2);
             if (s.u.length() < 1e-6 || s.v.length() < 1e-6) throw GeometryError("pick two corners across from each other");
             s.at = a + s.u + s.v, s.dir = cp.normal() * (c.text(2) == "Up" ? 1.0 : -1.0), s.length = std::max(s.u.length(), s.v.length());
@@ -132,7 +131,7 @@ void registerLightCommands(CommandRegistry& r) {
             if (n.dot(look) < 0) n = n * -1.0;
             const Vec3 to = (n * (2 * n.dot(look)) - look).normalized();   // from the surface towards the light
             const double far = o.light->kind == LightSource::Spot || o.light->kind == LightSource::Directional ? s->length : std::max((s->at - f.origin).length(), 1.0);
-            Shape t = *s;
+            lighting::Shape t = *s;
             t.at = f.origin + to * far, t.dir = to * -1.0, t.length = o.light->kind == LightSource::Rectangular ? s->length : far;
             if (o.light->kind == LightSource::Rectangular) {
               t.u = (std::abs(t.dir.z) < 0.95 ? Vec3{0, 0, 1}.cross(t.dir) : Vec3{1, 0, 0}.cross(t.dir)).normalized() * s->u.length();

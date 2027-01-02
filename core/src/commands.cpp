@@ -536,7 +536,7 @@ std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> surfaceEdgesOf(const Document
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id) {
   auto o = doc.get(refObject(id));
   if (!o) throw GeometryError("object " + std::to_string(refObject(id)) + " is gone");
-  if (!isSubRef(id)) return o->subd && o->subd->cage.flat ? subd::smoothShape(*o) : o->shape;   // flat is only a look
+  if (!isSubRef(id)) return o->subd && o->subd->cage.flat ? subd::smoothShape(*o) : o->shape.get();   // flat is only a look
   if (auto m = mesh::of(o->shape)) {
     const auto t = mesh::topologyOf(o->shape);
     const int i = refEdge(id) - 1, n = isFaceRef(id) ? int(m->f.size()) : isVertexRef(id) ? t->count() : int(t->edges.size());
@@ -1878,7 +1878,7 @@ CommandSession::Status CommandSession::execute() {
         for (auto id : ctx.created)
           if (auto o = doc_.get(id); o && !o->subd && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)) {
             Object q = *o;
-            if (splitAtFolds(q.shape)) q.names = nameFresh(q.shape, nextTag("fold")), doc_.replace(id, q);
+            if (splitAtFolds(q.shape.edit())) q.names = nameFresh(q.shape, nextTag("fold")), doc_.replace(id, q);
           }
     if (modifies && !replaying_) {
       auto record = values_;

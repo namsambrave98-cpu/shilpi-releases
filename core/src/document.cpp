@@ -2,6 +2,7 @@
 #include <akriti/annotation.hpp>
 #include <akriti/document.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/flat.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/layouts.hpp>
@@ -41,6 +42,7 @@ const char* geomKindName(GeomKind k) {
   return "?";
 }
 
+GeomKind classify(const Shape& s) { return s.flat() ? GeomKind::Solid : classify(s.get()); }
 GeomKind classify(const TopoDS_Shape& s) {
   if (s.IsNull()) return GeomKind::Empty;
   if (mesh::isMesh(s)) return GeomKind::Mesh;
@@ -253,7 +255,7 @@ bool Document::isLocked(const Object& o) const {
 // ---- measures kept with the objects ------------------------------------------------------------
 
 struct Measured {
-  TopoDS_Shape shape;  // what they belong to
+  Shape shape;  // what they belong to
   std::optional<BBox> box, exactBox;
   std::optional<double> volume, area, length;
   std::optional<std::string> words;
@@ -282,13 +284,15 @@ T value(const Object& o, std::optional<T> Measured::*part, F&& work) {
 }  // namespace
 BBox box(const Object& o) { return value(o, &Measured::box, [&] { return geom::boundingBox(o.shape); }); }
 BBox exactBox(const Object& o) { return value(o, &Measured::exactBox, [&] { return geom::boundingBox(o.shape, true); }); }
-double volume(const Object& o) { return value(o, &Measured::volume, [&] { return geom::volume(o.shape); }); }
-double area(const Object& o) { return value(o, &Measured::area, [&] { return geom::area(o.shape); }); }
-double length(const Object& o) { return value(o, &Measured::length, [&] { return geom::length(o.shape); }); }
-const std::string describe(const Object& o) { return value(o, &Measured::words, [&] { return geom::describe(o.shape); }); }
+double volume(const Object& o) { return value(o, &Measured::volume, [&] { if (o.shape.flat()) return o.shape.flat()->volume() * (o.shape.Orientation() == TopAbs_REVERSED ? -1 : 1);
+    return geom::volume(o.shape); }); }
+double area(const Object& o) { return value(o, &Measured::area, [&] { return o.shape.flat() ? o.shape.flat()->area() : geom::area(o.shape); }); }
+double length(const Object& o) { return value(o, &Measured::length, [&] { return geom::length(o.shape.fresh()); }); }
+const std::string describe(const Object& o) { return value(o, &Measured::words, [&] { return geom::describe(o.shape.fresh()); }); }
 int faces(const Object& o) {
   return value(o, &Measured::faces, [&] {
     if (auto m = mesh::of(o.shape)) return 0;  // a mesh is summed up at once
+    if (o.shape.flat()) return int(o.shape.flat()->faceCount());
     int n = 0;
     for (TopExp_Explorer e(o.shape, TopAbs_FACE); e.More(); e.Next()) ++n;
     return n;
@@ -338,6 +342,12 @@ struct Document::AutoTx {
   }
 };
 
+// Solids of flat faces are kept as numbers. Isocurves are read from the exact one, along with its own triangles.
+static void keepLight(Object& o) {
+  if (o.isocurves) o.shape.edit();
+  else o.shape.settle();
+}
+
 ObjectId Document::add(Object obj) {
   AutoTx tx(*this, "Add");
   const ObjectId was = obj.id;
@@ -350,6 +360,7 @@ ObjectId Document::add(Object obj) {
   mapping::follow(obj);
   if (obj.revision > 1) copies_.push_back({obj.revision, obj.id, was});
   obj.revision = nextRevision();
+  keepLight(obj);
   ObjectId id = obj.id;
   state_.objects.set(id, std::make_shared<const Object>(std::move(obj)));
   touch();
@@ -376,6 +387,7 @@ void Document::replace(ObjectId id, Object obj) {
   subd::follow(obj);
   mapping::follow(obj);
   obj.revision = nextRevision();
+  keepLight(obj);
   state_.objects.set(id, std::make_shared<const Object>(std::move(obj)));
   touch();
 }

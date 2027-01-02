@@ -35,7 +35,7 @@ std::string lowerOf(std::string s) {
 const App::CpCache* App::controlNet(ObjectId id) {
   auto o = doc_.get(id);
   if (!o) return nullptr;
-  const void* key = o->shape.TShape().get();
+  const void* key = o->shape.key();
   const bool corner = o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid;
   const bool edit = editPoints_.count(id) != 0 || corner || o->cage.has_value() || o->subd;  // no lines between them
   auto it = cpCache_.find(id);

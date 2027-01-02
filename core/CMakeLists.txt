@@ -123,7 +123,7 @@ add_library(akriti_core
   src/snapgeom.cpp
   src/builtin_commands.cpp
   src/io.cpp
-  src/packed.cpp src/later.cpp
+  src/packed.cpp src/later.cpp src/flat.cpp src/shape.cpp
   src/io_3dm.cpp
   src/on_convert_in.cpp
   src/on_convert_out.cpp

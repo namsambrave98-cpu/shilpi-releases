@@ -150,7 +150,7 @@ std::vector<Cut> cuts(const Document& doc, const ViewContext& view, std::size_t 
   auto planes = clip::active(doc, limit, view);
   if (planes.empty()) return out;
   struct Kept {
-    TopoDS_Shape shape;
+    Shape shape;
     Plane frame;
     bool fillOpen;
     TopoDS_Shape region, outline;
@@ -173,7 +173,7 @@ std::vector<Cut> cuts(const Document& doc, const ViewContext& view, std::size_t 
       if (kind != GeomKind::Solid && kind != GeomKind::PolySurface && kind != GeomKind::Surface && kind != GeomKind::Mesh) continue;
       auto* st = doc.sectionStyle(*o, planeObj.get());
       bool fill = st && st->fillOpen;
-      const void* key = o->shape.TShape().get();
+      const void* key = o->shape.key();
       const Kept* it = nullptr;
       auto range = cache.equal_range(key);
       for (auto e = range.first; e != range.second; ++e)
@@ -181,7 +181,7 @@ std::vector<Cut> cuts(const Document& doc, const ViewContext& view, std::size_t 
       if (!it) {
         if (cache.size() > 4000) cache.clear();
         Kept c{o->shape, frame, fill, {}, {}};
-        cut(o->shape, frame, fill, c.region, c.outline);
+        cut(o->shape.fresh(), frame, fill, c.region, c.outline);
         it = &cache.emplace(key, c)->second;
       }
       if (it->region.IsNull() && it->outline.IsNull()) continue;

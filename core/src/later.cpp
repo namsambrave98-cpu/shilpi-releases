@@ -21,6 +21,7 @@ namespace {
 // stays one.
 class Skeletons {
  public:
+  Shape::Apart light;   // for those kept as numbers
   bool pieces = false;  // the shape in hand is a use of a block
   TopoDS_Shape of(const TopoDS_Shape& s) {
     if (s.IsNull() || mesh::of(s) || !TopExp_Explorer(s, TopAbs_FACE).More()) return s;
@@ -50,6 +51,11 @@ class Skeletons {
 
 ObjectPtr apart(const ObjectPtr& o, Skeletons& skeletons) {
   if (o->steel || o->shape.IsNull()) return o;  // steel is shown by polygon meshes, which nobody changes
+  if (o->shape.flat()) {
+    auto copy = std::make_shared<Object>(*o);
+    copy->shape = o->shape.apart(skeletons.light);
+    return copy;
+  }
   skeletons.pieces = bool(o->block);
   const TopoDS_Shape own = skeletons.of(o->shape);
   if (own.IsSame(o->shape)) return o;

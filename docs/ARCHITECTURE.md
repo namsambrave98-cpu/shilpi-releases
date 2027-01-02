@@ -22,7 +22,7 @@ compiles unchanged for x64 and ARM64 on every platform
 ## Core (`core/`)
 
 **Document** (`document.hpp`). Objects are entities with components:
-geometry (an OpenCASCADE `TopoDS_Shape` plus persistent face names) is always
+geometry (a shape, see below, plus persistent face names) is always
 present; `DraftingComponent` (linetype, lineweight, hatch), `BimComponent`
 (IFC class, GUID, level, material, properties) and `ParametricComponent`
 (the node that made it) are optional. Each persona reads the components it
@@ -33,6 +33,24 @@ is a snapshot of the object map. OpenCASCADE shapes share their underlying
 B-rep data, so a snapshot copies pointers, not geometry. Every command, script
 and graph update runs inside one `Transaction`, so it undoes as one step and
 rolls back cleanly when it fails.
+
+Solids of flat faces and straight edges (walls with openings, slabs, boxes,
+plates, and such BIM elements) are kept as numbers: corners, edges and faces
+(`flat.hpp`), about a twentieth of what the exact solid and its triangles take.
+`Object::shape` is an `ak::Shape` (`shape.hpp`), which converts to a
+`TopoDS_Shape` by itself. Then the exact solid is made, with every face, edge
+and corner under the number it had, and the window lets go of it again once more
+than 64 MB of them lie about unused. The screen, IFC, sizes, volume and area come
+straight from the numbers. Anything with a curve in it, and an object that shows
+isocurves, stays an OpenCASCADE shape. Code that goes through many objects
+calls `fresh()`, which leaves nothing behind. `.ish` files hold the exact text
+as before.
+
+Long exports the person starts (`later.hpp`) go to another thread, `Beside` in
+the app: they read a copy of the model (`later::copyOf`) whose exact shapes
+share surfaces but no triangles with the window's, since triangles are the only
+thing in a stored shape that changes. Files are written under another name and
+renamed when whole.
 
 Units: model space is millimetres in doubles; OpenCASCADE's default
 tolerance (1e-7 mm) is kept. The document tolerance (0.001 mm by default)

@@ -3,6 +3,7 @@
 // (the centre of the shape's box) so they stay precise as 32-bit floats.
 #pragma once
 
+#include <akriti/shape.hpp>
 #include <akriti/types.hpp>
 
 #include <TopoDS_Shape.hxx>
@@ -74,14 +75,18 @@ TessellationOptions displayQuality(const std::string& setting, TessellationOptio
 
 DisplayMesh together(const std::vector<DisplayMesh>& parts);  // as one; faces and edges are numbered on
 DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt = {});
+DisplayMesh tessellate(const Shape& shape, const TessellationOptions& opt = {});  // straight from the numbers when it is kept so
 // The triangles of a shape once more for a mesh that dropped them, with the quality it was made with. They are read
 // from the shape, which keeps them; only when it does not have that many `triangles` (any more) are they made again.
 void addFaces(DisplayMesh& mesh, const TopoDS_Shape& shape, const TessellationOptions& opt = {}, std::size_t triangles = 0);
+void addFaces(DisplayMesh& mesh, const Shape& shape, const TessellationOptions& opt = {}, std::size_t triangles = 0);
 // The same at another place, for objects that share a shape: moved and turned, not scaled.
 DisplayMesh moved(const DisplayMesh& mesh, const gp_Trsf& at);
 // Would a fine mesh of it look any different? Not when there is nothing but flat faces and straight edges.
 bool isRound(const TopoDS_Shape& shape);
+bool isRound(const Shape& shape);
 // Only the triangles of the faces, kept in the shape, so that tessellate() finds them ready.
 void meshForDisplay(const TopoDS_Shape& shape, const TessellationOptions& opt = {});
+void meshForDisplay(const Shape& shape, const TessellationOptions& opt = {});
 
 }  // namespace ak

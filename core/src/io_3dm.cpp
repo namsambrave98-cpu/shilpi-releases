@@ -201,7 +201,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
       rep.skipped++;
       continue;
     }
-    const TopoDS_Shape& shape = note ? o.shape : cv.shape;
+    const TopoDS_Shape& shape = note ? o.shape.get() : cv.shape;
     const int problems = note ? 0 : cv.notes;
     if (!note && !ref && !cv.error.empty()) rep.warnings.push_back("object skipped: " + cv.error);
     bool soft = false;

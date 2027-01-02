@@ -231,7 +231,7 @@ std::vector<Line> draw(const Document& doc, const std::vector<ObjectId>& ids, co
     if (!o || o->detail || clip::isClippingPlane(*o)) continue;
     const auto m = mesh::of(o->shape);
     if (hasFaces(*o) || m) {
-      TopoDS_Shape s = m ? mesh::toBrep(*m, true) : o->shape;
+      TopoDS_Shape s = m ? mesh::toBrep(*m, true) : o->shape.get();
       if (!planes.empty()) s = sections::clipped(s, planes);
       if (s.IsNull() || !faceCount(s)) continue;
       for (auto& q : solids)

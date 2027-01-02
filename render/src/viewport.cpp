@@ -430,7 +430,7 @@ WGPUBindGroup SceneCache::decalGroup(const Entry& of, const Object& o, std::size
 
 WGPUBuffer SceneCache::textureCoordinates(const Entry& of, const Object& o) {
   Entry& e = const_cast<Entry&>(of);
-  const TopoDS_Shape& shape = e.shape.IsNull() ? o.shape : e.shape;   // the one with this mesh's triangles
+  const Shape shape = e.shape.IsNull() ? o.shape : Shape(e.shape);   // the one with this mesh's triangles
   // Only stored channels matter here; sliding a box or plane mapping costs nothing.
   auto storedOnly = [](const std::shared_ptr<const ObjectMapping>& m) {
     std::vector<const TextureMapping*> v;
@@ -594,7 +594,7 @@ void SceneCache::show(Entry& e, const ObjectPtr& o, const std::string& quality, 
   e.of = o, e.quality = quality;
   e.tiny = o->steel && (o->steel->as<steel::BoltData>() || o->steel->as<steel::WeldData>());
   const bool curve = o->kind() == GeomKind::Curve;
-  const TopoDS_Shape& shape = o->shape;
+  const Shape& shape = o->shape;
   const bool polygons = shape.IsNull() || mesh::isMesh(shape) || !mesh::mixed(shape).empty();
   // Nothing but the shape says how it looks.
   const bool unmarked = !o->subd && !o->annotation && !o->userText.count("Thickness") && !o->userText.count("Deviation") && edgelooks::hidden(*o).empty();
@@ -606,13 +606,13 @@ void SceneCache::show(Entry& e, const ObjectPtr& o, const std::string& quality, 
     // Uses of a block have the same shape at other places. A mirrored or scaled one is a shape of its own.
     const gp_Trsf at = shape.Location().Transformation();
     if (!at.IsNegative() && std::abs(at.ScaleFactor() - 1) < 1e-12) {
-      auto& k = *same_.try_emplace(ShapeKey{shape.TShape().get(), int(shape.Orientation()), o->isocurves, curve, quality}).first;
+      auto& k = *same_.try_emplace(ShapeKey{shape.key(), int(shape.Orientation()), o->isocurves, curve, quality}).first;
       if (!k.second.uses++) k.second.shape = shape;   // so that its address stays taken
       e.same = &k, same = &k.second;
       if (same->shared) return lend(e, same->shared);
     }
   }
-  if (again) BRepTools::Clean(shape);
+  if (again && !shape.flat()) BRepTools::Clean(shape);
   auto t = std::make_shared<DisplayMesh>(tessellate(shape, displayQuality(quality, {.isocurves = o->isocurves})));
   if (!member) {
     // The colours of ThicknessAnalysis are cut into very small pieces: their wires would cover them.
@@ -649,7 +649,8 @@ void SceneCache::sync(const Document& doc) {
   const std::string quality = note == doc.state().notes.end() ? std::string() : note->second;
   if (quality != quality_) {
     clear(), quality_ = quality;
-    for (auto& [id, o] : doc.state().objects) BRepTools::Clean(o->shape);
+    for (auto& [id, o] : doc.state().objects)
+      if (!o->shape.flat()) BRepTools::Clean(o->shape);
   }
   auto t0 = std::chrono::steady_clock::now();
   const auto& objs = doc.state().objects;
